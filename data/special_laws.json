@@ -1,5 +1,5 @@
 {
- "_about": "v65: the special-law codes (src/rag/special_laws.py) a case admits only with their domain signal in the first read (its facts, goal, hypotheses, parties, alternatives): an article of one of them is no candidate, and none of their computed term lines is shown, unless the signal is there or the user names the article. code: a regular expression on the row's code or document name; signal: one expression that must match, or signal_all: every expression must match (the consumer code: a professional seller AND a consumer). The list and the expressions are Code's draft; the corpus' document names are to be checked on the server. v75: a regulation (Reg. / Regolamento (UE) nn/yyyy) needs an entry of its own -- its own domain signal, never the sector's (DORA: ICT risk, not «banca»); a regulation with no entry never reaches grading unless the user names it (special_laws.gate). v75b: the store's other regulations -- Reg. 692/2014, Direttiva 94/25/CE, the Regolamento generale and the Provvedimento 2022/1917 of the Banca d'Italia -- each with its own signal. v79.9 (Block C): every law carries its «family» (and, where known, «number»/«year»: a document named «… n. 385» of 1993 is the TUB). The family gate (src/rag/family_gate.py) admits a document only by its family: the codes always; the defaults (strada, stupefacenti, mediazione, consumo with a professional counterparty); a family law with its signal; an active module's laws (data/corpus_expected.json); a law the user names. New entries: antiriciclaggio, the privacy code, the insurance code, the schools TU, the nautica code, the public contracts code, the Banca d'Italia circulars. v79.10 (A4): «families» -- a family's own signal, shared by its laws: «strong» (one expression suffices) or «weak» (at least «weak_min» of them, default 2, each a different expression): «il Comune», «la PA» or a bare «provvedimento» alone never admit an administrative law (a 2051 custodia case naming the Comune as the road's custodian stays civil). A law without «signal»/«signal_all» whose family has a «families» entry takes the family's signal; «signal_families» adds a family's signal to a law's own (the TU edilizia keeps its family «edilizia» and its own signal -- private building works, appalto -- and is admitted by the amministrativo signal too). New entry: L. 241/1990 (family amministrativo). v79.10 (A4, archive names): an entry matched to the archive by its documents' exact names -- «expected» (the data/corpus_expected.json law it is: its «archive_names») or its own «archive_names» (the d.lgs. 81/2008, «Testo Unico sulla Sicurezza del Lavoro 2026»; the d.lgs. 231/2001, «Responsabilità Amministrativa di Società ed Enti 2026») -- is found on a row's code or document name only by those names (whitespace-normalised equality) or by its own citation («d.P.R. 309/1990», the whole text); its «code» expression and number/year read the user's words only. The other entries match as before. v79.19.6: the 21 documents ingested on 27 Nov 2026 as table entries, each with its family (lavoro, locazioni, sanitario, mediazione, procedura civile, penale, famiglia; the PSD under bancario), its code expression (number / year, common name), its domain signal, its corpus_expected law (expected) and its exact archive name (archive_names). Code's draft signals, for the lawyer's review. The family gate admits them by their signal (or the module, for the module laws); the user naming them aside.",
+ "_about": "v65: the special-law codes (src/rag/special_laws.py) a case admits only with their domain signal in the first read (its facts, goal, hypotheses, parties, alternatives): an article of one of them is no candidate, and none of their computed term lines is shown, unless the signal is there or the user names the article. code: a regular expression on the row's code or document name; signal: one expression that must match, or signal_all: every expression must match (the consumer code: a professional seller AND a consumer). The list and the expressions are Code's draft; the corpus' document names are to be checked on the server. v75: a regulation (Reg. / Regolamento (UE) nn/yyyy) needs an entry of its own -- its own domain signal, never the sector's (DORA: ICT risk, not «banca»); a regulation with no entry never reaches grading unless the user names it (special_laws.gate). v75b: the store's other regulations -- Reg. 692/2014, Direttiva 94/25/CE, the Regolamento generale and the Provvedimento 2022/1917 of the Banca d'Italia -- each with its own signal. v79.9 (Block C): every law carries its «family» (and, where known, «number»/«year»: a document named «… n. 385» of 1993 is the TUB). The family gate (src/rag/family_gate.py) admits a document only by its family: the codes always; the defaults (strada, stupefacenti, mediazione, consumo with a professional counterparty); a family law with its signal; an active module's laws (data/corpus_expected.json); a law the user names. New entries: antiriciclaggio, the privacy code, the insurance code, the schools TU, the nautica code, the public contracts code, the Banca d'Italia circulars. v79.10 (A4): «families» -- a family's own signal, shared by its laws: «strong» (one expression suffices) or «weak» (at least «weak_min» of them, default 2, each a different expression): «il Comune», «la PA» or a bare «provvedimento» alone never admit an administrative law (a 2051 custodia case naming the Comune as the road's custodian stays civil). A law without «signal»/«signal_all» whose family has a «families» entry takes the family's signal; «signal_families» adds a family's signal to a law's own (the TU edilizia keeps its family «edilizia» and its own signal -- private building works, appalto -- and is admitted by the amministrativo signal too). New entry: L. 241/1990 (family amministrativo). v79.10 (A4, archive names): an entry matched to the archive by its documents' exact names -- «expected» (the data/corpus_expected.json law it is: its «archive_names») or its own «archive_names» (the d.lgs. 81/2008, «Testo Unico sulla Sicurezza del Lavoro 2026»; the d.lgs. 231/2001, «Responsabilità Amministrativa di Società ed Enti 2026») -- is found on a row's code or document name only by those names (whitespace-normalised equality) or by its own citation («d.P.R. 309/1990», the whole text); its «code» expression and number/year read the user's words only. The other entries match as before. v79.19.6: the 21 documents ingested on 27 Nov 2026 as table entries, each with its family (lavoro, locazioni, sanitario, mediazione, procedura civile, penale, famiglia; the PSD under bancario), its code expression (number / year, common name), its domain signal, its corpus_expected law (expected) and its exact archive name (archive_names). Code's draft signals, for the lawyer's review. The family gate admits them by their signal (or the module, for the module laws); the user naming them aside. v79.19.11 (item 1): every primary document of the graph (108 on 28 Nov 2026) has its entry -- an entry matches a document by its archive names or by its expression («code», plus «aliases» by number and common name), never one instead of the other; an expression never matches a dottrina book (document_type «special»). «rito_families» (item 3): the families a case's verified matter admits.",
  "laws": [
   {
    "id": "codice_della_strada",
@@ -102,7 +102,16 @@
    "signal": "\\bcomun[ei]\\b|\\bsindac|\\bconsiglio\\s+comunal|\\bgiunta\\b|\\bente\\s+local|\\bprovinc|\\bmunicipal",
    "family": "enti locali",
    "number": "267",
-   "year": "2000"
+   "year": "2000",
+   "aliases": [
+    "267/2000",
+    "testo unico degli enti locali",
+    "tuel"
+   ],
+   "archive_names": [
+    "Testo unico degli enti locali 2026"
+   ],
+   "match": "name_or_expression"
   },
   {
    "id": "testo_unico_imposte_redditi",
@@ -141,7 +150,16 @@
    "signal": "\\bprivacy\\b|\\bdati\\s+personali\\b|\\btrattamento\\s+dei\\s+dati\\b|\\bGDPR\\b|\\bgarante\\s+(?:della\\s+)?privacy|\\bdata\\s+breach\\b|\\bconsenso\\s+al\\s+trattamento",
    "family": "protezione dei dati",
    "number": "679",
-   "year": "2016"
+   "year": "2016",
+   "aliases": [
+    "2016/679",
+    "regolamento generale sulla protezione dei dati",
+    "gdpr"
+   ],
+   "archive_names": [
+    "Regolamento generale sulla protezione dei dati 2019"
+   ],
+   "match": "name_or_expression"
   },
   {
    "id": "dlgs_11_2010",
@@ -202,7 +220,16 @@
    "number": "196",
    "year": "2003",
    "code": "\\b196\\s*/\\s*2003\\b|codice\\s+in\\s+materia\\s+di\\s+protezione\\s+dei\\s+dati",
-   "signal": "\\bprivacy\\b|\\bdati\\s+personali\\b|\\btrattamento\\s+dei\\s+(?:suoi\\s+|propri\\s+|miei\\s+)?dati\\b|\\bgaranteprivacy|\\bgarante\\s+(?:per\\s+la\\s+)?(?:protezione\\s+dei\\s+dati|privacy)|\\bvideosorveglianz\\w*|\\bdata\\s+breach"
+   "signal": "\\bprivacy\\b|\\bdati\\s+personali\\b|\\btrattamento\\s+dei\\s+(?:suoi\\s+|propri\\s+|miei\\s+)?dati\\b|\\bgaranteprivacy|\\bgarante\\s+(?:per\\s+la\\s+)?(?:protezione\\s+dei\\s+dati|privacy)|\\bvideosorveglianz\\w*|\\bdata\\s+breach",
+   "aliases": [
+    "196/2003",
+    "codice della privacy",
+    "codice privacy"
+   ],
+   "archive_names": [
+    "Codice della Privacy 2026"
+   ],
+   "match": "name_or_expression"
   },
   {
    "id": "codice_assicurazioni",
@@ -236,14 +263,42 @@
    "name": "Codice dei contratti pubblici (d.lgs. 36/2023, d.lgs. 50/2016)",
    "family": "appalti pubblici",
    "code": "\\b36\\s*/\\s*2023\\b|\\b50\\s*/\\s*2016\\b|contratti\\s+pubblici",
-   "signal": "\\bgara\\s+(?:d['’]appalto|pubblic\\w*)|\\bappalt\\w*\\s+pubblic\\w*|\\bstazione\\s+appaltant\\w*|\\bbando\\s+di\\s+gara|\\baggiudicazion\\w*|\\bcontratt\\w*\\s+pubblic\\w*|\\bpubblica\\s+amministrazione\\s+(?:appaltant|committent)\\w*|\\bANAC\\b"
+   "signal": "\\bgara\\s+(?:d['’]appalto|pubblic\\w*)|\\bappalt\\w*\\s+pubblic\\w*|\\bstazione\\s+appaltant\\w*|\\bbando\\s+di\\s+gara|\\baggiudicazion\\w*|\\bcontratt\\w*\\s+pubblic\\w*|\\bpubblica\\s+amministrazione\\s+(?:appaltant|committent)\\w*|\\bANAC\\b",
+   "aliases": [
+    "36/2023",
+    "50/2016",
+    "codice degli appalti",
+    "codice dei contratti pubblici"
+   ],
+   "archive_names": [
+    "Codice degli Appalti 2026"
+   ],
+   "match": "name_or_expression"
   },
   {
    "id": "bdi_circolari",
    "name": "Circolari e disposizioni di vigilanza della Banca d'Italia",
    "family": "Banca d'Italia",
    "code": "circolare\\s+(?:n\\.\\s*\\d+\\s+)?(?:della\\s+)?banca\\s+d['’]\\s*italia|banca\\s+d['’]\\s*italia.{0,40}circolare|disposizioni\\s+di\\s+vigilanza",
-   "signal": "\\bvigilanz\\w*\\s+(?:bancari|prudenzial)\\w*|\\bsegnalazion\\w*\\s+(?:di\\s+vigilanza|alla\\s+banca\\s+d['’]\\s*italia)|\\bBanca\\s+d['’]\\s*Italia\\b"
+   "signal": "\\bvigilanz\\w*\\s+(?:bancari|prudenzial)\\w*|\\bsegnalazion\\w*\\s+(?:di\\s+vigilanza|alla\\s+banca\\s+d['’]\\s*italia)|\\bBanca\\s+d['’]\\s*Italia\\b",
+   "aliases": [
+    "circolare n. 285",
+    "circolare n. 286",
+    "circolare n. 302",
+    "circolare 285",
+    "circolare 286",
+    "circolare 302"
+   ],
+   "archive_names": [
+    "Circolare n. 285 del 17 dicembre 2013",
+    "Circolare n. 286 del 17 dicembre 2013",
+    "Circolare n. 286 del 17 dicembre 2013 –11° aggiornamento del 16 gennaio 2018",
+    "Circolare n. 286 del 17 dicembre 2013 –13° aggiornamento del 23 luglio 2019",
+    "Circolare n. 286 del 17 dicembre 2013 –18° aggiornamento del 3 dicembre 2025",
+    "Circolare n. 302 dell’8 giugno 2018 – 1° aggiornamento febbraio 2022",
+    "Circolare n. 302 dell’8 giugno 2018 – 2° aggiornamento marzo 2025"
+   ],
+   "match": "name_or_expression"
   },
   {
    "id": "legge_604_1966",
@@ -507,6 +562,622 @@
    "archive_names": [
     "Unioni Civili e Convivenze 2026"
    ]
+  },
+  {
+   "id": "bdi_societa_veicolo",
+   "name": "Banca d'Italia: segnalazioni statistiche delle società veicolo (cartolarizzazione)",
+   "family": "Banca d'Italia",
+   "aliases": [
+    "segnalazioni delle società veicolo",
+    "società veicolo"
+   ],
+   "signal": "\\bsociet[àa]\\s+veicolo|\\bcartolarizzazion|\\bSPV\\b|\\bsegnalazion\\w*\\s+statistic",
+   "archive_names": [
+    "MANUALE APPLICATIVO PER LE SEGNALAZIONI DELLE SOCIETÀ VEICOLO",
+    "Provvedimento della Banca d'Italia Disposizioni in materia di obblighi informativi e statistici delle società veicolo coinvolte in operazioni di cartolarizzazione"
+   ]
+  },
+  {
+   "id": "eba_esposizioni_deteriorate",
+   "name": "Orientamenti EBA sulla gestione di esposizioni deteriorate e oggetto di misure di concessione",
+   "family": "Banca d'Italia",
+   "aliases": [
+    "orientamenti sulla gestione di esposizioni deteriorate",
+    "esposizioni deteriorate e oggetto di misure di concessione"
+   ],
+   "signal": "\\besposizion\\w*\\s+deteriorat|\\bcredit\\w*\\s+deteriorat|\\bNPL\\b|\\bNPE\\b|\\bmisur\\w*\\s+di\\s+concessione|\\bforbearance",
+   "archive_names": [
+    "RELAZIONE FINALE – ORIENTAMENTI SULLA GESTIONE DI ESPOSIZIONI DETERIORATE E OGGETTO DI MISURE DI CONCESSIONE"
+   ]
+  },
+  {
+   "id": "bdi_istruzioni_tegm",
+   "name": "Istruzioni della Banca d'Italia per la rilevazione dei tassi effettivi globali medi (usura)",
+   "family": "bancario",
+   "aliases": [
+    "tassi effettivi globali medi",
+    "istruzioni TEGM",
+    "rilevazione dei TEGM"
+   ],
+   "signal": "\\busur(?:a|ari\\w*)\\b|\\bTEGM\\b|\\btass\\w*\\s+effettiv\\w*\\s+global|\\btasso\\s+soglia|\\bsoglia\\s+(?:d['’]\\s*)?usura",
+   "archive_names": [
+    "Istruzioni per la rilevazione dei tassi effettivi globali medi – luglio 2016"
+   ]
+  },
+  {
+   "id": "bdi_adeguata_verifica",
+   "name": "Banca d'Italia: disposizioni in materia di adeguata verifica della clientela",
+   "family": "antiriciclaggio",
+   "aliases": [
+    "disposizioni in materia di adeguata verifica della clientela",
+    "adeguata verifica della clientela"
+   ],
+   "signal": "\\badeguata\\s+verifica|\\briciclagg\\w*|\\btitolare\\s+effettivo|\\bfinanziamento\\s+del\\s+terrorismo",
+   "archive_names": [
+    "DISPOSIZIONI IN MATERIA DI ADEGUATA VERIFICA DELLA CLIENTELA PER IL CONTRASTO DEL RICICLAGGIO E DEL FINANZIAMENTO DEL TERRORISMO"
+   ]
+  },
+  {
+   "id": "uif_indicatori_anomalia",
+   "name": "UIF: provvedimento sugli indicatori di anomalia",
+   "family": "antiriciclaggio",
+   "aliases": [
+    "provvedimento della UIF",
+    "indicatori di anomalia"
+   ],
+   "signal": "\\bUIF\\b|\\bindicator\\w*\\s+di\\s+anomalia|\\boperazion\\w*\\s+sospett\\w*|\\bsegnalazion\\w*\\s+di\\s+operazion\\w*\\s+sospett|\\briciclagg\\w*",
+   "archive_names": [
+    "Provvedimento della UIF su indicatori di anomalia 2023"
+   ]
+  },
+  {
+   "id": "ade_regime_forfetario",
+   "name": "Agenzia delle Entrate: regime forfetario (circolare n. 10/E e requisiti)",
+   "family": "tributario",
+   "aliases": [
+    "regime forfetario",
+    "regime forfettario",
+    "circolare n. 10/E",
+    "circolare 10/E"
+   ],
+   "signal": "\\bforfe?tt?ari\\w*|\\bregime\\s+agevolat|\\bflat\\s+tax\\b",
+   "archive_names": [
+    "CIRCOLARE N. 10/E - Regime forfetario",
+    "Regime agevolato forfettario - Requisiti"
+   ]
+  },
+  {
+   "id": "testo_unico_iva",
+   "name": "D.P.R. 633/1972 (testo unico IVA)",
+   "family": "tributario",
+   "number": "633",
+   "year": "1972",
+   "aliases": [
+    "633/1972",
+    "testo unico iva",
+    "decreto iva"
+   ],
+   "signal": "\\bimposta\\s+sul\\s+valore\\s+aggiunto|\\baliquot\\w*\\s+iva|\\bdetrazion\\w*\\s+(?:dell['’]\\s*)?iva|\\b(?:rimborso|credito|dichiarazione|liquidazione)\\s+(?:dell['’]\\s*)?iva\\b|\\bfatturazion\\w*\\s+elettronic|\\breverse\\s+charge",
+   "archive_names": [
+    "Testo Unico IVA 2026"
+   ]
+  },
+  {
+   "id": "statuto_contribuente",
+   "name": "L. 212/2000 (statuto dei diritti del contribuente)",
+   "family": "tributario",
+   "number": "212",
+   "year": "2000",
+   "aliases": [
+    "212/2000",
+    "statuto dei diritti del contribuente",
+    "statuto del contribuente"
+   ],
+   "signal": "\\bcontribuent\\w*|\\bagenzia\\s+delle\\s+entrate|\\bavvis\\w*\\s+di\\s+accertamento|\\baccertament\\w*\\s+(?:fiscal|tributari)|\\bcartell\\w*\\s+(?:esattorial|di\\s+pagamento)|\\bfisco\\b|\\binterpello",
+   "archive_names": [
+    "Statuto dei Diritti del Contribuente 2025"
+   ]
+  },
+  {
+   "id": "processo_tributario",
+   "name": "D.lgs. 546/1992 (codice del processo tributario; d.lgs. 175/2024)",
+   "family": "tributario",
+   "number": "546",
+   "year": "1992",
+   "aliases": [
+    "546/1992",
+    "175/2024",
+    "codice del processo tributario",
+    "processo tributario"
+   ],
+   "signal": "\\bgiustizia\\s+tributari|\\bcort\\w*\\s+di\\s+giustizia\\s+tributari|\\bcommission\\w*\\s+tributari|\\bcontenzioso\\s+tributario|\\bricors\\w*\\s+tributari|\\bavvis\\w*\\s+di\\s+accertamento|\\bcartell\\w*\\s+(?:esattorial|di\\s+pagamento)",
+   "archive_names": [
+    "Codice del Processo Tributario 2026"
+   ]
+  },
+  {
+   "id": "reati_tributari",
+   "name": "D.lgs. 74/2000 (reati tributari)",
+   "family": "penale",
+   "number": "74",
+   "year": "2000",
+   "aliases": [
+    "74/2000",
+    "legge sui reati tributari",
+    "reati tributari"
+   ],
+   "signal": "\\bevasion\\w*\\s+(?:fiscal|dell['’]\\s*iva|d['’]\\s*imposta)|\\bdichiarazion\\w*\\s+(?:fraudolent|infedel|omess)|\\bfattur\\w*\\s+per\\s+operazioni\\s+inesistent|\\bomess\\w*\\s+versament|\\breat\\w*\\s+tributari|\\bfrode\\s+fiscale|\\bsottrazion\\w*\\s+fraudolent",
+   "archive_names": [
+    "Legge sui Reati Tributari 2024"
+   ]
+  },
+  {
+   "id": "codice_antimafia",
+   "name": "D.lgs. 159/2011 (codice antimafia e delle misure di prevenzione)",
+   "family": "penale",
+   "number": "159",
+   "year": "2011",
+   "aliases": [
+    "159/2011",
+    "codice antimafia",
+    "codice delle leggi antimafia"
+   ],
+   "signal": "\\bmafi\\w*|\\bantimafia|\\bmisur\\w*\\s+di\\s+prevenzion|\\bsorveglianza\\s+special|\\bavviso\\s+orale|\\bconfisca\\s+di\\s+prevenzion|\\binterdittiv\\w*|\\b416[-\\s]?bis",
+   "archive_names": [
+    "Codice antimafia"
+   ]
+  },
+  {
+   "id": "ordinamento_penitenziario",
+   "name": "L. 354/1975 (ordinamento penitenziario)",
+   "family": "penale",
+   "number": "354",
+   "year": "1975",
+   "aliases": [
+    "354/1975",
+    "ordinamento penitenziario",
+    "legge sull'ordinamento penitenziario"
+   ],
+   "signal": "\\bdetenut[oi]\\s+(?:in|presso)\\b|\\bpenitenziari\\w*|\\bmisur\\w*\\s+alternativ|\\baffidamento\\s+in\\s+prova|\\bsemilibert|\\bdetenzione\\s+domiciliar|\\bmagistrat\\w*\\s+di\\s+sorveglianza|\\btribunale\\s+di\\s+sorveglianza|\\bpermess\\w*\\s+premio|\\besecuzione\\s+della\\s+pena|\\b41[-\\s]?bis",
+   "archive_names": [
+    "Legge sull'ordinamento penitenziario 2026"
+   ]
+  },
+  {
+   "id": "casellario_giudiziale",
+   "name": "D.P.R. 313/2002 (testo unico sul casellario giudiziale)",
+   "family": "penale",
+   "number": "313",
+   "year": "2002",
+   "aliases": [
+    "313/2002",
+    "casellario giudiziale",
+    "testo unico sul casellario giudiziale"
+   ],
+   "signal": "\\bcasellario|\\bcertificat\\w*\\s+penal|\\bprecedent\\w*\\s+penal|\\bfedina\\s+penale|\\bnon\\s+menzione",
+   "archive_names": [
+    "Testo unico sul casellario giudiziale 2024"
+   ]
+  },
+  {
+   "id": "sicurezza_urbana",
+   "name": "D.l. 14/2017 (sicurezza delle città, sicurezza urbana)",
+   "family": "amministrativo",
+   "number": "14",
+   "year": "2017",
+   "aliases": [
+    "14/2017",
+    "48/2017",
+    "decreto sicurezza urbana",
+    "sicurezza delle città",
+    "decreto minniti"
+   ],
+   "signal": "\\bdaspo\\b|\\bsicurezza\\s+(?:urbana|integrata)|\\bordin\\w*\\s+di\\s+allontanamento|\\bdivieto\\s+di\\s+accesso\\s+(?:alle|ai)\\s+(?:aree|locali)|\\bordinanz\\w*\\s+(?:sindacal|contingibil)",
+   "archive_names": [
+    "Sicurezza Urbana 2026"
+   ]
+  },
+  {
+   "id": "cad",
+   "name": "D.lgs. 82/2005 (codice dell'amministrazione digitale)",
+   "family": "amministrativo",
+   "number": "82",
+   "year": "2005",
+   "aliases": [
+    "82/2005",
+    "codice dell'amministrazione digitale"
+   ],
+   "signal": "\\bPEC\\b|\\bposta\\s+elettronica\\s+certificata|\\bfirma\\s+(?:digitale|elettronica)|\\bdocument\\w*\\s+informatic|\\bSPID\\b|\\bdomicilio\\s+digitale|\\bamministrazione\\s+digitale",
+   "archive_names": [
+    "Codice dell'amministrazione digitale 2026"
+   ]
+  },
+  {
+   "id": "beni_culturali",
+   "name": "D.lgs. 42/2004 (codice dei beni culturali e del paesaggio)",
+   "family": "amministrativo",
+   "number": "42",
+   "year": "2004",
+   "aliases": [
+    "42/2004",
+    "codice dei beni culturali e del paesaggio",
+    "codice dei beni culturali",
+    "codice urbani"
+   ],
+   "signal": "\\bvincol\\w*\\s+(?:paesaggistic|culturale|storico)|\\bautorizzazion\\w*\\s+paesaggistic|\\bben\\w*\\s+cultural|\\bsoprintendenz|\\bpaesaggi\\w*",
+   "archive_names": [
+    "Codice dei beni culturali e del paesaggio 2026"
+   ]
+  },
+  {
+   "id": "giustizia_contabile",
+   "name": "D.lgs. 174/2016 (codice di giustizia contabile)",
+   "family": "amministrativo",
+   "number": "174",
+   "year": "2016",
+   "aliases": [
+    "174/2016",
+    "codice di giustizia contabile"
+   ],
+   "signal": "\\bcorte\\s+dei\\s+conti|\\bdanno\\s+erarial|\\bgiudizio\\s+(?:contabile|di\\s+responsabilit[àa]\\s+amministrativ)|\\bprocura\\s+(?:contabile|regionale\\s+della\\s+corte)",
+   "archive_names": [
+    "Codice di giustizia contabile 2026"
+   ]
+  },
+  {
+   "id": "societa_partecipate",
+   "name": "D.lgs. 175/2016 (testo unico delle società a partecipazione pubblica)",
+   "family": "amministrativo",
+   "number": "175",
+   "year": "2016",
+   "aliases": [
+    "175/2016",
+    "testo unico delle società partecipate",
+    "tusp"
+   ],
+   "signal": "\\bsociet[àa]\\s+(?:partecipat|in\\s+house|a\\s+partecipazione\\s+pubblic|a\\s+controllo\\s+pubblic)|\\bpartecipazion\\w*\\s+pubblich",
+   "archive_names": [
+    "Testo unico delle società partecipate 2026"
+   ]
+  },
+  {
+   "id": "testo_unico_foreste",
+   "name": "D.lgs. 34/2018 (testo unico in materia di foreste e filiere forestali)",
+   "family": "ambiente",
+   "number": "34",
+   "year": "2018",
+   "aliases": [
+    "34/2018",
+    "testo unico in materia di foreste e filiere forestali",
+    "testo unico foreste"
+   ],
+   "signal": "\\bbosc\\w*|\\bforest\\w*|\\btaglio\\s+(?:del\\s+)?bosco|\\bvincolo\\s+idrogeologic|\\bfilier\\w*\\s+forestal",
+   "archive_names": [
+    "Testo Unico in materia di foreste e filiere forestali 2025"
+   ]
+  },
+  {
+   "id": "decisione_ue_2022_2572",
+   "name": "Decisione (UE) 2022/2572 del Consiglio (prodotti fitosanitari)",
+   "family": "ambiente",
+   "aliases": [
+    "2022/2572",
+    "council decision (eu) 2022/2572"
+   ],
+   "signal": "\\bfitosanitar\\w*|\\bpesticid\\w*|\\bplant\\s+protection\\s+products|\\bprodott\\w*\\s+per\\s+la\\s+protezione\\s+delle\\s+piante",
+   "archive_names": [
+    "Council Decision (EU) 2022/2572"
+   ]
+  },
+  {
+   "id": "codice_crisi_impresa",
+   "name": "D.lgs. 14/2019 (codice della crisi d'impresa e dell'insolvenza)",
+   "family": "crisi d'impresa",
+   "number": "14",
+   "year": "2019",
+   "aliases": [
+    "14/2019",
+    "codice della crisi d'impresa e dell'insolvenza",
+    "codice della crisi d'impresa",
+    "codice della crisi",
+    "ccii"
+   ],
+   "signal": "\\bfalliment\\w*|\\binsolvenz\\w*|\\bliquidazione\\s+giudizial|\\bconcordat\\w*\\s+preventiv|\\bcrisi\\s+d['’]\\s*impresa|\\bcomposizione\\s+negoziata|\\bsovraindebitament|\\bcuratore\\b|\\bstato\\s+di\\s+insolvenza|\\bprocedur\\w*\\s+concorsual",
+   "archive_names": [
+    "Codice della crisi d'impresa e dell'insolvenza 2026"
+   ]
+  },
+  {
+   "id": "legge_fallimentare",
+   "name": "R.D. 267/1942 (legge fallimentare)",
+   "family": "crisi d'impresa",
+   "number": "267",
+   "year": "1942",
+   "aliases": [
+    "267/1942",
+    "legge fallimentare"
+   ],
+   "signal": "\\bfalliment\\w*|\\binsolvenz\\w*|\\bconcordat\\w*\\s+preventiv|\\bcuratore\\b|\\bprocedur\\w*\\s+concorsual|\\brevocatori\\w*\\s+fallimentar",
+   "archive_names": [
+    "Legge fallimentare EDIZIONE 2023"
+   ]
+  },
+  {
+   "id": "comunicazioni_elettroniche",
+   "name": "D.lgs. 259/2003 (codice delle comunicazioni elettroniche; d.lgs. 207/2021)",
+   "family": "comunicazioni elettroniche",
+   "number": "259",
+   "year": "2003",
+   "aliases": [
+    "259/2003",
+    "207/2021",
+    "codice delle comunicazioni elettroniche"
+   ],
+   "signal": "\\boperator\\w*\\s+(?:telefonic|di\\s+telefonia|mobil)|\\butenz\\w*\\s+telefonic|\\bcontratt\\w*\\s+(?:telefonic|di\\s+telefonia)|\\bfibra\\s+ottica|\\bAGCOM\\b|\\bportabilit[àa]\\s+del\\s+numero|\\bservizi\\w*\\s+di\\s+comunicazion\\w*\\s+elettronic|\\bbollett\\w*\\s+telefonic",
+   "archive_names": [
+    "Codice delle Comunicazioni Elettroniche 2026"
+   ]
+  },
+  {
+   "id": "tusmar",
+   "name": "D.lgs. 177/2005 (testo unico della radiotelevisione)",
+   "family": "comunicazioni elettroniche",
+   "number": "177",
+   "year": "2005",
+   "aliases": [
+    "177/2005",
+    "testo unico della radiotelevisione",
+    "tusmar",
+    "testo unico dei servizi di media audiovisivi"
+   ],
+   "signal": "\\bemittent\\w*|\\bradiotelevis\\w*|\\btelevisiv\\w*|\\bservizi\\w*\\s+di\\s+media\\s+audiovisiv|\\bAGCOM\\b|\\bpar\\s+condicio",
+   "archive_names": [
+    "Testo Unico della radiotelevisione 2019"
+   ]
+  },
+  {
+   "id": "legge_intelligenza_artificiale",
+   "name": "L. 132/2025 (intelligenza artificiale)",
+   "family": "intelligenza artificiale",
+   "number": "132",
+   "year": "2025",
+   "aliases": [
+    "132/2025",
+    "legge sull'intelligenza artificiale",
+    "legge sull'IA"
+   ],
+   "signal": "\\bintelligenza\\s+artificiale|\\bsistem\\w*\\s+di\\s+(?:IA|intelligenza\\s+artificiale)|\\bdeep\\s*fake|\\balgoritm\\w*",
+   "archive_names": [
+    "LEGGE 23 settembre 2025, n. 132"
+   ]
+  },
+  {
+   "id": "codice_medicinali",
+   "name": "D.lgs. 219/2006 (codice dei medicinali)",
+   "family": "sanitario",
+   "number": "219",
+   "year": "2006",
+   "aliases": [
+    "219/2006",
+    "codice dei medicinali"
+   ],
+   "signal": "\\bfarmac\\w*|\\bmedicinal\\w*|\\bAIFA\\b|\\bricett\\w*\\s+medic|\\bfarmacovigilanz|\\bautorizzazion\\w*\\s+all['’]\\s*immissione\\s+in\\s+commercio",
+   "archive_names": [
+    "Codice dei medicinali 2025"
+   ]
+  },
+  {
+   "id": "terzo_settore",
+   "name": "D.lgs. 117/2017 (codice del Terzo settore)",
+   "family": "terzo settore",
+   "number": "117",
+   "year": "2017",
+   "aliases": [
+    "117/2017",
+    "codice del terzo settore"
+   ],
+   "signal": "\\bterzo\\s+settore|\\bETS\\b|\\bassociazion\\w*\\s+(?:di\\s+promozione\\s+sociale|di\\s+volontariato|non\\s+riconosciut)|\\bonlus\\b|\\bvolontariat\\w*|\\bRUNTS\\b|\\bimpresa\\s+sociale",
+   "archive_names": [
+    "Codice del Terzo Settore 2025"
+   ]
+  },
+  {
+   "id": "codice_turismo",
+   "name": "D.lgs. 79/2011 (codice del turismo)",
+   "family": "turismo",
+   "number": "79",
+   "year": "2011",
+   "aliases": [
+    "79/2011",
+    "codice del turismo"
+   ],
+   "signal": "\\bpacchett\\w*\\s+turistic|\\bviaggi\\w*\\s+organizzat|\\btour\\s+operator|\\bagenzi\\w*\\s+di\\s+viaggi|\\bvacanz\\w*\\s+rovinat|\\bstruttur\\w*\\s+ricettiv|\\balbergh\\w*",
+   "archive_names": [
+    "Codice del Turismo 2021"
+   ]
+  },
+  {
+   "id": "giustizia_sportiva_figc",
+   "name": "Codice di giustizia sportiva della FIGC",
+   "family": "sport",
+   "aliases": [
+    "codice di giustizia sportiva",
+    "giustizia sportiva della FIGC"
+   ],
+   "signal": "\\bFIGC\\b|\\bgiustizia\\s+sportiv|\\btesserat\\w*|\\bsqualific\\w*|\\bsociet[àa]\\s+sportiv|\\btribunale\\s+federale|\\bcalciator\\w*",
+   "archive_names": [
+    "Codice di Giustizia Sportiva della Federazione Italiana Giuoco Calcio 2024"
+   ]
+  },
+  {
+   "id": "pari_opportunita",
+   "name": "D.lgs. 198/2006 (codice delle pari opportunità)",
+   "family": "lavoro",
+   "number": "198",
+   "year": "2006",
+   "aliases": [
+    "198/2006",
+    "codice delle pari opportunità"
+   ],
+   "signal": "\\bdiscriminazion\\w*|\\bpari\\s+opportunit|\\bparit[àa]\\s+(?:di\\s+genere|retributiv|di\\s+trattamento)|\\bmolesti\\w*\\s+sessual|\\bconsiglier\\w*\\s+di\\s+parit",
+   "archive_names": [
+    "Codice delle Pari Opportunità 2026"
+   ]
+  },
+  {
+   "id": "testo_unico_maternita",
+   "name": "D.lgs. 151/2001 (testo unico maternità e paternità)",
+   "family": "lavoro",
+   "number": "151",
+   "year": "2001",
+   "aliases": [
+    "151/2001",
+    "testo unico sulla maternità e paternità",
+    "testo unico maternità"
+   ],
+   "signal": "\\bmaternit[àa]|\\bpaternit[àa]|\\bcongedo\\s+(?:parentale|di\\s+maternit|di\\s+paternit)|\\bgravidanz\\w*|\\bpuerperio|\\blavoratric\\w*\\s+madr|\\ballattament",
+   "archive_names": [
+    "Testo unico sulla maternità e paternità 2026"
+   ]
+  },
+  {
+   "id": "sciopero_servizi_essenziali",
+   "name": "L. 146/1990 (sciopero nei servizi pubblici essenziali)",
+   "family": "lavoro",
+   "number": "146",
+   "year": "1990",
+   "aliases": [
+    "146/1990",
+    "legge sullo sciopero",
+    "sciopero nei servizi pubblici essenziali"
+   ],
+   "signal": "\\bsciopero|\\bservizi\\w*\\s+pubblic\\w*\\s+essenzial|\\bcommissione\\s+di\\s+garanzia|\\bprecettazion",
+   "archive_names": [
+    "Legge sullo sciopero nei servizi pubblici essenziali 2021"
+   ]
+  },
+  {
+   "id": "previdenza_complementare",
+   "name": "D.lgs. 252/2005 (previdenza complementare)",
+   "family": "lavoro",
+   "number": "252",
+   "year": "2005",
+   "aliases": [
+    "252/2005",
+    "testo unico della previdenza complementare",
+    "previdenza complementare"
+   ],
+   "signal": "\\bprevidenza\\s+complementare|\\bfond\\w*\\s+pension|\\bpension\\w*\\s+integrativ|\\bCOVIP\\b|\\bTFR\\s+(?:al|nel|destinato\\s+al)\\s+fondo",
+   "archive_names": [
+    "Testo Unico della Previdenza Complementare 2026"
+   ]
+  },
+  {
+   "id": "codice_deontologico_forense",
+   "name": "Codice deontologico forense",
+   "family": "professione forense",
+   "aliases": [
+    "codice deontologico forense",
+    "codice deontologico degli avvocati"
+   ],
+   "signal": "\\bdeontolog\\w*|\\bconsiglio\\s+distrettuale\\s+di\\s+disciplina|\\billecit\\w*\\s+disciplinar\\w*\\s+(?:dell['’]\\s*avvocat|forens)|\\bprocediment\\w*\\s+disciplinar\\w*\\s+(?:a\\s+carico\\s+)?(?:dell['’]\\s*avvocat|forens)",
+   "archive_names": [
+    "Codice deontologico forense 2026"
+   ]
+  },
+  {
+   "id": "legge_professionale_forense",
+   "name": "L. 247/2012 (ordinamento della professione forense)",
+   "family": "professione forense",
+   "number": "247",
+   "year": "2012",
+   "aliases": [
+    "247/2012",
+    "legge professionale forense",
+    "ordinamento della professione forense"
+   ],
+   "signal": "\\bordine\\s+degli\\s+avvocati|\\bconsiglio\\s+dell['’]\\s*ordine|\\balbo\\s+degli\\s+avvocati|\\bpraticant\\w*\\s+avvocat|\\bprofessione\\s+forense|\\bcompens\\w*\\s+(?:dell['’]\\s*avvocat|del\\s+difensore|professional)|\\bparcell\\w*|\\bonorari\\w*\\s+(?:dell['’]\\s*avvocat|del\\s+difensore)",
+   "archive_names": [
+    "Legge Professionale Forense 2026"
+   ]
+  },
+  {
+   "id": "diritto_internazionale_privato",
+   "name": "L. 218/1995 (riforma del sistema italiano di diritto internazionale privato)",
+   "family": "internazionale privato",
+   "number": "218",
+   "year": "1995",
+   "aliases": [
+    "218/1995",
+    "legge sul diritto internazionale privato",
+    "diritto internazionale privato"
+   ],
+   "signal": "\\bcittadin\\w*\\s+stranier|\\blegge\\s+applicabile|\\bgiurisdizione\\s+italiana|\\bdelibazion\\w*|\\briconosciment\\w*\\s+(?:della|di|delle)\\s+sentenz\\w*\\s+stranier|\\belement\\w*\\s+di\\s+estraneit|\\bstato\\s+estero",
+   "archive_names": [
+    "Legge sul diritto internazionale privato 2023"
+   ]
+  },
+  {
+   "id": "cedu",
+   "name": "Convenzione europea dei diritti dell'uomo (L. 848/1955)",
+   "family": "diritti fondamentali",
+   "number": "848",
+   "year": "1955",
+   "aliases": [
+    "848/1955",
+    "cedu",
+    "convenzione europea dei diritti dell'uomo",
+    "convenzione per la salvaguardia dei diritti dell'uomo"
+   ],
+   "signal": "\\bCEDU\\b|\\bcorte\\s+europea\\s+dei\\s+diritti|\\bStrasburgo\\b|\\bdiritti\\s+dell['’]\\s*uomo|\\bconvenzione\\s+europea|\\bequo\\s+processo|\\bragionevole\\s+durata",
+   "archive_names": [
+    "Convenzione per la salvaguardia dei Diritti dell’Uomo e delle Libertà fondamentali"
+   ]
+  },
+  {
+   "id": "trattati_ue",
+   "name": "Trattati dell'Unione europea e Carta dei diritti fondamentali",
+   "family": "diritti fondamentali",
+   "aliases": [
+    "tfue",
+    "trattato sul funzionamento dell'unione europea",
+    "carta dei diritti fondamentali dell'unione europea",
+    "carta di nizza"
+   ],
+   "signal": "\\bTFUE\\b|\\btrattat\\w*\\s+(?:sull['’]\\s*unione|sul\\s+funzionamento)|\\bcarta\\s+dei\\s+diritti\\s+fondamentali|\\bcorte\\s+di\\s+giustizia\\s+(?:dell['’]\\s*unione|UE|europea)|\\brinvio\\s+pregiudizial|\\bdiritto\\s+dell['’]\\s*unione|\\baiuti\\s+di\\s+stato|\\blibera\\s+circolazione",
+   "archive_names": [
+    "UNIONE EUROPEA TRATTATI CARTA DEI DIRITTI FONDAMENTALI"
+   ]
+  },
+  {
+   "id": "ade_modello_rli",
+   "name": "Agenzia delle Entrate: istruzioni per la registrazione dei contratti di locazione (modello RLI)",
+   "family": "locazioni",
+   "aliases": [
+    "modello RLI",
+    "istruzioni modello RLI"
+   ],
+   "signal": "\\bregistrazion\\w*\\s+del\\s+contratt|\\bmodello\\s+RLI\\b|\\bimposta\\s+di\\s+registro|\\bcedolare\\s+secca|\\bregistrare\\s+il\\s+contratto|\\bcontratt\\w*\\s+non\\s+registrat",
+   "archive_names": [
+    "ISTRUZIONI PER LA RICHIESTA DI REGISTRAZIONE E ADEMPIMENTI SUCCESSIVI CONTRATTI DI LOCAZIONE E AFFITTO DI IMMOBILI (Modello RLI)"
+   ]
+  },
+  {
+   "id": "contratti_tipo_locazione",
+   "name": "Contratti tipo di locazione abitativa (canone concordato, uso transitorio, studenti)",
+   "family": "locazioni",
+   "aliases": [
+    "contratto tipo di locazione",
+    "contratto di locazione ad uso transitorio",
+    "locazione per studenti universitari"
+   ],
+   "signal": "\\bcanone\\s+concordat|\\buso\\s+transitori|\\bnatura\\s+transitoria|\\bstudent\\w*\\s+universitar|\\b3\\s*\\+\\s*2\\b|\\bcontratt\\w*\\s+(?:agevolat|concordat|tipo)|\\baccord\\w*\\s+territorial",
+   "archive_names": [
+    "CONTRATTO DI LOCAZIONE AD USO TRANSITORIO",
+    "Contratto di Locazione Abitativa (3+2)",
+    "LOCAZIONE ABITATIVA DI NATURA TRANSITORIA",
+    "LOCAZIONE ABITATIVA PER STUDENTI UNIVERSITARI"
+   ]
   }
  ],
  "families": {
@@ -529,5 +1200,33 @@
    ],
    "weak_min": 2
   }
+ },
+ "rito_families": {
+  "_about": "v79.19.11 (item 3): the families a case's verified matter (the case frame's «rito», data/case_frame.json) admits at the special-law gate and the family gate without the first read's words carrying the law's signal; a rito not listed (civile, esecuzione, sconosciuto) admits none this way.",
+  "penale": [
+   "penale"
+  ],
+  "penale_gdp": [
+   "penale"
+  ],
+  "lavoro": [
+   "lavoro",
+   "sicurezza sul lavoro"
+  ],
+  "famiglia": [
+   "famiglia"
+  ],
+  "amministrativo": [
+   "amministrativo",
+   "enti locali",
+   "edilizia",
+   "appalti pubblici"
+  ],
+  "tributario": [
+   "tributario"
+  ],
+  "fallimentare": [
+   "crisi d'impresa"
+  ]
  }
 }

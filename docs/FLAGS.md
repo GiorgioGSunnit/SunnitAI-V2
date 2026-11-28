@@ -609,6 +609,20 @@ Source: the 28 Nov review of 79.19.9, rows 114-115 (the patch, applied as sent) 
 
 Not changed: everything of 79.19.3-79.19.9 beyond the above; GATES_DEMOTE (off); `TOPICS_MAX`. Flag off: the three end-to-end fixtures' answers are byte-identical to 79.19.9's.
 
+## 5s. v79.19.11 additions (branch v79.19; no new environment variable)
+
+Primary = the codes and every legge speciale / testo unico stored as `document_type = 'primary'` (108 documents on 28 Nov 2026). Dottrina (`document_type = 'special'`) is not touched.
+
+| Item | What changed |
+|---|---|
+| 1. Every primary document registered | `data/special_laws.json`: an entry matches a document by its archive names or by its expression, never one instead of the other (`special_laws._matches`): the five entries of the expressions given their archive names now (`testo_unico_enti_locali`, `codice_privacy`, `appalti_pubblici`, `gdpr`, `bdi_circolari`: `"match": "name_or_expression"`) keep their expression as before; the exact entries (79.10) match a primary document's name and a label's words by their expression too -- never a dottrina book (`corpus_laws.non_primary_name`, read by `warm()` beside the primary names) and never by a number on a name (`named_by_expression`: a number is read as a citation only, 79.10 A4); an entry's own archive name wins over another's expression (`law_of`). the five hold 11 of the 56 primary documents the register did not see; 40 new entries (family, exact archive names, `aliases` by number and common name compiled into the expression, a domain signal) hold the other 45; `scripts/corpus_gaps.py` prints «primary documents invisible: N» (0 on the graph; `EXPECTED_NAMES` 108). |
+| 2. The first read's search over every primary document | `interactive_flow.first_read_documents`: the codes first (the area's, then the others), then the leggi speciali of the families the frame's verified matter (`rito_families`) and the first read's words name, then the rest; `first_read_search(laws=…)`: each leggi speciali document by its rubriche (`fact_resolver.resolve` with `solo_rubrica` and the document itself), then one text channel over those no rubrica found (`fact_resolver.text_channel_docs`). Logged `interactive_first_read_search {documents, hits, seconds}`. The primary names not read: the area's codes, as before. The cenni's search (`cenni_rows`) still searches the area's codes. |
+| 3. The gates read the frame | `data/special_laws.json` `rito_families` (penale, penale_gdp -> penale; lavoro -> lavoro, sicurezza sul lavoro; famiglia; amministrativo -> amministrativo, enti locali, edilizia, appalti pubblici; tributario; fallimentare -> crisi d'impresa). The special-law gate keeps a table law's row of a family the frame's verified rito admits (`family_gate.frame_family`), logged `interactive_special_law_gate_frame {matter, families, kept}`; the family gate admits it «materia del quadro: <rito>» (`_family_rule`). |
+| 5. The topic rows cap, counted | `interactive_flow.topic_rows_cap`, logged `interactive_topic_rows_cap {limit, past, articles, spilled}`: the graded-2+ articles past a topic's saved rows (`TOPIC_ARTICLES`) and those of the topics spilled past `TOPICS_MAX`. Count only: nothing is cut differently. |
+| Recall | `scripts/retrieval_recall.py` reports per case the expected and the non-expected articles saved (the noise), the topic rows cap and the first-read search's seconds; its first-read stage runs `first_read_documents` where the build has it. |
+
+Not changed: 79.19.3-79.19.10; GATES_DEMOTE (off); `TOPICS_MAX`; the grade cap; dottrina; the opinion writer.
+
 ## 6. Which copy sets what
 
 This section covers which file sets the flags in each copy. Only the code defaults are documented here; check the

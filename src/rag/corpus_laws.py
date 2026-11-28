@@ -45,6 +45,9 @@ logger = logging.getLogger(__name__)
 
 EXPECTED_FILE = os.path.join(os.path.dirname(__file__), "..", "..", "data", "corpus_expected.json")
 NAMES_QUERY = "MATCH (d:Document) WHERE d.document_type = 'primary' RETURN d.name AS name"
+# v79.19.11 (item 1): the other documents' names (dottrina -- document_type «special» --, the CCNL): an expression never
+# matches one (special_laws._matches)
+OTHER_NAMES_QUERY = "MATCH (d:Document) WHERE d.document_type <> 'primary' RETURN d.name AS name"
 PRESENT, NOT_IN_ARCHIVE, UNMAPPED = "present", "NOT IN ARCHIVE", "UNMAPPED"
 # v79.10 (A4, archive names): a citation of a law as the whole text («L. 241/1990», «d.lgs. 23/2015», «d.P.R. 309/1990»)
 # v79.10 (A4, review): the abbreviated forms only -- «Legge 604/1966», «Decreto legislativo n. 23/2015» are a name's shape
@@ -117,6 +120,17 @@ def document_name(text: Any) -> bool:
     """v79.10 (A4, review): the text is a primary document's name -- among the cached names (never read here: no cache,
     no name known)."""
     return norm(text) in (_NAMES.get("set") or ())
+
+
+def primary_name(text: Any) -> bool:
+    """v79.19.11 (item 1): the text is a primary document's name (document_name: the cache, never read here)."""
+    return document_name(text)
+
+
+def non_primary_name(text: Any) -> bool:
+    """v79.19.11 (item 1): the text is the name of a document that is not primary (dottrina, a CCNL) -- the cache
+    warm() reads beside the primary names (never read here)."""
+    return norm(text) in (_NAMES.get("others") or ())
 
 
 def law_of_document(name: Any) -> str:
@@ -270,11 +284,13 @@ def fetch_names(session) -> List[str]:
     return out
 
 
-def set_names(names: Optional[Sequence[str]]) -> None:
-    """The cache (None: the graph could not be read -- nothing is missing)."""
+def set_names(names: Optional[Sequence[str]], others: Optional[Sequence[str]] = None) -> None:
+    """The cache (None: the graph could not be read -- nothing is missing). v79.19.11 (item 1): others -- the names of
+    the documents that are not primary (dottrina, the CCNL)."""
     with _LOCK:
         _NAMES["names"] = list(names) if names is not None else None
         _NAMES["set"] = frozenset(norm(n) for n in names or [] if norm(n))       # v79.10 (A4, review): cited()
+        _NAMES["others"] = frozenset(norm(n) for n in others or [] if norm(n)) - _NAMES["set"]
         _NAMES["version"] = next(_VERSIONS)
 
 
@@ -292,7 +308,8 @@ def warm() -> Optional[List[str]]:
         from .main import NEO4J_DATABASE, driver
         with driver.session(database=NEO4J_DATABASE, default_access_mode=neo4j.READ_ACCESS) as session:
             got = fetch_names(session)
-        set_names(got)
+            others = [norm(r["name"]) for r in session.run(OTHER_NAMES_QUERY) if norm(r["name"])]   # v79.19.11
+        set_names(got, others)
         logger.info("corpus_laws: %d primary document names cached", len(got))
     except Exception as exc:        # noqa: BLE001 -- unknown: no line is printed
         logger.warning("corpus_laws: the primary documents' names not read: %s", exc)

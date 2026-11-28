@@ -202,6 +202,8 @@ class GraphBackend:
         self.documents = _fetch_doc_names(driver, NEO4J_DATABASE)
         self.session = driver.session(database=NEO4J_DATABASE, default_access_mode=neo4j.READ_ACCESS)
         self._records: Optional[Dict[str, Dict[str, Any]]] = None
+        from src.rag import corpus_laws
+        corpus_laws.warm()              # the primary documents' names, as the API reads them at its startup
 
     # the five stages: each [(number, code)] or [label]
     def _clean(self, text: str) -> Optional[tuple]:
@@ -245,11 +247,19 @@ class GraphBackend:
         return posture.charged_by_name(text, self.name_records())
 
     def first_read(self, text: str, area: str) -> List[Any]:
+        """The first read's search as round 1 runs it: v79.19.11's every primary document (first_read_documents, no
+        frame here: the first read's words name the families), else the area's codes (79.19.10 and before)."""
         from src.rag import case_read, interactive_flow as flow
         read = case_read.read(text, "")
         institutions = flow.read_institutions(read)
-        rows, _ = flow.first_read_search(self.driver, self.db, self.documents, institutions,
-                                         flow.area_codes({"frame": {"areas": [area]}}), self.session, user_text=text)
+        analysis = {"frame": {"areas": [area]}}
+        if hasattr(flow, "first_read_documents"):
+            order = flow.first_read_documents(self.documents, analysis, read, "")
+            rows, _ = flow.first_read_search(self.driver, self.db, self.documents, institutions, order["codes"],
+                                             self.session, user_text=text, laws=order["laws"])
+        else:
+            rows, _ = flow.first_read_search(self.driver, self.db, self.documents, institutions,
+                                             flow.area_codes(analysis), self.session, user_text=text)
         return [tuple(r["_article"]) for r in rows if r.get("_article")]
 
     def name_records(self) -> Dict[str, Dict[str, Any]]:
@@ -297,10 +307,12 @@ class GraphBackend:
         for t in list(state.get("topics") or []) + list(state.get("others") or []):
             for label, g in ((t or {}).get("grades") or {}).items():
                 grades.setdefault(label, g)
+        stages = ((state.get("timings") or {}).get("round1_stages") or {})
         return {"saved": [tuple(r["_article"]) for r in list(state.get("rows") or []) + list(state.get("reserve") or [])
                           if r.get("_article")],
                 "pool": [tuple(r["_article"]) for r in state.get("pool") or [] if r.get("_article")],
-                "grades": grades, "events": events}
+                "grades": grades, "events": events, "first_read_s": stages.get("first_read_search_s"),
+                "cap": topic_cap(state.get("topics") or [], state.get("others") or [])}
 
     # the article itself
     def law_documents(self, label: str) -> List[str]:
@@ -344,6 +356,28 @@ class GraphBackend:
         docs = self.law_documents(label)
         return any(family_gate.classify(law, d)[0] != family_gate.OTHER for d in docs or [""]) or \
             family_gate.classify(law)[0] != family_gate.OTHER
+
+
+def topic_cap(topics: Sequence[Dict[str, Any]], others: Sequence[Dict[str, Any]] = ()) -> Dict[str, Any]:
+    """v79.19.11 (item 5, count only): the graded-2+ articles a topic lists past its saved rows (its first
+    TOPIC_ARTICLES planned, interactive_flow._topic_refs), and those of the topics spilled past TOPICS_MAX -- the same
+    count as interactive_flow.topic_rows_cap, computed here so a 79.19.10 run reports it too."""
+    from src.rag import interactive_flow as flow
+
+    def graded(t: Dict[str, Any], label: str) -> int:
+        try:
+            return int((t.get("grades") or {}).get(label) or 0)
+        except (TypeError, ValueError):
+            return 0
+    past: List[str] = []
+    for t in topics or []:
+        kept = {flow._key(r) for r in flow._topic_refs(t)}
+        past += [a for a in t.get("articles") or [] if flow._key(flow._parse_label(a)) not in kept
+                 and graded(t, a) >= 2 and a not in past]
+    spilled = list(dict.fromkeys(a for t in others or [] if isinstance(t, dict) for a in t.get("articles") or []
+                                 if graded(t, a) >= 2))
+    return {"limit": flow.TOPIC_ARTICLES, "past": len(past), "articles": past, "spilled": len(spilled),
+            "spilled_articles": spilled}
 
 
 def article_of_section(name: str) -> str:
@@ -405,7 +439,10 @@ def run_case(case: Dict[str, Any], backend: Any, round1: bool = True) -> Dict[st
             out["round1"] = {"saved": [x for x in expected if key(x) in saved],
                              "pool": [x for x in expected if key(x) in pool],
                              "grades": {x: grades[key(x)] for x in expected if key(x) in grades},
-                             "events": named, "paths": where, "s": round(time.time() - t0, 1)}
+                             "events": named, "paths": where, "s": round(time.time() - t0, 1),
+                             # v79.19.11: the noise -- the articles saved that are no expected one
+                             "saved_other": sorted(f"{n} {c}" for n, c in saved - set(want)),
+                             "first_read_s": r1.get("first_read_s"), "cap": r1.get("cap") or {}}
         else:
             out["round1"] = r1
     out["misses"] = classify(out, backend, saved)
@@ -519,8 +556,12 @@ def summary(results: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
                 row["articles"] += 1
                 row["found"] += int(bool(r["found_by"][x]))
                 row["saved"] += int(x in ((r.get("round1") or {}).get("saved") or []))
+    other = sum(len((r.get("round1") or {}).get("saved_other") or []) for r in results)
+    past = sum(int(((r.get("round1") or {}).get("cap") or {}).get("past") or 0) for r in results)
+    spilled = sum(int(((r.get("round1") or {}).get("cap") or {}).get("spilled") or 0) for r in results)
     return {"cases": len(results), "articles": total, "per_stage": per_stage, "found_by_none": none,
-            "round1_saved": saved, "misses": sum(len(r["misses"]) for r in results), "classes": classes, "tags": tags}
+            "round1_saved": saved, "round1_saved_other": other, "misses": sum(len(r["misses"]) for r in results),
+            "classes": classes, "tags": tags, "past_topic_rows": past, "spilled_topics": spilled}
 
 
 def markdown(results: Sequence[Dict[str, Any]], head: str = "") -> str:
@@ -534,6 +575,17 @@ def markdown(results: Sequence[Dict[str, Any]], head: str = "") -> str:
               f"| round 1 saved rows | {s['round1_saved']} | {s['articles']} |", "",
               "## Miss classes", "", "| class | misses |", "|---|---|"]
     lines += [f"| {c} | {s['classes'][c]} |" for c in CLASSES]
+    lines += ["", "## Per case: expected saved, the noise (non-expected saved), the topic rows cap (item 5)", "",
+              "| case | expected saved | non-expected saved | graded 2+ past the topic's rows | in spilled topics "
+              "| first-read search s |", "|---|---|---|---|---|---|"]
+    for r in results:
+        r1 = r.get("round1") or {}
+        cap = r1.get("cap") or {}
+        lines.append(f"| {r['id']} | {len(r1.get('saved') or [])}/{len(r['expected'])} | {len(r1.get('saved_other') or [])}"
+                     f" | {cap.get('past', '')} (limit {cap.get('limit', '')}) | {cap.get('spilled', '')} "
+                     f"| {r1.get('first_read_s', '')} |")
+    lines += [f"| all | {s['round1_saved']}/{s['articles']} | {s['round1_saved_other']} | {s['past_topic_rows']} | "
+              f"{s['spilled_topics']} | |"]
     lines += ["", "## By tag", "", "| tag | articles | found by a stage | saved |", "|---|---|---|---|"]
     lines += [f"| {t} | {v['articles']} | {v['found']} | {v['saved']} |" for t, v in sorted(s["tags"].items())]
     lines += ["", "## Per case", ""]

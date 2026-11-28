@@ -559,9 +559,55 @@ def claim_nouns(claim: str, top: int = 4) -> str:
     return " ".join(list(dict.fromkeys(words))[:top])
 
 
+def verified_matter(frame: Optional[Dict[str, Any]]) -> str:
+    """v79.19.11 (items 2, 3): the case frame's verified rito (case_frame: «valore» is set only when its quote is found
+    in the text); "" without one."""
+    rito = (((frame or {}).get("frame") or {}).get("rito") or {}) if isinstance(frame, dict) else {}
+    return str(rito.get("valore") or "") if isinstance(rito, dict) else ""
+
+
+def first_read_documents(documents: Sequence[Dict[str, Any]], analysis: Dict[str, Any], read: Optional[Dict[str, Any]],
+                         frame_matter: str = "") -> Dict[str, Any]:
+    """v79.19.11 (item 2): the documents the first read's institutions are searched in -- every primary document
+    (corpus_laws.names: document_type «primary»; dottrina and the CCNL never), in order: the codes (the case's area
+    codes, as before, then the other codes), then the leggi speciali of the families the frame's verified matter
+    (special_laws.rito_families) and the first read's words (special_laws.signals on read_text) name, then the rest.
+    {"codes": [siglas], "laws": [document dicts], "families": [...], "in_families": n, "rest": n}; the primary names not
+    read: the area codes alone, as before ("why")."""
+    from . import corpus_laws, defensive_generation as dg, family_gate, special_laws
+    codes = list(area_codes(analysis))
+    primary = corpus_laws.names()
+    if primary is None:
+        return {"codes": codes, "laws": [], "families": [], "in_families": 0, "rest": 0,
+                "why": "nomi dei documenti primari non letti: i codici dell'area"}
+    wanted = {corpus_laws.norm(n) for n in primary}
+    docs, seen = [], set()
+    for d in documents or []:
+        name = corpus_laws.norm((d or {}).get("name"))
+        if name in wanted and name not in seen and d.get("id"):
+            seen.add(name)
+            docs.append(d)
+    for abbr in family_gate._ORDINARY_CODES:          # the other codes after the area's
+        prefix = dg._CODE_PREFIXES[abbr].lower()
+        if abbr not in codes and any(corpus_laws.norm(d["name"]).lower().startswith(prefix) for d in docs):
+            codes.append(abbr)
+    code_prefixes = tuple(dg._CODE_PREFIXES[a].lower() for a in family_gate._ORDINARY_CODES)
+    laws = [d for d in docs if not corpus_laws.norm(d["name"]).lower().startswith(code_prefixes)]
+    families = set(special_laws.rito_families(frame_matter))
+    if read:
+        on = special_laws.signals(special_laws.read_text(read))
+        families |= {special_laws.family_of(law_id) for law_id, hit in on.items() if hit}
+    families.discard("")
+    mine = [d for d in laws if family_gate.classify(d["name"], d["name"])[0] in families]
+    rest = [d for d in laws if d not in mine]
+    return {"codes": codes, "laws": mine + rest, "families": sorted(families), "in_families": len(mine),
+            "rest": len(rest), "matter": frame_matter}
+
+
 def first_read_search(driver, database: str, documents: List[Dict[str, Any]], institutions: Sequence[Any],
                       codes: Sequence[str], session=None, resolve=None, text_search=None, index_search=None,
-                      user_text: Optional[str] = None, concept_fetch=None) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+                      user_text: Optional[str] = None, concept_fetch=None, laws: Sequence[Dict[str, Any]] = (),
+                      text_many=None) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """(rows, log): each institution searched in each code (fact_resolver.resolve; jobs on their own graph sessions,
     serially on session without a driver) -- v60e: its rubricated name first, then its own wording, then the nouns of
     its hypothesis sentence, the first that finds rows -- each row tagged _first_read (the institution) and
@@ -576,7 +622,12 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
     a generic legal word never alone). v75: a procedural ask («sequestro», «costituirsi parte civile», «querela»)
     resolves through the concepts table (cenni.procedural_refs: sequestro -> 253, 321, 262 c.p.p.; parte civile -> 74-79
     c.p.p.), its rows read by concept_fetch (the graph's), channel «concetto» -- never through a rubrica search, where
-    one shared word («Confisca», «Querela») brings any article; log "concepts": {institution: [labels]}."""
+    one shared word («Confisca», «Querela») brings any article; log "concepts": {institution: [labels]}.
+    v79.19.11 (item 2): laws -- the other primary documents (first_read_documents: the leggi speciali, in order), searched
+    after the codes: each institution's rubricated name, name and nouns against each document's rubriche (resolve,
+    «solo_rubrica»: the heading and text indexes per document are the codes' channels), then one text channel over the
+    documents no rubrica found (text_many: fact_resolver.text_channel_docs); rows tagged as the codes' (_first_read_code
+    the document's name); log "laws": [names], "laws_hits": {institution: [labels]}."""
     from . import cenni, defensive_generation as dg, fact_resolver, topic_groups
     resolve = resolve or fact_resolver.resolve
     text_search = text_search or fact_resolver.text_channel
@@ -636,8 +687,45 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
                     return [{**r, "_first_read_channel": channel} for r in found], tried
             return [], tried
         return job
+    text_many = text_many or fact_resolver.text_channel_docs
+    light = [d for d in laws or [] if isinstance(d, dict) and d.get("id") and d.get("name")]
+
+    def light_job(item):                # v79.19.11 (item 2): the leggi speciali, after the codes
+        def job(own):
+            found_all, tried, missed = [], [], []
+            for doc in light:
+                got_rows = []
+                for query, how in attempts(item):
+                    got = resolve(own, [doc], {"nome": query, "codice": doc["name"], "documento": doc,
+                                               "solo_rubrica": True,
+                                               **({"testo_utente": user_text} if user_text is not None else {})})
+                    found = (got[0] if isinstance(got, tuple) else got) or []
+                    if found:
+                        tried.append([query, how, doc["name"], len(found)])
+                        got_rows = [{**r, "_first_read_channel": "rubrica"} for r in found]
+                        break
+                if got_rows:
+                    found_all.append((doc["name"], got_rows))
+                else:
+                    missed.append(doc)
+            if missed:
+                query = item.get("rubricated") or item["name"]
+                try:
+                    got = text_many(own, missed, query, claim_nouns(item.get("claim")))
+                except Exception as exc:        # noqa: BLE001 -- a channel failing is a channel missing
+                    logger.info("first read search: the leggi speciali's text channel failed: %s", exc)
+                    got = []
+                rows_t = (got[0] if isinstance(got, tuple) else got) or []
+                tried.append([query, "testo", "leggi speciali", len(rows_t)])
+                by_doc: Dict[str, List[Dict[str, Any]]] = {}
+                for r in rows_t:
+                    if r.get("_article"):
+                        by_doc.setdefault(str(r["_article"][1]), []).append({**r, "_first_read_channel": "testo"})
+                found_all += [(name, by_doc[name]) for name in [d["name"] for d in missed] if name in by_doc]
+            return found_all, tried
+        return job
     pairs = [(item, code) for item in searches for code in codes]
-    jobs = [job_for(item, code) for item, code in pairs]
+    jobs = [job_for(item, code) for item, code in pairs] + ([light_job(item) for item in searches] if light else [])
     results = dg.graph_parallel(driver, database, jobs) if driver is not None else []
     if not results and session is not None:
         results = []
@@ -646,6 +734,8 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
                 results.append(job(session))
             except Exception as exc:        # noqa: BLE001 -- one search failing is no search
                 results.append(exc)
+    light_results = results[len(pairs):]
+    results = results[:len(pairs)]
     rows: List[Dict[str, Any]] = []
     hits: Dict[str, List[str]] = {item["name"]: [] for item in searches}
     tried: Dict[str, List[list]] = {item["name"]: [] for item in searches}
@@ -676,6 +766,27 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
             if key not in seen:
                 seen.add(key)
                 rows.append(row)
+    laws_hits: Dict[str, List[str]] = {}
+    for item, got in zip(searches, light_results):      # v79.19.11 (item 2): the leggi speciali's, after the codes'
+        inst = item["name"]
+        if isinstance(got, Exception) or not got:
+            continue
+        found_all, attempts_made = got
+        tried[inst] += attempts_made
+        for doc_name, found in found_all:
+            for row in found:
+                if not row.get("_article"):
+                    continue
+                row = {k: v for k, v in row.items() if k not in _RESOLVER_TAGS}
+                row["_first_read"], row["_first_read_code"] = inst, doc_name
+                key = _key(row["_article"])
+                if _label(key) not in hits[inst]:
+                    hits[inst].append(_label(key))
+                    channels[inst][_label(key)] = row["_first_read_channel"]
+                    laws_hits.setdefault(inst, []).append(_label(key))
+                if key not in seen:
+                    seen.add(key)
+                    rows.append(row)
     for item in searches:               # the anchoring looks the hits up by either name
         if item.get("rubricated"):
             hits.setdefault(item["rubricated"], hits[item["name"]])
@@ -693,6 +804,7 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
                   "concepts": concepts_log,
                   "rubricated": {s["name"]: s.get("rubricated") for s in searches if s.get("rubricated")},
                   "codes": list(codes), "hits": hits, "tried": tried, "channels": channels,
+                  "laws": [d["name"] for d in light], "laws_hits": laws_hits,
                   "procedural": sorted(procedural | {s.get("rubricated") for s in searches
                                                      if s["name"] in procedural and s.get("rubricated")}),
                   "area_code": area_log}
@@ -826,9 +938,12 @@ def grading_breadth(rows: Sequence[Dict[str, Any]], limits: Dict[str, Any]) -> D
             "cutting": bool(n) and kept_2 > CUTTING_SHARE * n}
 
 
-def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pending=None) -> Dict[str, Any]:
+def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pending=None, frame_matter: str = ""
+              ) -> Dict[str, Any]:
     """Retrieval as _case_analysis_pipeline runs it, up to its pool texts, then the topics and their articles' texts:
-    {"article_rows", "regime_rows", "topics", "topic_rows"}."""
+    {"article_rows", "regime_rows", "topics", "topic_rows"}. v79.19.11: frame_matter -- the case frame's verified rito
+    (verified_matter): the first read's search orders the leggi speciali by its families, the special-law and family
+    gates admit them (items 2, 3)."""
     import neo4j
     from . import (article_text, comma_material, defensive_generation as dg, pool_gates, query_router, source_tiers,
                    topic_step)
@@ -888,9 +1003,13 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             institutions = read_institutions(read)
             if institutions:
                 t_search = time.time()
+                # v79.19.11 (item 2): every primary document -- the codes first, then the leggi speciali of the
+                # families the frame's matter and the first read name, then the rest (dottrina never: document_type)
+                order = _isolated("first_read_documents", lambda: first_read_documents(
+                    documents, analysis, read, frame_matter), None) or {"codes": area_codes(analysis), "laws": []}
                 found_rows, search_log = _isolated("first_read_search", lambda: first_read_search(
-                    graph, NEO4J_DATABASE, documents, institutions, area_codes(analysis), session, user_text=case),
-                    ([], {})) or ([], {})
+                    graph, NEO4J_DATABASE, documents, institutions, order["codes"], session, user_text=case,
+                    laws=order["laws"]), ([], {})) or ([], {})
                 have = {_key(r["_article"]): r for r in article_rows if r.get("_article")}
                 added = []
                 for row in found_rows:
@@ -909,6 +1028,9 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                     _isolated("first_read_texts", lambda: article_text.fill_texts(session, added, store_))
                 article_rows = list(article_rows) + added
                 search_log = {**search_log, "new": len(added), "s": round(time.time() - t_search, 1)}
+                _log("first_read_search", {"documents": {k: v for k, v in order.items() if k != "laws"} | {
+                    "laws": [d.get("name") for d in order.get("laws") or []]},
+                    "hits": search_log.get("hits") or {}, "seconds": search_log["s"]})
         links = topic_step.GraphLinks(session, documents)
         anchor_keep: List[str] = []
         if case_first:          # v60n: the fired rules' and tables' anchors -- candidates, graded like any other
@@ -999,12 +1121,23 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
         # v79.10 (A5, review): the family context before the special-law gate -- its override doors reach the table's
         # laws (a row special_laws.gate drops stays when a door admits it), its dropped rows reach the alarm
         from . import family_gate
-        fam_ctx = family_gate.context(case, words, read_institutions(first_read) if first_read else [])
+        fam_ctx = family_gate.context(case, words, read_institutions(first_read) if first_read else [],
+                                      frame_matter=frame_matter)            # v79.19.11 (item 3): the frame's families
         special_overrides: List[Dict[str, Any]] = []
+        frame_kept: List[str] = []
 
         def special_door(row: Dict[str, Any]) -> bool:
-            return bool(_isolated("family_override", lambda: family_gate.rescued(
-                row, fam_ctx, named_keys, "special_law_gate", special_overrides), False))
+            if _isolated("family_override", lambda: family_gate.rescued(row, fam_ctx, named_keys, "special_law_gate",
+                                                                         special_overrides), False):
+                return True
+            # v79.19.11 (item 3): a row of a law of the family the frame's verified matter admits, the first read's
+            # words aside
+            if _isolated("frame_family", lambda: family_gate.frame_family(row, fam_ctx), ""):
+                label = _label(_key(row["_article"])) if row.get("_article") else ""
+                if label and label not in frame_kept:
+                    frame_kept.append(label)
+                return True
+            return False
         special_before = list(article_rows)
         article_rows, special_out = special_laws.gate(article_rows, words, named_keys, special_door)
         regime_rows, special_regime = special_laws.gate(regime_rows, words, named_keys, special_door)
@@ -1030,6 +1163,10 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                "modules_refused_no_act": list(fam_ctx.get("modules_refused_no_act") or [])}
         if special_overrides:
             _log("family_override", {"source": "special_law_gate", "overrides": special_overrides})
+        if frame_kept:                  # v79.19.11 (item 3): what the frame's matter kept at the special-law gate
+            out["special_law_gate_frame"] = {"matter": frame_matter, "families": list(fam_ctx.get("frame_families") or []),
+                                             "kept": frame_kept}
+            _log("special_law_gate_frame", out["special_law_gate_frame"])
         # v79.10 (A5): the retrieval's rows the gate dropped (shadow) -- (review) the special-law gate's too
         fam_dropped_rows: List[Dict[str, Any]] = list(special_dropped_rows)
         for name, part in (("retrieval", "article_rows"), ("regimes", "regime_rows"), ("altri profili", "outside")):
@@ -1238,7 +1375,33 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
         if comma_material.enabled():
             _isolated("commi", lambda: comma_material.attach(session, rows, "strategy", store=store_))
         out["topic_rows"] = rows
+        if case_first:          # v79.19.11 (item 5, count only): the graded-2+ articles past a topic's saved rows
+            out["topic_rows_cap"] = _isolated("topic_rows_cap", lambda: topic_rows_cap(out.get("topics") or [],
+                                                                                    out.get("others") or []), {})
+            _log("topic_rows_cap", out["topic_rows_cap"])
     return out
+
+
+def topic_rows_cap(topics: Sequence[Dict[str, Any]], others: Sequence[Dict[str, Any]] = ()) -> Dict[str, Any]:
+    """v79.19.11 (item 5, count only -- nothing cut differently): each topic keeps its first TOPIC_ARTICLES planned
+    articles as saved rows (_topic_refs); the articles graded 2 or more it lists past them ({limit, past, articles}),
+    and those of the topics spilled past TOPICS_MAX ({spilled: {limit, count, articles}})."""
+    from . import topic_groups
+
+    def graded(t: Dict[str, Any], label: str) -> int:
+        try:
+            return int((t.get("grades") or {}).get(label) or 0)
+        except (TypeError, ValueError):
+            return 0
+    past: List[str] = []
+    for t in topics or []:
+        kept = {_key(r) for r in _topic_refs(t)}
+        past += [a for a in t.get("articles") or [] if _key(_parse_label(a)) not in kept and graded(t, a) >= 2
+                 and a not in past]
+    spilled = [a for t in others or [] if isinstance(t, dict) for a in t.get("articles") or [] if graded(t, a) >= 2]
+    return {"limit": TOPIC_ARTICLES, "past": len(past), "articles": past,
+            "spilled": {"limit": topic_groups.TOPICS_MAX, "count": len(dict.fromkeys(spilled)),
+                        "articles": list(dict.fromkeys(spilled))}}
 
 
 def family_shadow_rows(rows: Sequence[Dict[str, Any]], top: int = FAMILY_SHADOW_MAX) -> List[Dict[str, Any]]:
@@ -1583,7 +1746,7 @@ def rules_in_area(analysis: Dict[str, Any]) -> List[str]:
 
 
 def _analysed_and_retrieved(text: str, request: str, lang: str, analysis: Dict[str, Any], t0: float, meter,
-                            pending=None) -> Dict[str, Any]:
+                            pending=None, frame_matter: str = "") -> Dict[str, Any]:
     """The analysis' last steps and retrieval, under the request's stage meter; the times as "_t1", "_t2"."""
     from . import defensive_generation as dg
     meter.mark("unstated_rules")
@@ -1593,7 +1756,8 @@ def _analysed_and_retrieved(text: str, request: str, lang: str, analysis: Dict[s
     analysis[CASE_KEY] = dg._case_text(text, request)
     _isolated("unstated_rules", lambda: mark_unstated(analysis))
     t1 = time.time()
-    found = _isolated("retrieval", lambda: _retrieve(text, request, lang, analysis, pending),
+    found = _isolated("retrieval", lambda: _retrieve(text, request, lang, analysis, pending,
+                                                     **({"frame_matter": frame_matter} if frame_matter else {})),
                       {"article_rows": [], "regime_rows": [], "topics": [], "others": [], "topic_rows": []})
     meter.stop()
     return {**found, "_t1": t1, "_t2": time.time()}
@@ -1629,7 +1793,8 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
         analysis = dg._analyse_case_for_pipeline(text, lang, request)
         _isolated("relative_periods", lambda: relative_periods(analysis, text, request))      # v60g (6)
         _isolated("terms_untriggered", lambda: trigger_terms(analysis, text, request))         # v60h (3)
-        found = _analysed_and_retrieved(text, request, lang, analysis, t0, meter, pending)
+        found = _analysed_and_retrieved(text, request, lang, analysis, t0, meter, pending,
+                                        frame_matter=verified_matter(frame))     # v79.19.11 (items 2, 3)
     t1, t2 = found.pop("_t1"), found.pop("_t2")
     round1_stages = meter.as_log()
     _log("retrieval", round1_stages)

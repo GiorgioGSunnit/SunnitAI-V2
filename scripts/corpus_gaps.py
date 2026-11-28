@@ -8,7 +8,8 @@ names («archive_names»). The script reads the primary documents' names live fr
 it read (EXPECTED_NAMES: the user's count of the archive), then per module and for the defaults (and the «codes») each
 law -> its archive names -> present / NOT IN ARCHIVE (mapped, no such name read) / UNMAPPED (no archive name: not in
 the archive), and the names read that no law, code or special-law table entry maps. Exit 1 when a module's law is not
-present (unmapped or not in the archive).
+present (unmapped or not in the archive). v79.19.11 (item 1): last, «primary documents invisible: N» -- the names the
+families register does not see (family_gate.classify: OTHER); 0 on the graph's names.
 
     cd /opt/chatbot && venv/bin/python scripts/corpus_gaps.py --env .env [--json]
     python scripts/corpus_gaps.py --selftest                        # no database
@@ -22,7 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-EXPECTED_NAMES = 87
+EXPECTED_NAMES = 108          # v79.19.11: the primary documents of the graph on 28 Nov 2026 (was 87)
 
 
 def _row(key: str, result) -> str:
@@ -48,12 +49,24 @@ def report(result) -> str:
     every = sorted({x for v in result["modules"].values() for x in v} | set(result["defaults"]))
     lines += ["", "Missing, for ingestion: " + (", ".join(every) if every else "none")]
     lines.append("Module laws not present: " + (", ".join(result["unmatched_modules"]) or "none"))
+    gone = result.get("invisible") or []             # v79.19.11 (item 1): every primary document registered
+    lines += ["", f"primary documents invisible: {len(gone)} (of {n} read; family_gate.classify: no code, no law of the "
+                  "register)"] + [f"- «{x}»" for x in gone]
     return "\n".join(lines)
 
 
 def run(names) -> dict:
     from src.rag import corpus_laws, special_laws
-    return corpus_laws.gaps(names, special_laws.archive_names())
+    got = corpus_laws.gaps(names, special_laws.archive_names())
+    got["invisible"] = invisible(names)             # v79.19.11 (item 1)
+    return got
+
+
+def invisible(names) -> list:
+    """v79.19.11 (item 1): the primary documents the families register does not see -- a document's name that
+    family_gate.classify reads as no code and no law of the register (OTHER). Must be [] on the graph's names."""
+    from src.rag import family_gate
+    return [n for n in names if family_gate.classify(n, n)[0] == family_gate.OTHER]
 
 
 def exit_code(result) -> int:
@@ -81,6 +94,9 @@ def selftest() -> int:
     assert exit_code(got) == 1 and got["names_read"] == len(names)
     assert exit_code(run(names + ["Legge sul divorzio 2024"])) == 1      # the absent module laws stay unmatched
     assert run(names + ["Statuto dei Lavoratori 2026"])["status"]["L. 300/1970"] == corpus_laws.PRESENT   # v79.19.6
+    # v79.19.11 (item 1): the archive's names are all seen; a name no entry holds is counted
+    assert run(["Codice degli Appalti 2026", "Testo unico degli enti locali 2026", "Codice Civile 2026"])["invisible"] == []
+    assert got["invisible"] == ["Legge 15 luglio 1966, n. 604", "Legge 7 agosto 1990, n. 241"], got["invisible"]
     print(report(got))
     print("selftest ok")
     return 0

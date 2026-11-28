@@ -30,6 +30,13 @@ expression and its number/year read the user's words only (family_gate.naming). 
   exact(law)                  the entry is matched by its archive names
   law_named(text)             the entry a citation in words names (its expression: a computed term's reference)
   archive_names()             every archive name the table maps (corpus_gaps.py: the names no law maps)
+
+v79.19.11 (item 1): every primary document of the graph has its entry, and an entry matches a document by its archive
+names or by its expression, never one instead of the other (_matches): an entry «match» «name_or_expression» (the
+expressions' entries given archive names now) keeps its expression as before; an exact entry's expression matches a
+primary document's name and a label's words too -- by words only (named_by_expression: a number is a citation's), never
+a dottrina book (corpus_laws.non_primary_name). «aliases» (by number and common name) join the expression
+(expression). (item 3) rito_families(rito): the families a case's verified matter admits at the gates.
 """
 
 import json
@@ -59,13 +66,15 @@ def laws() -> List[Dict[str, Any]]:
             logger.warning("special_laws: %s not read: %s", LAWS_FILE, exc)
             data, raw = {}, []
         _LAWS["families"] = _compile_families(data.get("families") or {})
+        _LAWS["rito_families"] = {str(k).lower(): list(v or []) for k, v in (data.get("rito_families") or {}).items()
+                                  if not str(k).startswith("_")}
         for law in raw:
             try:
                 signals = [law["signal"]] if law.get("signal") else list(law.get("signal_all") or [])
                 fams = list(law.get("signal_families") or [])
                 if not signals and law.get("family") in _LAWS["families"] and law["family"] not in fams:
                     fams.append(law["family"])
-                out.append({**law, "_code": re.compile(law["code"], re.IGNORECASE),
+                out.append({**law, "_code": re.compile(expression(law), re.IGNORECASE),
                             "_signals": [re.compile(x, re.IGNORECASE) for x in signals],
                             "_families": [x for x in fams if x in _LAWS["families"]],
                             "_archive": _archive(law)})
@@ -73,6 +82,27 @@ def laws() -> List[Dict[str, Any]]:
                 logger.warning("special_laws: %r skipped: %s", law.get("id"), exc)
         _LAWS["list"] = out
     return _LAWS["list"]
+
+
+_NEVER = r"(?!x)x"
+
+
+def alias_expression(alias: str) -> str:
+    """v79.19.11 (item 1): one alias as an expression -- a number («267/2000», «d.lgs. 267/2000»: the number and year,
+    any blanks around the slash), else its words whole, any run of blanks between them."""
+    alias = " ".join(str(alias or "").split())
+    m = re.search(r"\b(\d{1,4})\s*/\s*(\d{2,4})\b", alias)
+    if m and re.fullmatch(r"(?:[\w.()]+\s*)?(?:n\.\s*)?\d{1,4}\s*/\s*\d{2,4}", alias):
+        return rf"\b{m.group(1)}\s*/\s*{m.group(2)}\b"
+    return r"(?<![\w])" + r"\s+".join(re.escape(w) for w in alias.split()) + r"(?![\w])"
+
+
+def expression(law: Dict[str, Any]) -> str:
+    """v79.19.11 (item 1): the entry's expression -- its «code» and its «aliases» (by number and by common name), either
+    alone or both; none: an expression that matches nothing (the entry matched by its archive names)."""
+    parts = [str(law["code"])] if law.get("code") else []
+    parts += [alias_expression(a) for a in law.get("aliases") or [] if str(a or "").strip()]
+    return "|".join(f"(?:{p})" for p in parts) if parts else _NEVER
 
 
 def _archive(law: Dict[str, Any]) -> Optional[List[str]]:
@@ -87,8 +117,14 @@ def _archive(law: Dict[str, Any]) -> Optional[List[str]]:
 
 
 def exact(law: Optional[Dict[str, Any]]) -> bool:
-    """v79.10 (A4): the entry is matched to documents by its archive names only."""
-    return bool(law) and law.get("_archive") is not None
+    """v79.10 (A4): the entry is matched to documents by its archive names (v79.19.11: and its expression by words,
+    _matches). v79.19.11 (item 1): an entry «match» «name_or_expression» -- an entry of the expressions given its
+    archive names now (enti locali, privacy, appalti, GDPR, the Banca d'Italia's circolari) -- is no exact one: its
+    expression matches as before, its archive names beside it."""
+    return bool(law) and law.get("_archive") is not None and law.get("match") != NAME_OR_EXPRESSION
+
+
+NAME_OR_EXPRESSION = "name_or_expression"
 
 
 def archive_names() -> List[str]:
@@ -148,8 +184,13 @@ def law_of(code: Any, name_only: bool = False, exact_entries: bool = True) -> Op
     «D.lgs. 81/2008» is not the entry); exact_entries False -- the exact entries left out (law_of_row: a row's code
     beside its document's name, which alone says whether the row is the exact entry's)."""
     text = " ".join(str(code or "").split())
-    return next((law for law in laws() if text and (exact_entries or not exact(law)) and _matches(law, text, name_only)),
-                None)
+    if not text:
+        return None
+    # v79.19.11 (item 1): an entry's own archive name first, whatever the entries' order -- an expression never claims a
+    # document another entry names exactly
+    named = next((law for law in laws() if (exact_entries or not exact(law)) and text in (law["_archive"] or ())), None)
+    return named or next((law for law in laws() if (exact_entries or not exact(law)) and _matches(law, text, name_only)),
+                         None)
 
 
 def law_of_row(code: Any, doc: Any) -> Optional[Dict[str, Any]]:
@@ -164,17 +205,43 @@ def law_of_row(code: Any, doc: Any) -> Optional[Dict[str, Any]]:
 
 
 def _matches(law: Dict[str, Any], text: str, name_only: bool = False) -> bool:
+    """v79.19.11 (item 1): an entry matches by its archive names or by its expression, never one instead of the other.
+    A document's name (name_only): its archive names; the expression too when the name is a primary document's
+    (corpus_laws.primary_name: the graph's document_type «primary» -- a dottrina book, «special», never; the names not
+    read: archive names only). Any other text (a label's code, a citation): the archive names, the sigla, the citation
+    and the expression -- unless the text is a document's name that is not primary (corpus_laws.non_primary_name). The
+    expression by its words only (named_by_expression): a number is read as a citation, never on a name."""
+    if text in (law["_archive"] or ()):
+        return True
     if not exact(law):
         return bool(law["_code"].search(text))
     from . import corpus_laws
-    if text in law["_archive"]:
-        return True
     if name_only:
-        return False
+        return corpus_laws.primary_name(text) and named_by_expression(law, text)
     if corpus_laws.sigla_of(text, law["_archive"]):
         return True
     number, year = corpus_laws.cited(text)
-    return bool(number) and (number, year) == (str(law.get("number") or ""), str(law.get("year") or ""))
+    if bool(number) and (number, year) == (str(law.get("number") or ""), str(law.get("year") or "")):
+        return True
+    return not corpus_laws.non_primary_name(text) and named_by_expression(law, text)
+
+
+def named_by_expression(law: Dict[str, Any], text: str) -> bool:
+    """v79.19.11 (item 1): the entry's expression names the text by words -- a match holding a digit is a number, read
+    only as a citation (corpus_laws.cited: «l.», «d.lgs.», «d.l.», «d.P.R.»), never on a name (v79.10 A4: «Legge
+    604/1966», «D.lgs. 81/2008» as a document's name are not those laws)."""
+    return any(not re.search(r"\d", m.group(0)) for m in law["_code"].finditer(text))
+
+
+def rito_families(rito: Any) -> List[str]:
+    """v79.19.11 (item 3): the register's families for a case's matter -- data «rito_families» by the frame's verified
+    rito (penale, lavoro, amministrativo, …); [] for a rito with none (civile: no single family)."""
+    laws()
+    return list((_LAWS.get("rito_families") or {}).get(str(rito or "").strip().lower()) or [])
+
+
+def family_of(law_id: str) -> str:
+    return str(next((x.get("family") for x in laws() if x["id"] == law_id), "") or "")
 
 
 def signals(text: str) -> Dict[str, bool]:

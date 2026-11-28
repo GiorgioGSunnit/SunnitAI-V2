@@ -272,7 +272,7 @@ def test_corpus_gaps_selftest_and_report():
     out = subprocess.run([sys.executable, str(ROOT / "scripts" / "corpus_gaps.py"), "--selftest"], capture_output=True,
                          text=True, cwd=ROOT)
     assert out.returncode == 0 and "selftest ok" in out.stdout, out.stderr
-    assert "(expected 87)" in out.stdout and "## module licenziamento" in out.stdout
+    assert "(expected 108)" in out.stdout and "## module licenziamento" in out.stdout      # v79.19.11: 108
     assert f"| L. 92/2012 | «{FORNERO_DOC}» | present |" in out.stdout
     # v79.19.6: the L. 604/1966 is mapped to its 27 Nov document, absent from the selftest's names
     assert "| L. 604/1966 | «Licenziamenti Individuali L. 604/1966 2026» | NOT IN ARCHIVE |" in out.stdout
@@ -345,8 +345,11 @@ def test_a_rows_document_decides_not_the_code_beside_it():
 
 @pytest.mark.parametrize("doc", ["Regolamento di esecuzione del codice della strada", "Codice della strada commentato 2024",
                                  "Nuovo codice della strada annotato"])
-def test_the_codice_della_strada_by_its_archive_name_only(doc):
-    from src.rag import family_gate, lawyer_method as M, special_laws
+def test_the_codice_della_strada_by_its_archive_name_only(doc, monkeypatch):
+    from src.rag import corpus_laws, family_gate, lawyer_method as M, special_laws
+    # v79.19.11 (item 1): an entry matches by its archive name or by its expression -- a document that is not primary
+    # (dottrina: document_type «special», read by corpus_laws.warm) never by the expression
+    monkeypatch.setitem(corpus_laws._NAMES, "others", frozenset({corpus_laws.norm(doc)}))
     road = "Tizio guidava l'auto e ha investito un pedone sulle strisce."
     assert family_gate.classify(doc, doc) == (family_gate.OTHER, "") and family_gate.classify(doc)[1] == ""
     assert family_gate.classify("c.d.s.", doc) == (family_gate.OTHER, "")
@@ -358,6 +361,8 @@ def test_the_codice_della_strada_by_its_archive_name_only(doc):
     assert family_gate.classify(exact, exact) == family_gate.classify("c.d.s.", exact) == ("strada", "codice_della_strada")
     assert family_gate.classify("c.d.s.") == ("strada", "codice_della_strada") and M.family_of_label("186 c.d.s.") == "strada"
     assert special_laws.law_of_row("c.d.s.", exact)["id"] == "codice_della_strada"
+    # v79.19.11 (item 1): a label naming the code in words, no document's name -- its expression
+    assert family_gate.classify("codice della strada") == ("strada", "codice_della_strada")
 
 
 def test_an_override_on_a_document_named_like_a_citation_carries_nothing():

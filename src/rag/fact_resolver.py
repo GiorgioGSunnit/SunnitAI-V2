@@ -37,7 +37,7 @@ the kept (core / related / text) and the refused with the reason.
 import logging
 import os
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -258,7 +258,12 @@ def resolve(session, documents: List[Dict[str, Any]], istituto: Dict[str, Any]) 
     if not specific:
         log["refused"].append({"article": None, "why": "generic institution name: no specific word"})
         return [], log
-    doc, abbr = _document(documents, codice)
+    # v79.19.11 (item 2): «documento» -- a primary document given itself (the first read's search over every primary
+    # document: a legge speciale by its own name, never resolved again); «solo_rubrica» -- its rubriche only (the
+    # heading and text indexes per document are the codes' channels; the leggi speciali share one text channel,
+    # text_channel_docs)
+    given = istituto.get("documento") if isinstance(istituto.get("documento"), dict) else None
+    doc, abbr = (given, None) if given else _document(documents, codice)
     if not doc:
         log["refused"].append({"article": None, "why": f"code {codice!r} not resolved to a document"})
         return [], log
@@ -277,7 +282,7 @@ def resolve(session, documents: List[Dict[str, Any]], istituto: Dict[str, Any]) 
     by_rubrica = by_rubrica[:EXACT_KEPT if how == "esatta" else PREFIX_KEPT]
     if by_rubrica:
         log["rubrica"] = {"how": how, "articles": [f"{n} {code}" for n in by_rubrica]}
-    found = candidates(session, doc["id"], name)
+    found = [] if istituto.get("solo_rubrica") else candidates(session, doc["id"], name)
     have = {c["number"] for c in found}
     found = [{"number": n, "heading": dict(code_rubriche(session, doc["id"])).get(n, ""), "via": f"rubrica {how}"}
              for n in by_rubrica if n not in have] + found
@@ -439,6 +444,43 @@ def text_channel(session, documents: List[Dict[str, Any]], name: str, codice: st
         if rows and len(words & _stems(_text(rows))) >= _need(words):
             out += rows
             log["kept"].append(f"{number} {code}")
+            if len(log["kept"]) >= TEXT_KEPT:
+                break
+    return out, log
+
+
+def text_channel_docs(session, docs: Sequence[Dict[str, Any]], name: str, nouns: str = ""
+                      ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """v79.19.11 (item 2): channel 2 over many documents at once (the leggi speciali of the first read's search) -- one
+    full-text query on their article texts (section_fulltext, TEXT_TOP best across them), an article kept when its text
+    holds _need of the name's specific words, at most TEXT_KEPT; each row tagged with its document's name."""
+    from . import defensive_generation as dg
+    words = _words_of(name, nouns)
+    log: Dict[str, Any] = {"channel": "testo", "query": name, "words": sorted(words), "kept": []}
+    by_id = {d["id"]: d for d in docs or [] if d.get("id")}
+    if not words or not by_id:
+        log["why"] = "no specific word" if not words else "no document"
+        return [], log
+    terms = dg._lucene_query(" ".join([name] + ([nouns] if nouns else [])))
+    try:
+        found = session.run(
+            "CALL db.index.fulltext.queryNodes('section_fulltext', $t) YIELD node, score "
+            "MATCH (d:Document)-[:CONTAINS]->(node) WHERE d.id IN $ids "
+            "RETURN d.id AS doc_id, node.name AS name, score ORDER BY score DESC LIMIT $k",
+            t=terms, ids=list(by_id), k=TEXT_TOP).data()
+    except Exception as exc:            # noqa: BLE001 -- the index missing: no channel
+        log["why"] = f"text full text failed: {exc}"[:200]
+        return [], log
+    out, seen = [], set()
+    for r in found:
+        doc, number = by_id.get(r.get("doc_id")), _number(r.get("name") or "")
+        if not doc or not number or (doc["id"], number) in seen:
+            continue
+        seen.add((doc["id"], number))
+        rows = _rows_for(session, doc, doc.get("name"), [number])
+        if rows and len(words & _stems(_text(rows))) >= _need(words):
+            out += rows
+            log["kept"].append(f"{number} {doc.get('name')}")
             if len(log["kept"]) >= TEXT_KEPT:
                 break
     return out, log

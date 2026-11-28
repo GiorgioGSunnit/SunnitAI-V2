@@ -273,7 +273,7 @@ def institution_texts(items: Sequence[Any]) -> List[str]:
     return out
 
 
-def context(case: str, words: str = "", institutions: Sequence[Any] = ()) -> Dict[str, Any]:
+def context(case: str, words: str = "", institutions: Sequence[Any] = (), frame_matter: str = "") -> Dict[str, Any]:
     """The case's family context: the words the signals are read in (the first read's, else the case's), the active
     modules' laws, the professional counterparty (B3), the case's own text (a law the user names). v79.10 (A5): the
     first read's institutions as words («institutions»: the «istituto» override door; a read_institutions dict is read
@@ -293,7 +293,22 @@ def context(case: str, words: str = "", institutions: Sequence[Any] = ()) -> Dic
             "institutions": insts,
             # v79.14.1 (item 3): the administrative act against the client (its words), the modules it refused
             "admin_act": bool(mctx.get("admin_act_words")), "admin_act_words": list(mctx.get("admin_act_words") or []),
-            "modules_refused_no_act": list(mctx.get("modules_refused_no_act") or [])}
+            "modules_refused_no_act": list(mctx.get("modules_refused_no_act") or []),
+            # v79.19.11 (item 3): the case frame's verified matter and the register's families for it
+            "frame_matter": frame_matter or "", "frame_families": special_laws.rito_families(frame_matter)}
+
+
+def frame_family(row: Dict[str, Any], ctx: Dict[str, Any]) -> str:
+    """v79.19.11 (item 3): the family of a row's law when the case frame's verified matter admits it (ctx
+    «frame_families»: special_laws.rito_families), else "" -- a table law's row only (a code, a corpus_expected module
+    law: their own rules)."""
+    fams = ctx.get("frame_families") or ()
+    ref = (row or {}).get("_article")
+    if not fams or not ref or len(ref) != 2:
+        return ""
+    family, law = classify(ref[1], str(((row or {}).get("d") or {}).get("name") or ""))
+    is_table = bool(law) and law not in corpus_expected_laws()
+    return family if is_table and family in fams else ""
 
 
 def _signal_hit(law_id: str, words: str) -> str:
@@ -470,6 +485,8 @@ def _family_rule(family: str, law: str, is_table: bool, ctx: Dict[str, Any], num
         return "segnale " + (_signal_hit(law, ctx.get("words") or "") or "nei fatti")
     if is_table and law_module(law, ctx):
         return "modulo " + ", ".join(ctx.get("modules") or [])
+    if is_table and family in (ctx.get("frame_families") or ()):      # v79.19.11 (item 3): the frame's matter
+        return f"materia del quadro: {ctx.get('frame_matter') or ''}"
     return ""
 
 
