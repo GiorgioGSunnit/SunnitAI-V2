@@ -254,12 +254,15 @@ def area_first(topics: List[Dict[str, Any]]) -> List[Tuple[str, str]]:
 
 
 def capped(topics: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """(kept, spilled), in order: every primary code's group; the special codes' while TOPICS_MAX is not reached."""
-    primary = sum(1 for t in topics if t.get("primary", True))
+    """(kept, spilled), in order: every primary code's group; the special codes' while TOPICS_MAX is not reached.
+    28 Nov review (row 114): a special code's group holding a row graded 3 counts as primary, as the order does."""
+    def first(t):
+        return t.get("primary", True) or int(t.get("best_grade") or 0) >= 3
+    primary = sum(1 for t in topics if first(t))
     room = max(0, TOPICS_MAX - primary)
     kept, spilled = [], []
     for t in topics:
-        if t.get("primary", True):
+        if first(t):
             kept.append(t)
         elif room > 0:
             kept.append(t)

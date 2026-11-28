@@ -572,8 +572,10 @@ def test_primary_code_groups_are_never_capped_and_special_ones_are():
     rows, units = _rows_many()
     built = topic_groups.build(rows, units)
     codes = [t["code"] for t in built["topics"]]
-    assert codes.count("c.c.") == 7 and len(built["topics"]) == 7          # all seven primary groups kept
-    assert {o["code"] for o in built["others"]} == {"Codice del Consumo"}   # the special ones spilled (6 - 7 < 0)
+    assert codes.count("c.c.") == 7 and len(built["topics"]) == 8          # all seven primary groups kept, and
+    special = [t for t in built["topics"] if t["code"] == "Codice del Consumo"]   # the special one graded 3 (row 114,
+    assert len(special) == 1 and special[0]["best_grade"] == 3                   # 28 Nov) kept like a primary one
+    assert [o["code"] for o in built["others"]] == ["Codice del Consumo"] * 2   # the special ones graded 2 spilled (6 - 8 < 0)
     few = [r for r in rows if r["_article"][1] != "c.c."] + rows[:2]
     built = topic_groups.build(few, units)
     assert [t["code"] for t in built["topics"]][:3] == ["Codice del Consumo", "c.c.", "c.c."]   # graded 3: weight 0

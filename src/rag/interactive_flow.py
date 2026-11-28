@@ -5734,19 +5734,38 @@ def grade_chosen(state: Dict[str, Any], topics: Sequence[Dict[str, Any]]) -> Lis
     return added
 
 
-def general_part_grading(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequence[Dict[str, Any]]
-                         ) -> List[str]:
+def general_part_grading(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequence[Dict[str, Any]],
+                         fetch: Optional[Callable[[List[Tuple[str, str]]], List[Dict[str, Any]]]] = None) -> List[str]:
     """v79.19.8 (item 6, row 97): for an accused in a penal frame (analysis_step.client_side «difesa», penal_frame) the
     records whose article is in the defence's general-part set (data «parte_generale.graded_for_defence»:
     analysis_step.defence_graded_set) and that hold no grade -- any source, a dropped record too -- are graded now
     (defensive_generation._filter_applicable_articles on their rows, as grade_chosen grades), the grade written on the
     record. Grading only: the general-part gate still keeps them out of the line candidates (remedy_articles.json
-    unchanged), nothing else about them changes. Logged general_part_gate {graded_for_defence: {articles, grades,
-    no_row}}. [] when the side is not the defence, the frame not penal, or nothing is to grade. The labels graded."""
+    unchanged), nothing else about them changes. [] when the side is not the defence, the frame not penal, or nothing is
+    to grade. The labels graded.
+    v79.19.10 (item 5, row 104): the decision logged on every call -- general_part_gate {graded_for_defence: {ran, why,
+    side, side_why, charge, penal, held, articles, grades, graded_0, ungraded, fetched, no_row}}: «why» the condition that
+    stopped it (GENERAL_PART_WHY), «held» the set's records with their grades before; once graded, «graded_0» the
+    articles the grader judged 0 -- it removes a grade-0 row from what it returns («grade 0 is removed»), so 79.19.8
+    wrote and logged nothing for them, the page reading as if the step never ran -- and «ungraded» the ones it returned
+    without a grade (the record keeps no grade either way). A record of the set with no row in the rows or the reserve
+    (a listed record the build left unwritable: no text) is read from the graph first (fetch: cenni.graph_tools, as
+    decompose_records reads its own; «fetched»), its row kept in state["general_part_rows"] (the opinion writer reads
+    its text); «no_row» what the graph did not give either. The penal test reads the posture too («penal»: «rito»,
+    «accusa», «postura»): the settled charge is set after this step (posture.mark_sides), so with no verified rito
+    79.19.8's test read an empty charge and stopped on every first answer."""
     from . import analysis_step, case_frame, defensive_generation as dg
     records = state.get("records") or {}
-    if not records or not analysis_step.enabled():
+    gate: Dict[str, Any] = {"ran": False, "why": ""}
+
+    def stop(why: str) -> List[str]:
+        gate["why"] = why
+        _log("general_part_gate", {"graded_for_defence": gate})
         return []
+    if not records:
+        return stop(GENERAL_PART_WHY["records"])
+    if not analysis_step.enabled():
+        return stop(GENERAL_PART_WHY["step"])
     held = case_frame.held(state)
     frame = case_frame._frame(held) if held else {}
     client = (frame.get("cliente") or {}).get("nome") or (state.get("client") or {}).get("name") or ""
@@ -5756,12 +5775,26 @@ def general_part_grading(state: Dict[str, Any], posture: Dict[str, Any], rows: S
         roles = []
     side, side_why = analysis_step.client_side(frame, client, roles)
     charge = str((state.get("charge") or {}).get("article") or "") if isinstance(state.get("charge"), dict) else ""
-    if side != analysis_step.SIDE_DEFENCE or not analysis_step.penal_frame(frame, charge):
-        return []
+    framed = (frame.get("addebito_o_domanda") or {}).get("articolo") if isinstance(
+        frame.get("addebito_o_domanda"), dict) else ""
+    rito = frame.get("rito") if isinstance(frame.get("rito"), dict) else {}
+    if rito.get("valore") or rito.get("intake"):          # a verified rito decides (penal_frame)
+        penal = "rito" if analysis_step.penal_frame(frame, charge) else ""
+    elif analysis_step.penal_frame(frame, charge or framed or ""):
+        penal = "accusa"
+    else:                       # no rito verified, no charge settled yet: the posture's (intake's) rito or family
+        penal = "postura" if case_frame._penal_posture(posture) else ""
+    gate.update(side=side, side_why=side_why, charge=charge or str(framed or ""), penal=penal,
+                held={label: rec.get("grade") for label, rec in records.items()
+                      if isinstance(rec, dict) and analysis_step.in_defence_set(label)})
+    if side != analysis_step.SIDE_DEFENCE:
+        return stop(GENERAL_PART_WHY["side"])
+    if not penal:
+        return stop(GENERAL_PART_WHY["penal"])
     todo = [label for label, rec in records.items() if isinstance(rec, dict) and analysis_step.in_defence_set(label)
             and not isinstance(rec.get("grade"), int)]
     if not todo:
-        return []
+        return stop(GENERAL_PART_WHY["graded"] if gate["held"] else GENERAL_PART_WHY["none"])
     have = {_key(r["_article"]): r for r in rows if r.get("_article")}
     have.update({_key(r["_article"]): r for r in _restored_rows(state.get("reserve")) if r.get("_article")
                  and _key(r["_article"]) not in have})
@@ -5769,14 +5802,30 @@ def general_part_grading(state: Dict[str, Any], posture: Dict[str, Any], rows: S
     for label in todo:
         row = have.get(_key(_parse_label(label)))
         (mine if row is not None else no_row).append(row if row is not None else label)
+    fetched: List[str] = []
+    if no_row:                  # v79.19.10 (item 5): a record with no row -- its text from the graph
+        from . import cenni
+        fetch = fetch or cenni.graph_tools(_documents)[0]
+        wanted = [_key(_parse_label(x)) for x in no_row]
+        got = {_key(r["_article"]): r for r in _isolated("general_part_fetch", lambda: fetch(wanted), []) or []
+               if r.get("_article")}
+        fetched = [x for x in no_row if _key(_parse_label(x)) in got]
+        mine += [got[_key(_parse_label(x))] for x in fetched]
+        no_row = [x for x in no_row if x not in fetched]
+        if fetched:
+            state["general_part_rows"] = [_compact_row(got[_key(_parse_label(x))]) for x in fetched]
     grades: Dict[str, Any] = {}
+    returned: set = set()
     if mine:
         analysis = _restored_analysis(state["analysis"])
         limits = {"graded": True}
         with dg.grading_limits(limits):
             graded = dg._filter_applicable_articles(state.get("text") or "", state.get("request") or "", mine, analysis)
         for row in graded or []:
-            if not row.get("_article") or not isinstance(row.get("_grade"), int):
+            if not row.get("_article"):
+                continue
+            returned.add(_key(row["_article"]))
+            if not isinstance(row.get("_grade"), int):
                 continue
             label = _label(_key(row["_article"]))
             rec = records.get(label) or next((r for x, r in records.items() if _key(_parse_label(x)) ==
@@ -5785,10 +5834,22 @@ def general_part_grading(state: Dict[str, Any], posture: Dict[str, Any], rows: S
                 rec["grade"] = row["_grade"]
                 rec["graded_for_defence"] = True
                 grades[label] = row["_grade"]
-    _log("general_part_gate", {"graded_for_defence": {"articles": list(grades), "grades": grades, "no_row": no_row,
-                                                      "side_why": side_why, "charge": charge}})
+    sent = [_label(_key(r["_article"])) for r in mine]
+    gate.update(ran=True, articles=list(grades), grades=grades, no_row=no_row, fetched=fetched,
+                graded_0=[x for x in sent if _key(_parse_label(x)) not in returned],
+                ungraded=[x for x in sent if _key(_parse_label(x)) in returned and x not in grades])
+    if not grades:
+        gate["why"] = GENERAL_PART_WHY["no_grade"]
+    _log("general_part_gate", {"graded_for_defence": gate})
     state.setdefault("block_counters", {})["general_part_graded_for_defence"] = len(grades)
     return list(grades)
+
+
+# v79.19.10 (item 5): why general_part_grading wrote no grade -- the condition, in the log
+GENERAL_PART_WHY = {"records": "nessun record", "step": "passo di analisi spento (ANALYSIS_STEP)",
+                    "side": "il cliente non è dalla parte della difesa", "penal": "quadro non penale",
+                    "graded": "ogni articolo del set ha già un grado", "none": "nessun articolo del set tra i record",
+                    "no_grade": "nessun grado scritto (graduati 0, senza grado o senza riga)"}
 
 
 _CHARGED_RE = re.compile(r"a carico|indagat|imputat|convenut|ricorrent|accusat|denunciat", re.IGNORECASE)
@@ -6550,8 +6611,8 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
         verified = _isolated("analysis_step", lambda: analysis_step_run(state), None) or analysis_step.view(None, None)
         _isolated("step_aside_if_no_line", lambda: step_aside_if_no_line(state, verified), False)   # v79.19.4 (rule 3)
     # v79.19.9 (Part 2, OPINION_WRITER): one call on the case, the live records' article texts (the step's lines first)
-    # and the rendered procedural section -- the opinion, checked (opinion_writer.checks); the page is still built and
-    # kept beside it, the opinion is what the user gets (opinion_answer, at the end). Off: nothing called, nothing changes.
+    # and the rendered procedural section -- the opinion, checked (opinion_writer.checks), is what the user gets
+    # (opinion_answer). v79.19.10 (item 4): the page is no longer built beside it. Off: nothing called, nothing changes.
     state.pop("opinion_writer", None)
     state.pop("opinion_text", None)
     state.pop("page_text", None)
@@ -6560,6 +6621,13 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
         from . import opinion_writer
         state["opinion_writer"] = _isolated("opinion_writer", lambda: opinion_writer.write(
             state, verified, all_rows, case, rendered or ""), None)
+        # v79.19.10 (item 4): an opinion with text is the answer -- the page's method and write stages are not run
+        # (records, the analysis step, render_computed and the rulings section are); a failed call: the page as today
+        if (state.get("opinion_writer") or {}).get("text"):
+            done = _isolated("opinion_only", lambda: opinion_only(state, numbers, all_rows, rows + tool_rows,
+                                                                  documents, case, rendered or "", t0), None)
+            if done is not None:
+                return done
     method_ctx: Optional[Dict[str, Any]] = None
     method_plan: Dict[str, Any] = {}
     method_clients = None
@@ -7689,16 +7757,46 @@ def opinion_answer(state: Dict[str, Any], page: str, rows: Sequence[Dict[str, An
     procedural section as its own section (opinion_writer.final_text), then through step_aside_answer (the grounded-rule
     check on the prose, the code-made rulings section for the record articles it cites), as the step-aside path prints
     today. The page stays in state["page_text"], the opinion in state["opinion_text"]; logged «opinion_writer»
-    {opinion_text, opinion_checks, articles, lines, texts, seconds, error, page_chars, opinion_chars}."""
-    from . import opinion_writer
+    {opinion_text, opinion_checks, articles, lines, texts, seconds, error, page_chars, opinion_chars}. v79.19.10 (item
+    3): after step_aside_answer, every mapped document title in its legal citation (corpus_laws.cite_titles, as the
+    page's law_titles step does), the replacements logged «titles_cited»."""
+    from . import corpus_laws, opinion_writer
     op = dict(state.get("opinion_writer") or {})
     text = step_aside_answer(state, opinion_writer.final_text(op.get("text") or "", rendered), rows, case, rendered)
+    titles: List[Dict[str, str]] = []
+    text = corpus_laws.cite_titles(text, titles)
     state["page_text"], state["opinion_text"] = page, text
     _log("opinion_writer", {"opinion_text": text, "opinion_checks": op.get("checks") or {}, "articles": op.get("articles"),
                             "lines": op.get("lines"), "texts": op.get("texts"), "seconds": op.get("seconds"),
                             "error": op.get("error") or "", "prompt_chars": op.get("prompt_chars"),
-                            "page_chars": len(page or ""), "opinion_chars": len(text)})
+                            "page_chars": len(page or ""), "opinion_chars": len(text), "titles_cited": titles[:20]})
     return text
+
+
+OPINION_SKIPPED_STAGES = ("method", "write")
+
+
+def opinion_only(state: Dict[str, Any], numbers: Sequence[int], rows: Sequence[Dict[str, Any]],
+                 cited_rows: Sequence[Dict[str, Any]], documents: Sequence[Dict[str, Any]], case: str, rendered: str,
+                 t0: float) -> Tuple[str, List[Dict[str, Any]]]:
+    """v79.19.10 (item 4, OPINION_WRITER): the answer with an opinion written -- opinion_answer on no page (the
+    lawyer's method and the page's sections are not run: the stage meter has no method_s, jobs_s, write_s nor the
+    review stages), then the citations, as _write_answer ends. state["page_text"] is "". Logged opinion_page_skipped
+    {stages, answer_s, opinion_s}: the stages not run and this answer's seconds -- the seconds the page cost are
+    those of the same case run with the page (method_s + jobs_s + write_s and the review stages of answer_stages)."""
+    from .stage_meter import mark
+    from . import defensive_generation as dg
+    draft = opinion_answer(state, "", rows, case, rendered)
+    for n in numbers:
+        state.setdefault("answers", {})[str(n)] = {"version": state.get("version"), "chars": len(draft)}
+    mark("citations")
+    citations = _isolated("citations", lambda: [c for c in dg._rows_to_sources(dg._draft_sources(
+        draft, list(cited_rows), [], documents)) if c.get("sections")], []) or []
+    state.setdefault("timings", {})["answer_s"] = round(time.time() - t0, 1)
+    _log("opinion_page_skipped", {"stages": list(OPINION_SKIPPED_STAGES), "answer_s": state["timings"]["answer_s"],
+                                  "opinion_s": (state.get("opinion_writer") or {}).get("seconds")})
+    _log("answer_timings", {k: v for k, v in state["timings"].items() if k.startswith("answer") or k == "records_link_s"})
+    return draft, citations
 
 
 def step_aside_answer(state: Dict[str, Any], draft: str, rows: Sequence[Dict[str, Any]], case: str = "",

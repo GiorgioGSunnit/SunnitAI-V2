@@ -197,8 +197,9 @@ def test_flag_on_the_opinion_is_the_answer_checked_the_page_kept(monkeypatch, tm
     assert human.index("ARTICOLO: 646 c.p.") < human.index("ARTICOLO: 62-bis c.p.")
     assert P.ART_62BIS[:60] in human and f"{O.PROCEDURE_HEADING}:\nRENDERED BLOCK" in human
     # both texts in the result and in the state; the answer is the opinion
-    assert out["opinion_text"] and out["page_text"] and out["opinion_text"] == state["opinion_text"]
-    assert "Linea principale: art. 646 c.p." in out["page_text"] and "Linea principale" not in out["opinion_text"]
+    # v79.19.10 (item 4): with an opinion written the page is not built -- page_text "" (tests/test_v79_19_10.py)
+    assert out["opinion_text"] and out["page_text"] == "" and out["opinion_text"] == state["opinion_text"]
+    assert "Linea principale" not in out["opinion_text"]
     assert answer.startswith(out["opinion_text"][:80])
     # the checks: the uncited article's sentence removed, the ruling stripped, the term flagged, the fact counted
     assert "2043 c.c." not in out["opinion_text"] and "risarcimento del danno" not in out["opinion_text"]
@@ -242,9 +243,9 @@ def test_the_checks_alone():
     text, log = O.checks("La prescrizione è di cinque anni. L'azione si propone entro sei mesi dal 12/03/2026.",
                          [], "", None)
     assert text.count("[da verificare]") == 2 and [t["terms"] for t in log["terms_flagged"]] == [
-        ["prescrizione", "cinque anni"], ["entro sei mesi", "dal 12/03/2026"]]
+        ["cinque anni"], ["entro sei mesi", "dal 12/03/2026"]]     # row 115 (28 Nov): the bare «prescrizione» is no term
     assert O.checks("", [], "", None) == ("", {"articles_removed": [], "rulings_stripped": [], "terms_flagged": [],
-                                              "facts_contested": []})
+                                              "terms_unmarked_by_known": [], "facts_contested": []})   # v79.19.10
     text, log = O.checks("Lo dice la sent. n. 44/2019 della Corte.", [], "", None)
     assert text == "Lo dice la della Corte." or text == "Lo dice la  della Corte." or "44/2019" not in text
     assert log["rulings_stripped"] == ["sent. n. 44/2019"]

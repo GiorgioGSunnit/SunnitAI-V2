@@ -409,7 +409,9 @@ def test_55_cp_in_the_records_of_an_accused_is_graded_a_claimant_untouched(monke
              "analysis": {}, "text": "Lucia Ferri …"}
     assert flow.general_part_grading(civil, {"rito": "civile", "family": "civile", "role": "attore"}, _rows_55()) == []
     assert civil["records"]["55 c.p."]["grade"] is None
-    assert not [e for e, _ in events if e == "interactive_general_part_gate"]
+    # v79.19.10 (item 5): the decision logged on every call -- not run, the side the reason
+    [skipped] = [d["graded_for_defence"] for e, d in events if e == "interactive_general_part_gate"]
+    assert skipped["ran"] is False and skipped["why"] == flow.GENERAL_PART_WHY["side"] and skipped["side"] == "attore"
     # a record of the set already graded, or an article outside the set: nothing to grade
     done = {**state, "records": _records(grade_55=2)}
     assert flow.general_part_grading(done, {"rito": "penale", "family": "penale", "role": "imputato"}, _rows_55()) == []

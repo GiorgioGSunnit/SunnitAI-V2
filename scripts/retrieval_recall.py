@@ -1,0 +1,609 @@
+#!/usr/bin/env python3
+"""v79.19.10 (item 6): retrieval recall -- 12 synthetic cases (invented names and facts; civil, labour, locazioni, penal,
+amministrativo), each with the 3-5 articles that govern it set by hand (special laws loaded on 27 Nov 2026, articles the
+text names only by their common name, bis/ter numbers, procedure articles), run through round 1's retrieval stages ONE
+BY ONE against the graph, then through round 1 as a whole (interactive_flow.analyse_case) for its saved rows.
+
+    scripts/retrieval_recall.py [--env .env.v45] [--cases id,id] [--out recall.json] [--md recall.md] [--no-round1]
+    scripts/retrieval_recall.py --from-json recall.json [--md recall.md]       the report again, from the results
+
+The stages, each on the case text alone (round 1 runs them inside _select_articles_fusion and first_read_search):
+  vector       the fusion's baseline vector search on the case text, k _FUSION_SEARCH_K: with FUSION_CLEAN_ENABLED
+               defensive_generation._fusion_clean_searches' vector refs (as round 1), else _fusion_vector_search (the
+               distill branch's bullets are not run: one more model call)
+  fulltext     the same for the full-text index (section_fulltext): the clean searches' fulltext refs, else
+               _fusion_fulltext_search
+  rulings_map  source_tiers.ruling_map: the articles the most similar rulings apply, the ones round 1 admits as
+               hypotheses (the first source_tiers MAP_HYPOTHESES_GRADED, or applied by MAP_MIN_RULINGS of them)
+  by_name      posture.charged_by_name on the case, over every article of the codes and the registered laws (their
+               rubriche: fact_resolver.code_rubriche) -- the charge named by name (in the flow it reads the records)
+  first_read   case_read.read (one model call), its institutions (interactive_flow.read_institutions) searched by
+               interactive_flow.first_read_search in the case's area codes (area_codes)
+round 1 (analyse_case after intake.request_intake, as single_shot): the saved rows -- state["rows"] + state["reserve"] --
+and its events, read for the expected articles they name (a gate's dropped list, the grade cap, the grading).
+
+A miss is an expected article round 1 did not save. Each is classed, first match:
+  not_in_graph      no Section of the law's documents holds the number in any spelling (the law's documents: a code's
+                    by its name prefix, a special law's by its archive names, data/corpus_expected.json)
+  cut_before_rows   a stage, or round 1's candidate pool, found it and something before the saved rows cut it: the
+                    events that name it (gate, grade cap, grading, topic cut)
+  unregistered_law  its law has no entry in the families register (family_gate.classify: OTHER)
+  name_form         the graph holds it but the lookup by label (defensive_generation._fetch_any, by the law's citation
+                    and by its archive name) does not find it: a number or document-name form the lookup misses
+  not_reached       in the graph, found by the lookup, registered, and no stage returns it (a ranking miss)
+Without round 1 (--no-round1) a miss is an article no stage returns.
+
+The backend is an object (GraphBackend: the graph, the embeddings, the model of the environment); the tests pass one of
+their own (tests/test_v79_19_10.py). Synthetic cases only -- never a real or evaluation case.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import time
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+STAGES = ("vector", "fulltext", "rulings_map", "by_name", "first_read")
+CLASSES = ("not_in_graph", "cut_before_rows", "unregistered_law", "name_form", "not_reached")
+SPECIAL_27_NOV, COMMON_NAME, BIS, PROCEDURE = "legge_27nov", "nome_comune", "bis_ter", "procedura"
+
+# The cases: id, area (the frame area the first read's search uses), text, {article: [tags]}. The tags say what each
+# article tests: a special law loaded on 27 Nov (SPECIAL_27_NOV), named in the text only by its common name
+# (COMMON_NAME), a bis/ter/octies number (BIS), a procedure article (PROCEDURE).
+CASES: List[Dict[str, Any]] = [
+    {"id": "civ_vizi_barca", "area": "civile",
+     "text": "Ho comprato da un privato, Bruno Galli, una barca a vela usata per 18.000 euro. Dopo tre settimane ho "
+             "scoperto che il motore ausiliario era corroso e la chiglia infiltrata: un perito dice che i difetti "
+             "esistevano già alla consegna e che il venditore non poteva non saperlo. Ho scritto a Galli cinque giorni "
+             "dopo la scoperta. Posso restituire la barca e riavere il prezzo con l'azione redibitoria, o almeno "
+             "ottenere una riduzione del prezzo e il risarcimento dei danni?",
+     "expected": {"1490 c.c.": [], "1492 c.c.": [COMMON_NAME], "1494 c.c.": [], "1495 c.c.": []}},
+    {"id": "civ_ingiunzione", "area": "civile",
+     "text": "La società Tecnoforniture srl ha consegnato materiale elettrico per 32.000 euro a un'impresa edile, che non "
+             "ha pagato le fatture nonostante due solleciti scritti. Vogliamo chiedere un decreto ingiuntivo "
+             "provvisoriamente esecutivo, perché il debitore sta vendendo i suoi cantieri. Quanto costa il contributo "
+             "unificato e quanto tempo ha il debitore per fare opposizione?",
+     "expected": {"633 c.p.c.": [PROCEDURE, COMMON_NAME], "641 c.p.c.": [PROCEDURE], "642 c.p.c.": [PROCEDURE],
+                  "13 d.P.R. 115/2002": [SPECIAL_27_NOV, COMMON_NAME]}},
+    {"id": "lav_giusta_causa", "area": "lavoro",
+     "text": "Sono stato assunto nel marzo 2018 da una catena di supermercati, Gamma Retail spa, con contratto a tempo "
+             "indeterminato. Il 10 settembre 2026 mi hanno licenziato in tronco per giusta causa, sostenendo che avrei "
+             "timbrato il cartellino per un collega. Prima del licenziamento non ho ricevuto alcuna contestazione "
+             "scritta e nessuno mi ha sentito a mia difesa. Entro quando devo impugnare il licenziamento e che cosa "
+             "posso ottenere?",
+     "expected": {"2119 c.c.": [COMMON_NAME], "7 L. 300/1970": [SPECIAL_27_NOV], "6 L. 604/1966": [SPECIAL_27_NOV],
+                  "3 d.lgs. 23/2015": [SPECIAL_27_NOV], "4 d.lgs. 23/2015": [SPECIAL_27_NOV]}},
+    {"id": "lav_termine", "area": "lavoro",
+     "text": "Lavoro come addetta alla logistica per Delta Trasporti srl con una serie di contratti a tempo determinato: "
+             "il primo di dodici mesi, poi quattro rinnovi, per un totale di trentaquattro mesi, senza che sia mai stata "
+             "indicata una causale. L'ultimo contratto è scaduto il 30 settembre 2026 e non mi hanno più chiamata. "
+             "Posso chiedere la trasformazione in un rapporto a tempo indeterminato? Entro quale termine devo agire e "
+             "con quale atto?",
+     "expected": {"19 d.lgs. 81/2015": [SPECIAL_27_NOV], "21 d.lgs. 81/2015": [SPECIAL_27_NOV],
+                  "28 d.lgs. 81/2015": [SPECIAL_27_NOV], "414 c.p.c.": [PROCEDURE]}},
+    {"id": "loc_morosita", "area": "civile",
+     "text": "Ho affittato un appartamento a Firenze a Ivo Marchi con un contratto quattro più quattro a canone libero, "
+             "900 euro al mese. Marchi non paga da quattro mesi e non risponde ai messaggi. Voglio riavere "
+             "l'appartamento al più presto con lo sfratto per morosità: come si procede, e l'inquilino può ancora "
+             "sanare pagando in udienza?",
+     "expected": {"658 c.p.c.": [PROCEDURE, COMMON_NAME], "5 L. 392/1978": [SPECIAL_27_NOV],
+                  "55 L. 392/1978": [SPECIAL_27_NOV, COMMON_NAME], "1587 c.c.": [], "2 L. 431/1998": [SPECIAL_27_NOV]}},
+    {"id": "loc_avviamento", "area": "civile",
+     "text": "Gestisco da undici anni un bar in un locale preso in affitto dalla società immobiliare Epsilon srl, con un "
+             "contratto commerciale di sei anni già rinnovato una volta. Epsilon mi ha mandato la disdetta per la "
+             "prossima scadenza, dicendo che vuole vendere l'immobile libero. Ho diritto all'indennità di avviamento? "
+             "Davanti a quale giudice e con quale rito si discute?",
+     "expected": {"27 L. 392/1978": [SPECIAL_27_NOV], "28 L. 392/1978": [SPECIAL_27_NOV],
+                  "29 L. 392/1978": [SPECIAL_27_NOV], "34 L. 392/1978": [SPECIAL_27_NOV, COMMON_NAME],
+                  "447-bis c.p.c.": [PROCEDURE, BIS]}},
+    {"id": "pen_difesa_domicilio", "area": "penale",
+     "text": "Difendo Carlo Rinaldi: una notte di ottobre due uomini sono entrati nella sua casa di campagna forzando una "
+             "finestra; Rinaldi, svegliato dai rumori, ha colpito uno di loro con una spranga, procurandogli una "
+             "frattura al braccio guaribile in cinquanta giorni. Ora Rinaldi è indagato per lesioni personali "
+             "aggravate. Può invocare la legittima difesa domiciliare, o rischia l'eccesso colposo?",
+     "expected": {"52 c.p.": [COMMON_NAME], "55 c.p.": [COMMON_NAME], "582 c.p.": [], "583 c.p.": []}},
+    {"id": "pen_atti_persecutori", "area": "penale",
+     "text": "Assisto Giulia Ferraro: il suo ex compagno, dopo la fine della relazione, le manda decine di messaggi al "
+             "giorno, la aspetta sotto l'ufficio e ha minacciato di farle del male; Giulia ha paura e ha cambiato le "
+             "sue abitudini. Prima di sporgere querela vorrebbe chiedere l'ammonimento del questore. Quali strumenti "
+             "ci sono, anche per tenerlo lontano da lei?",
+     "expected": {"612-bis c.p.": [BIS, COMMON_NAME], "8 d.l. 11/2009": [SPECIAL_27_NOV, COMMON_NAME],
+                  "282-ter c.p.p.": [PROCEDURE, BIS]}},
+    {"id": "pen_stupefacenti", "area": "penale",
+     "text": "Il mio assistito, Tommaso Greco, 22 anni e incensurato, è stato trovato con 18 grammi di hashish divisi in "
+             "sei involucri e un bilancino; dice che erano per uso personale. È indagato per detenzione ai fini di "
+             "spaccio. Si può sostenere il fatto di lieve entità, o chiedere la messa alla prova?",
+     "expected": {"73 d.P.R. 309/1990": [], "75 d.P.R. 309/1990": [], "168-bis c.p.": [BIS, COMMON_NAME],
+                  "464-bis c.p.p.": [PROCEDURE, BIS, COMMON_NAME]}},
+    {"id": "pen_giudice_di_pace", "area": "penale",
+     "text": "Assisto Renato Bassi, citato a giudizio davanti al giudice di pace per minaccia: durante una lite "
+             "condominiale avrebbe detto al vicino «te la faccio pagare». Bassi è pentito, ha chiesto scusa e vuole "
+             "risarcire il vicino. Si può chiudere il procedimento con le condotte riparatorie o per la particolare "
+             "tenuità del fatto?",
+     "expected": {"612 c.p.": [], "4 d.lgs. 274/2000": [SPECIAL_27_NOV, PROCEDURE],
+                  "34 d.lgs. 274/2000": [SPECIAL_27_NOV, COMMON_NAME], "35 d.lgs. 274/2000": [SPECIAL_27_NOV, COMMON_NAME]}},
+    {"id": "amm_permesso_costruire", "area": "amministrativo",
+     "text": "La signora Anna Riva ha chiesto al Comune il permesso di costruire per ampliare la sua casa. Dopo otto "
+             "mesi il Comune ha respinto la domanda con un provvedimento di due righe, senza averle mai comunicato "
+             "prima i motivi che impedivano l'accoglimento e senza spiegarne le ragioni. Il diniego le è stato "
+             "notificato il 15 ottobre 2026. Come può impugnarlo e in quale termine?",
+     "expected": {"10-bis L. 241/1990": [BIS, COMMON_NAME], "3 L. 241/1990": [], "21-octies L. 241/1990": [BIS],
+                  "20 d.P.R. 380/2001": [], "29 c.p.a.": [PROCEDURE]}},
+    {"id": "amm_ordinanza_ingiunzione", "area": "amministrativo",
+     "text": "Alla ditta individuale di Marco Leoni la polizia locale ha contestato una violazione amministrativa per "
+             "l'esposizione di insegne senza autorizzazione; dieci mesi dopo gli è stata notificata un'ordinanza-"
+             "ingiunzione di 3.000 euro, senza che il verbale di accertamento gli fosse mai stato notificato prima. "
+             "Come può opporsi e davanti a quale giudice?",
+     "expected": {"14 L. 689/1981": [SPECIAL_27_NOV], "18 L. 689/1981": [SPECIAL_27_NOV],
+                  "22 L. 689/1981": [SPECIAL_27_NOV, PROCEDURE], "6 d.lgs. 150/2011": [SPECIAL_27_NOV, PROCEDURE]}},
+]
+
+
+# --- labels -----------------------------------------------------------------------------------------------------------
+
+def split(label: str) -> Tuple[str, str]:
+    """«612-bis c.p.» -> ("612-bis", "c.p."); «8 d.l. 11/2009» -> ("8", "d.l. 11/2009")."""
+    number, _, code = " ".join(str(label).split()).partition(" ")
+    return number, code
+
+
+def law_key(code: str) -> str:
+    """A code's sigla («Codice Penale 2026» -> «c.p.»), a special law's citation («Misure Urgenti Sicurezza Pubblica e
+    Stalking 2026» -> «d.l. 11/2009», by its exact archive name); anything else as given, whitespace-normalised."""
+    from src.rag import corpus_laws, defensive_generation as dg
+    from src.rag.plan_then_write import _code_key
+    code = " ".join(str(code or "").split())
+    sigla = _code_key(code)
+    if sigla in dg._CODE_PREFIXES:
+        return sigla
+    for key in ("laws", "codes"):           # the citation itself (a corpus_expected key)
+        if code in (corpus_laws.expected().get(key) or {}):
+            return code
+    return corpus_laws.law_of_name(code) or code
+
+
+def key(ref: Any) -> Tuple[str, str]:
+    """(number, law) of a label or a (number, code) ref, the number normalised («612 bis» -> «612-bis»)."""
+    from src.rag.article_suffix import normalize_number
+    number, code = split(ref) if isinstance(ref, str) else (str(ref[0]), str(ref[1]))
+    return normalize_number(number), law_key(code)
+
+
+def mention_patterns(label: str, doc_names: Sequence[str] = ()) -> List["re.Pattern"]:
+    """How an event's JSON names the article: «612-bis c.p.», ["612-bis", "c.p."], with the law's citation or one of
+    its documents' names."""
+    number, law = key(label)
+    out = []
+    for code in [law] + [n for n in doc_names if n]:
+        c = re.escape(code)
+        n = re.escape(number)
+        out.append(re.compile(rf"(?<![\w-]){n}\s+{c}(?![\w/])"))
+        out.append(re.compile(rf"\[\s*\"{n}\"\s*,\s*\"{c}\"\s*\]"))
+    return out
+
+
+# --- the backend -------------------------------------------------------------------------------------------------------
+
+class GraphBackend:
+    """The stages on the environment's graph, embeddings and model (src.rag.main's driver)."""
+
+    def __init__(self):
+        import neo4j
+        from src.rag.doc_lookup import _fetch_doc_names
+        from src.rag.main import NEO4J_DATABASE, driver
+        self.driver, self.db = driver, NEO4J_DATABASE
+        self.documents = _fetch_doc_names(driver, NEO4J_DATABASE)
+        self.session = driver.session(database=NEO4J_DATABASE, default_access_mode=neo4j.READ_ACCESS)
+        self._records: Optional[Dict[str, Dict[str, Any]]] = None
+
+    # the five stages: each [(number, code)] or [label]
+    def _clean(self, text: str) -> Optional[tuple]:
+        """FUSION_CLEAN_ENABLED (the fusion's baseline as round 1 runs it): (vector refs, fulltext refs), once per text."""
+        from src.rag import defensive_generation as dg, feature_flags
+        if not feature_flags.enabled(dg.FUSION_CLEAN_FLAG):
+            return None
+        if getattr(self, "_clean_text", None) != text:
+            self._clean_text = text
+            self._clean_got = dg._fusion_clean_searches(self.session, text, dg._CASE_POOL_VECTOR_INDEX,
+                                                         dg._FUSION_SEARCH_K)
+        return self._clean_got
+
+    def vector(self, text: str) -> List[Any]:
+        from src.rag import defensive_generation as dg
+        clean = self._clean(text)
+        return list(clean[0]) if clean is not None else \
+            dg._fusion_vector_search(self.session, text, dg._CASE_POOL_VECTOR_INDEX, dg._FUSION_SEARCH_K)
+
+    def fulltext(self, text: str) -> List[Any]:
+        from src.rag import defensive_generation as dg
+        clean = self._clean(text)
+        return list(clean[1]) if clean is not None else dg._fusion_fulltext_search(self.session, text,
+                                                                                    dg._FUSION_SEARCH_K)
+
+    def rulings_map(self, text: str) -> List[Any]:
+        from src.rag import defensive_generation as dg, source_tiers
+        got = source_tiers.ruling_map(self.session, self.driver, self.db, text, dg._CASE_POOL_VECTOR_INDEX, {}) or {}
+        graded = int(getattr(source_tiers, "MAP_HYPOTHESES_GRADED", getattr(dg, "MAP_HYPOTHESES_GRADED", 15)))
+        least = int(getattr(source_tiers, "MAP_MIN_RULINGS", getattr(dg, "MAP_MIN_RULINGS", 3)))
+        stats = got.get("stats") or {}
+        out = []
+        for i, ref in enumerate(got.get("articles") or []):
+            st = stats.get(ref) or stats.get(tuple(ref)) or stats.get(f"{ref[0]} {ref[1]}") or {}
+            if i < graded or int((st or {}).get("rulings") or 0) >= least:
+                out.append(tuple(ref))
+        return out
+
+    def by_name(self, text: str) -> List[Any]:
+        from src.rag import posture
+        return posture.charged_by_name(text, self.name_records())
+
+    def first_read(self, text: str, area: str) -> List[Any]:
+        from src.rag import case_read, interactive_flow as flow
+        read = case_read.read(text, "")
+        institutions = flow.read_institutions(read)
+        rows, _ = flow.first_read_search(self.driver, self.db, self.documents, institutions,
+                                         flow.area_codes({"frame": {"areas": [area]}}), self.session, user_text=text)
+        return [tuple(r["_article"]) for r in rows if r.get("_article")]
+
+    def name_records(self) -> Dict[str, Dict[str, Any]]:
+        """Every article of the codes and of the registered laws' documents, {label: {"rubrica"}} -- the records
+        charged_by_name reads (in the flow: the case's records)."""
+        if self._records is None:
+            from src.rag import corpus_laws, defensive_generation as dg, fact_resolver
+            from src.rag.plan_then_write import _code_key
+            out: Dict[str, Dict[str, Any]] = {}
+            for doc in self.documents:
+                name = " ".join(str(doc.get("name") or "").split())
+                sigla = _code_key(name)
+                code = sigla if sigla in dg._CODE_PREFIXES else (name if corpus_laws.law_of_name(name) else "")
+                if not code:
+                    continue
+                for number, rubrica in fact_resolver.code_rubriche(self.session, doc["id"]):
+                    out.setdefault(f"{number} {code}", {"rubrica": rubrica})
+            self._records = out
+        return self._records
+
+    # round 1 as a whole
+    def round1(self, text: str) -> Dict[str, Any]:
+        from src.rag import intake, interactive_flow as flow, verbose_logger
+        events: List[Tuple[str, str]] = []
+
+        def capture(event, data=None, duration_ms=None):
+            try:
+                events.append((event, json.dumps(data, ensure_ascii=False, default=str)))
+            except Exception:           # noqa: BLE001
+                events.append((event, str(data)))
+        patched = [m for name, m in list(sys.modules.items()) if name.startswith("src.rag.") and m is not None
+                   and getattr(m, "vlog", None) is verbose_logger.vlog]
+        real = verbose_logger.vlog
+        verbose_logger.vlog = capture
+        for m in patched:
+            m.vlog = capture
+        try:
+            got = intake.request_intake(text, "", ())
+            state = flow.analyse_case(text, "", "it", **flow.framed_args(got))
+        finally:
+            verbose_logger.vlog = real
+            for m in patched:
+                m.vlog = real
+        grades: Dict[str, Any] = {}
+        for t in list(state.get("topics") or []) + list(state.get("others") or []):
+            for label, g in ((t or {}).get("grades") or {}).items():
+                grades.setdefault(label, g)
+        return {"saved": [tuple(r["_article"]) for r in list(state.get("rows") or []) + list(state.get("reserve") or [])
+                          if r.get("_article")],
+                "pool": [tuple(r["_article"]) for r in state.get("pool") or [] if r.get("_article")],
+                "grades": grades, "events": events}
+
+    # the article itself
+    def law_documents(self, label: str) -> List[str]:
+        """The names of the law's documents in the graph: a code's by its name prefix, a special law's by its
+        archive names (only those the graph holds)."""
+        from src.rag import corpus_laws, defensive_generation as dg
+        _, law = key(label)
+        names = [" ".join(str(d.get("name") or "").split()) for d in self.documents]
+        if law in dg._CODE_PREFIXES:
+            return [n for n in names if n.lower().startswith(dg._CODE_PREFIXES[law].lower())]
+        wanted = set(corpus_laws.archive_names(law))
+        return [n for n in names if n in wanted]
+
+    def graph_forms(self, label: str) -> List[str]:
+        """The section names of the law's documents whose article number is the label's in any spelling."""
+        number, _ = key(label)
+        docs = self.law_documents(label)
+        if not docs:
+            return []
+        digits = re.match(r"\d+", number).group(0) if re.match(r"\d+", number) else number
+        rows = self.session.run(
+            "MATCH (d:Document)-[:CONTAINS]->(s:Section) WHERE d.name IN $docs AND s.name STARTS WITH $digits "
+            "RETURN DISTINCT d.name AS doc, s.name AS name LIMIT 400", docs=docs, digits=digits).data()
+        return [f"{r['doc']} :: {r['name']}" for r in rows if article_of_section(r["name"]) == number]
+
+    def lookup(self, label: str) -> Dict[str, bool]:
+        """The production lookup by label (defensive_generation._fetch_any): by the law's citation, and by each of
+        its documents' names."""
+        from src.rag import defensive_generation as dg
+        number, law = key(label)
+        out = {"citation": bool(dg._fetch_any(self.session, self.documents, [(number, law)]))}
+        for name in self.law_documents(label)[:2]:
+            out[name] = bool(dg._fetch_any(self.session, self.documents, [(number, name)]))
+        return out
+
+    def registered(self, label: str) -> bool:
+        from src.rag import defensive_generation as dg, family_gate
+        _, law = key(label)
+        if law in dg._CODE_PREFIXES:
+            return True
+        docs = self.law_documents(label)
+        return any(family_gate.classify(law, d)[0] != family_gate.OTHER for d in docs or [""]) or \
+            family_gate.classify(law)[0] != family_gate.OTHER
+
+
+def article_of_section(name: str) -> str:
+    """A Section name's article number, normalised: «612-bis.0.0», «612 bis», «612bis.1» -> «612-bis»."""
+    from src.rag.article_suffix import normalize_number
+    m = re.match(r"^\s*(\d+)\s*[-_ ]?\s*([a-zA-Z]+)?", str(name or ""))
+    if not m:
+        return ""
+    return normalize_number(m.group(1) + (f"-{m.group(2)}" if m.group(2) else ""))
+
+
+# --- one case -----------------------------------------------------------------------------------------------------------
+
+def run_case(case: Dict[str, Any], backend: Any, round1: bool = True) -> Dict[str, Any]:
+    expected = list(case["expected"])
+    want = {key(x): x for x in expected}
+    per_stage: Dict[str, Dict[str, Any]] = {}
+    found_by: Dict[str, List[str]] = {x: [] for x in expected}
+    for stage in STAGES:
+        t0 = time.time()
+        error = ""
+        try:
+            got = backend.first_read(case["text"], case["area"]) if stage == "first_read" else \
+                getattr(backend, stage)(case["text"])
+        except Exception as exc:        # noqa: BLE001 -- a stage that fails finds nothing, said
+            got, error = [], f"{type(exc).__name__}: {exc}"[:300]
+        keys = []
+        for ref in got or []:
+            try:
+                keys.append(key(ref))
+            except Exception:           # noqa: BLE001
+                continue
+        hits = [want[k] for k in dict.fromkeys(keys) if k in want]
+        for x in hits:
+            found_by[x].append(stage)
+        per_stage[stage] = {"returned": len(keys), "hits": hits, "s": round(time.time() - t0, 1),
+                            **({"error": error} if error else {})}
+    out: Dict[str, Any] = {"id": case["id"], "area": case["area"], "expected": case["expected"], "stages": per_stage,
+                           "found_by": found_by, "none": [x for x in expected if not found_by[x]]}
+    saved: Optional[set] = None
+    if round1:
+        t0 = time.time()
+        try:
+            r1 = backend.round1(case["text"])
+        except Exception as exc:        # noqa: BLE001
+            r1 = {"error": f"{type(exc).__name__}: {exc}"[:300]}
+        if "error" not in r1:
+            saved = {key(r) for r in r1.get("saved") or []}
+            pool = {key(r) for r in r1.get("pool") or []}
+            grades = {key(label): g for label, g in (r1.get("grades") or {}).items()}
+            named: Dict[str, List[str]] = {}
+            where: Dict[str, List[str]] = {}
+            for x in expected:
+                pats = mention_patterns(x, backend.law_documents(x))
+                hit = [(e, payload) for e, payload in r1.get("events") or [] if any(p.search(payload) for p in pats)]
+                named[x] = list(dict.fromkeys(e for e, _ in hit))[:12]
+                where[x] = list(dict.fromkeys(f"{e}.{path}" if path else e for e, payload in hit
+                                              for path in mention_paths(payload, pats)))[:12]
+            out["round1"] = {"saved": [x for x in expected if key(x) in saved],
+                             "pool": [x for x in expected if key(x) in pool],
+                             "grades": {x: grades[key(x)] for x in expected if key(x) in grades},
+                             "events": named, "paths": where, "s": round(time.time() - t0, 1)}
+        else:
+            out["round1"] = r1
+    out["misses"] = classify(out, backend, saved)
+    return out
+
+
+def classify(result: Dict[str, Any], backend: Any, saved: Optional[set]) -> List[Dict[str, Any]]:
+    """Each expected article not saved (no round 1: found by no stage), with its class (CLASSES, first match) and what
+    decided it."""
+    out = []
+    r1 = result.get("round1") or {}
+    for x in result["expected"]:
+        if saved is not None and key(x) in saved:
+            continue
+        if saved is None and result["found_by"][x]:
+            continue
+        forms = _safe(lambda: backend.graph_forms(x), [])
+        miss: Dict[str, Any] = {"article": x, "tags": result["expected"][x], "found_by": result["found_by"][x],
+                                "graph_forms": forms[:4]}
+        if not forms:
+            miss["class"] = "not_in_graph"
+            miss["documents"] = _safe(lambda: backend.law_documents(x), [])
+        elif result["found_by"][x] or x in (r1.get("pool") or []):
+            miss["class"] = "cut_before_rows"
+            miss["events"] = (r1.get("events") or {}).get(x) or []
+            miss["paths"] = (r1.get("paths") or {}).get(x) or []
+            if x in (r1.get("grades") or {}):
+                miss["grade"] = r1["grades"][x]
+            miss["in_pool"] = x in (r1.get("pool") or [])
+            miss["cut"] = cut_reason(miss, bool(r1))
+        elif not _safe(lambda: backend.registered(x), True):
+            miss["class"] = "unregistered_law"
+        else:
+            looked = _safe(lambda: backend.lookup(x), {})
+            miss["lookup"] = looked
+            miss["class"] = "name_form" if looked and not any(looked.values()) else "not_reached"
+        out.append(miss)
+    return out
+
+
+# the events that cut (a gate, a cap, the grading) -- the others only mention the article
+_CUT_EVENT_RE = re.compile(r"gate|cap|cutoff|prefilter|funnel|demot|hypothes|applicability|scope|family|special_law|"
+                           r"matter|area|fusion", re.IGNORECASE)
+
+
+def cut_reason(miss: Dict[str, Any], round1: bool = True) -> str:
+    """Where a found article was lost before the saved rows: graded below a topic's 2; graded 2+ but past its topic's
+    saved rows (TOPIC_ARTICLES) or its topic past TOPICS_MAX; in the pool, never graded (the prefilter, the cap); else
+    before the pool -- the cutting events that name it."""
+    if not round1:
+        return "round 1 not run"
+    grade = miss.get("grade")
+    if miss.get("in_pool") and isinstance(grade, int) and grade < 2:
+        return f"graduato {grade}: nessun tema (ne serve 2)"
+    if miss.get("in_pool") and isinstance(grade, int):
+        return f"graduato {grade}: oltre le righe salvate del tema (TOPIC_ARTICLES / TOPICS_MAX)"
+    if miss.get("in_pool"):
+        return "nel pool, non graduato (prefiltro / tetto)"
+    cut = [e for e in miss.get("paths") or miss.get("events") or [] if _CUT_EVENT_RE.search(e)]
+    return "prima del pool: " + (", ".join(cut) if cut else "nessun evento lo nomina")
+
+
+def mention_paths(payload: str, pats: Sequence["re.Pattern"]) -> List[str]:
+    """The key paths («capped», «dropped[3].article») of an event's JSON payload that name the article; [""] when the
+    payload is no JSON (the whole event names it)."""
+    try:
+        data = json.loads(payload)
+    except Exception:           # noqa: BLE001
+        return [""]
+    out: List[str] = []
+
+    def walk(x: Any, path: str) -> None:
+        if isinstance(x, dict):
+            for k, v in x.items():
+                walk(v, f"{path}.{k}" if path else str(k))
+                if any(p.search(str(k)) for p in pats):         # the article as a key («{"641 c.p.c.": 1}»)
+                    out.append(path or "(chiave)")
+        elif isinstance(x, list):
+            if any(p.search(json.dumps(x, ensure_ascii=False)) for p in pats) and len(x) == 2 and \
+                    all(isinstance(y, str) for y in x):
+                out.append(path)
+                return
+            for v in x:
+                walk(v, path)
+        elif isinstance(x, str) and any(p.search(x) for p in pats):
+            out.append(path)
+    walk(data, "")
+    return list(dict.fromkeys(out)) or [""]
+
+
+def _safe(fn, default):
+    try:
+        return fn()
+    except Exception:           # noqa: BLE001
+        return default
+
+
+# --- the report ---------------------------------------------------------------------------------------------------------
+
+def summary(results: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    total = sum(len(r["expected"]) for r in results)
+    per_stage = {s: sum(len(r["stages"][s]["hits"]) for r in results) for s in STAGES}
+    none = sum(len(r["none"]) for r in results)
+    saved = sum(len((r.get("round1") or {}).get("saved") or []) for r in results)
+    classes = {c: sum(1 for r in results for m in r["misses"] if m["class"] == c) for c in CLASSES}
+    tags: Dict[str, Dict[str, int]] = {}
+    for r in results:
+        for x, ts in r["expected"].items():
+            for t in ts or ["(nessuno)"]:
+                row = tags.setdefault(t, {"articles": 0, "found": 0, "saved": 0})
+                row["articles"] += 1
+                row["found"] += int(bool(r["found_by"][x]))
+                row["saved"] += int(x in ((r.get("round1") or {}).get("saved") or []))
+    return {"cases": len(results), "articles": total, "per_stage": per_stage, "found_by_none": none,
+            "round1_saved": saved, "misses": sum(len(r["misses"]) for r in results), "classes": classes, "tags": tags}
+
+
+def markdown(results: Sequence[Dict[str, Any]], head: str = "") -> str:
+    s = summary(results)
+    lines = [f"# Retrieval recall{(' -- ' + head) if head else ''}", "",
+             f"{s['cases']} synthetic cases, {s['articles']} expected articles.", "",
+             "## Per stage (expected articles each stage returns)", "",
+             "| stage | hits | of |", "|---|---|---|"]
+    lines += [f"| {st} | {s['per_stage'][st]} | {s['articles']} |" for st in STAGES]
+    lines += [f"| no stage | {s['found_by_none']} | {s['articles']} |",
+              f"| round 1 saved rows | {s['round1_saved']} | {s['articles']} |", "",
+              "## Miss classes", "", "| class | misses |", "|---|---|"]
+    lines += [f"| {c} | {s['classes'][c]} |" for c in CLASSES]
+    lines += ["", "## By tag", "", "| tag | articles | found by a stage | saved |", "|---|---|---|---|"]
+    lines += [f"| {t} | {v['articles']} | {v['found']} | {v['saved']} |" for t, v in sorted(s["tags"].items())]
+    lines += ["", "## Per case", ""]
+    for r in results:
+        lines += [f"### {r['id']} ({r['area']})", "", "| article | " + " | ".join(STAGES) + " | saved | miss class |",
+                  "|---" * (len(STAGES) + 3) + "|"]
+        misses = {m["article"]: m for m in r["misses"]}
+        r1 = r.get("round1") or {}
+        for x in r["expected"]:
+            cells = ["x" if st in r["found_by"][x] else "" for st in STAGES]
+            saved = "x" if x in (r1.get("saved") or []) else ("" if "saved" in r1 else "n/a")
+            m = misses.get(x) or {}
+            why = m.get("class", "")
+            if why == "cut_before_rows":
+                why += f" ({m.get('cut') or cut_reason(m)})"
+            lines.append(f"| {x} | " + " | ".join(cells) + f" | {saved} | {why} |")
+        errors = {st: v["error"] for st, v in r["stages"].items() if v.get("error")}
+        if errors or r1.get("error"):
+            lines.append("")
+            lines += [f"- {st} failed: {e}" for st, e in errors.items()]
+            if r1.get("error"):
+                lines.append(f"- round 1 failed: {r1['error']}")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def main(argv: Optional[Sequence[str]] = None, backend: Any = None) -> Dict[str, Any]:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--env", help="an env file to load first (dotenv; already exported variables win)")
+    ap.add_argument("--cases", help="comma-separated case ids (default: all)")
+    ap.add_argument("--out", help="the JSON results")
+    ap.add_argument("--md", help="the markdown report (default: printed)")
+    ap.add_argument("--no-round1", action="store_true", help="the stages only, not round 1 as a whole")
+    ap.add_argument("--head", default="", help="a line for the report's title")
+    ap.add_argument("--from-json", help="render the report of an earlier --out file (no graph, no model)")
+    args = ap.parse_args(argv)
+    if args.from_json:
+        with open(args.from_json, encoding="utf-8") as fh:
+            results = json.load(fh)["results"]
+        for r in results:
+            for m in r["misses"]:
+                if m["class"] == "cut_before_rows":
+                    m["cut"] = cut_reason(m, bool(r.get("round1")))
+        text = markdown(results, args.head)
+        if args.md:
+            with open(args.md, "w", encoding="utf-8") as fh:
+                fh.write(text + "\n")
+        else:
+            print(text)
+        return {"summary": summary(results), "results": results}
+    if args.env:
+        from dotenv import load_dotenv
+        load_dotenv(args.env)
+    wanted = [x.strip() for x in (args.cases or "").split(",") if x.strip()]
+    cases = [c for c in CASES if not wanted or c["id"] in wanted]
+    backend = backend or GraphBackend()
+    results = []
+    for case in cases:
+        results.append(run_case(case, backend, round1=not args.no_round1))
+        if args.out:                    # each case saved as it ends
+            with open(args.out, "w", encoding="utf-8") as fh:
+                json.dump({"summary": summary(results), "results": results}, fh, ensure_ascii=False, indent=1)
+    text = markdown(results, args.head)
+    if args.md:
+        with open(args.md, "w", encoding="utf-8") as fh:
+            fh.write(text + "\n")
+    else:
+        print(text)
+    return {"summary": summary(results), "results": results}
+
+
+if __name__ == "__main__":
+    main()

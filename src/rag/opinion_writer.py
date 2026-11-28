@@ -21,6 +21,17 @@ The flow (interactive_flow.opinion_answer) prints the checked prose with the cod
 own titled section and, through step_aside_answer, the code-made rulings section; the page is still built and kept
 (state «page_text» beside «opinion_text», the session result's «page_text» / «opinion_text», the event
 interactive_opinion_writer {text, checks, …}). Retrieval, grading, records, the analysis step, the fit: untouched.
+
+v79.19.10: the 28 Nov review's rows 114-115 patch (the bare «prescrizione» / «decadenza» no term; the rendered section's
+articles citable; a term the case or a given article states word for word -- known -- not marked), and
+  item 1  terms_unmarked_by_known {terms, sentence}: each term absent from the rendered section that the known text let
+          through, logged in the checks;
+  item 2  an accused's general-part articles of the page's section (the step's view «general_part», side «difesa»:
+          general_part_labels) given after the lines, a dropped record too, their rows read from the reserve or
+          general_part_grading's fetch when the answer's rows lack them -- the uncited-article check keeps them;
+  item 3  (interactive_flow.opinion_answer) the archive titles in their citations after step_aside_answer;
+  item 4  (interactive_flow.opinion_only) an opinion with text is the answer: the page's method and write stages are
+          not run, state «page_text» is "" (a failed call, or checks leaving no text: the page as before).
 """
 from __future__ import annotations
 
@@ -93,14 +104,31 @@ def line_labels(verified: Optional[Dict[str, Any]]) -> List[str]:
     return out
 
 
+def general_part_labels(verified: Optional[Dict[str, Any]]) -> List[str]:
+    """v79.19.10 (item 2): an accused's general-part articles the page's section holds (the step's view
+    «general_part», side «difesa»: analysis_step.general_part_section -- graded 2 or more, a dropped record too);
+    [] for any other side or without a verified view."""
+    from .analysis_step import SIDE_DEFENCE
+    g = ((verified or {}).get("general_part") or {}) if isinstance(verified, dict) else {}
+    if not isinstance(g, dict) or g.get("side") != SIDE_DEFENCE:
+        return []
+    return [str(r["article"]) for r in g.get("records") or [] if isinstance(r, dict) and r.get("article")]
+
+
 def article_labels(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> List[str]:
-    """The live records graded 2 or 3, the step's lines first (a line's record whatever its grade), each once."""
+    """The live records graded 2 or 3, the step's lines first (a line's record whatever its grade), each once.
+    v79.19.10 (item 2): after the lines, an accused's general-part articles of the page's section (general_part_labels,
+    a dropped record too), so the uncited-article check keeps a sentence citing one."""
     records = state.get("records") or {}
     keys_of = {_key(label): label for label in records}
     out: List[str] = []
     for label in line_labels(verified):
         have = keys_of.get(_key(label))
         if have and not (records[have] or {}).get("dropped") and have not in out:
+            out.append(have)
+    for label in general_part_labels(verified):
+        have = keys_of.get(_key(label)) or label
+        if have not in out:
             out.append(have)
     for label, rec in records.items():
         if isinstance(rec, dict) and not rec.get("dropped") and rec.get("grade") in GRADES and label not in out:
@@ -137,6 +165,17 @@ def article_texts(labels: Sequence[str], rows: Sequence[Dict[str, Any]], records
     return out
 
 
+def _row_key(row: Dict[str, Any]) -> Tuple[str, str]:
+    from .interactive_flow import _key as key_
+    return key_(tuple(row["_article"]))
+
+
+def reserve_rows(state: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The reserve's rows and the general-part rows general_part_grading read from the graph (v79.19.10 item 5)."""
+    from .interactive_flow import _restored_rows
+    return _restored_rows(list(state.get("reserve") or []) + list(state.get("general_part_rows") or []))
+
+
 def human_message(case: str, texts: Sequence[Dict[str, Any]], rendered: str) -> str:
     parts = [f"{CASE_HEADING}:\n{(case or '').strip()}"]
     given = [t for t in texts if t.get("text")]
@@ -163,8 +202,7 @@ _TERM_RE = re.compile(
     r"\b\d{1,2}\s+(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)"
     r"(?:\s+\d{4})?\b|"
     r"\bdal\s+\d{1,2}(?:[./]\d{1,2}[./]\d{2,4}|\s+(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|"
-    r"settembre|ottobre|novembre|dicembre))\b|"
-    r"\b(?:prescrizion[ei]|decadenz[ae])\b", re.IGNORECASE)
+    r"settembre|ottobre|novembre|dicembre))\b", re.IGNORECASE)     # 28 Nov review (row 115): the bare words are no term
 _UNPROVEN_RE = re.compile(r"\bda\s+provare\b|\bnon\s+risulta\b|\ballegazion[ei]\b", re.IGNORECASE)
 _SENT_SPLIT = re.compile(r"(?<!\bn\.)(?<!\bart\.)(?<!\bartt\.)(?<!\bco\.)(?<!\bd\.lgs\.)(?<!\bd\.P\.R\.)(?<!\bd\.l\.)"
                          r"(?<!\bL\.)(?<!\bCass\.)(?<!\bsent\.)(?<!\bord\.)(?<=[.!?;])\s+(?=[A-ZÀ-ÖØ-Ý«\"“(\[*\d-])")
@@ -208,14 +246,24 @@ def proven_facts(verified: Optional[Dict[str, Any]]) -> List[Dict[str, str]]:
     return out
 
 
-def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Dict[str, Any]]
+def empty_log() -> Dict[str, Any]:
+    return {"articles_removed": [], "rulings_stripped": [], "terms_flagged": [], "terms_unmarked_by_known": [],
+            "facts_contested": []}
+
+
+def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Dict[str, Any]], known: str = ""
            ) -> Tuple[str, Dict[str, Any]]:
     """The four code checks on the prose: (the text as printed, {"articles_removed": [...], "rulings_stripped": [...],
-    "terms_flagged": [...], "facts_contested": [...]})."""
+    "terms_flagged": [...], "terms_unmarked_by_known": [...], "facts_contested": [...]}). v79.19.10 (item 1):
+    terms_unmarked_by_known {terms, sentence} -- the terms absent from the rendered section that the known text (the
+    case, the given articles) let through unmarked."""
     from . import citations
-    allowed = {_key(x) for x in given}
+    # 28 Nov review (row 115): the articles the rendered procedural section names are citable too; a term the case
+    # text or a given article states word for word (known) is not marked
+    allowed = {_key(x) for x in given} | {_key(citations.label(r)) for r in citations.article_refs(rendered or "")}
     rendered_norm = _norm(rendered)
-    log: Dict[str, Any] = {"articles_removed": [], "rulings_stripped": [], "terms_flagged": [], "facts_contested": []}
+    known_norm = _norm(known)
+    log: Dict[str, Any] = empty_log()
     facts = proven_facts(verified)
     out_paragraphs: List[str] = []
     for paragraph in (text or "").split("\n"):
@@ -236,7 +284,12 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
             stripped = re.sub(r"\(\s*\)", "", stripped)
             stripped = re.sub(r"\s+([,.;:])", r"\1", re.sub(r"\s{2,}", " ", stripped)).strip()
             terms = [m.group(0) for m in _TERM_RE.finditer(stripped)]
-            missing = [t for t in terms if not _term_present(t, rendered_norm)]
+            missing = [t for t in terms if not _term_present(t, rendered_norm) and _norm(t) not in known_norm]
+            # v79.19.10 (item 1): each term absent from the rendered section that the known text let through, logged
+            let_through = [t for t in terms if not _term_present(t, rendered_norm) and _norm(t) in known_norm]
+            if let_through:
+                log["terms_unmarked_by_known"].append({"terms": list(dict.fromkeys(let_through)),
+                                                       "sentence": stripped[:200]})
             if missing and not stripped.endswith(VERIFY_MARK):
                 log["terms_flagged"].append({"terms": list(dict.fromkeys(missing)), "sentence": stripped[:200]})
                 stripped = f"{stripped} {VERIFY_MARK}"
@@ -263,7 +316,11 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     t0 = time.time()
     records = state.get("records") or {}
     labels = article_labels(state, verified)
-    texts = article_texts(labels, rows, records)
+    # v79.19.10 (item 2): a general-part article's row may be in the reserve only (general_part_grading reads both)
+    general = {_key(x) for x in general_part_labels(verified)}
+    have = {_row_key(r) for r in rows or [] if r.get("_article")}
+    extra = [r for r in reserve_rows(state) if r.get("_article") and _row_key(r) in general - have]
+    texts = article_texts(labels, list(rows or []) + extra, records)
     given = [t["label"] for t in texts if t.get("text")]
     human = human_message(case, texts, rendered)
     messages = [SystemMessage(content=SYSTEM), HumanMessage(content=human)]
@@ -273,8 +330,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     except Exception as exc:        # noqa: BLE001 -- no opinion: the page stands
         error = f"{type(exc).__name__}: {exc}"[:300]
         logger.warning("opinion_writer: the call failed: %s", error)
-    text, log = checks(raw, given, rendered, verified) if raw.strip() else ("", {
-        "articles_removed": [], "rulings_stripped": [], "terms_flagged": [], "facts_contested": []})
+    known = case + "\n" + "\n".join(str(t.get("text") or "") for t in texts)
+    text, log = checks(raw, given, rendered, verified, known=known) if raw.strip() else ("", empty_log())
     return {"text": text, "raw": raw, "articles": given, "lines": line_labels(verified),
             "texts": [{k: v for k, v in t.items() if k != "text"} for t in texts], "checks": log,
             "seconds": round(time.time() - t0, 1), "error": error, "prompt_chars": len(SYSTEM) + len(human),

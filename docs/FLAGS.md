@@ -592,6 +592,23 @@ Source: the 28 Nov ceiling review, rows 111-113 -- 24% of the key articles are f
 
 Not changed: everything of 79.19.3-79.19.8; GATES_DEMOTE (off); `data/remedy_articles.json`; the step's line selection.
 
+## 5r. v79.19.10 additions (branch v79.19; no new environment variable)
+
+Source: the 28 Nov review of 79.19.9, rows 114-115 (the patch, applied as sent) and five items; row 104 for item 5.
+
+| Item | What changed |
+|---|---|
+| Patch, row 114 | `topic_groups.capped`: a special code's group holding a row graded 3 counts as primary, as the topic order does (kept whatever `TOPICS_MAX`; `TOPICS_MAX` unchanged). |
+| Patch, row 115 | `opinion_writer.checks`: the bare «prescrizione» / «decadenza» are no term; the articles the rendered procedural section names are citable; a term the case text or a given article states word for word (`known`) is not marked «[da verificare]». |
+| 1. Terms let through | `checks` logs `terms_unmarked_by_known {terms, sentence}` (in `opinion_checks`) for each term absent from the rendered section that the known text let through. |
+| 2. General-part texts | An accused's general-part articles the page's section holds (the step's view `general_part`, side «difesa») are given to the writer after the lines -- a dropped record too, the row read from the reserve or from `general_part_grading`'s fetch -- so the uncited-article check keeps a sentence citing one (52 c.p.). A claimant's remedies section is not given. |
+| 3. Archive titles | `interactive_flow.opinion_answer`: `corpus_laws.cite_titles` on the opinion after `step_aside_answer` («Testo Unico sugli Stupefacenti 2026» -> «d.P.R. 309/1990»); the replacements in the event (`titles_cited`). |
+| 4. No page beside the opinion | With `OPINION_WRITER` on and an opinion with text, `_write_answer` returns through `opinion_only`: the lawyer's method (`method_s`), the jobs and the page's sections and their review stages (`write_s` …) are not run; records, the analysis step, `render_computed` and the rulings section (`step_aside_answer`) are. `page_text` is "". Logged `interactive_opinion_page_skipped {stages, answer_s, opinion_s}`. A failed call, or checks leaving no text: the page as before. |
+| 5. General-part grading logged (row 104) | `general_part_grading` logs its decision on every call -- `interactive_general_part_gate {graded_for_defence: {ran, why, side, side_why, charge, penal, held, articles, grades, graded_0, ungraded, fetched, no_row}}`, `why` from `GENERAL_PART_WHY`. The causes traced: an article the grader judges 0 is removed from what it returns, so 79.19.8 wrote and logged nothing for it (`graded_0`); a listed record the build left unwritable has no row (`no_row`: now read from the graph first, `fetched`); a page with every set article already graded, or none in the records, returned before the log; with no verified rito the penal test read the charge before `mark_sides` settles it (`penal`: «rito», «accusa» -- the frame's article --, «postura»). No grade 0 is written on a record. |
+| 6. Retrieval recall | `scripts/retrieval_recall.py`: 12 synthetic cases, each stage run alone (vector, fulltext, the similar-rulings map, by-name charge, first-read search) and round 1 as a whole; every miss classed `not_in_graph` / `cut_before_rows` / `unregistered_law` / `name_form` / `not_reached`. |
+
+Not changed: everything of 79.19.3-79.19.9 beyond the above; GATES_DEMOTE (off); `TOPICS_MAX`. Flag off: the three end-to-end fixtures' answers are byte-identical to 79.19.9's.
+
 ## 6. Which copy sets what
 
 This section covers which file sets the flags in each copy. Only the code defaults are documented here; check the
