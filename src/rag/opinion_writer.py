@@ -368,8 +368,23 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
 
 # --- the call ---------------------------------------------------------------------------------------------------------------
 
+def graph_rows(labels: Sequence[str], fetch: Optional[Callable[[List[Tuple[str, str]]], List[Dict[str, Any]]]] = None
+               ) -> List[Dict[str, Any]]:
+    """v79.19.13: the rows of labels read from the graph (fetch: cenni.graph_tools' by default); [] when it fails."""
+    from .interactive_flow import _documents, _parse_label
+    try:
+        if fetch is None:
+            from . import cenni
+            fetch = cenni.graph_tools(_documents)[0]
+        return [r for r in fetch([tuple(_parse_label(x)) for x in labels]) or [] if r.get("_article")]
+    except Exception as exc:        # noqa: BLE001 -- a row missing is a text missing, as before
+        logger.info("opinion writer: the grade-2 rows' fetch failed: %s", exc)
+        return []
+
+
 def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Sequence[Dict[str, Any]], case: str,
-          rendered: str, call: Optional[Callable[[List[Any], int], str]] = None) -> Dict[str, Any]:
+          rendered: str, call: Optional[Callable[[List[Any], int], str]] = None,
+          fetch: Optional[Callable[[List[Tuple[str, str]]], List[Dict[str, Any]]]] = None) -> Dict[str, Any]:
     """The opinion on the answer's material: {"text" (checked), "raw", "articles" [labels given], "texts" [{label,
     chars, cut, omitted?}], "checks", "seconds", "error", "prompt_chars", "material" (v79.19.12: material())}. A
     failed call: text "" and the error (the page is printed as today)."""
@@ -385,6 +400,12 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     wanted = {_key(x) for x in general_part_labels(verified)} | {_key(x) for x in given_material["grade2"]}
     have = {_row_key(r) for r in rows or [] if r.get("_article")}
     extra = [r for r in reserve_rows(state) if r.get("_article") and _row_key(r) in wanted - have]
+    # v79.19.13: a grade-2 record with no row in the rows or the reserve (a record the build listed, never saved: 10-bis
+    # and 21-octies L. 241/1990 in the confirmation recall) read from the graph, as general_part_grading reads its own
+    missing = [x for x in given_material["grade2"]
+               if _key(x) not in have | {_row_key(r) for r in extra if r.get("_article")}]
+    if missing:
+        extra += graph_rows(missing, fetch)
     texts = article_texts(labels, list(rows or []) + extra, records)
     given = [t["label"] for t in texts if t.get("text")]
     human = human_message(case, texts, rendered)

@@ -155,3 +155,26 @@ def test_447_bis_is_the_lease_rito_and_passes_the_labour_gate():
     kept, dropped = special_laws.labour_gate(rows, False, set())
     assert dropped == ["414 c.p.c.", "441-bis c.p.c.", "447 c.p.c."]
     assert [r["_article"][0] for r in kept] == ["447-bis"]
+
+
+def test_a_grade_2_record_with_no_row_is_read_from_the_graph():
+    law = "Legge sul Procedimento Amministrativo 2026"
+    state = {"records": {f"21-octies {law}": {"grade": 3, "dropped": None, "rubrica": ""},
+                         f"10-bis {law}": {"grade": 2, "dropped": None, "rubrica": ""}}}
+    rows = [{"_article": ("21-octies", law), "s": {"plain_text": "Il provvedimento adottato in violazione di legge."}}]
+    verified = {"analysis": {"linea_principale": {"articolo": f"21-octies {law}"}}}
+    asked = []
+
+    def fetch(refs):
+        asked.append(refs)
+        return [{"_article": ("10-bis", law), "s": {"plain_text": "Nei procedimenti ad istanza di parte, prima della "
+                                                                  "formale adozione di un provvedimento negativo."}}]
+    seen = []
+    out = O.write(state, verified, rows, "Caso.", "", call=lambda m, t: seen.append(m[-1].content) or "Testo.",
+                  fetch=fetch)
+    assert asked == [[("10-bis", law)]] and out["articles"] == [f"21-octies {law}", f"10-bis {law}"]
+    assert "provvedimento negativo" in seen[0]
+    # the fetch failing: the article is left out, as before
+    out = O.write(state, verified, rows, "Caso.", "", call=lambda m, t: "Testo.",
+                  fetch=lambda refs: (_ for _ in ()).throw(RuntimeError("no graph")))
+    assert out["articles"] == [f"21-octies {law}"]
