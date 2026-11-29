@@ -629,6 +629,9 @@ def case_families(read: Optional[Dict[str, Any]], frame_matter: str = "") -> Lis
     return sorted(families)
 
 
+LAW_CHUNKS = 8      # v79.19.15 (item 4): the leggi speciali's rubrica pass, per institution, in this many jobs at once
+
+
 def first_read_search(driver, database: str, documents: List[Dict[str, Any]], institutions: Sequence[Any],
                       codes: Sequence[str], session=None, resolve=None, text_search=None, index_search=None,
                       user_text: Optional[str] = None, concept_fetch=None, laws: Sequence[Dict[str, Any]] = (),
@@ -715,10 +718,10 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
     text_many = text_many or fact_resolver.text_channel_docs
     light = [d for d in laws or [] if isinstance(d, dict) and d.get("id") and d.get("name")]
 
-    def light_job(item):                # v79.19.11 (item 2): the leggi speciali, after the codes
+    def rubrica_job(item, docs):        # v79.19.11 (item 2): the leggi speciali, after the codes -- their rubriche
         def job(own):
             found_all, tried, missed = [], [], []
-            for doc in light:
+            for doc in docs:
                 got_rows = []
                 for query, how in attempts(item):
                     got = resolve(own, [doc], {"nome": query, "codice": doc["name"], "documento": doc,
@@ -733,34 +736,61 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
                     found_all.append((doc["name"], got_rows))
                 else:
                     missed.append(doc)
-            if missed:
-                query = item.get("rubricated") or item["name"]
-                try:
-                    got = text_many(own, missed, query, claim_nouns(item.get("claim")))
-                except Exception as exc:        # noqa: BLE001 -- a channel failing is a channel missing
-                    logger.info("first read search: the leggi speciali's text channel failed: %s", exc)
-                    got = []
-                rows_t = (got[0] if isinstance(got, tuple) else got) or []
-                tried.append([query, "testo", "leggi speciali", len(rows_t)])
-                by_doc: Dict[str, List[Dict[str, Any]]] = {}
-                for r in rows_t:
-                    if r.get("_article"):
-                        by_doc.setdefault(str(r["_article"][1]), []).append({**r, "_first_read_channel": "testo"})
-                found_all += [(name, by_doc[name]) for name in [d["name"] for d in missed] if name in by_doc]
-            return found_all, tried
+            return found_all, tried, missed
         return job
-    pairs = [(item, code) for item in searches for code in codes]
-    jobs = [job_for(item, code) for item, code in pairs] + ([light_job(item) for item in searches] if light else [])
-    results = dg.graph_parallel(driver, database, jobs) if driver is not None else []
-    if not results and session is not None:
-        results = []
-        for job in jobs:
+
+    def text_job(item, missed):         # then one text channel over the documents no rubrica found
+        def job(own):
+            query = item.get("rubricated") or item["name"]
             try:
-                results.append(job(session))
-            except Exception as exc:        # noqa: BLE001 -- one search failing is no search
-                results.append(exc)
-    light_results = results[len(pairs):]
+                got = text_many(own, missed, query, claim_nouns(item.get("claim")))
+            except Exception as exc:        # noqa: BLE001 -- a channel failing is a channel missing
+                logger.info("first read search: the leggi speciali's text channel failed: %s", exc)
+                got = []
+            rows_t = (got[0] if isinstance(got, tuple) else got) or []
+            by_doc: Dict[str, List[Dict[str, Any]]] = {}
+            for r in rows_t:
+                if r.get("_article"):
+                    by_doc.setdefault(str(r["_article"][1]), []).append({**r, "_first_read_channel": "testo"})
+            return [(name, by_doc[name]) for name in [d["name"] for d in missed] if name in by_doc], \
+                [[query, "testo", "leggi speciali", len(rows_t)]]
+        return job
+
+    def run_all(jobs):
+        got = dg.graph_parallel(driver, database, jobs) if driver is not None else []
+        if not got and session is not None and jobs:
+            got = []
+            for job in jobs:
+                try:
+                    got.append(job(session))
+                except Exception as exc:    # noqa: BLE001 -- one search failing is no search
+                    got.append(exc)
+        return got
+    # v79.19.15 (item 4): the leggi speciali's rubrica pass split per institution into LAW_CHUNKS jobs of consecutive
+    # documents, run beside the codes' jobs (79.19.11: one job per institution walked every document in turn), then
+    # the text channel per institution over the documents none of its chunks found -- the same queries, the same order
+    size = max(1, -(-len(light) // LAW_CHUNKS)) if light else 1
+    chunks = [light[i:i + size] for i in range(0, len(light), size)]
+    pairs = [(item, code) for item in searches for code in codes]
+    jobs = [job_for(item, code) for item, code in pairs] + [rubrica_job(item, c) for item in searches for c in chunks]
+    results = run_all(jobs)
+    parts = results[len(pairs):]
     results = results[:len(pairs)]
+    light_results: List[Any] = []
+    for i, item in enumerate(searches if light else []):
+        mine = parts[i * len(chunks):(i + 1) * len(chunks)]
+        if any(isinstance(p, Exception) for p in mine) or len(mine) < len(chunks):
+            light_results.append(next((p for p in mine if isinstance(p, Exception)), None))
+            continue
+        light_results.append(([x for p in mine for x in p[0]], [x for p in mine for x in p[1]],
+                              [d for p in mine for d in p[2]]))
+    texts = [(i, text_job(searches[i], got[2])) for i, got in enumerate(light_results) if isinstance(got, tuple) and got[2]]
+    for (i, _), got in zip(texts, run_all([job for _, job in texts])):
+        if isinstance(got, Exception):
+            continue
+        found_all, tried_now, missed = light_results[i]
+        light_results[i] = (found_all + got[0], tried_now + got[1], missed)
+    light_results = [got[:2] if isinstance(got, tuple) else got for got in light_results]
     rows: List[Dict[str, Any]] = []
     hits: Dict[str, List[str]] = {item["name"]: [] for item in searches}
     tried: Dict[str, List[list]] = {item["name"]: [] for item in searches}
@@ -917,6 +947,39 @@ def grade_cap(rows: Sequence[Dict[str, Any]], keep: Sequence[str], cap: int = GR
         log["evidenced_kept"] = [_label(k) for k in chosen if k in evidenced and k not in rank_alone]
         log["evidenced_dropped"] = [x for x in dropped if _key(_parse_label(x)) in evidenced]
     return out, log
+
+
+GENERAL_PART_BY = {"_map": "mappa delle sentenze", "_vote": "voto delle sentenze", "_first_read": "prima lettura"}
+
+
+def general_part_evidenced(rows: Sequence[Dict[str, Any]]) -> Dict[str, str]:
+    """v79.19.15 (item 3): {label: by} for the general-part rows (analysis_step.in_defence_set) the rulings map
+    («_map»: a confirmed map hypothesis; «_vote»: voted by the similar rulings) or the first read («_first_read»)
+    brought -- an accused's general part kept as records; one the vector search alone found is not (79.19.14: 83 kept
+    over three penal cases, 10 of the 13 at the writer noise)."""
+    from . import analysis_step
+    out: Dict[str, str] = {}
+    for r in rows or []:
+        if not r.get("_article"):
+            continue
+        label = _label(_key(r["_article"]))
+        if label in out or not analysis_step.in_defence_set(label):
+            continue
+        by = next((why for tag, why in GENERAL_PART_BY.items() if r.get(tag)), "")
+        if by:
+            out[label] = by
+    return out
+
+
+def own_families(rito: str, case_fams: Sequence[str]) -> List[str]:
+    """v79.19.15 (item 1): the case's own families -- the register's families of its rito (special_laws.rito_families;
+    rito_procedure.rito_of: the frame's verified rito, else the text's) and, for a rito that takes them (civile), the
+    case's registered families (case_families)."""
+    from . import special_laws
+    out = list(special_laws.rito_families(rito))
+    if special_laws.takes_case_families(rito):
+        out += [f for f in case_fams or () if f and f not in out]
+    return out
 
 
 def rito_procedure_rows(session, documents: List[Dict[str, Any]], store, rows: List[Dict[str, Any]], must: List[str],
@@ -1197,9 +1260,11 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             named_keys = {_key(r) for r in dg._refs_in(case) if len(r) == 2}
             out["defence_gate"] = defence_ranked(article_rows, top)  # v79 (D1): before the gate drops them
             # v79.19.12 (item 4): an accused in a penal frame -- the defence set stays, to the records and the grading;
-            # v79.19.14 (c): every general-part article a stage found for the case (the 79.19.8 list no more)
+            # v79.19.14 (c): every general-part article a stage found for the case (the 79.19.8 list no more);
+            # v79.19.15 (item 3): only those the rulings map or the first read brought, never the vector search alone
             from . import analysis_step as step_mod
-            keep_set = step_mod.in_defence_set if accused else None
+            evidenced = general_part_evidenced(article_rows + regime_rows) if accused else {}
+            keep_set = evidenced.__contains__ if accused else None
             kept_as: List[str] = []
             kept_general, general_out = cenni.general_part_gate(article_rows, named_keys, keep_set, kept_as)
             article_rows = demote_instead("general_part_gate", article_rows, kept_general, out)      # v79.19.1 (6a)
@@ -1211,7 +1276,9 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                 anchor_keep = [a for a in anchor_keep if _key(_parse_label(a)) not in gone]
                 must = [a for a in must if _key(_parse_label(a)) not in gone]
                 out["general_part_gate"] = {"dropped": general_out + regime_out,
-                                            **({"kept_as_records": {"articles": kept_as}} if kept_as else {})}
+                                            **({"kept_as_records": {"articles": kept_as,          # v79.19.15 (3)
+                                                                    "by": {x: evidenced[x] for x in kept_as
+                                                                           if x in evidenced}}} if kept_as else {})}
                 _log("general_part_gate", out["general_part_gate"])
         # v74: every route -- a special law's article without its signal never reaches grading
         from . import special_laws             # v65: a special law only with its domain signal in the first read
@@ -1438,7 +1505,11 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             t_topics = time.time()
             unit_of = _isolated("units", lambda: topic_groups.units(session, article_rows + ungraded + outside),
                                 {}) or {}
-            built = _isolated("topic_groups", lambda: topic_groups.build(article_rows, unit_of, (), topics), None)
+            from . import rito_procedure        # v79.19.15 (item 1): a topic of the case's own family never spills
+            fams_own = _isolated("own_families", lambda: own_families(rito_procedure.rito_of(frame_matter, case)[0],
+                                                                      fams_case), []) or []
+            built = _isolated("topic_groups", lambda: topic_groups.build(article_rows, unit_of, (), topics,
+                                                                         own_families=fams_own), None)
             out["unit_of"] = unit_of
             out["units"] = {topic_groups._label(topic_groups._ref(r)): sorted(set(unit_of[topic_groups.unit_key(r)]
                                                                                   .values()))
@@ -1447,6 +1518,10 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             if built is not None:
                 out["topics"], out["others"] = built["topics"], built["others"]
                 out["lost_rules"] = built["lost_rules"]
+                own_kept = [{"title": t.get("title"), "code": t.get("code"), "family": t["own_family"]}
+                            for t in built["topics"] if t.get("own_family")]
+                out["topic_own_family"] = {"families": fams_own, "kept": own_kept}       # v79.19.15 (item 1)
+                _log("topic_own_family", out["topic_own_family"])
                 out["rubriche"] = topic_groups.rubriche_of(article_rows)
                 units = {t.get("unit") for t in built["topics"] if t.get("unit")}
                 reserve = [r for r in ungraded
@@ -1992,6 +2067,7 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
                     "graded_round1": (found.get("grading") or {}).get("graded")},
         "grade_funnel": _jsonable(found.get("grade_funnel") or {}),
         "rito_procedure": _jsonable(found.get("rito_procedure") or {}),           # v79.19.14 (d)
+        "topic_own_family": _jsonable(found.get("topic_own_family") or {}),       # v79.19.15 (item 1)
         "general_part_gate": _jsonable(found.get("general_part_gate") or {}),     # v79.19.14 (c)
         "gate_demoted_by": dict(found.get("gate_demoted_by") or {}),              # v79.19.1 (item 6a, GATES_DEMOTE)
         "gate_demoted": _jsonable(found.get("gate_demoted") or {})}

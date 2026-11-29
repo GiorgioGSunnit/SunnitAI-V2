@@ -232,6 +232,7 @@ timeout (240 s) are hard-coded in `src/rag/ai_chat.py:_chat_kwargs`.
 | `EMBEDDING_MIN_SCORE_COMMENTATO` | 0.55 | `src/rag/embedding_config.py` (import) | Text-mode minimum score for `commentato_section_embeddings`. |
 | `EMBEDDING_MIN_SCORE_FISCALITA` | 0.55 | `src/rag/embedding_config.py` (import) | Text-mode minimum score for `fiscalita_section_embeddings`. |
 | `CASE_POOL_VECTOR_INDEX` | `section_embeddings_v2` | `dg` (import) | Vector index the fusion pool searches. |
+| `GRADED_WORKERS` | `6` | `dg.graded_workers()` (call) | v79.19.15 (item 4): the graded check's model calls at once (round 1's grading, the shadow's, the answer's); the yes/no check keeps `_APPLICABILITY_WORKERS` (3). |
 | `CASE_POOL_PRIMARY_INDEX` | `primary_section_embeddings_v2` | `dg` (import) | v79.19.14 (a): the primary Sections' own vector index (label `PrimarySection`), asked before `CASE_POOL_VECTOR_INDEX` by the fusion's article searches. Empty: the shared index alone. |
 | `HEADING_VECTOR_INDEX` | `section_heading_embeddings` | `dg` (import) | Vector index used by `HEADING_INDEX_ENABLED`. |
 
@@ -658,6 +659,16 @@ Not changed: the grade cap's size (50), the fit, the grading prompt, dottrina, `
 | promote.sh | `PRESERVED` (state/article_cards.jsonl, state/system_templates/): fingerprinted after the snapshot (`<snapshot>/preserved.txt`), checked with the service stopped after step 5's moves; a lost one put back from the snapshot before the start (a warning line); each printed in step 6. |
 
 Not changed: `GRADES` (3,), the grade-2 roads, the fit, the grading prompt, dottrina, the full-text search, the rulings' searches (they keep the shared index).
+
+## 5w. v79.19.15 additions (branch v79.19, on 79.19.14; one new environment variable, `GRADED_WORKERS`)
+
+| Item | What changed |
+|---|---|
+| 1. Topic limit by family | `topic_groups.capped(topics, own_families)`: a special code's topic whose register family (`special_laws.law_of_row`) is one of the case's own families (`interactive_flow.own_families`: `special_laws.rito_families` of the rito `rito_procedure.rito_of` reads -- the frame's verified one, else the text's -- and, for civile, the case's registered families) counts as primary and is never spilled, marked `own_family`; the other grade-2 special topics spill as before. Logged `interactive_topic_own_family {families, kept}`; state `topic_own_family`. |
+| 2. The rito's grade-2 road | `opinion_writer.GRADE2_ROADS["rito"]` «procedura del rito»: a record graded 2 kept «procedura del rito: …» (79.19.14 (d)) goes to the writer. |
+| GdP rito | `rito_procedure.rito_of`: a penal rito whose case text carries the d.lgs. 274/2000's signal (`special_laws.signals`, `giudice_pace_penale_274_2000`) is `penale_gdp` (from «… + d.lgs. 274/2000»): its articles, never the riti alternativi; a civil rito never moves. |
+| 3. An accused's general part | `interactive_flow.general_part_evidenced`: kept as records only the general-part rows the rulings map (`_map`, `_vote`) or the first read (`_first_read`) brought, never the vector search alone; `general_part_gate.kept_as_records.by {label: why}`. |
+| 4. Time | `dg.graded_workers()` (6; `GRADED_WORKERS`) bounds `_graded_verdicts`' pool (3 before); `first_read_search`: the leggi speciali's rubrica pass per institution in `LAW_CHUNKS` (8) jobs of consecutive documents beside the codes' jobs, then the text channel per institution over the documents no chunk found -- the same queries and the same rows in the same order. `scripts/retrieval_recall.py` stores round 1's stage seconds (`stages_s`), `analysis_s`, `topic_own_family`. |
 
 ## 6. Which copy sets what
 

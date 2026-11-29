@@ -44,15 +44,26 @@ def table() -> Dict[str, Any]:
     return _TABLE
 
 
+GDP_LAW = "giudice_pace_penale_274_2000"      # v79.19.15: data/special_laws.json, the d.lgs. 274/2000's entry
+
+
 def rito_of(frame_matter: str, case: str) -> Tuple[str, str]:
     """(the case's rito, where from): the frame's verified rito («quadro»), else intake.rito_rule on the case's text
-    («testo»); ("", "") with neither."""
+    («testo»); ("", "") with neither. v79.19.15: a penal rito whose case text carries the d.lgs. 274/2000's signal
+    (special_laws: «giudice di pace», percosse, lesioni lievissime, …) is the giudice di pace's -- «penale_gdp», where
+    from «… + d.lgs. 274/2000» (the frame read «penale», the text rule «civile» on a GdP case); a civil rito never."""
     matter = str(frame_matter or "").strip()
     if matter and matter != UNKNOWN:
-        return matter, "quadro"
-    from . import intake
-    rito = intake.rito_rule(case or "")[0]
-    return (rito, "testo") if rito else ("", "")
+        rito, source = matter, "quadro"
+    else:
+        from . import intake
+        rito = intake.rito_rule(case or "")[0]
+        rito, source = (rito, "testo") if rito else ("", "")
+    if rito == "penale":
+        from . import special_laws
+        if special_laws.signals(case or "").get(GDP_LAW):
+            return "penale_gdp", f"{source} + d.lgs. 274/2000"
+    return rito, source
 
 
 def articles(rito: str, case: str, families: Sequence[str] = (), accused: bool = False) -> List[Tuple[str, str]]:

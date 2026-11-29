@@ -4495,6 +4495,20 @@ _APPLICABILITY_SYSTEM = (
 _APPLICABILITY_MAX_CHECKED = 36
 _APPLICABILITY_BATCH = 12
 _APPLICABILITY_WORKERS = 3
+# v79.19.15 (item 4): the graded check's calls at once (_graded_verdicts: round 1's grading, the shadow and the answer's
+# gradings) -- independent model calls, the vLLM server serves 6 in parallel; GRADED_WORKERS overrides (the yes/no
+# check keeps _APPLICABILITY_WORKERS)
+_GRADED_WORKERS = 6
+GRADED_WORKERS_ENV = "GRADED_WORKERS"
+
+
+def graded_workers() -> int:
+    """The graded check's pool: GRADED_WORKERS when a positive number, else _GRADED_WORKERS."""
+    try:
+        n = int(os.getenv(GRADED_WORKERS_ENV) or 0)
+    except ValueError:
+        n = 0
+    return n if n > 0 else _GRADED_WORKERS
 
 
 def _applicability_key(label: str) -> str:
@@ -5183,7 +5197,8 @@ def _graded_verdicts(case: str, texts: Dict[str, str], system: str = _GRADED_SYS
     """({label key: verdict}, [labels left without a grade]) for the graded check: _APPLICABILITY_BATCH
     articles per call; then the articles still without a grade -- skipped by the model, cut off, or in a failed call --
     once more, _GRADED_RETRY_BATCH per call. Never fails as a whole: an article that still has no grade is returned
-    among the ungraded. v60p: every call in one pool of _APPLICABILITY_WORKERS -- the groups' batches (groups: label
+    among the ungraded. v60p: every call in one pool of graded_workers() (v79.19.15: 6; _APPLICABILITY_WORKERS, 3,
+    before) -- the groups' batches (groups: label
     lists batched apart, in their order: the first group's batches start first) and each batch's retry as soon as that
     batch is back, never a group or a retry round waiting for another; the calls, the wall time and the longest call
     logged (and written to the grading limits, when a caller set them)."""
@@ -5214,7 +5229,7 @@ def _graded_verdicts(case: str, texts: Dict[str, str], system: str = _GRADED_SYS
             read, problem = {}, f"{type(exc).__name__}: {exc}"[:200]
         return read or {}, problem or "", round(time.time() - started, 2), group, retry
     if batches:
-        with ThreadPoolExecutor(max_workers=max(1, min(_APPLICABILITY_WORKERS, len(batches)))) as pool:
+        with ThreadPoolExecutor(max_workers=max(1, min(graded_workers(), len(batches)))) as pool:   # v79.19.15 (4)
             pending = {pool.submit(timed, b, False) for b in batches}
             while pending:
                 done, pending = wait(pending, return_when=FIRST_COMPLETED)
@@ -5236,7 +5251,7 @@ def _graded_verdicts(case: str, texts: Dict[str, str], system: str = _GRADED_SYS
     problems = [problem for _, problem in first if problem]
     longest = max(calls, key=lambda c: c["s"], default=None)
     stats = {"calls": len(calls), "wall_s": round(time.time() - t0, 2), "longest_s": longest["s"] if longest else 0,
-             "longest": longest, "workers": _APPLICABILITY_WORKERS, "sum_s": round(sum(c["s"] for c in calls), 2)}
+             "longest": longest, "workers": graded_workers(), "sum_s": round(sum(c["s"] for c in calls), 2)}
     log = {"checked": len(labels), "batches": len(first), "failed_batches": sum(1 for read, p in first if p and not read),
            "incomplete_batches": sum(1 for read, p in first if p and read),
            "cut_replies": sum(1 for _, p in first + second if "(reply cut)" in p),

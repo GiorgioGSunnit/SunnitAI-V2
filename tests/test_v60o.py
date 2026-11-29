@@ -39,6 +39,8 @@ def grader(monkeypatch):
     monkeypatch.delenv(dg.GRADER_VOTE_FLAG, raising=False)
     monkeypatch.delenv(dg.GRADER_FIXED_ORDER_FLAG, raising=False)
     monkeypatch.setattr(dg, "_APPLICABILITY_WORKERS", 1)
+    monkeypatch.setattr(dg, "_GRADED_WORKERS", 1)           # v79.19.15 (item 4): the graded check's own pool
+    monkeypatch.delenv(dg.GRADED_WORKERS_ENV, raising=False)
     monkeypatch.setattr(dg, "_prefiltered", lambda texts, case, top, *a: (dict(list(texts.items())[:top]),
                                                                           list(texts)[top:]))
 
@@ -190,6 +192,7 @@ def test_the_grading_calls_run_concurrently_and_a_retry_never_waits_for_the_othe
     import time as _time
     _, skip, _ = grader
     monkeypatch.setattr(dg, "_APPLICABILITY_WORKERS", 3)
+    monkeypatch.setattr(dg, "_GRADED_WORKERS", 3)           # v79.19.15 (item 4): the graded check's pool is its own
     lock, active, peak, events = threading.Lock(), [0], [0], []
 
     def batch(case, texts, retry=False, *a, **k):

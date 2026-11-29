@@ -60,7 +60,8 @@ GRADES = (3,)            # v79.19.12 (item 2): grade 3 only (79.19.9: 2 or 3)
 # (every grade 2: 32), noise 26 -> 33 (every grade 2: 102), at most 5 a case.
 GRADE2_NEAR = 5
 CODES = ("c.c.", "c.p.", "c.p.c.", "c.p.p.", "c.p.a.")      # family_gate._ORDINARY_CODES
-GRADE2_ROADS = {"law": "legge di una linea", "near": "vicino a una linea", "offence": "reato identificato"}
+GRADE2_ROADS = {"law": "legge di una linea", "near": "vicino a una linea", "offence": "reato identificato",
+                "rito": "procedura del rito"}          # v79.19.15 (item 2): an article of the case's rito
 PROCEDURE_HEADING = "Profili processuali (calcolati)"
 VERIFY_MARK = "[da verificare]"
 
@@ -176,9 +177,12 @@ def _number(key: Tuple[str, str]) -> Optional[int]:
 def grade2_road(label: str, rec: Dict[str, Any], anchors: Sequence[Tuple[str, str]]) -> str:
     """v79.19.13: why a grade-2 record goes to the writer (GRADE2_ROADS), "" when it does not -- its special law holds
     a line («legge di una linea»); in a code, a line is at most GRADE2_NEAR articles away («vicino a una linea»); the
-    record is the identified offence (issue_records: kept «reato identificato»)."""
+    record is the identified offence (issue_records: kept «reato identificato»). v79.19.15 (item 2): a procedure article
+    of the case's rito (issue_records: kept «procedura del rito: …», rito_procedure) -- relevant by its rito."""
     if any(str(k).startswith(GRADE2_ROADS["offence"]) for k in rec.get("kept") or []):
         return GRADE2_ROADS["offence"]
+    if any(str(k).startswith(GRADE2_ROADS["rito"]) for k in rec.get("kept") or []):
+        return GRADE2_ROADS["rito"]
     key = _key(label)
     if key[1] not in CODES:
         return GRADE2_ROADS["law"] if any(a[1] == key[1] for a in anchors) else ""

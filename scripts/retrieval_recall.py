@@ -428,7 +428,10 @@ def round1_view(state: Dict[str, Any]) -> Dict[str, Any]:
             "rito_procedure": dict(state.get("rito_procedure") or {}),
             "general_part_gate": dict(state.get("general_part_gate") or {}),
             "retrieval_s": (state.get("timings") or {}).get("retrieval_s"),
-            "graded_round1": (state.get("timings") or {}).get("graded_round1")}
+            "graded_round1": (state.get("timings") or {}).get("graded_round1"),
+            # v79.19.15: every stage's seconds (round 1's stage meter), the analysis', the topics' own-family rule
+            "stages_s": dict(stages), "analysis_s": (state.get("timings") or {}).get("analysis_s"),
+            "topic_own_family": dict(state.get("topic_own_family") or {})}
 
 
 _GIVEN_RE = re.compile(r"^ARTICOLO: (.+?)(?: — .*)?$", re.MULTILINE)
@@ -546,7 +549,8 @@ def run_case(case: Dict[str, Any], backend: Any, round1: bool = True, writer: bo
                              "grades_all": {f"{k[0]} {k[1]}": g for k, g in sorted(grades.items())},
                              # v79.19.14: the rito's articles, an accused's general part, round 1's seconds
                              **{k: r1.get(k) for k in ("rito_procedure", "general_part_gate", "retrieval_s",
-                                                       "graded_round1") if k in r1}}
+                                                       "graded_round1", "stages_s", "analysis_s",
+                                                       "topic_own_family") if k in r1}}
             if r1.get("writer") is not None:        # v79.19.12 (item 6): at the writer
                 out["round1"]["writer"] = at_writer(r1["writer"], want)
         else:

@@ -253,11 +253,31 @@ def area_first(topics: List[Dict[str, Any]]) -> List[Tuple[str, str]]:
     return moves
 
 
-def capped(topics: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+def own_family(topic: Dict[str, Any], families: Sequence[str]) -> str:
+    """v79.19.15 (item 1): the register's family of a special code's topic (special_laws.law_of_row on its code) when it
+    is one of the case's own families, else ""."""
+    if not families or topic.get("primary", True):
+        return ""
+    from . import special_laws
+    code = topic.get("code") or ""
+    family = str((special_laws.law_of_row(code, code) or {}).get("family") or "")
+    return family if family in set(families) else ""
+
+
+def capped(topics: List[Dict[str, Any]], own_families: Sequence[str] = ()
+           ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """(kept, spilled), in order: every primary code's group; the special codes' while TOPICS_MAX is not reached.
-    28 Nov review (row 114): a special code's group holding a row graded 3 counts as primary, as the order does."""
+    28 Nov review (row 114): a special code's group holding a row graded 3 counts as primary, as the order does.
+    v79.19.15 (item 1): so does a special code's group of one of the case's own families (own_families: the register's
+    families of the case's rito, interactive_flow.own_families) -- the case's own law is never spilled; it is marked
+    «own_family»; the other special groups spill as before."""
+    for t in topics:
+        fam = own_family(t, own_families)
+        if fam and not int(t.get("best_grade") or 0) >= 3:
+            t["own_family"] = fam
+
     def first(t):
-        return t.get("primary", True) or int(t.get("best_grade") or 0) >= 3
+        return t.get("primary", True) or int(t.get("best_grade") or 0) >= 3 or bool(t.get("own_family"))
     primary = sum(1 for t in topics if first(t))
     room = max(0, TOPICS_MAX - primary)
     kept, spilled = [], []
@@ -277,8 +297,9 @@ def rubriche_of(rows: Iterable[Dict[str, Any]]) -> Dict[str, str]:
 
 
 def build(rows: Iterable[Dict[str, Any]], unit_of: Dict[Tuple[str, str], Dict[str, str]],
-          hypotheses: Sequence[Dict[str, Any]] = (), rule_topics: Sequence[Dict[str, Any]] = ()) -> Dict[str, Any]:
-    """{"topics", "others", "unanchored", "lost_rules"} (module docstring)."""
+          hypotheses: Sequence[Dict[str, Any]] = (), rule_topics: Sequence[Dict[str, Any]] = (),
+          own_families: Sequence[str] = ()) -> Dict[str, Any]:
+    """{"topics", "others", "unanchored", "lost_rules"} (module docstring). v79.19.15 (item 1): own_families, capped's."""
     rows = list(rows)
     strong = _best_rows(rows, lambda g: g >= STRONG)
     weak = _best_rows(rows, lambda g: g == 1)
@@ -288,7 +309,7 @@ def build(rows: Iterable[Dict[str, Any]], unit_of: Dict[Tuple[str, str], Dict[st
     unanchored = attach_hypotheses(topics, hypotheses, rubriche)
 
     order(topics)
-    kept, spilled = capped(topics)
+    kept, spilled = capped(topics, own_families)
     others = []
     for g in _group(weak, unit_of, ("CAPO",)):
         t = _topic(g)
