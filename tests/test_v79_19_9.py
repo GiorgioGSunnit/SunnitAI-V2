@@ -147,11 +147,12 @@ def test_grade_3_contradicted_is_kept_grade_2_demoted_grade_3_fact_excluded_demo
 # --- C. the cap -------------------------------------------------------------------------------------------------------------
 
 def test_the_cap_is_fifty_below_the_prefilter_and_the_cost_is_logged():
-    assert flow.GRADE_CAP == 50 and dg.GRADE_PREFILTER_N == 50 and flow.GRADE_CAP <= dg.grade_prefilter_n()
+    # v79.19.14 (b): the cap 80, round 1's prefilter raised to it (round1_prefilter_n); the other gradings' 50 unchanged
+    assert flow.GRADE_CAP == 80 and dg.GRADE_PREFILTER_N == 50 and flow.GRADE_CAP <= flow.round1_prefilter_n()
     src = (ROOT / "src" / "rag" / "interactive_flow.py").read_text(encoding="utf-8")
     assert '"cap": GRADE_CAP, "hits": hits_n' in src and '"cap": GRADE_CAP}' in src       # grading_calls, grade_funnel
     rows = [{"_article": (str(100 + i), "c.c."), "_rank": i} for i in range(1, 71)]
-    out, log = flow.grade_cap(rows, ["170 c.c."], anchors=["169 c.c."])
+    out, log = flow.grade_cap(rows, ["170 c.c."], anchors=["169 c.c."], cap=50)
     kept = [f"{r['_article'][0]} {r['_article'][1]}" for r in out]
     assert len(kept) == 50 and "170 c.c." in kept and "169 c.c." in kept and log["anchors_kept"] == ["169 c.c."]
 

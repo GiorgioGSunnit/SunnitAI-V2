@@ -178,10 +178,11 @@ def test_the_general_part_gate_keeps_the_defence_set_for_an_accused_as_records()
     assert [r["_article"][0] for r in kept] == ["582"] and dropped == ["52 c.p.", "55 c.p.", "62-bis c.p.", "133 c.p."]
     as_records = []
     kept, dropped = cenni.general_part_gate(rows, set(), A.in_defence_set, as_records)
-    assert [r["_article"][0] for r in kept] == ["52", "55", "62-bis", "582"] and dropped == ["133 c.p."]
-    assert as_records == ["52 c.p.", "55 c.p.", "62-bis c.p."]
-    assert all(A.in_defence_set(f"{n} c.p.") for n in ("41", "52", "55", "56", "59", "60", "61", "62", "62-bis"))
-    assert not A.in_defence_set("133 c.p.") and not A.in_defence_set("52 c.c.")
+    # v79.19.14 (c): every general-part article for an accused -- 133 c.p. too (79.19.8's list left it out)
+    assert [r["_article"][0] for r in kept] == ["52", "55", "62-bis", "133", "582"] and dropped == []
+    assert as_records == ["52 c.p.", "55 c.p.", "62-bis c.p.", "133 c.p."]
+    assert all(A.in_defence_set(f"{n} c.p.") for n in ("41", "52", "55", "56", "59", "60", "61", "62", "62-bis", "133"))
+    assert not A.in_defence_set("582 c.p.") and not A.in_defence_set("52 c.c.")
 
 
 def test_round_one_reads_an_accused_in_a_penal_frame_from_the_verified_frame(monkeypatch):

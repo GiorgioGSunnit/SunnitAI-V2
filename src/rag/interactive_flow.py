@@ -862,9 +862,18 @@ def procedural_institutions(searches: Sequence[Dict[str, Any]], pairs: Sequence[
 CUTTING_SHARE = 0.8         # v60d: of the prefilter's N kept, more than this share graded 2+: the prefilter is cutting
 
 
-GRADE_CAP = 50           # v79.8 (A2): the articles round 1 grades, at most; v79.19.9 (C, row 109): 30 -> 50 -- below
+GRADE_CAP = 80           # v79.8 (A2): the articles round 1 grades, at most; v79.19.9 (C, row 109): 30 -> 50 -- below
 #                          GRADE_PREFILTER_N (50, defensive_generation) nothing else moves; the cost is logged
-#                          (grading_calls: calls, grading_s; grade_funnel: cap)
+#                          (grading_calls: calls, grading_s; grade_funnel: cap); v79.19.14 (b): 50 -> 80, round 1's
+#                          prefilter at least the cap (round1_prefilter_n), the grading's seconds in grade_funnel too
+
+
+def round1_prefilter_n() -> int:
+    """v79.19.14 (b): round 1's embedding prefilter -- GRADE_PREFILTER_N, raised to GRADE_CAP so the cap alone decides
+    what round 1 grades (79.19.9: the cap below the prefilter); 0 or less (no prefilter) stays."""
+    from . import defensive_generation as dg
+    n = dg.grade_prefilter_n()
+    return max(n, GRADE_CAP) if n > 0 else n
 
 
 def grade_cap(rows: Sequence[Dict[str, Any]], keep: Sequence[str], cap: int = GRADE_CAP, anchors: Sequence[str] = ()
@@ -908,6 +917,44 @@ def grade_cap(rows: Sequence[Dict[str, Any]], keep: Sequence[str], cap: int = GR
         log["evidenced_kept"] = [_label(k) for k in chosen if k in evidenced and k not in rank_alone]
         log["evidenced_dropped"] = [x for x in dropped if _key(_parse_label(x)) in evidenced]
     return out, log
+
+
+def rito_procedure_rows(session, documents: List[Dict[str, Any]], store, rows: List[Dict[str, Any]], must: List[str],
+                        case: str, frame_matter: str, families: Sequence[str], accused: bool, out: Dict[str, Any],
+                        fetch=None) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """v79.19.14 (d): (the rows with the rito's procedure articles, must with their labels) -- rito_procedure.articles
+    for the case's rito (rito_of: the frame's verified one, else the text's), its family and words; a label no stage
+    found read from the graph (fetch: defensive_generation._fetch_any), each such row tagged «_rito_procedure» (its
+    why: issue_records' kept «procedura del rito: …»); their labels join must (grading_keep: graded first, inside the
+    cap). Logged rito_procedure {rito, from, articles, held, added, missing}; nothing to add: rows and must as given."""
+    from . import defensive_generation as dg, rito_procedure
+    rito, source = rito_procedure.rito_of(frame_matter, case)
+    wanted = rito_procedure.articles(rito, case, families, accused) if rito else []
+    if not wanted:
+        return rows, must
+    why_of = {_key(_parse_label(label)): why for label, why in wanted}
+    have = {_key(r["_article"]) for r in rows if r.get("_article")}
+    held = [label for label, _ in wanted if _key(_parse_label(label)) in have]
+    refs = [tuple(_parse_label(label)) for label, _ in wanted if _key(_parse_label(label)) not in have]
+    fetch = fetch or (lambda refs: dg._fetch_any(session, documents, refs, store))
+    added: List[Dict[str, Any]] = []
+    for row in (fetch(refs) or []) if refs else []:
+        k = _key(row["_article"]) if row.get("_article") else None
+        if k in why_of and k not in have:
+            have.add(k)
+            added.append(row)
+    labels: List[str] = []
+    for row in list(rows) + added:
+        k = _key(row["_article"]) if row.get("_article") else None
+        if k in why_of:
+            row["_rito_procedure"] = why_of[k]
+            labels.append(f"{row['_article'][0]} {row['_article'][1]}")
+    found = {_key(_parse_label(x)) for x in labels}
+    out["rito_procedure"] = {"rito": rito, "from": source, "articles": [label for label, _ in wanted], "held": held,
+                             "added": [_label(_key(r["_article"])) for r in added],
+                             "missing": [label for label, _ in wanted if _key(_parse_label(label)) not in found]}
+    _log("rito_procedure", out["rito_procedure"])
+    return list(rows) + added, list(dict.fromkeys(list(must) + labels))
 
 
 def cap_anchors(rows: Sequence[Dict[str, Any]], rule_topics: Sequence[Dict[str, Any]] = (),
@@ -1149,7 +1196,8 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             from . import cenni                       # named ones aside (cenni: its own roads into the norms section)
             named_keys = {_key(r) for r in dg._refs_in(case) if len(r) == 2}
             out["defence_gate"] = defence_ranked(article_rows, top)  # v79 (D1): before the gate drops them
-            # v79.19.12 (item 4): an accused in a penal frame -- the defence set stays, to the records and the grading
+            # v79.19.12 (item 4): an accused in a penal frame -- the defence set stays, to the records and the grading;
+            # v79.19.14 (c): every general-part article a stage found for the case (the 79.19.8 list no more)
             from . import analysis_step as step_mod
             keep_set = step_mod.in_defence_set if accused else None
             kept_as: List[str] = []
@@ -1172,10 +1220,10 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
         # v79.10 (A5, review): the family context before the special-law gate -- its override doors reach the table's
         # laws (a row special_laws.gate drops stays when a door admits it), its dropped rows reach the alarm
         from . import family_gate
+        fams_case = _isolated("case_families", lambda: case_families(first_read, frame_matter), []) or []
         fam_ctx = family_gate.context(case, words, read_institutions(first_read) if first_read else [],
                                       frame_matter=frame_matter,            # v79.19.11 (item 3): the frame's families
-                                      case_families=_isolated("case_families", lambda: case_families(
-                                          first_read, frame_matter), []) or [])     # v79.19.12 (item 3): civile's
+                                      case_families=fams_case)              # v79.19.12 (item 3): civile's
         special_overrides: List[Dict[str, Any]] = []
         frame_kept: List[str] = []
         frame_by: Dict[str, Dict[str, str]] = {}
@@ -1277,6 +1325,10 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                 must = [a for a in must if _key(_parse_label(a)) not in gone]
                 out["labour_gate"] = {"dropped": labour_out + labour_regime}
                 _log("labour_gate", out["labour_gate"])
+        if case_first:          # v79.19.14 (d): the rito's procedure articles -- after the gates, graded first, in the cap
+            article_rows, must = _isolated("rito_procedure", lambda: rito_procedure_rows(
+                session, documents, store_, article_rows, must, case, frame_matter, fams_case, accused, out),
+                (article_rows, must))
         if case_first:          # v79.8 (A2): at most GRADE_CAP articles graded -- the user's, the anchors' and the first
             keep_now = grading_keep(article_rows, case, anchor_keep, must)       # read's always, then by retrieval rank
             hits_n = len({_key(r["_article"]) for r in article_rows if r.get("_article")})
@@ -1298,7 +1350,7 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             # v60o: every kept candidate graded (grade_kept) -- the user-named articles, the rules' and tables' anchors
             # and the first read's hits first, past the prefilter and in a call of their own; the invariant graded == kept
             limits = {"graded": True, "grade_kept": True, "grade_all": True, "rounds": ROUND1_GRADE_ROUNDS,
-                      "prefilter": dg.grade_prefilter_n(),
+                      "prefilter": round1_prefilter_n(),                            # v79.19.14 (b)
                       "prefilter_keep": list(dict.fromkeys(grading_keep(article_rows, case, anchor_keep, must)
                                                            + list(held)))}     # v79.10.4 (D2): past the prefilter too
             t_grade = time.time()
@@ -1316,6 +1368,11 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             out["grading"] = {"s": round(time.time() - t_grade, 1), "rounds": limits.get("rounds_run"),
                               "graded": limits.get("graded_n"), "prefilter_ms": limits.get("prefilter_ms"),
                               "prefilter_dropped": limits.get("prefilter_dropped") or []}
+            if out.get("grade_funnel"):     # v79.19.14 (b): the cap's cost beside it -- the grading's seconds and calls
+                out["grade_funnel"].update(grading_s=out["grading"]["s"], graded_n=limits.get("graded_n"),
+                                           calls=(limits.get("calls") or {}).get("calls"))
+                _log("grade_funnel_cost", {k: out["grade_funnel"].get(k) for k in ("cap", "hits", "graded", "graded_n",
+                                                                                     "calls", "grading_s")})
             out["grading"]["breadth"] = grading_breadth(article_rows, limits)
             out["grading"]["invariant"] = grading_invariant(limits)                     # v60o: graded == kept
             out["grading"]["calls"] = limits.get("calls") or {}         # v60p: calls, wall time, the longest call
@@ -1934,6 +1991,8 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
                     "round1_llm": round1_stages.get("total_llm"),                   # v79.8 (A5)
                     "graded_round1": (found.get("grading") or {}).get("graded")},
         "grade_funnel": _jsonable(found.get("grade_funnel") or {}),
+        "rito_procedure": _jsonable(found.get("rito_procedure") or {}),           # v79.19.14 (d)
+        "general_part_gate": _jsonable(found.get("general_part_gate") or {}),     # v79.19.14 (c)
         "gate_demoted_by": dict(found.get("gate_demoted_by") or {}),              # v79.19.1 (item 6a, GATES_DEMOTE)
         "gate_demoted": _jsonable(found.get("gate_demoted") or {})}
     if pending is not None:     # v60: the first read, the hypotheses no topic anchors, the rows for the answer step
@@ -5975,8 +6034,8 @@ def grade_chosen(state: Dict[str, Any], topics: Sequence[Dict[str, Any]]) -> Lis
 def general_part_grading(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequence[Dict[str, Any]],
                          fetch: Optional[Callable[[List[Tuple[str, str]]], List[Dict[str, Any]]]] = None) -> List[str]:
     """v79.19.8 (item 6, row 97): for an accused in a penal frame (analysis_step.client_side «difesa», penal_frame) the
-    records whose article is in the defence's general-part set (data «parte_generale.graded_for_defence»:
-    analysis_step.defence_graded_set) and that hold no grade -- any source, a dropped record too -- are graded now
+    records whose article is in the defence's general-part set (analysis_step.in_defence_set; v79.19.14 (c): every c.p.
+    general-part article, 79.19.8's data list no more) and that hold no grade -- any source, a dropped record too -- are graded now
     (defensive_generation._filter_applicable_articles on their rows, as grade_chosen grades), the grade written on the
     record. Grading only: the general-part gate still keeps them out of the line candidates (remedy_articles.json
     unchanged), nothing else about them changes. [] when the side is not the defence, the frame not penal, or nothing is

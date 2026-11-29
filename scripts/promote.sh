@@ -16,6 +16,10 @@
 #   bash /root/v38/scripts/promote.sh
 #   bash /root/v38/scripts/promote.sh --rollback /root/snapshots/<dir>    the snapshot back, then the restart
 # v79.19.1 (item 0): refused (exit 1, nothing changed) when /root/v38/data or /opt/chatbot/data is a symlink.
+# v79.19.14: the runtime state no promote may lose (PRESERVED: state/article_cards.jsonl, state/system_templates/) --
+# never synced (state/ is on the exclude list), in the snapshot; each one's fingerprint (a file's size, a folder's files
+# and size) taken after the snapshot and checked again with the service stopped, after step 5's moves: one that was
+# there and is gone or lost files is put back from the snapshot before the start, said so; each one printed in step 6.
 #
 # SRC, DST, SERVICE (chatbot), CHATBOT_URL (http://127.0.0.1:8000), SNAPSHOTS (/root/snapshots) override.
 set -euo pipefail
@@ -33,6 +37,42 @@ FLAG_RE='^([A-Z][A-Z0-9_]*)=["'"'"']?([Tt][Rr][Uu][Ee]|[Ff][Aa][Ll][Ss][Ee]|[Yy]
 FLAG_SKIP_RE='^(LLM_|EMBEDDING_|NEO4J_|STRIPE_)'
 EXCLUDE="$SRC/scripts/deploy_exclude.txt"
 PY="$DST/venv/bin/python"
+PRESERVED="state/article_cards.jsonl state/system_templates"
+
+fingerprint() {     # $1 a path under $DST: "dir <files> <kB>", "file <bytes>" or "absent"
+    local p="$DST/$1"
+    if [ -d "$p" ]; then
+        printf 'dir %s %s' "$(find "$p" -type f | wc -l | tr -d ' ')" "$(du -sk "$p" | cut -f1)"
+    elif [ -f "$p" ]; then
+        printf 'file %s' "$(wc -c < "$p" | tr -d ' ')"
+    else
+        printf 'absent'
+    fi
+}
+
+lost() {            # $1 the fingerprint before, $2 after: 0 when what was there is gone, emptied or lost files
+    set -- $1 $2
+    case "$1" in
+        absent) return 1 ;;
+        file) [ "$3" = absent ] || { [ "$3" = file ] && [ "$4" -eq 0 ] && [ "$2" -gt 0 ]; } ;;
+        dir) [ "$4" = absent ] || { [ "$4" = dir ] && [ "$5" -lt "$2" ]; } ;;
+    esac
+}
+
+check_preserved() { # each PRESERVED item against $snap/preserved.txt: a lost one back from the snapshot, said so
+    local item before now
+    while IFS="$(printf '\t')" read -r item before; do
+        now="$(fingerprint "$item")"
+        if lost "$before" "$now"; then
+            if [ -d "$snap/$item" ]; then
+                mkdir -p "$DST/$item" && rsync -a "$snap/$item/" "$DST/$item/"
+            elif [ -f "$snap/$item" ]; then
+                mkdir -p "$(dirname "$DST/$item")" && cp -p "$snap/$item" "$DST/$item"
+            fi
+            echo "   warning: $item was $before, now $now: put back from $snap ($(fingerprint "$item"))"
+        fi
+    done < "$snap/preserved.txt"
+}
 
 restore() {         # the snapshot $1 back into $DST: the mirrored directories exactly, the others added over
     local snap="$1"
@@ -52,6 +92,9 @@ restore() {         # the snapshot $1 back into $DST: the mirrored directories e
 
 report() {
     echo "== VERSION: $(cat "$DST/VERSION" 2>/dev/null || echo none)"
+    for item in $PRESERVED; do
+        echo "== $item: $(fingerprint "$item")"
+    done
     echo "== $SERVICE: $(systemctl is-active "$SERVICE" || true)"
     local served=""
     for _ in $(seq 1 45); do
@@ -95,6 +138,9 @@ for item in $SNAP_ITEMS; do
     fi
 done
 [ -d "$DST/logs" ] && rsync -a "$DST/logs/" "$snap/logs/"         # the logs' old location, before step 5 moves it
+for item in $PRESERVED; do          # v79.19.14: what the promote must keep, checked again in step 5
+    printf '%s\t%s\n' "$item" "$(fingerprint "$item")"
+done > "$snap/preserved.txt"
 echo "== 1. snapshot $snap ($(du -sh "$snap" | cut -f1))"
 
 # 2. rsync, per directory (a failed rsync puts the snapshot back and stops)
@@ -170,6 +216,7 @@ for old_logs in "$DST/data/logs" "$DST/logs"; do      # the logs merged, the old
         rsync -a --remove-source-files "$old_logs/" "$DST/state/logs/" && echo "   logs moved $old_logs -> $DST/state/logs"
     fi
 done
+check_preserved                     # v79.19.14: the cards file and the system templates, with the service stopped
 systemctl start "$SERVICE"
 
 # 6. report

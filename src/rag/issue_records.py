@@ -498,6 +498,8 @@ def build(topics: Sequence[Dict[str, Any]], rows: Sequence[Dict[str, Any]], anal
                 kept.append("reato identificato")
             if row.get("_first_read"):
                 kept.append(f"primo esame: {row['_first_read']}")
+            if row.get("_rito_procedure"):          # v79.19.14 (d): an article of the case's rito (rito_procedure)
+                kept.append(f"procedura del rito: {row['_rito_procedure']}")
             # v79.19.9 (A, row 107): a listed article graded 2 or more is writable whatever its place in the topic's
             # list (79.8's «non scrivibile» kept 21 key articles out); the writer's refs already rank every graded
             # article (capped_refs), the link, the plan issues and the fallback plan read them too (_topic_refs all_)

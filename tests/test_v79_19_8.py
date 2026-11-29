@@ -415,8 +415,8 @@ def test_55_cp_in_the_records_of_an_accused_is_graded_a_claimant_untouched(monke
     # a record of the set already graded, or an article outside the set: nothing to grade
     done = {**state, "records": _records(grade_55=2)}
     assert flow.general_part_grading(done, {"rito": "penale", "family": "penale", "role": "imputato"}, _rows_55()) == []
-    assert A.defence_graded_set() == {(A._in_num(x), "cp") for x in ("41", "52", "55", "56", "59", "60", "61", "62",
-                                                                      "62-bis")}
+    # v79.19.14 (c): the data's list replaced by the whole general part (analysis_step.in_defence_set)
+    assert not hasattr(A, "defence_graded_set") and "graded_for_defence" not in A.general_part_cfg()
     assert A.in_defence_set("62-bis c.p.") and A.in_defence_set("55 c.p.") and not A.in_defence_set("640 c.p.")
 
 

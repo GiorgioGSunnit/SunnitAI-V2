@@ -695,7 +695,8 @@ def make_input(frame: Optional[Dict[str, Any]], norms: Sequence[Dict[str, Any]],
     roles = [str(r) for r in client_roles or [] if str(r or "").strip()]
     side, side_why = client_side(f, client, roles)  # v79.15.3 (item 2): the verified side; v79.19.5 (item 1): else the
     #                                                 posture's role words; «claimant» its claimant
-    # v79.19.12 (item 4): an accused's general-part set (defence_graded_set) are records now -- never a line
+    # v79.19.12 (item 4): an accused's general-part set (in_defence_set) are records now -- never a line; v79.19.14 (c):
+    # every general-part article
     accused = side == SIDE_DEFENCE and penal_frame(f, charge or charge_hyp)
     out_norms = []
     for n in norms or []:
@@ -770,7 +771,7 @@ def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
     # v79.19.4 (rule 2): the live records (not dropped) with their grade, for the accounting after the step; the aliases
     # v79.19.5 (item 5): with the rubrica and the live elements (issue_records.element_status) for the general-part section
     from . import issue_records
-    # v79.19.8 (item 6, row 97): a dropped record of the defence's general-part set (graded_for_defence) is listed too,
+    # v79.19.8 (item 6, row 97): a dropped record of the defence's general-part set (in_defence_set) is listed too,
     # flagged «dropped» -- the general-part section prints it; the accounting (account_records) skips it
     out["graded"] = [{"article": str(label), "grade": rec.get("grade"), "rubrica": _flat(rec.get("rubrica")),
                       "elements": [{"id": str(r.get("id") or ""), "text": _flat(r.get("text")),
@@ -2175,17 +2176,16 @@ def general_part_cfg() -> Dict[str, Any]:
     return rendering().get("parte_generale") or {}
 
 
-def defence_graded_set() -> set:
-    """v79.19.8 (item 6, row 97): the c.p. general-part articles graded for an accused although the general-part gate
-    drops them from the line candidates -- data «parte_generale.graded_for_defence» (41, 52, 55, 56, 59, 60, 61, 62,
-    62-bis), as (number, "cp") keys."""
-    return {(_in_num(x), "cp") for x in general_part_cfg().get("graded_for_defence") or []}
-
-
 def in_defence_set(label: Any) -> bool:
-    """The label is one of the defence set's articles (defence_graded_set)."""
+    """The label is an article of an accused's general-part set. v79.19.14 (c): every c.p. general-part article (Libro
+    I, cenni.general_part: below cenni.OFFENCES_FROM) -- for an accused in a penal frame each one a stage found for the
+    case goes to the grading as a record, never a line; it replaces 79.19.8's list (data «parte_generale.
+    graded_for_defence»: 41, 52, 55, 56, 59, 60, 61, 62, 62-bis -- 168-bis, 131-bis, 162-bis were out)."""
     try:
-        return tuple(art_parts(label)) in defence_graded_set()
+        from . import cenni
+        number, code = art_parts(label)
+        m = re.match(r"\d+", number)
+        return code == "cp" and bool(m) and int(m.group(0)) < cenni.OFFENCES_FROM
     except Exception:           # noqa: BLE001
         return False
 
@@ -2218,8 +2218,10 @@ def general_part_section(v: Dict[str, Any], inp: Dict[str, Any]) -> Dict[str, An
     line_labels = [x["articolo"] for x in lines]
     # v79.19.8 (item 6, row 97): a side's section printing nothing says why («why», logged by view)
     base = {"title": "", "side": side, "records": [], "contractual": contractual, "lines": line_labels}
+    member = None
     if side == SIDE_DEFENCE:
-        wanted = {(_in_num(x), "cp") for x in cfg.get("difese") or []} | defence_graded_set()
+        # v79.19.14 (c): every c.p. general-part article (in_defence_set), the data's «difese» among them
+        wanted, member = {(_in_num(x), "cp") for x in cfg.get("difese") or []}, in_defence_set
         title, code = str(cfg.get("titolo_difesa") or ""), "cp"
     elif side == SIDE_CLAIMANT:
         if not contractual:
@@ -2242,7 +2244,7 @@ def general_part_section(v: Dict[str, Any], inp: Dict[str, Any]) -> Dict[str, An
         if not label or c != code or any(same_article(label, x["articolo"]) for x in lines):
             continue
         # v79.19.8 (item 6): a claimant's set is the data's «rimedi» and the c.c. remedy set (1224 c.c. was out)
-        if not ((num, c) in wanted or is_remedy(label, contractual)):
+        if not ((num, c) in wanted or (member is not None and member(label)) or is_remedy(label, contractual)):
             continue
         candidates.append(f"{label}: {rec.get('grade')}")
         if grade < 2:

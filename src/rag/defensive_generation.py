@@ -17,7 +17,7 @@ import os
 import re
 import sys
 import time
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -765,6 +765,10 @@ _CASE_POOL_FUSION_FLAG = "CASE_POOL_FUSION_ENABLED"
 # section_embeddings_v2: same default scripts/exp_distill.py uses; override
 # via the environment if the live index is named differently.
 _CASE_POOL_VECTOR_INDEX = os.getenv("CASE_POOL_VECTOR_INDEX", "section_embeddings_v2")
+# v79.19.14 (a): the primary Sections' own vector index (label PrimarySection, property embedding_v2: every primary
+# Section, 89,734), asked first by the article searches; the shared index above after it. In the shared index the
+# rulings crowd the codes out (of the 300 nearest, 0-91 primary). Empty: the shared index alone, as before.
+_CASE_POOL_PRIMARY_INDEX = os.getenv("CASE_POOL_PRIMARY_INDEX", "primary_section_embeddings_v2")
 _FUSION_SEARCH_K = 20
 # How many SINGLE-signal (found by only one of CURRENT/BASELINE/DISTILL)
 # candidates fill out the pool. Added on top, uncapped: articles named by
@@ -3606,25 +3610,55 @@ def _row_to_fusion_ref(row: Dict[str, Any]) -> Optional[tuple]:
     return (number, abbr or d_name)
 
 
-def _fusion_vector_search(session, text: str, index: str, k: int) -> List[tuple]:
-    try:
-        embedding = list(embedding_model.embed_query(text))
-    except Exception as exc:
-        _log_exception("_fusion_vector_search", exc)
-        logger.warning("fusion: embedding failed: %s", exc)
-        return []
-    try:
-        rows = session.run(
-            "CALL db.index.vector.queryNodes($index, $k, $embedding) YIELD node, score "
-            "WHERE 'Section' IN labels(node) AND node.plain_text IS NOT NULL AND node.plain_text <> '' "
-            "MATCH (d:Document)-[:CONTAINS]->(node) WHERE d.document_type = 'primary' "
-            "RETURN node.name AS name, d.name AS doc_name, score ORDER BY score DESC",
-            index=index, k=k, embedding=embedding,
-        ).data()
-    except Exception as exc:
-        _log_exception("_fusion_vector_search", exc)
-        logger.warning("fusion: vector search on index %r failed (does it exist?): %s", index, exc)
-        return []
+def vector_indexes(index: str) -> List[str]:
+    """v79.19.14 (a): the vector indexes an article search asks, in order -- the primary Sections' own
+    (_CASE_POOL_PRIMARY_INDEX) first, then `index`; `index` alone when the primary one is unset or is `index`."""
+    primary = (_CASE_POOL_PRIMARY_INDEX or "").strip()
+    return [primary, index] if primary and primary != index else [index]
+
+
+def _primary_vector_rows(session, embedding: List[float], index: str, fetch: int, limit: Optional[int], where: str,
+                         info: Dict[str, Any]) -> List[Tuple[str, List[Dict[str, Any]]]]:
+    """v79.19.14 (a): [(index, rows)] for each of vector_indexes(index), in order -- the primary documents' Sections
+    nearest the embedding, `fetch` asked of the index, at most `limit` kept (None: all). info: {"rows": {index: n}},
+    a failed index under {"errors": {index: why}} (logged, the other still read)."""
+    out = []
+    for name in vector_indexes(index):
+        try:
+            rows = session.run(
+                "CALL db.index.vector.queryNodes($index, $fetch, $embedding) YIELD node, score "
+                "WHERE 'Section' IN labels(node) AND node.plain_text IS NOT NULL AND node.plain_text <> '' "
+                "MATCH (d:Document)-[:CONTAINS]->(node) WHERE d.document_type = 'primary' "
+                "RETURN node.name AS name, d.name AS doc_name, score ORDER BY score DESC"
+                + (" LIMIT $limit" if limit else ""),
+                index=name, fetch=fetch, limit=limit, embedding=embedding,
+            ).data()
+        except Exception as exc:
+            _log_exception(where, exc)
+            logger.warning("fusion: vector search on index %r failed (does it exist?): %s", name, exc)
+            info.setdefault("errors", {})[name] = f"{type(exc).__name__}: {str(exc)[:160]}"
+            continue
+        info.setdefault("rows", {})[name] = len(rows)
+        out.append((name, rows))
+    return out
+
+
+def _refs_by_index(found: List[Tuple[str, List[Dict[str, Any]]]], refs_of: Callable[[List[Dict[str, Any]]], List[tuple]],
+                   k: Optional[int], info: Dict[str, Any]) -> List[tuple]:
+    """v79.19.14 (a): the refs of each index's rows in the indexes' order, an index adding only refs not already found,
+    at most k (None: all); info["refs"] {index: the refs it added}; the hits logged (case_pool_vector_indexes)."""
+    refs: List[tuple] = []
+    for name, rows in found:
+        added = [ref for ref in refs_of(rows) if ref not in refs]
+        if k is not None:
+            added = added[:max(0, k - len(refs))]
+        info.setdefault("refs", {})[name] = len(added)
+        refs += added
+    vlog("case_pool_vector_indexes", info)
+    return refs
+
+
+def _distinct_refs(rows: List[Dict[str, Any]]) -> List[tuple]:
     seen, refs = set(), []
     for row in rows:
         ref = _row_to_fusion_ref({"s": {"name": row.get("name")}, "d": {"name": row.get("doc_name")}})
@@ -3632,6 +3666,20 @@ def _fusion_vector_search(session, text: str, index: str, k: int) -> List[tuple]
             seen.add(ref)
             refs.append(ref)
     return refs
+
+
+def _fusion_vector_search(session, text: str, index: str, k: int, info: Optional[Dict[str, Any]] = None) -> List[tuple]:
+    """The primary articles nearest the text, k asked of each index (vector_indexes: v79.19.14 (a), the primary
+    Sections' own index first, `index` after)."""
+    info = {} if info is None else info
+    try:
+        embedding = list(embedding_model.embed_query(text))
+    except Exception as exc:
+        _log_exception("_fusion_vector_search", exc)
+        logger.warning("fusion: embedding failed: %s", exc)
+        return []
+    found = _primary_vector_rows(session, embedding, index, k, None, "_fusion_vector_search", info)
+    return _refs_by_index(found, _distinct_refs, None, info)
 
 
 def _fusion_fulltext_search(session, text: str, k: int) -> List[tuple]:
@@ -3675,23 +3723,22 @@ def _clean_refs(rows: List[Dict[str, Any]], k: int) -> List[tuple]:
     return refs
 
 
-def _fusion_clean_searches(session, text: str, index: str, k: int) -> tuple:
+def _fusion_clean_searches(session, text: str, index: str, k: int, info: Optional[Dict[str, Any]] = None) -> tuple:
     """FUSION_CLEAN's (vector refs, fulltext refs) for `text`: 3k primary-
     document rows each, over-fetched from the index so the document filter
     still leaves them, then cut to k refs that are codes or laws by name --
-    scripts/exp_distill.py's _clean_searches, on this module's refs."""
+    scripts/exp_distill.py's _clean_searches, on this module's refs.
+    v79.19.14 (a): the vector rows from each of vector_indexes(index) -- the
+    primary Sections' own index first, `index` after, adding only refs the
+    first did not give (info: rows and refs per index)."""
     from .lookups import _sanitize_fulltext_query
 
-    vector = []
+    info = {} if info is None else info
+    found: List[Tuple[str, List[Dict[str, Any]]]] = []
     try:
         embedding = list(embedding_model.embed_query(text))
-        vector = session.run(
-            "CALL db.index.vector.queryNodes($index, $fetch, $embedding) YIELD node, score "
-            "WHERE 'Section' IN labels(node) AND node.plain_text IS NOT NULL AND node.plain_text <> '' "
-            "MATCH (d:Document)-[:CONTAINS]->(node) WHERE d.document_type = 'primary' "
-            "RETURN node.name AS name, d.name AS doc_name, score ORDER BY score DESC LIMIT $limit",
-            index=index, fetch=3 * k * _CLEAN_OVERFETCH, limit=3 * k, embedding=embedding,
-        ).data()
+        found = _primary_vector_rows(session, embedding, index, 3 * k * _CLEAN_OVERFETCH, 3 * k,
+                                     "_fusion_clean_searches", info)
     except Exception as exc:
         _log_exception("_fusion_clean_searches", exc)
         logger.warning("fusion clean: vector search on index %r failed: %s", index, exc)
@@ -3708,7 +3755,7 @@ def _fusion_clean_searches(session, text: str, index: str, k: int) -> tuple:
         except Exception as exc:
             _log_exception("_fusion_clean_searches", exc)
             logger.warning("fusion clean: fulltext search failed: %s", exc)
-    return _clean_refs(vector, k), _clean_refs(fulltext, k)
+    return _refs_by_index(found, lambda rows: _clean_refs(rows, k), k, info), _clean_refs(fulltext, k)
 
 
 def _fusion_best_rank_merge(*ref_lists: List[tuple]) -> List[tuple]:

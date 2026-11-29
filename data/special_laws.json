@@ -679,6 +679,23 @@
    ]
   },
   {
+   "id": "accertamento_imposte_redditi_600_1973",
+   "name": "D.P.R. 600/1973 (disposizioni comuni in materia di accertamento delle imposte sui redditi)",
+   "family": "tributario",
+   "number": "600",
+   "year": "1973",
+   "aliases": [
+    "600/1973",
+    "600/73",
+    "accertamento delle imposte sui redditi"
+   ],
+   "signal": "\\bavvis\\w*\\s+di\\s+accertamento|\\baccertament\\w*\\s+(?:fiscal|tributari|sintetic|induttiv|analitic|d['’]\\s*ufficio|parzial|integrativ)|\\bredditometr|\\bverific\\w*\\s+fiscal|\\bprocesso\\s+verbale\\s+di\\s+constatazione|\\bindagin\\w*\\s+finanziari|\\bsostitut\\w*\\s+d['’]\\s*imposta|\\britenut\\w*\\s+(?:alla\\s+fonte|d['’]\\s*acconto)|\\bdichiarazion\\w*\\s+dei\\s+redditi",
+   "_about": "v79.19.14 (e): its own entry -- without one the TUIR's expression («imposte sui redditi») would claim the document by its name; an entry's archive name goes first (special_laws.law_of)",
+   "archive_names": [
+    "Accertamento delle Imposte sui Redditi 2026"
+   ]
+  },
+  {
    "id": "processo_tributario",
    "name": "D.lgs. 546/1992 (codice del processo tributario; d.lgs. 175/2024)",
    "family": "tributario",

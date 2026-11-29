@@ -221,8 +221,13 @@ class GraphBackend:
             return None
         if getattr(self, "_clean_text", None) != text:
             self._clean_text = text
-            self._clean_got = dg._fusion_clean_searches(self.session, text, dg._CASE_POOL_VECTOR_INDEX,
-                                                         dg._FUSION_SEARCH_K)
+            self.vector_info: Dict[str, Any] = {}       # v79.19.14 (a): rows and refs per vector index
+            try:
+                self._clean_got = dg._fusion_clean_searches(self.session, text, dg._CASE_POOL_VECTOR_INDEX,
+                                                             dg._FUSION_SEARCH_K, self.vector_info)
+            except TypeError:                           # a copy before 79.19.14: no info
+                self._clean_got = dg._fusion_clean_searches(self.session, text, dg._CASE_POOL_VECTOR_INDEX,
+                                                             dg._FUSION_SEARCH_K)
         return self._clean_got
 
     def vector(self, text: str) -> List[Any]:
@@ -418,7 +423,12 @@ def round1_view(state: Dict[str, Any]) -> Dict[str, Any]:
             "topics": len(state.get("topics") or []), "spilled_topics": len(state.get("others") or []),
             # v79.19.13: every article retrieved before the gates, the gate that dropped each, the funnel's counts
             "retrieved": list(state.get("retrieved") or []), "gate_of": dict(state.get("gate_of") or {}),
-            "funnel": dict(state.get("grade_funnel") or {})}
+            "funnel": dict(state.get("grade_funnel") or {}),
+            # v79.19.14: the rito's articles (d), an accused's general part kept as records (c), round 1's seconds
+            "rito_procedure": dict(state.get("rito_procedure") or {}),
+            "general_part_gate": dict(state.get("general_part_gate") or {}),
+            "retrieval_s": (state.get("timings") or {}).get("retrieval_s"),
+            "graded_round1": (state.get("timings") or {}).get("graded_round1")}
 
 
 _GIVEN_RE = re.compile(r"^ARTICOLO: (.+?)(?: — .*)?$", re.MULTILINE)
@@ -495,6 +505,8 @@ def run_case(case: Dict[str, Any], backend: Any, round1: bool = True, writer: bo
             found_by[x].append(stage)
         per_stage[stage] = {"returned": len(keys), "hits": hits, "s": round(time.time() - t0, 1),
                             **({"error": error} if error else {})}
+        if stage == "vector" and getattr(backend, "vector_info", None):     # v79.19.14 (a): per index
+            per_stage[stage]["indexes"] = dict(backend.vector_info)
     out: Dict[str, Any] = {"id": case["id"], "area": case["area"], "expected": case["expected"], "stages": per_stage,
                            "found_by": found_by, "none": [x for x in expected if not found_by[x]]}
     saved: Optional[set] = None
@@ -531,7 +543,10 @@ def run_case(case: Dict[str, Any], backend: Any, round1: bool = True, writer: bo
                              "retrieved": list(r1.get("retrieved") or []), "gate_of": dict(r1.get("gate_of") or {}),
                              "funnel": dict(r1.get("funnel") or {}),
                              "pool_all": [f"{k[0]} {k[1]}" for k in sorted(pool)],
-                             "grades_all": {f"{k[0]} {k[1]}": g for k, g in sorted(grades.items())}}
+                             "grades_all": {f"{k[0]} {k[1]}": g for k, g in sorted(grades.items())},
+                             # v79.19.14: the rito's articles, an accused's general part, round 1's seconds
+                             **{k: r1.get(k) for k in ("rito_procedure", "general_part_gate", "retrieval_s",
+                                                       "graded_round1") if k in r1}}
             if r1.get("writer") is not None:        # v79.19.12 (item 6): at the writer
                 out["round1"]["writer"] = at_writer(r1["writer"], want)
         else:

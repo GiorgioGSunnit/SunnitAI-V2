@@ -232,6 +232,7 @@ timeout (240 s) are hard-coded in `src/rag/ai_chat.py:_chat_kwargs`.
 | `EMBEDDING_MIN_SCORE_COMMENTATO` | 0.55 | `src/rag/embedding_config.py` (import) | Text-mode minimum score for `commentato_section_embeddings`. |
 | `EMBEDDING_MIN_SCORE_FISCALITA` | 0.55 | `src/rag/embedding_config.py` (import) | Text-mode minimum score for `fiscalita_section_embeddings`. |
 | `CASE_POOL_VECTOR_INDEX` | `section_embeddings_v2` | `dg` (import) | Vector index the fusion pool searches. |
+| `CASE_POOL_PRIMARY_INDEX` | `primary_section_embeddings_v2` | `dg` (import) | v79.19.14 (a): the primary Sections' own vector index (label `PrimarySection`), asked before `CASE_POOL_VECTOR_INDEX` by the fusion's article searches. Empty: the shared index alone. |
 | `HEADING_VECTOR_INDEX` | `section_heading_embeddings` | `dg` (import) | Vector index used by `HEADING_INDEX_ENABLED`. |
 
 ### 3.3 Reranker
@@ -644,6 +645,19 @@ Not changed: the grade cap (50), the fit, the grading prompt, dottrina, 79.19.3-
 | Rule 2: grade-2 roads | `opinion_writer.material`: a live record graded 2 goes to the writer when its special law holds a verified line («legge di una linea»), in a code within `GRADE2_NEAR` (5) articles of a line or of an accused's general-part article («vicino a una linea»), or it is the identified offence («reato identificato»); else withheld. `material` logs `grade2` and `grade2_why {label: road}` beside `grade2_withheld`; `article_labels` = lines, general part, grade 3, then those grade 2. |
 
 Not changed: the grade cap's size (50), the fit, the grading prompt, dottrina, `GRADES` (3,), the vector and full-text searches (their crowding by rulings needs a primary-law index: not a code change).
+
+## 5v. v79.19.14 additions (branch v79.19; one new environment variable, `CASE_POOL_PRIMARY_INDEX`)
+
+| Item | What changed |
+|---|---|
+| (a) Primary index first | `defensive_generation._fusion_clean_searches` / `_fusion_vector_search`: the vector rows from `primary_section_embeddings_v2` (`CASE_POOL_PRIMARY_INDEX`; label `PrimarySection`, every primary Section) first, then the shared `section_embeddings_v2`, which adds only refs the first did not give (k as before); a failed index leaves the other. `case_pool_vector_indexes` logs `{rows, refs, errors}` per index; `scripts/retrieval_recall.py` stores it on the vector stage (`indexes`). |
+| (b) Grade cap 80 | `interactive_flow.GRADE_CAP` 50 -> 80; round 1's prefilter `round1_prefilter_n()` = max(`GRADE_PREFILTER_N`, the cap) (the other gradings keep 50; 0 stays no prefilter). `grade_funnel` gains `grading_s`, `graded_n`, `calls`; `interactive_grade_funnel_cost` logs them. |
+| (c) An accused's general part | `analysis_step.in_defence_set`: every c.p. general-part article (Libro I, below `cenni.OFFENCES_FROM`) -- for an accused in a penal frame each one a stage found goes to the grading as a record (`general_part_gate.kept_as_records`), never a line (`difesa_generale`), graded later by `general_part_grading` when it holds no grade, printed in the defence section when graded 2+. Replaces 79.19.8's list (`parte_generale.graded_for_defence`, removed from data/analysis_step.json). |
+| (d) The rito's procedure | data/rito_procedure.json, `src/rag/rito_procedure.py`: per rito (the frame's verified one, else `intake.rito_rule`) its articles, and the procedimenti a case's family or words admit (locatizio by the «locazioni» family; monitorio, sfratto by words). `interactive_flow.rito_procedure_rows`, after the gates and before the cap: an article no stage found read from the graph, each tagged `_rito_procedure`, its label graded first and inside the cap; the record kept «procedura del rito: …». Logged `interactive_rito_procedure {rito, from, articles, held, added, missing}`. |
+| (e) d.P.R. 600/1973 | data/special_laws.json: `accertamento_imposte_redditi_600_1973` (family tributario, archive name «Accertamento delle Imposte sui Redditi 2026») -- without it the TUIR's expression («imposte sui redditi») claimed the document by its name. |
+| promote.sh | `PRESERVED` (state/article_cards.jsonl, state/system_templates/): fingerprinted after the snapshot (`<snapshot>/preserved.txt`), checked with the service stopped after step 5's moves; a lost one put back from the snapshot before the start (a warning line); each printed in step 6. |
+
+Not changed: `GRADES` (3,), the grade-2 roads, the fit, the grading prompt, dottrina, the full-text search, the rulings' searches (they keep the shared index).
 
 ## 6. Which copy sets what
 
