@@ -504,13 +504,19 @@ _GIVEN_RE = re.compile(r"^ARTICOLO: (.+?)(?: — .*)?$", re.MULTILINE)
 
 def writer_view(held: Dict[str, Any], reached: bool, O: Any) -> Dict[str, Any]:
     """What the writer is handed: {"reached", "given" (the message's articles, in order), "lines" (the step's verified
-    lines), "records" {label: grade} (the live records), "material" (79.19.12: opinion_writer.material), "s"}."""
+    lines), "records" {label: grade} (the live records), "material" (79.19.12: opinion_writer.material), "s"}.
+    v79.19.15 (release): "human_chars" (the writer's message), "timings" (the answer's state timings: answer_stages,
+    applicability_s, ...)."""
     state, verified = held.get("state") or {}, held.get("verified")
     records = {label: (rec or {}).get("grade") for label, rec in (state.get("records") or {}).items()
                if isinstance(rec, dict) and not rec.get("dropped")}
     out: Dict[str, Any] = {"reached": reached, "given": _GIVEN_RE.findall(held.get("human") or ""),
                            "lines": O.line_labels(verified) if state else [], "records": records,
-                           "s": round(time.time() - held["t_round1"], 1) if held.get("t_round1") else None}
+                           "s": round(time.time() - held["t_round1"], 1) if held.get("t_round1") else None,
+                           # v79.19.15 (release): the writer's message as built, and where the phase's seconds went
+                           "human_chars": len(held.get("human") or ""),
+                           "timings": {k: v for k, v in ((state or {}).get("timings") or {}).items()
+                                       if isinstance(v, (int, float, dict)) and not isinstance(v, bool)}}
     if state and hasattr(O, "material"):
         out["material"] = O.material(state, verified)
     if state:                           # v79.19.15 (Part A): the frame's charges, each record's kept reasons
@@ -535,12 +541,17 @@ FIT_FIELDS = ("article", "fit", "verified", "reason", "ids_failed", "added_conte
 
 def fit_view(runs: Sequence[Dict[str, Any]], state: Dict[str, Any]) -> Dict[str, Any]:
     """v79.19.15 (Part B): the fit's judgments as the recall stores them -- {"runs": n, "verdicts": [{FIT_FIELDS} of
-    the last run, the fields the code has], "counters": the run's, "block_counters": the flow's fit_*}."""
+    the last run, the fields the code has], "counters": the run's, "block_counters": the flow's fit_*}. v79.19.15
+    (release): "calls", "call_cap", "not_judged"."""
     last = (runs[-1] or {}).get("result") or {}
     verdicts = [{k: r.get(k) for k in FIT_FIELDS if k in r} for r in last.get("judgments") or [] if r]
     counters = {k: v for k, v in ((state or {}).get("block_counters") or {}).items() if str(k).startswith("fit_")}
+    timing = last.get("timing") or {}
     return {"runs": len(runs), "verdicts": verdicts, "counters": dict(last.get("counters") or {}),
-            "block_counters": counters, "timing_s": (last.get("timing") or {}).get("total_s")}
+            "block_counters": counters, "timing_s": timing.get("total_s"),
+            # v79.19.15 (release): each call's deadline, size and cut; the answer's cap totals; the procedure not judged
+            "calls": list(timing.get("calls") or []), "call_cap": dict(timing.get("call_cap") or {}),
+            "not_judged": list(((state or {}).get("applicability") or {}).get("not_judged") or [])}
 
 
 def topic_cap(topics: Sequence[Dict[str, Any]], others: Sequence[Dict[str, Any]] = ()) -> Dict[str, Any]:
@@ -680,7 +691,8 @@ def at_writer(w: Dict[str, Any], want: Dict[Tuple[str, str], str]) -> Dict[str, 
             "records_grades": {"3": grades.count(3), "2": grades.count(2)}, "material": w.get("material") or {},
             "records": dict(w.get("records") or {}),          # v79.19.13: the live records, {label: grade}
             "s": w.get("s"), **({"fit": w["fit"]} if w.get("fit") else {}),      # v79.19.15 (Part B)
-            **{k: w[k] for k in ("charged", "charged_keys", "kept") if k in w}}   # v79.19.15 (Part A)
+            **{k: w[k] for k in ("charged", "charged_keys", "kept") if k in w},   # v79.19.15 (Part A)
+            **{k: w[k] for k in ("human_chars", "timings") if k in w}}           # v79.19.15 (release)
 
 
 def classify(result: Dict[str, Any], backend: Any, saved: Optional[set]) -> List[Dict[str, Any]]:

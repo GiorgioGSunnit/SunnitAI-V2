@@ -63,8 +63,10 @@ CODES = ("c.c.", "c.p.", "c.p.c.", "c.p.p.", "c.p.a.")      # family_gate._ORDIN
 GRADE2_ROADS = {"law": "legge di una linea", "near": "vicino a una linea", "offence": "reato identificato",
                 "rito": "procedura del rito",          # v79.19.15 (item 2): an article of the case's rito
                 "fit": "confermato dal giudizio di applicabilità"}     # v79.19.15 (Part B): a verified «sì»
-# v79.19.15 (item 1): the roads the case itself sets (its rito, the charged offence) -- a weak fit «no» never closes them
-FRAMED = (GRADE2_ROADS["rito"], GRADE2_ROADS["offence"])
+# v79.19.15 (release, the fit guards): the procedure the fit does not judge -- the procedural codes, the two procedure
+# laws (data/special_laws.json ids), and any record that entered by the rito's road (procedure_article)
+PROCEDURE_CODES = ("c.p.c.", "c.p.p.", "c.p.a.")
+PROCEDURE_LAWS = ("riti_semplificati_150_2011", "giudice_pace_penale_274_2000")
 PROCEDURE_HEADING = "Profili processuali (calcolati)"
 VERIFY_MARK = "[da verificare]"
 
@@ -143,7 +145,8 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
     grade-2 article out (a line never), a verified «sì» hands a grade-2 record over by no other road («confermato dal
     giudizio di applicabilità»); logged "fit_rejected", "fit_confirmed", "fit_protected_kept". v79.19.15 (item 1):
     the guards of applicability.counts_for_no -- grade 3 never out, so the general part neither; a grade-2 record judged
-    only when a road would hand it over."""
+    only when a road would hand it over. v79.19.15 (release): a verified «no» only, never a procedure article
+    (procedure_article), which no «sì» hands over either."""
     records = state.get("records") or {}
     keys_of = {_key(label): label for label in records}
     out: Dict[str, Any] = {"lines": [], "general_part": [], "grade3": [], "grade2": [], "grade2_why": {},
@@ -169,14 +172,14 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
             given.append(have)
             continue
         given.append(have)
-        if not judge.rejects(have, grade):
+        if not judge.rejects(have, grade, rec=records.get(have)):
             out["general_part"].append(have)
     for label, rec in records.items():
         if not isinstance(rec, dict) or rec.get("dropped") or label in given:
             continue
         if rec.get("grade") in GRADES:
             given.append(label)
-            if not judge.rejects(label, rec.get("grade")):
+            if not judge.rejects(label, rec.get("grade"), rec=rec):
                 out["grade3"].append(label)
     anchors = [_key(x) for x in out["lines"] + out["general_part"]]
     charged = charged_keys(state)
@@ -184,12 +187,12 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
         if not isinstance(rec, dict) or rec.get("dropped") or label in given or rec.get("grade") != 2:
             continue
         # v79.19.15 (item 1): the road first -- the fit judges what would reach the writer (a record no road hands over
-        # is withheld by the road rule, never the fit's removal); a weak «no» never on the case's own roads (FRAMED)
+        # is withheld by the road rule, never the fit's removal); release: a procedure article never judged
         road = grade2_road(label, rec, anchors, charged)
-        if road and judge.rejects(label, 2, road):
+        if road and judge.rejects(label, 2, road, rec):
             given.append(label)
             continue
-        road = road or (GRADE2_ROADS["fit"] if judge.confirms(label) else "")
+        road = road or (GRADE2_ROADS["fit"] if judge.confirms(label, rec) else "")
         if road:
             out["grade2"].append(label)
             out["grade2_why"][label] = road
@@ -206,11 +209,11 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
 
 class SecondJudge:
     """v79.19.15 (Part B): the fit's verdicts as the writer's second judge (interactive_flow.fit_second_judge,
-    state["applicability"]["verdicts"], OPINION_WRITER on): rejects(label, grade, road) -- a «no» that counts
-    (applicability.counts_for_no: verified, or verified_weak on grade 2; v79.19.15 item 1: never grade 3, a weak one
-    never on a FRAMED road, a contradicting one never), never for a protected article
-    (fit_protected: the frame's verified charge, a named article -- kept, logged «fit_protected_kept»); confirms(label)
-    -- a verified «sì». No verdicts (the page's path, the flag off): it rejects and confirms nothing. log(): the
+    state["applicability"]["verdicts"], OPINION_WRITER on): rejects(label, grade, road, rec) -- a «no» that counts
+    (applicability.counts_for_no; v79.19.15 release: verified only, never grade 3, never a procedure article --
+    procedure_article, or the rito's road), never for a protected article
+    (fit_protected: the frame's verified charge, a named article -- kept, logged «fit_protected_kept»); confirms(label,
+    rec) -- a verified «sì», never a procedure article. No verdicts (the page's path, the flag off): it rejects and confirms nothing. log(): the
     material's {"fit_rejected", "fit_confirmed", "fit_protected_kept"}, each key only when it holds one."""
 
     def __init__(self, state: Dict[str, Any]):
@@ -224,11 +227,12 @@ class SecondJudge:
         self.confirmed: List[str] = []
         self.protected_kept: List[str] = []
 
-    def rejects(self, label: str, grade: Any, road: str = "") -> bool:
+    def rejects(self, label: str, grade: Any, road: str = "", rec: Optional[Dict[str, Any]] = None) -> bool:
         from .applicability import counts_for_no
         key = _key(label)
-        if not counts_for_no(self.verdicts.get(key), grade, road, FRAMED):
-            self.confirms(label)
+        procedure = road == GRADE2_ROADS["rito"] or procedure_article(label, rec)
+        if not counts_for_no(self.verdicts.get(key), grade, procedure):
+            self.confirms(label, rec)
             return False
         if key in self.protected:
             if label not in self.protected_kept:
@@ -238,10 +242,10 @@ class SecondJudge:
             self.rejected.append(label)
         return True
 
-    def confirms(self, label: str) -> bool:
+    def confirms(self, label: str, rec: Optional[Dict[str, Any]] = None) -> bool:
         from .applicability import SI, STATE_VERIFIED
         v = self.verdicts.get(_key(label)) or {}
-        ok = v.get("fit") == SI and v.get("state") == STATE_VERIFIED
+        ok = v.get("fit") == SI and v.get("state") == STATE_VERIFIED and not procedure_article(label, rec)
         if ok and label not in self.confirmed:
             self.confirmed.append(label)
         return ok
@@ -284,6 +288,19 @@ def charged_keys(state: Dict[str, Any]) -> set:
     except Exception as exc:    # noqa: BLE001 -- no frame read: no offence charged
         logger.info("opinion_writer: the frame's charges not read: %s", exc)
         return set()
+
+
+def procedure_article(label: str, rec: Optional[Dict[str, Any]] = None) -> bool:
+    """v79.19.15 (release, the fit guards): an article the fit does not judge -- of a procedural code (PROCEDURE_CODES),
+    of d.lgs. 150/2011 or d.lgs. 274/2000 (PROCEDURE_LAWS, by special_laws.law_of: the archive name or the sigla), or a
+    record that entered by the rito's road (kept «procedura del rito: …»)."""
+    if isinstance(rec, dict) and any(str(k).startswith(GRADE2_ROADS["rito"]) for k in rec.get("kept") or []):
+        return True
+    key = _key(label)
+    if key[1] in PROCEDURE_CODES:
+        return True
+    from . import special_laws
+    return (special_laws.law_of(key[1]) or {}).get("id") in PROCEDURE_LAWS
 
 
 def grade2_road(label: str, rec: Dict[str, Any], anchors: Sequence[Tuple[str, str]],
@@ -526,7 +543,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
           fetch: Optional[Callable[[List[Tuple[str, str]]], List[Dict[str, Any]]]] = None) -> Dict[str, Any]:
     """The opinion on the answer's material: {"text" (checked), "raw", "articles" [labels given], "texts" [{label,
     chars, cut, omitted?}], "checks", "seconds", "error", "prompt_chars", "material" (v79.19.12: material())}. A
-    failed call: text "" and the error (the page is printed as today)."""
+    failed call: text "" and the error (the page is printed as today). v79.19.15 (release): "material_chars" (the
+    article texts given, at most TOTAL_CHARS), "omitted" (the labels the total left out), "call_s" (the call alone)."""
     from langchain_core.messages import HumanMessage, SystemMessage
     t0 = time.time()
     records = state.get("records") or {}
@@ -551,17 +569,24 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     human = human_message(case, texts, rendered)
     messages = [SystemMessage(content=SYSTEM), HumanMessage(content=human)]
     raw, error = "", ""
+    material_chars = sum(int(t.get("chars") or 0) for t in texts)
+    omitted = [t["label"] for t in texts if t.get("omitted") == "total"]
+    logger.info("opinion_writer: %d articles, %d characters of article text (cap %d), %d in the message%s",
+                len(given), material_chars, TOTAL_CHARS, len(SYSTEM) + len(human),
+                f"; left out by the total: {', '.join(omitted)}" if omitted else "")
+    t_call = time.time()
     try:
         raw = str((call or _default_call)(messages, MAX_TOKENS) or "")
     except Exception as exc:        # noqa: BLE001 -- no opinion: the page stands
         error = f"{type(exc).__name__}: {exc}"[:300]
         logger.warning("opinion_writer: the call failed: %s", error)
+    call_s = round(time.time() - t_call, 1)
     known = case + "\n" + "\n".join(str(t.get("text") or "") for t in texts)
     text, log = checks(raw, given, rendered, verified, known=known) if raw.strip() else ("", empty_log())
     return {"text": text, "raw": raw, "articles": given, "lines": line_labels(verified), "material": given_material,
             "texts": [{k: v for k, v in t.items() if k != "text"} for t in texts], "checks": log,
             "seconds": round(time.time() - t0, 1), "error": error, "prompt_chars": len(SYSTEM) + len(human),
-            "max_tokens": MAX_TOKENS}
+            "max_tokens": MAX_TOKENS, "material_chars": material_chars, "omitted": omitted, "call_s": call_s}
 
 
 def final_text(opinion: str, rendered: str) -> str:

@@ -735,23 +735,18 @@ def second_judge(result: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     return out
 
 
-def counts_for_no(verdict: Optional[Dict[str, Any]], grade: Any, road: str = "", framed: Sequence[str] = ()) -> bool:
-    """v79.19.15 (Part B): a «no» that removes the article from the writer's material -- verified, or verified_weak on a
-    grade-2 article. v79.19.15 (item 1, the fit guards): (1) a grade-3 article never (the 02fd73f recall: 3 key
-    articles out for 5 noise); (2) a weak «no» never takes out a grade-2 record on a road the case itself sets (framed:
-    the rito's procedure, the charged offence -- road, the one it takes; 414 c.p.c. on the rito del lavoro); (3) a «no»
-    whose perché contradicts the very fact it names (contradicts: 14 L. 689/1981, «contestata, notificata»), never."""
-    if not verdict or verdict.get("fit") != NO or verdict.get("contradicts"):
+def counts_for_no(verdict: Optional[Dict[str, Any]], grade: Any, procedure: bool = False) -> bool:
+    """v79.19.15 (Part B): a «no» that removes the article from the writer's material. v79.19.15 (release, the fit
+    guards): (1) a verified «no» only -- a verified_weak verdict never removes anything, at any grade; (2) never a
+    grade-3 record; (3) never a procedure article (procedure: opinion_writer.procedure_article -- the procedural codes,
+    d.lgs. 150/2011, d.lgs. 274/2000, a record that entered by the rito's road; on the writer's path the fit does not
+    judge them at all). A verified «no» still removes a grade-2 substantive record."""
+    if not verdict or verdict.get("fit") != NO or verdict.get("state") != STATE_VERIFIED or procedure:
         return False
     try:
-        g = int(grade)
+        return int(grade) != 3
     except (TypeError, ValueError):
-        g = None
-    if g == 3:
-        return False
-    if verdict.get("state") == STATE_VERIFIED:
         return True
-    return verdict.get("state") == STATE_WEAK and g == 2 and not (road and road in framed)
 
 
 # --- the call ---------------------------------------------------------------------------------------------------------
@@ -795,14 +790,44 @@ def fact_label(fact: Dict[str, Any]) -> str:
     return labels.get(str(fact.get("certainty") or ""), labels.get("_default", "allegazione"))
 
 
-def _norm_block(norm: Dict[str, Any], with_schema: bool) -> str:
-    text = str(norm.get("text") or "")
-    cap = int(config().get("max_article_chars") or 6000)
+def _norm_text(norm: Dict[str, Any]) -> str:
+    """The norm's block as the prompt numbers it, uncut: its article, rubrica and numbered periods."""
     lines = [f"ARTICOLO: {norm.get('article')}", f"Rubrica: {norm.get('rubrica') or '(nessuna)'}",
              "Testo (periodi numerati):"]
-    for period in article_ids(norm.get("article"), text):          # v79.15.0 (item 3): what cita_norma cites
+    for period in article_ids(norm.get("article"), str(norm.get("text") or "")):   # v79.15.0 (item 3): cita_norma's
         lines.append(f"[{period['id']}] {period['text']}")
-    block = "\n".join(lines)
+    return "\n".join(lines)
+
+
+def call_caps(norms: Sequence[Dict[str, Any]]) -> List[int]:
+    """v79.19.15 (release): each norm's bound in one call -- max_article_chars, lowered for the longest blocks first
+    (an even share of what the shorter ones leave) so that the call's blocks hold at most max_call_chars in all; never
+    below CALL_FLOOR_CHARS. No max_call_chars (0): max_article_chars each, as before."""
+    cfg = config()
+    per = int(cfg.get("max_article_chars") or 6000)
+    total = int(cfg.get("max_call_chars") or 0)
+    sizes = [min(per, len(_norm_text(n))) for n in norms]
+    caps = [per] * len(sizes)
+    if not total or sum(sizes) <= total:
+        return caps
+    order = sorted(range(len(sizes)), key=lambda i: sizes[i])
+    left = total
+    for k, i in enumerate(order):
+        share = left // (len(order) - k)
+        if sizes[i] > share:
+            for j in order[k:]:
+                caps[j] = max(CALL_FLOOR_CHARS, share)
+            break
+        left -= sizes[i]
+    return caps
+
+
+CALL_FLOOR_CHARS = 800
+
+
+def _norm_block(norm: Dict[str, Any], with_schema: bool, cap: Optional[int] = None) -> str:
+    cap = int(cap if cap is not None else config().get("max_article_chars") or 6000)
+    block = _norm_text(norm)
     if len(block) > cap:
         logger.info("applicability: %s text cut at %d characters in the prompt", norm.get("article"), cap)
         block = block[:cap] + " […]"
@@ -816,16 +841,17 @@ def _norm_block(norm: Dict[str, Any], with_schema: bool) -> str:
 
 
 def build_messages(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, Any]], role: str,
-                   frame_context: str = "") -> List[Any]:
+                   frame_context: str = "", caps: Optional[Sequence[int]] = None) -> List[Any]:
     """[system, human] for one batch: the norms, the facts (id, label, text), the role. v79.14.0: frame_context -- the
     verified case frame as context (case_frame.fit_context, CASE_FRAME on), first in the human message; "" adds
-    nothing (the message is 79.13.0's)."""
+    nothing (the message is 79.13.0's). v79.19.15 (release): caps -- each norm's bound (call_caps); None:
+    max_article_chars each."""
     from langchain_core.messages import HumanMessage, SystemMessage
     with_schema = _es().enabled()
     facts_txt = "\n".join(f"{f.get('id')} [{fact_label(f)}] {' '.join(str(f.get('text') or '').split())}"
                           for f in facts)
     human = (f"RUOLO DEL CLIENTE: {role or 'non indicato'}\n\nFATTI:\n{facts_txt}\n\nNORME CANDIDATE:\n\n"
-             + "\n\n".join(_norm_block(n, with_schema) for n in norms))
+             + "\n\n".join(_norm_block(n, with_schema, caps[i] if caps else None) for i, n in enumerate(norms)))
     if frame_context:
         human = f"{frame_context}\n\n{human}"
     return [SystemMessage(content=prompt_system()), HumanMessage(content=human)]
@@ -902,19 +928,24 @@ def _match(items: List[Any], norms: Sequence[Dict[str, Any]]) -> Dict[int, Any]:
 
 def call_batch(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, Any]], role: str,
                call: Optional[Callable[[List[Any], Dict[str, Any]], str]] = None,
-               frame_context: str = "") -> Dict[str, Any]:
-    """One call: {"status": ok | failed | malformed, "seconds", "items": {norm index: item}, "error"}."""
+               frame_context: str = "", caps: Optional[Sequence[int]] = None) -> Dict[str, Any]:
+    """One call: {"status": ok | failed | malformed, "seconds", "items": {norm index: item}, "error", "chars" (v79.19.15
+    release: the prompt's characters)}. caps: each norm's bound (call_caps)."""
     started = time.time()
+    messages = build_messages(norms, facts, role, frame_context, caps)
+    chars = sum(len(str(getattr(m, "content", "") or "")) for m in messages)
     try:
-        reply = (call or _default_call)(build_messages(norms, facts, role, frame_context), request_kwargs())
+        reply = (call or _default_call)(messages, request_kwargs())
     except Exception as exc:    # noqa: BLE001 -- the batch's norms keep the current path
         return {"status": "failed", "seconds": time.time() - started, "items": {},
-                "error": f"{type(exc).__name__}: {exc}"[:300]}
+                "error": f"{type(exc).__name__}: {exc}"[:300], "chars": chars}
     try:
         items = parse_reply(reply)
     except Exception as exc:    # noqa: BLE001
-        return {"status": "malformed", "seconds": time.time() - started, "items": {}, "error": str(exc)[:300]}
-    return {"status": "ok", "seconds": time.time() - started, "items": _match(items, norms), "error": ""}
+        return {"status": "malformed", "seconds": time.time() - started, "items": {}, "error": str(exc)[:300],
+                "chars": chars}
+    return {"status": "ok", "seconds": time.time() - started, "items": _match(items, norms), "error": "",
+            "chars": chars}
 
 
 # --- the step ---------------------------------------------------------------------------------------------------------
@@ -951,13 +982,29 @@ def judge(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, Any]], role
     calls: List[Dict[str, Any]] = []
     groups = batches(sendable, cfg.get("batch_size") or 8)
     counters["fit_judged"] = len(sendable)
+    capped = {"max_call_chars": int(cfg.get("max_call_chars") or 0), "calls_capped": 0, "chars_cut": 0,
+              "norms_cut": []}
     if groups:
         deadline = float(cfg.get("deadline_s") or 20)
         pool = ThreadPoolExecutor(max_workers=max(1, min(int(cfg.get("concurrency") or 4), len(groups))),
                                   thread_name_prefix="applicability")
+        # v79.19.15 (release): each call's material bounded (call_caps) -- the case never skipped; what it cuts logged
+        per = int(cfg.get("max_article_chars") or 6000)
+        caps_of, cut_of = [], []
+        for g in groups:
+            caps = call_caps([norms[i] for i in g])
+            full = [min(per, len(_norm_text(norms[i]))) for i in g]
+            cut = {str(norms[i].get("article")): f - c for i, f, c in zip(g, full, caps) if f > c}
+            caps_of.append(caps)
+            cut_of.append(cut)
+            if cut:
+                capped["calls_capped"] += 1
+                capped["chars_cut"] += sum(cut.values())
+                capped["norms_cut"] += list(cut)
+        sent_left = round(max(0.0, deadline - (time.time() - t0)), 3)       # the budget each call is sent with
         try:
             futures = {pool.submit(contextvars.copy_context().run, call_batch, [norms[i] for i in g], facts, role, call,
-                                   frame_context): j
+                                   frame_context, caps_of[j]): j
                        for j, g in enumerate(groups)}
             done, _ = _wait(list(futures), timeout=max(0.0, deadline - (time.time() - t0)))
             for fut, j in sorted(futures.items(), key=lambda kv: kv[1]):
@@ -973,7 +1020,9 @@ def judge(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, Any]], role
                 if res["status"] != "ok":
                     logger.warning("applicability: batch %d (%d norms) %s: %s", j, len(g), res["status"], res["error"])
                 calls.append({"batch": j, "norms": len(g), "seconds": round(res["seconds"], 3),
-                              "status": res["status"], "error": res["error"]})
+                              "status": res["status"], "error": res["error"], "deadline_s": sent_left,
+                              "chars": res.get("chars"), "chars_cut": sum(cut_of[j].values()),
+                              "norms_cut": sorted(cut_of[j])})
                 for k, i in enumerate(g):
                     item = res["items"].get(k)
                     if item is None:
@@ -1019,11 +1068,12 @@ def judge(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, Any]], role
     total = time.time() - t0
     result = {"prompt_hash": prompt_hash(), "judgments": records,
               "by_article": {str(r["article"]): r for r in records if r is not None},
-              "counters": counters, "timing": {"total_s": round(total, 3), "calls": calls}, "log": log,
+              "counters": counters, "timing": {"total_s": round(total, 3), "calls": calls, "call_cap": capped},
+              "log": log,
               "by_failing": by_failing}
     _log("applicability_fit_states", {"states": states, "by_failing": by_failing})      # v79.19.15 (Part B)
     _log("applicability_fit", {"prompt_hash": result["prompt_hash"], "counters": counters,
-                               "total_s": result["timing"]["total_s"], "calls": calls})
+                               "total_s": result["timing"]["total_s"], "calls": calls, "call_cap": capped})
     return result
 
 

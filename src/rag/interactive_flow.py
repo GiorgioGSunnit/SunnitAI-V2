@@ -7107,7 +7107,8 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
         if state.get("opinion_writer") is not None and not state["opinion_writer"].get("text"):
             # v79.19.12 (item 2): the material handed over, logged on the page's path too (the opinion's event below)
             _log("opinion_writer", {"opinion_text": "", "material": state["opinion_writer"].get("material") or {},
-                                    "error": state["opinion_writer"].get("error") or ""})
+                                    "error": state["opinion_writer"].get("error") or "",
+                                    **{k: state["opinion_writer"].get(k) for k in WRITER_SIZE_KEYS}})
         if (state.get("opinion_writer") or {}).get("text"):
             done = _isolated("opinion_only", lambda: opinion_only(state, numbers, all_rows, rows + tool_rows,
                                                                   documents, case, rendered or "", t0), None)
@@ -8231,6 +8232,10 @@ def step_aside_own(state: Dict[str, Any], case: str = "") -> List[str]:
                               + [citations.label(r) for t in texts for r in citations.article_refs(t)]))
 
 
+# v79.19.15 (release): the writer's actual size and call time, in both «opinion_writer» events
+WRITER_SIZE_KEYS = ("prompt_chars", "material_chars", "omitted", "call_s", "seconds")
+
+
 def opinion_flag() -> bool:
     """v79.19.9 (Part 2): OPINION_WRITER (opinion_writer.enabled)."""
     from . import opinion_writer
@@ -8255,7 +8260,8 @@ def opinion_answer(state: Dict[str, Any], page: str, rows: Sequence[Dict[str, An
                             "lines": op.get("lines"), "texts": op.get("texts"), "seconds": op.get("seconds"),
                             "error": op.get("error") or "", "prompt_chars": op.get("prompt_chars"),
                             "page_chars": len(page or ""), "opinion_chars": len(text), "titles_cited": titles[:20],
-                            "material": op.get("material") or {}})        # v79.19.12 (item 2)
+                            "material": op.get("material") or {},        # v79.19.12 (item 2)
+                            **{k: op.get(k) for k in WRITER_SIZE_KEYS}})
     return text
 
 
@@ -8669,6 +8675,11 @@ def applicability_fit(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequ
     labels = [x for x, r in records.items() if isinstance(r, dict) and not r.get("dropped")]
     labels += [x for x in wanted or [] if x not in labels]
     labels = [x for x in labels if _key(_parse_label(x)) not in dead]
+    not_judged: List[str] = []
+    if opinion_flag():          # v79.19.15 (release): the procedure is not the fit's to judge (the writer's path)
+        from . import opinion_writer
+        not_judged = [x for x in labels if opinion_writer.procedure_article(x, records.get(x))]
+        labels = [x for x in labels if x not in not_judged]
     norms = [applicability.norm_input(x, have.get(_key(_parse_label(x))), records.get(x), list(have.values()))
              for x in labels]
     sents = state.get("sentences") or case_sentences(state)
@@ -8681,7 +8692,7 @@ def applicability_fit(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequ
                                  case_text=case_text(state))
     protected = fit_protected(state, posture)
     if opinion_flag():          # v79.19.15 (Part B): the writer's second judge -- the records, the frame, the lines kept
-        return fit_second_judge(state, result, protected, labels, facts, started)
+        return fit_second_judge(state, result, protected, labels, facts, started, not_judged)
     done = applicability.effects(result, protected)
     # v79.19.0 (item 5): a disputed article settled by the judgment, into the one frame (a correction, logged)
     _isolated("frame_apply_fit", lambda: case_frame.apply_fit(state, result.get("judgments") or []))
@@ -8749,7 +8760,8 @@ def applicability_fit(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequ
 
 
 def fit_second_judge(state: Dict[str, Any], result: Dict[str, Any], protected: Sequence[str],
-                     labels: Sequence[str], facts: Sequence[Dict[str, Any]], started: float) -> set:
+                     labels: Sequence[str], facts: Sequence[Dict[str, Any]], started: float,
+                     not_judged: Sequence[str] = ()) -> set:
     """v79.19.15 (Part B, OPINION_WRITER on): the fit as the writer's second judge. Every verdict's state by id
     (applicability.verdict_state: verified / verified_weak / unverified, the failing field) kept in
     state["applicability"]["verdicts"]; nothing else moves -- no record removed, no topic stripped, no frame article
@@ -8757,7 +8769,8 @@ def fit_second_judge(state: Dict[str, Any], result: Dict[str, Any], protected: S
     reads the verdicts: a «no» that counts (applicability.counts_for_no) takes the article out of the writer's material
     (a line never; a protected article never -- fit_protected), a verified «sì» confirms it and hands a grade-2 record
     over. The counters into block_counters (fit_state_*; fit_removed 0); logged «applicability_second_judge». Returns
-    no label (nothing removed)."""
+    no label (nothing removed). v79.19.15 (release): not_judged -- the procedure articles left out of the judgment
+    (opinion_writer.procedure_article), kept in state["applicability"]["not_judged"], counted fit_procedure_not_judged."""
     from . import applicability
     verdicts = applicability.second_judge(result)
     state["applicability"] = {
@@ -8765,15 +8778,18 @@ def fit_second_judge(state: Dict[str, Any], result: Dict[str, Any], protected: S
         "by_failing": dict(result.get("by_failing") or {}), "protected": list(protected),
         "removed": [], "kept_named": [], "open": [], "texts": {}, "facts": [f["id"] for f in facts],
         "facts_sig": applicability.facts_signature(facts), "timing": result.get("timing") or {},
+        "not_judged": list(not_judged),
         "judgments": [{k: r.get(k) for k in ("article", "fit", "verified", "reason", "added_content", "passage",
                                              "perche", "condizione", "ambito", "state", "failing", "why")}
                       for r in result.get("judgments") or [] if r]}
     counters = state.setdefault("block_counters", {})
     counters.update({k: int(v) for k, v in (result.get("counters") or {}).items()})
     counters.update(norms_removed_by_fit=0, fit_removed=0, fit_kept_named=0, fit_protected_kept=0,
-                    fit_added_content_in_effects=0, fit_seconds=round(time.time() - started, 3))
+                    fit_added_content_in_effects=0, fit_seconds=round(time.time() - started, 3),
+                    fit_procedure_not_judged=len(not_judged))
     state.setdefault("timings", {})["applicability_s"] = counters["fit_seconds"]
     _log("applicability_second_judge", {"prompt_hash": result.get("prompt_hash"), "candidates": list(labels),
+                                        "not_judged": list(not_judged),
                                         "verdicts": verdicts, "by_failing": state["applicability"]["by_failing"],
                                         "counters": {k: counters.get(k) for k in applicability.FLOW_COUNTERS}})
     return set()

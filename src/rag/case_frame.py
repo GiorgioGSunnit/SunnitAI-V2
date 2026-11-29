@@ -22,7 +22,12 @@ temperature 0, a JSON reply, the request's full text. The reply:
 Each value is mapped onto intake's own vocabulary by the data (ruolo «imputato/indagato» -> intake «imputato»,
 «ricorrente» -> «attore», «resistente» -> «convenuto»; stadio «appello» / «cassazione» -> «impugnazione»): every
 verified value carries both («valore», «intake»). A failed call, a reply that is no JSON object, a call not back by
-«deadline_s» (15 s): the whole frame empty, every field to the fallback, logged -- never a crash.
+«deadline_s» (15 s): the whole frame empty, every field to the fallback, logged -- never a crash. v79.19.15
+(release): a call not back by «deadline_s» is asked once more («retries», 1), the first still running, within
+«deadline_total_s» (30 s) in all -- whichever comes back first is read (frame_retried); none in time: frame_timeout,
+logged «frame_timeout», and the fallback field by field -- the rules' own values (read's «fallback»: intake's
+questions) verified as a reply's are (a whole question of the text), the other fields to intake's and posture's rules
+as before; never the whole frame.
 
 The verification (verify -- pure code, no model). Every quote is matched as the 79.13 fit checker matches a passage
 (applicability.passage_at: word by word, each content word by its stem, short words, numbers and «non» exactly, never
@@ -51,9 +56,12 @@ just after a negation of the text):
     once each.
 A field that fails is dropped and logged (log «case_frame_unverified»; counter frame_unverified.<field>).
 
-  read(text, call=None, rito_hint="")   the step: {"frame", "status", "error", "seconds", "prompt_hash", "verified",
-                                         "unverified", "empty", "fallback", "counters", "log"}; call(messages,
-                                         kwargs) -> reply text replaces the model (tests, the timing script)
+  read(text, call=None, rito_hint="", fallback=None)
+                                        the step: {"frame", "status", "error", "seconds", "prompt_hash", "verified",
+                                         "unverified", "empty", "fallback", "counters", "log", "attempts",
+                                         "from_rules"}; call(messages, kwargs) -> reply text replaces the model (tests,
+                                         the timing script); fallback: the rules' values for a call not back
+                                         ({"quesiti": [...]})
   verify(raw, text, rito_hint="")       the reply checked: the same dict without the call's keys
   fallback_fields(result)               the fields the rules fill (empty or unverified; all when the call failed)
   count_fallback(counters, field)       build B: a rule filled the field -- frame_fallback.<field> += 1
@@ -110,7 +118,8 @@ PENAL_RITI = ("penale", "penale_gdp")
 COUNTERS = ("frame_fields_verified",) + tuple(f"frame_unverified.{f}" for f in FIELDS) + \
     tuple(f"frame_fallback.{f}" for f in FIELDS) + ("charge_rito_dropped", "frame_failed", "frame_seconds") + \
     ("frame_corrections_applied", "frame_pretese_count", "frame_article_disputed", "frame_role_deduced") + \
-    ("frame_hypothesis_confirmed", "frame_hypothesis_dropped", "frame_article_uncited")   # v79.19.0; .1 (1); .2 (2)
+    ("frame_hypothesis_confirmed", "frame_hypothesis_dropped", "frame_article_uncited") + \
+    ("frame_retried", "frame_timeout")       # v79.19.0; .1 (1); .2 (2); v79.19.15 (release): the read's one retry
 OK, FAILED, MALFORMED, TIMEOUT, NO_TEXT = "ok", "failed", "malformed", "timeout", "no_text"
 # v79.19.0 (item 3): the frame may read several charges / claims (addebito_o_domanda a list of 1..MAX_PRETESE); the
 # first is the charge the principale line is built on (frame «addebito_o_domanda»), every verified one is in frame
@@ -992,43 +1001,97 @@ def parse_reply(raw: Any) -> Dict[str, Any]:
     return data
 
 
+RULE_FIELDS = ("quesiti",)       # v79.19.15 (release): the fields a call not back takes from the rules' own values
+
+
+def _first_reply(futures: Sequence[Any], timeout: float) -> Any:
+    """The first of the futures to come back with a reply, within timeout; the last one's exception when every one
+    failed; _Timeout when none is back in time."""
+    from concurrent.futures import FIRST_COMPLETED, wait
+    end = time.time() + max(0.0, timeout)
+    pending, error = set(futures), None
+    while pending:
+        left = end - time.time()
+        if left <= 0:
+            break
+        done, pending = wait(pending, timeout=left, return_when=FIRST_COMPLETED)
+        for fut in done:
+            if fut.exception() is None:
+                return fut.result()
+            error = fut.exception()
+    if error is not None and not pending:
+        raise error
+    raise _Timeout()
+
+
 def read(text: str, call: Optional[Callable[[List[Any], Dict[str, Any]], str]] = None,
-         rito_hint: str = "") -> Dict[str, Any]:
-    """The step: the call (within «deadline_s»), then verify. A failed call, a reply that is no JSON object, a call not
-    back in time: every field empty and to the fallback (frame_failed), logged; never raises."""
+         rito_hint: str = "", fallback: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """The step: the call (within «deadline_s»; v79.19.15: one retry, «deadline_total_s» in all), then verify. A failed
+    call, a reply that is no JSON object: every field empty and to the fallback (frame_failed), logged; a call not back
+    in time: frame_timeout, the fallback field by field (RULE_FIELDS from fallback, verified on the text: from_rules);
+    never raises."""
     t0 = time.time()
-    status, error, raw = OK, "", None
+    status, error, raw, attempts = OK, "", None, 0
+    counters_extra = {"frame_retried": 0, "frame_timeout": 0}
     if not str(text or "").strip():
         status = NO_TEXT
     else:
-        deadline = float(config().get("deadline_s") or 15)
-        pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="case_frame")
+        cfg = config()
+        deadline = float(cfg.get("deadline_s") or 15)
+        total = max(deadline, float(cfg.get("deadline_total_s") or 2 * deadline))
+        retries = int(cfg.get("retries", 1) or 0)
+        pool = ThreadPoolExecutor(max_workers=1 + retries, thread_name_prefix="case_frame")
+        messages, kwargs = build_messages(text), request_kwargs()
+
+        def submit() -> Any:
+            return pool.submit(contextvars.copy_context().run, call or _default_call, messages, kwargs)
         try:
-            fut = pool.submit(contextvars.copy_context().run, call or _default_call, build_messages(text),
-                              request_kwargs())
-            reply = fut.result(timeout=deadline)
+            futures = [submit()]
+            attempts = 1
+            try:
+                reply = _first_reply(futures, deadline)
+            except _Timeout:
+                if not retries:
+                    raise
+                logger.info("case_frame: not back in %s s, asked once more (%s s in all)", deadline, total)
+                futures.append(submit())
+                attempts = 2
+                counters_extra["frame_retried"] = 1
+                reply = _first_reply(futures, total - (time.time() - t0))
             raw = parse_reply(reply)
         except _Timeout:
-            status, error = TIMEOUT, f"oltre {deadline} s"
+            status, error = TIMEOUT, f"oltre {total if attempts > 1 else deadline} s ({attempts} chiamate)"
         except ValueError as exc:
             status, error = MALFORMED, str(exc)[:300]
         except Exception as exc:    # noqa: BLE001 -- every field falls back
             status, error = FAILED, f"{type(exc).__name__}: {exc}"[:300]
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
+    from_rules: List[str] = []
     if status == OK:
         result = verify(raw, text, rito_hint)
     else:
-        result = verify(None, text, rito_hint)
+        rules = {f: (fallback or {}).get(f) for f in RULE_FIELDS if (fallback or {}).get(f)} if status == TIMEOUT \
+            else {}
+        result = verify(rules if rules else None, text, rito_hint)
+        from_rules = [f for f in rules if f in result["verified"]]
         result["counters"]["frame_failed"] = int(status != NO_TEXT)
+        if status == TIMEOUT:
+            counters_extra["frame_timeout"] = 1
+            _log("frame_timeout", {"seconds": round(time.time() - t0, 3), "attempts": attempts, "error": error,
+                                   "from_rules": from_rules})
         if status != NO_TEXT:
-            logger.warning("case_frame: %s: %s (every field to the fallback)", status, error)
+            logger.warning("case_frame: %s: %s (%s)", status, error,
+                           f"from the rules: {', '.join(from_rules)}; every other field to the fallback" if from_rules
+                           else "every field to the fallback")
     seconds = round(time.time() - t0, 3)
+    result["counters"].update(counters_extra)
     result["counters"]["frame_seconds"] = seconds
-    result.update({"status": status, "error": error, "seconds": seconds, "prompt_hash": prompt_hash()})
+    result.update({"status": status, "error": error, "seconds": seconds, "prompt_hash": prompt_hash(),
+                   "attempts": attempts, "from_rules": from_rules})
     _log("case_frame_read", {"prompt_hash": result["prompt_hash"], "status": status, "error": error,
-                             "seconds": seconds, "verified": result["verified"], "fallback": result["fallback"],
-                             "counters": result["counters"]})
+                             "seconds": seconds, "attempts": attempts, "verified": result["verified"],
+                             "from_rules": from_rules, "fallback": result["fallback"], "counters": result["counters"]})
     return result
 
 

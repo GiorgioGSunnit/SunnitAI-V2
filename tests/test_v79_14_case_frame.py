@@ -140,6 +140,7 @@ def test_a_failed_call_never_crashes():
 
 def test_a_call_over_the_deadline_is_not_waited_for(monkeypatch):
     monkeypatch.setitem(cf.config(), "deadline_s", 0.2)
+    monkeypatch.setitem(cf.config(), "deadline_total_s", 0.4)      # v79.19.15 (release): the retry's budget too
 
     def slow(messages, kwargs):
         time.sleep(1.0)

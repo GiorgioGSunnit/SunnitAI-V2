@@ -1958,8 +1958,12 @@ def read_frame(message: str, upload: str = "", refers_to_upload: bool = False) -
         hint = rito_rule(message or "", upload or "")[0]
     except Exception:                           # noqa: BLE001 -- no hint: the frame's own rito decides
         hint = ""
+    try:                                        # v79.19.15 (release): the questions rule, for a call not back
+        rules = {"quesiti": questions(message or "")}
+    except Exception:                           # noqa: BLE001 -- no rule values: the frame's fallback as before
+        rules = {}
     try:
-        return case_frame.read(text, rito_hint=hint)
+        return case_frame.read(text, rito_hint=hint, fallback=rules)
     except Exception as exc:                    # noqa: BLE001 -- read never raises; belt and braces
         logger.error("intake: the case frame failed, the rules decide: %s", exc, exc_info=True)
         return None
