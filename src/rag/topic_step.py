@@ -56,7 +56,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 from . import feature_flags
 
 FLAG = "TOPIC_STEP"
-TOPICS_MIN, TOPICS_MAX = 3, 6
+TOPICS_MIN, TOPICS_MAX = 3, 8      # v79.19.12 (item 5): 8 (6 to 79.19.11)
 ARTICLES_MAX = 8
 HUB_INBOUND = 40            # REFERS_TO into an article from more articles than this: a hub (v52 corpus: p99 is 42)
 DUPLICATE_SHARE = 0.5

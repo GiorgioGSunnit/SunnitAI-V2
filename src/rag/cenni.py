@@ -110,14 +110,22 @@ def general_part(ref: Sequence[str]) -> bool:
     return bool(m) and _code_key(str(ref[1])) == "c.p." and int(m.group(0)) < OFFENCES_FROM
 
 
-def general_part_gate(rows: Sequence[Dict[str, Any]], named: set) -> Tuple[List[Dict[str, Any]], List[str]]:
+def general_part_gate(rows: Sequence[Dict[str, Any]], named: set, keep: Optional[Callable[[str], bool]] = None,
+                      kept_as_records: Optional[List[str]] = None) -> Tuple[List[Dict[str, Any]], List[str]]:
     """v64: (the rows without the general-part articles, their labels) -- an article the user names (named: keys)
-    stays."""
+    stays. v79.19.12 (item 4): keep(label) -- an accused's defence set in a penal frame (interactive_flow: the round's
+    side and frame; analysis_step.in_defence_set) stays too, to the records and the grading (never a line: analysis_step
+    never_line), its label appended to kept_as_records."""
     from .interactive_flow import _key
     kept, dropped = [], []
     for r in rows or []:
         if r.get("_article") and general_part(r["_article"]) and _key(r["_article"]) not in named:
             label = _label(r)
+            if keep is not None and keep(label):
+                if kept_as_records is not None and label not in kept_as_records:
+                    kept_as_records.append(label)
+                kept.append(r)
+                continue
             if label not in dropped:
                 dropped.append(label)
             continue

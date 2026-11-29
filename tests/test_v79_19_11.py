@@ -101,7 +101,8 @@ def test_the_new_entries_carry_family_archive_names_and_aliases_and_compile():
     assert special_laws.law_of("Codice della crisi d'impresa e dell'insolvenza 2026", name_only=True)["id"] == \
         "codice_crisi_impresa"
     assert special_laws.alias_expression("267/2000") == r"\b267\s*/\s*2000\b"
-    assert special_laws.rito_families("penale_gdp") == ["penale"] and special_laws.rito_families("civile") == []
+    assert special_laws.rito_families("penale_gdp") == ["penale"] and special_laws.rito_families("esecuzione") == []
+    assert special_laws.rito_families("civile") == ["procedura civile"]          # v79.19.12 (item 3)
 
 
 # --- 2. the first read's search over every primary document ----------------------------------------------------------

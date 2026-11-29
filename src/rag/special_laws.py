@@ -37,6 +37,10 @@ expressions' entries given archive names now) keeps its expression as before; an
 primary document's name and a label's words too -- by words only (named_by_expression: a number is a citation's), never
 a dottrina book (corpus_laws.non_primary_name). «aliases» (by number and common name) join the expression
 (expression). (item 3) rito_families(rito): the families a case's verified matter admits at the gates.
+
+v79.19.12 (item 3): rito civile admits the procedura civile family (data «rito_families») and, with
+takes_case_families, the case's registered families -- the frame's matter and the first read's
+(interactive_flow.first_read_documents).
 """
 
 import json
@@ -68,6 +72,8 @@ def laws() -> List[Dict[str, Any]]:
         _LAWS["families"] = _compile_families(data.get("families") or {})
         _LAWS["rito_families"] = {str(k).lower(): list(v or []) for k, v in (data.get("rito_families") or {}).items()
                                   if not str(k).startswith("_")}
+        _LAWS["rito_case_families"] = [str(x).lower() for x in
+                                       ((data.get("rito_families") or {}).get("_with_case_families") or [])]
         for law in raw:
             try:
                 signals = [law["signal"]] if law.get("signal") else list(law.get("signal_all") or [])
@@ -235,9 +241,16 @@ def named_by_expression(law: Dict[str, Any], text: str) -> bool:
 
 def rito_families(rito: Any) -> List[str]:
     """v79.19.11 (item 3): the register's families for a case's matter -- data «rito_families» by the frame's verified
-    rito (penale, lavoro, amministrativo, …); [] for a rito with none (civile: no single family)."""
+    rito (penale, lavoro, amministrativo, …; v79.19.12: civile, procedura civile); [] for a rito with none."""
     laws()
     return list((_LAWS.get("rito_families") or {}).get(str(rito or "").strip().lower()) or [])
+
+
+def takes_case_families(rito: Any) -> bool:
+    """v79.19.12 (item 3): the rito admits the case's registered families at the gates too (data «rito_families»
+    «_with_case_families»: civile -- no single family of its own)."""
+    laws()
+    return bool(str(rito or "").strip()) and str(rito).strip().lower() in (_LAWS.get("rito_case_families") or [])
 
 
 def family_of(law_id: str) -> str:

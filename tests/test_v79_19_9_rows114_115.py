@@ -30,14 +30,15 @@ def test_a_special_law_topic_graded_3_is_kept_when_six_code_topics_fill_the_cap(
 
 
 def test_with_room_left_the_cap_is_as_before():
+    # v79.19.12 (item 5): TOPICS_MAX 8 -- three code topics leave five special places (6: three)
     codes = [_t(f"codice {i}", True, 2) for i in range(3)]
-    specials = [_t(f"legge {i}", False, 2) for i in range(5)]
+    specials = [_t(f"legge {i}", False, 2) for i in range(7)]
     kept, spilled = topic_groups.capped(codes + specials)
-    assert kept == codes + specials[:3] and spilled == specials[3:]
+    assert topic_groups.TOPICS_MAX == 8 and kept == codes + specials[:5] and spilled == specials[5:]
 
 
 def test_a_graded_3_special_topic_takes_one_of_the_special_places():
-    codes = [_t(f"codice {i}", True, 2) for i in range(4)]
+    codes = [_t(f"codice {i}", True, 2) for i in range(topic_groups.TOPICS_MAX - 2)]      # two special places left
     specials = [_t("legge a", False, 2), _t("legge b", False, 3), _t("legge c", False, 2), _t("legge d", False, 2)]
     kept, spilled = topic_groups.capped(codes + specials)
     assert specials[1] in kept and len(kept) == topic_groups.TOPICS_MAX and spilled == specials[2:]

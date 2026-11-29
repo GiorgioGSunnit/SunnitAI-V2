@@ -623,6 +623,18 @@ Primary = the codes and every legge speciale / testo unico stored as `document_t
 
 Not changed: 79.19.3-79.19.10; GATES_DEMOTE (off); `TOPICS_MAX`; the grade cap; dottrina; the opinion writer.
 
+## 5t. v79.19.12 additions (branch v79.19; no new environment variable)
+
+| Item | What changed |
+|---|---|
+| 2. The writer's material | `opinion_writer.material`: the step's verified lines' records first (whatever their grade), an accused's general-part articles (79.19.10 item 2, unchanged), then the live records graded 3 only (`GRADES` = (3,)). A record graded 2 stays in the records, the page, the rulings search and the counts and is never handed to the writer. Logged `material {lines, general_part, grade3, grade2_withheld}` in `interactive_opinion_writer` -- the opinion's event, and one of its own on the page's path when the writer gives no text. |
+| 3. Rito civile | `data/special_laws.json` `rito_families`: civile -> procedura civile; `_with_case_families` (civile): the rito admits the case's registered families too -- `interactive_flow.case_families` (the frame's matter's and those whose law's signal the first read carries, as `first_read_documents` orders the leggi speciali), passed to `family_gate.context(case_families=…)`; `frame_sources` says which («rito» / «caso»). Logged: the special-law gate `interactive_special_law_gate_frame {matter, families, kept, by, case_families}`; the family gate `interactive_family_gate_frame {matter, families, kept: [{article, doc, family, from, source}]}`. Other riti: as 79.19.11. |
+| 4. An accused's general-part set | With `ANALYSIS_STEP` on and the request's frame verifying a defence side (`analysis_step.client_side` on its ruolo or the client's party) in a penal frame (`interactive_flow.round_defence`), round 1's general-part gate keeps 41, 52, 55, 56, 59-62-bis c.p. (`analysis_step.in_defence_set`, data `parte_generale.graded_for_defence`): they go to the grading and the records (`general_part_grading` then applies); logged `interactive_general_part_gate {dropped, kept_as_records: {articles}}`. Never a line: `analysis_step.make_input` marks them `difesa_generale` for an accused, and `never_line` (the remedy set's checks: the line refused, the re-ask's allowed list, the fallbacks, the prompt's mark) reads it; they are no remedy (§4's «Rimedi» unchanged). |
+| 5. `TOPICS_MAX` | `topic_step.TOPICS_MAX` 6 -> 8 (`topic_groups.TOPICS_MAX` follows). |
+| Recall | `scripts/retrieval_recall.py --writer`: on to the writer's material (`single_shot`, the writer's call not made) -- the expected and the other articles at the writer, the expected records withheld with their grade; every saved row's grade (item 1). |
+
+Not changed: the grade cap (50), the fit, the grading prompt, dottrina, 79.19.3-79.19.11 otherwise.
+
 ## 6. Which copy sets what
 
 This section covers which file sets the flags in each copy. Only the code defaults are documented here; check the

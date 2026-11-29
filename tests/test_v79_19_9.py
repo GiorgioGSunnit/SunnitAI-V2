@@ -265,8 +265,9 @@ def test_the_material_cuts_each_article_and_the_whole():
     state = {"records": {"640 c.p.": {"grade": 3}, "62-bis c.p.": {"grade": 2}, "2043 c.c.": {"grade": 1},
                          "1218 c.c.": {"grade": 3, "dropped": "prefiltro"}, "641 c.p.": {"grade": None}}}
     verified = {"analysis": {"linea_principale": {"articolo": "641 c.p."}, "linea_subordinata": {"articolo": "640 c.p."}}}
-    assert O.article_labels(state, verified) == ["641 c.p.", "640 c.p.", "62-bis c.p."]
-    assert O.article_labels(state, None) == ["640 c.p.", "62-bis c.p."]
+    # v79.19.12 (item 2): the lines, then the records graded 3 -- 62-bis c.p., graded 2, is withheld
+    assert O.article_labels(state, verified) == ["641 c.p.", "640 c.p."]
+    assert O.article_labels(state, None) == ["640 c.p."]
 
 
 def test_the_flag_is_registered_and_the_prompt_is_the_row_112_text():

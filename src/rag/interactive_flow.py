@@ -559,6 +559,23 @@ def claim_nouns(claim: str, top: int = 4) -> str:
     return " ".join(list(dict.fromkeys(words))[:top])
 
 
+def round_defence(frame: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """v79.19.12 (item 4): the client accused in a penal frame at round 1 -- the request's case frame (its verified
+    fields): analysis_step.client_side on its ruolo and the client's party (no posture yet: an unverified side is none),
+    analysis_step.penal_frame on its rito, else its article; ANALYSIS_STEP on (the step keeps the set from the lines:
+    never_line). {"accused", "side", "why", "penal"}; {} without a frame."""
+    from . import analysis_step
+    f = (frame or {}).get("frame") if isinstance(frame, dict) else None
+    if not isinstance(f, dict):
+        return {}
+    client = str((f.get("cliente") or {}).get("nome") or "") if isinstance(f.get("cliente"), dict) else ""
+    side, why = analysis_step.client_side(f, client)
+    claim = f.get("addebito_o_domanda") if isinstance(f.get("addebito_o_domanda"), dict) else {}
+    penal = analysis_step.penal_frame(f, str(claim.get("articolo") or ""))
+    return {"accused": bool(analysis_step.enabled() and side == analysis_step.SIDE_DEFENCE and penal),
+            "side": side, "why": why, "penal": penal}
+
+
 def verified_matter(frame: Optional[Dict[str, Any]]) -> str:
     """v79.19.11 (items 2, 3): the case frame's verified rito (case_frame: «valore» is set only when its quote is found
     in the text); "" without one."""
@@ -574,7 +591,7 @@ def first_read_documents(documents: Sequence[Dict[str, Any]], analysis: Dict[str
     (special_laws.rito_families) and the first read's words (special_laws.signals on read_text) name, then the rest.
     {"codes": [siglas], "laws": [document dicts], "families": [...], "in_families": n, "rest": n}; the primary names not
     read: the area codes alone, as before ("why")."""
-    from . import corpus_laws, defensive_generation as dg, family_gate, special_laws
+    from . import corpus_laws, defensive_generation as dg, family_gate
     codes = list(area_codes(analysis))
     primary = corpus_laws.names()
     if primary is None:
@@ -593,15 +610,24 @@ def first_read_documents(documents: Sequence[Dict[str, Any]], analysis: Dict[str
             codes.append(abbr)
     code_prefixes = tuple(dg._CODE_PREFIXES[a].lower() for a in family_gate._ORDINARY_CODES)
     laws = [d for d in docs if not corpus_laws.norm(d["name"]).lower().startswith(code_prefixes)]
+    families = set(case_families(read, frame_matter))
+    mine = [d for d in laws if family_gate.classify(d["name"], d["name"])[0] in families]
+    rest = [d for d in laws if d not in mine]
+    return {"codes": codes, "laws": mine + rest, "families": sorted(families), "in_families": len(mine),
+            "rest": len(rest), "matter": frame_matter}
+
+
+def case_families(read: Optional[Dict[str, Any]], frame_matter: str = "") -> List[str]:
+    """v79.19.11 (item 2): the case's registered families -- the frame's verified matter's (special_laws.rito_families)
+    and those whose law's signal the first read's words carry (special_laws.signals on read_text), sorted. v79.19.12
+    (item 3): the gates read them too (family_gate.context «case_families», for a rito that takes them: civile)."""
+    from . import special_laws
     families = set(special_laws.rito_families(frame_matter))
     if read:
         on = special_laws.signals(special_laws.read_text(read))
         families |= {special_laws.family_of(law_id) for law_id, hit in on.items() if hit}
     families.discard("")
-    mine = [d for d in laws if family_gate.classify(d["name"], d["name"])[0] in families]
-    rest = [d for d in laws if d not in mine]
-    return {"codes": codes, "laws": mine + rest, "families": sorted(families), "in_families": len(mine),
-            "rest": len(rest), "matter": frame_matter}
+    return sorted(families)
 
 
 def first_read_search(driver, database: str, documents: List[Dict[str, Any]], institutions: Sequence[Any],
@@ -938,12 +964,13 @@ def grading_breadth(rows: Sequence[Dict[str, Any]], limits: Dict[str, Any]) -> D
             "cutting": bool(n) and kept_2 > CUTTING_SHARE * n}
 
 
-def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pending=None, frame_matter: str = ""
-              ) -> Dict[str, Any]:
+def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pending=None, frame_matter: str = "",
+              accused: bool = False) -> Dict[str, Any]:
     """Retrieval as _case_analysis_pipeline runs it, up to its pool texts, then the topics and their articles' texts:
     {"article_rows", "regime_rows", "topics", "topic_rows"}. v79.19.11: frame_matter -- the case frame's verified rito
     (verified_matter): the first read's search orders the leggi speciali by its families, the special-law and family
-    gates admit them (items 2, 3)."""
+    gates admit them (items 2, 3). v79.19.12 (item 4): accused -- the client accused in a penal frame (round_defence):
+    the general-part gate keeps the defence set (analysis_step.in_defence_set) for the records and the grading."""
     import neo4j
     from . import (article_text, comma_material, defensive_generation as dg, pool_gates, query_router, source_tiers,
                    topic_step)
@@ -1103,16 +1130,21 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             from . import cenni                       # named ones aside (cenni: its own roads into the norms section)
             named_keys = {_key(r) for r in dg._refs_in(case) if len(r) == 2}
             out["defence_gate"] = defence_ranked(article_rows, top)  # v79 (D1): before the gate drops them
-            kept_general, general_out = cenni.general_part_gate(article_rows, named_keys)
+            # v79.19.12 (item 4): an accused in a penal frame -- the defence set stays, to the records and the grading
+            from . import analysis_step as step_mod
+            keep_set = step_mod.in_defence_set if accused else None
+            kept_as: List[str] = []
+            kept_general, general_out = cenni.general_part_gate(article_rows, named_keys, keep_set, kept_as)
             article_rows = demote_instead("general_part_gate", article_rows, kept_general, out)      # v79.19.1 (6a)
             track_gate(top, gates, "general_part_gate", article_rows)
-            kept_regime, regime_out = cenni.general_part_gate(regime_rows, named_keys)
+            kept_regime, regime_out = cenni.general_part_gate(regime_rows, named_keys, keep_set, kept_as)
             regime_rows = demote_instead("general_part_gate", regime_rows, kept_regime, out)
-            if general_out or regime_out:
+            if general_out or regime_out or kept_as:
                 gone = {_key(_parse_label(x)) for x in general_out + regime_out}
                 anchor_keep = [a for a in anchor_keep if _key(_parse_label(a)) not in gone]
                 must = [a for a in must if _key(_parse_label(a)) not in gone]
-                out["general_part_gate"] = {"dropped": general_out + regime_out}
+                out["general_part_gate"] = {"dropped": general_out + regime_out,
+                                            **({"kept_as_records": {"articles": kept_as}} if kept_as else {})}
                 _log("general_part_gate", out["general_part_gate"])
         # v74: every route -- a special law's article without its signal never reaches grading
         from . import special_laws             # v65: a special law only with its domain signal in the first read
@@ -1122,9 +1154,12 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
         # laws (a row special_laws.gate drops stays when a door admits it), its dropped rows reach the alarm
         from . import family_gate
         fam_ctx = family_gate.context(case, words, read_institutions(first_read) if first_read else [],
-                                      frame_matter=frame_matter)            # v79.19.11 (item 3): the frame's families
+                                      frame_matter=frame_matter,            # v79.19.11 (item 3): the frame's families
+                                      case_families=_isolated("case_families", lambda: case_families(
+                                          first_read, frame_matter), []) or [])     # v79.19.12 (item 3): civile's
         special_overrides: List[Dict[str, Any]] = []
         frame_kept: List[str] = []
+        frame_by: Dict[str, Dict[str, str]] = {}
 
         def special_door(row: Dict[str, Any]) -> bool:
             if _isolated("family_override", lambda: family_gate.rescued(row, fam_ctx, named_keys, "special_law_gate",
@@ -1132,10 +1167,13 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                 return True
             # v79.19.11 (item 3): a row of a law of the family the frame's verified matter admits, the first read's
             # words aside
-            if _isolated("frame_family", lambda: family_gate.frame_family(row, fam_ctx), ""):
+            family = _isolated("frame_family", lambda: family_gate.frame_family(row, fam_ctx), "")
+            if family:
                 label = _label(_key(row["_article"])) if row.get("_article") else ""
                 if label and label not in frame_kept:
                     frame_kept.append(label)
+                    frame_by[label] = {"family": family,            # v79.19.12 (item 3): by the rito or the case's
+                                       "from": (fam_ctx.get("frame_sources") or {}).get(family, "rito")}
                 return True
             return False
         special_before = list(article_rows)
@@ -1165,15 +1203,18 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             _log("family_override", {"source": "special_law_gate", "overrides": special_overrides})
         if frame_kept:                  # v79.19.11 (item 3): what the frame's matter kept at the special-law gate
             out["special_law_gate_frame"] = {"matter": frame_matter, "families": list(fam_ctx.get("frame_families") or []),
-                                             "kept": frame_kept}
+                                             "kept": frame_kept, "by": frame_by,     # v79.19.12 (item 3)
+                                             "case_families": [f for f, x in (fam_ctx.get("frame_sources") or {}).items()
+                                                               if x == "caso"]}
             _log("special_law_gate_frame", out["special_law_gate_frame"])
+        family_frame_kept: List[Dict[str, Any]] = []        # v79.19.12 (item 3): what the frame's families admit there
         # v79.10 (A5): the retrieval's rows the gate dropped (shadow) -- (review) the special-law gate's too
         fam_dropped_rows: List[Dict[str, Any]] = list(special_dropped_rows)
         for name, part in (("retrieval", "article_rows"), ("regimes", "regime_rows"), ("altri profili", "outside")):
             rows_now = {"article_rows": article_rows, "regime_rows": regime_rows, "outside": outside}[part]
             call_overrides: List[Dict[str, Any]] = []
             got = _isolated("family_gate", lambda: family_gate.gate(rows_now, fam_ctx, named_keys, name,
-                                                                    call_overrides), None)
+                                                                    call_overrides, family_frame_kept), None)
             if got is None:
                 continue
             kept_rows, gone_rows, admitted_docs = got
@@ -1201,6 +1242,10 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             must = [a for a in must if _key(_parse_label(a)) not in gone]
         out["family_gate"] = fam
         _log("family_gate", fam)
+        if family_frame_kept:           # v79.19.12 (item 3): the rows the frame's families admitted at the family gate
+            out["family_gate_frame"] = {"matter": frame_matter, "families": list(fam_ctx.get("frame_families") or []),
+                                        "kept": family_frame_kept}
+            _log("family_gate_frame", out["family_gate_frame"])
         if case_first:
             from . import intake as intake_mod      # v69: c.p.c. 409-447 only when the case's rito is «lavoro»
             labour = intake_mod.rito_rule(case)[0] == "lavoro"
@@ -1746,7 +1791,7 @@ def rules_in_area(analysis: Dict[str, Any]) -> List[str]:
 
 
 def _analysed_and_retrieved(text: str, request: str, lang: str, analysis: Dict[str, Any], t0: float, meter,
-                            pending=None, frame_matter: str = "") -> Dict[str, Any]:
+                            pending=None, frame_matter: str = "", accused: bool = False) -> Dict[str, Any]:
     """The analysis' last steps and retrieval, under the request's stage meter; the times as "_t1", "_t2"."""
     from . import defensive_generation as dg
     meter.mark("unstated_rules")
@@ -1757,7 +1802,8 @@ def _analysed_and_retrieved(text: str, request: str, lang: str, analysis: Dict[s
     _isolated("unstated_rules", lambda: mark_unstated(analysis))
     t1 = time.time()
     found = _isolated("retrieval", lambda: _retrieve(text, request, lang, analysis, pending,
-                                                     **({"frame_matter": frame_matter} if frame_matter else {})),
+                                                     **({"frame_matter": frame_matter} if frame_matter else {}),
+                                                     **({"accused": True} if accused else {})),
                       {"article_rows": [], "regime_rows": [], "topics": [], "others": [], "topic_rows": []})
     meter.stop()
     return {**found, "_t1": t1, "_t2": time.time()}
@@ -1793,8 +1839,10 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
         analysis = dg._analyse_case_for_pipeline(text, lang, request)
         _isolated("relative_periods", lambda: relative_periods(analysis, text, request))      # v60g (6)
         _isolated("terms_untriggered", lambda: trigger_terms(analysis, text, request))         # v60h (3)
+        defence = _isolated("round_defence", lambda: round_defence(frame), {}) or {}     # v79.19.12 (item 4)
         found = _analysed_and_retrieved(text, request, lang, analysis, t0, meter, pending,
-                                        frame_matter=verified_matter(frame))     # v79.19.11 (items 2, 3)
+                                        frame_matter=verified_matter(frame),     # v79.19.11 (items 2, 3)
+                                        **({"accused": True} if defence.get("accused") else {}))
     t1, t2 = found.pop("_t1"), found.pop("_t2")
     round1_stages = meter.as_log()
     _log("retrieval", round1_stages)
@@ -6788,6 +6836,10 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
             state, verified, all_rows, case, rendered or ""), None)
         # v79.19.10 (item 4): an opinion with text is the answer -- the page's method and write stages are not run
         # (records, the analysis step, render_computed and the rulings section are); a failed call: the page as today
+        if state.get("opinion_writer") is not None and not state["opinion_writer"].get("text"):
+            # v79.19.12 (item 2): the material handed over, logged on the page's path too (the opinion's event below)
+            _log("opinion_writer", {"opinion_text": "", "material": state["opinion_writer"].get("material") or {},
+                                    "error": state["opinion_writer"].get("error") or ""})
         if (state.get("opinion_writer") or {}).get("text"):
             done = _isolated("opinion_only", lambda: opinion_only(state, numbers, all_rows, rows + tool_rows,
                                                                   documents, case, rendered or "", t0), None)
@@ -7934,7 +7986,8 @@ def opinion_answer(state: Dict[str, Any], page: str, rows: Sequence[Dict[str, An
     _log("opinion_writer", {"opinion_text": text, "opinion_checks": op.get("checks") or {}, "articles": op.get("articles"),
                             "lines": op.get("lines"), "texts": op.get("texts"), "seconds": op.get("seconds"),
                             "error": op.get("error") or "", "prompt_chars": op.get("prompt_chars"),
-                            "page_chars": len(page or ""), "opinion_chars": len(text), "titles_cited": titles[:20]})
+                            "page_chars": len(page or ""), "opinion_chars": len(text), "titles_cited": titles[:20],
+                            "material": op.get("material") or {}})        # v79.19.12 (item 2)
     return text
 
 

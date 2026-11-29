@@ -1202,7 +1202,10 @@
   }
  },
  "rito_families": {
-  "_about": "v79.19.11 (item 3): the families a case's verified matter (the case frame's «rito», data/case_frame.json) admits at the special-law gate and the family gate without the first read's words carrying the law's signal; a rito not listed (civile, esecuzione, sconosciuto) admits none this way.",
+  "_about": "v79.19.11 (item 3): the families a case's verified matter (the case frame's «rito», data/case_frame.json) admits at the special-law gate and the family gate without the first read's words carrying the law's signal; a rito not listed (esecuzione, sconosciuto) admits none this way. v79.19.12 (item 3): «civile» admits the procedura civile family, plus the case's registered families -- the families the first read's search orders the leggi speciali by (interactive_flow.first_read_documents: the frame's matter and the first read's words); «_with_case_families» lists the riti that take them.",
+  "_with_case_families": [
+   "civile"
+  ],
   "penale": [
    "penale"
   ],
@@ -1227,6 +1230,9 @@
   ],
   "fallimentare": [
    "crisi d'impresa"
+  ],
+  "civile": [
+   "procedura civile"
   ]
  }
 }

@@ -6,9 +6,9 @@ ask it -- the LLM_THINKING setting decides) with:
   system: Antonelo's text of row 112 verbatim (SYSTEM_ROW_112), plus three lines (SYSTEM_RAILS): cite only the articles
           whose texts follow; no rulings nor ruling numbers; terms and rites only from the «Profili processuali
           (calcolati)» block;
-  human:  the case text; the article texts of the live records graded 2 or 3 (the step's verified lines first), each
-          article's whole text from the graph (the answer's rows), at most PER_ARTICLE_CHARS (9,000) per article and
-          TOTAL_CHARS (45,000) in all; then the code-rendered procedural section under PROCEDURE_HEADING.
+  human:  the case text; the article texts of the live records graded 2 or 3 (v79.19.12: 3 only; the step's verified
+          lines first), each article's whole text from the graph (the answer's rows), at most PER_ARTICLE_CHARS (9,000)
+          per article and TOTAL_CHARS (45,000) in all; then the code-rendered procedural section under PROCEDURE_HEADING.
 The prose then passes four code checks (checks), each logged under «opinion_writer»:
   articles_removed   a sentence citing an article (citations.article_refs, by key) not among the given texts: removed;
   rulings_stripped   «Cass.» / «sent.» / «ord.» followed by a number: the reference stripped (the rulings section stays
@@ -32,6 +32,11 @@ articles citable; a term the case or a given article states word for word -- kno
   item 3  (interactive_flow.opinion_answer) the archive titles in their citations after step_aside_answer;
   item 4  (interactive_flow.opinion_only) an opinion with text is the answer: the page's method and write stages are
           not run, state «page_text» is "" (a failed call, or checks leaving no text: the page as before).
+
+v79.19.12 (item 2): the material is the step's verified lines' records first (whatever their grade), the accused's
+general-part articles (79.19.10 item 2, unchanged), then the live records graded 3 only (GRADES): a record graded 2 stays
+in the records, the page, the rulings search and the counts and is never handed to the writer -- material() {lines,
+general_part, grade3, grade2_withheld}, in the result and the «opinion_writer» event («material»).
 """
 from __future__ import annotations
 
@@ -48,7 +53,7 @@ FLAG = "OPINION_WRITER"
 MAX_TOKENS = 3000
 PER_ARTICLE_CHARS = 9000
 TOTAL_CHARS = 45000
-GRADES = (2, 3)
+GRADES = (3,)            # v79.19.12 (item 2): grade 3 only (79.19.9: 2 or 3)
 PROCEDURE_HEADING = "Profili processuali (calcolati)"
 VERIFY_MARK = "[da verificare]"
 
@@ -115,25 +120,42 @@ def general_part_labels(verified: Optional[Dict[str, Any]]) -> List[str]:
     return [str(r["article"]) for r in g.get("records") or [] if isinstance(r, dict) and r.get("article")]
 
 
-def article_labels(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> List[str]:
-    """The live records graded 2 or 3, the step's lines first (a line's record whatever its grade), each once.
-    v79.19.10 (item 2): after the lines, an accused's general-part articles of the page's section (general_part_labels,
-    a dropped record too), so the uncited-article check keeps a sentence citing one."""
+def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[str, List[str]]:
+    """v79.19.12 (item 2): what the writer is handed, by its road -- {"lines": the step's verified lines' live records
+    (whatever their grade), "general_part": an accused's general-part articles of the page's section (79.19.10 item 2:
+    general_part_labels, a dropped record too), "grade3": the other live records graded 3 (GRADES), "grade2_withheld":
+    the live records graded 2 none of those roads hands over}; each label once, in that order."""
     records = state.get("records") or {}
     keys_of = {_key(label): label for label in records}
-    out: List[str] = []
+    out: Dict[str, List[str]] = {"lines": [], "general_part": [], "grade3": [], "grade2_withheld": []}
+    given: List[str] = []
     for label in line_labels(verified):
         have = keys_of.get(_key(label))
-        if have and not (records[have] or {}).get("dropped") and have not in out:
-            out.append(have)
+        if have and not (records[have] or {}).get("dropped") and have not in given:
+            out["lines"].append(have)
+            given.append(have)
     for label in general_part_labels(verified):
         have = keys_of.get(_key(label)) or label
-        if have not in out:
-            out.append(have)
+        if have not in given:
+            out["general_part"].append(have)
+            given.append(have)
     for label, rec in records.items():
-        if isinstance(rec, dict) and not rec.get("dropped") and rec.get("grade") in GRADES and label not in out:
-            out.append(label)
+        if not isinstance(rec, dict) or rec.get("dropped") or label in given:
+            continue
+        if rec.get("grade") in GRADES:
+            out["grade3"].append(label)
+            given.append(label)
+        elif rec.get("grade") == 2:
+            out["grade2_withheld"].append(label)
     return out
+
+
+def article_labels(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> List[str]:
+    """The step's lines first (a line's record whatever its grade), then the live records graded 3 (v79.19.12 item 2;
+    79.19.9: 2 or 3), each once. v79.19.10 (item 2): after the lines, an accused's general-part articles of the page's
+    section (general_part_labels, a dropped record too), so the uncited-article check keeps a sentence citing one."""
+    m = material(state, verified)
+    return m["lines"] + m["general_part"] + m["grade3"]
 
 
 def article_texts(labels: Sequence[str], rows: Sequence[Dict[str, Any]], records: Dict[str, Any]
@@ -310,12 +332,13 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
 def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Sequence[Dict[str, Any]], case: str,
           rendered: str, call: Optional[Callable[[List[Any], int], str]] = None) -> Dict[str, Any]:
     """The opinion on the answer's material: {"text" (checked), "raw", "articles" [labels given], "texts" [{label,
-    chars, cut, omitted?}], "checks", "seconds", "error", "prompt_chars"}. A failed call: text "" and the error (the
-    page is printed as today)."""
+    chars, cut, omitted?}], "checks", "seconds", "error", "prompt_chars", "material" (v79.19.12: material())}. A
+    failed call: text "" and the error (the page is printed as today)."""
     from langchain_core.messages import HumanMessage, SystemMessage
     t0 = time.time()
     records = state.get("records") or {}
-    labels = article_labels(state, verified)
+    given_material = material(state, verified)          # v79.19.12 (item 2): lines + grade 3, grade 2 withheld
+    labels = given_material["lines"] + given_material["general_part"] + given_material["grade3"]
     # v79.19.10 (item 2): a general-part article's row may be in the reserve only (general_part_grading reads both)
     general = {_key(x) for x in general_part_labels(verified)}
     have = {_row_key(r) for r in rows or [] if r.get("_article")}
@@ -332,7 +355,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         logger.warning("opinion_writer: the call failed: %s", error)
     known = case + "\n" + "\n".join(str(t.get("text") or "") for t in texts)
     text, log = checks(raw, given, rendered, verified, known=known) if raw.strip() else ("", empty_log())
-    return {"text": text, "raw": raw, "articles": given, "lines": line_labels(verified),
+    return {"text": text, "raw": raw, "articles": given, "lines": line_labels(verified), "material": given_material,
             "texts": [{k: v for k, v in t.items() if k != "text"} for t in texts], "checks": log,
             "seconds": round(time.time() - t0, 1), "error": error, "prompt_chars": len(SYSTEM) + len(human),
             "max_tokens": MAX_TOKENS}

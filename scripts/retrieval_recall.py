@@ -5,6 +5,7 @@ text names only by their common name, bis/ter numbers, procedure articles), run 
 BY ONE against the graph, then through round 1 as a whole (interactive_flow.analyse_case) for its saved rows.
 
     scripts/retrieval_recall.py [--env .env.v45] [--cases id,id] [--out recall.json] [--md recall.md] [--no-round1]
+                                [--writer]
     scripts/retrieval_recall.py --from-json recall.json [--md recall.md]       the report again, from the results
 
 The stages, each on the case text alone (round 1 runs them inside _select_articles_fusion and first_read_search):
@@ -21,6 +22,13 @@ The stages, each on the case text alone (round 1 runs them inside _select_articl
                interactive_flow.first_read_search in the case's area codes (area_codes)
 round 1 (analyse_case after intake.request_intake, as single_shot): the saved rows -- state["rows"] + state["reserve"] --
 and its events, read for the expected articles they name (a gate's dropped list, the grade cap, the grading).
+
+v79.19.12 (item 6), --writer: the case run on as the single shot runs it (interactive_flow.single_shot: every covered
+topic answered, OPINION_WRITER on) up to the opinion writer's call, which is not made (opinion_writer._default_call
+stopped: no opinion, no page) -- round 1 read as analyse_case returns, then «at the writer»: the articles the writer's
+message hands over (its «ARTICOLO:» blocks: the build's own material -- 79.19.11 the live records graded 2 or 3,
+79.19.12 the lines and the records graded 3), the expected ones and the others (the noise at the writer), the records'
+grades, the step's lines. Item 1: the grade (2 or 3) of every saved row, expected or not.
 
 A miss is an expected article round 1 did not save. Each is classed, first match:
   not_in_graph      no Section of the law's documents holds the number in any spelling (the law's documents: a code's
@@ -281,7 +289,7 @@ class GraphBackend:
         return self._records
 
     # round 1 as a whole
-    def round1(self, text: str) -> Dict[str, Any]:
+    def round1(self, text: str, writer: bool = False) -> Dict[str, Any]:
         from src.rag import intake, interactive_flow as flow, verbose_logger
         events: List[Tuple[str, str]] = []
 
@@ -296,23 +304,55 @@ class GraphBackend:
         verbose_logger.vlog = capture
         for m in patched:
             m.vlog = capture
+        first: Dict[str, Any] = {}
+        at_writer: Dict[str, Any] = {}
         try:
             got = intake.request_intake(text, "", ())
-            state = flow.analyse_case(text, "", "it", **flow.framed_args(got))
+            if writer:
+                at_writer = self._to_the_writer(text, got, first)
+            else:
+                first.update(round1_view(flow.analyse_case(text, "", "it", **flow.framed_args(got))))
         finally:
             verbose_logger.vlog = real
             for m in patched:
                 m.vlog = real
-        grades: Dict[str, Any] = {}
-        for t in list(state.get("topics") or []) + list(state.get("others") or []):
-            for label, g in ((t or {}).get("grades") or {}).items():
-                grades.setdefault(label, g)
-        stages = ((state.get("timings") or {}).get("round1_stages") or {})
-        return {"saved": [tuple(r["_article"]) for r in list(state.get("rows") or []) + list(state.get("reserve") or [])
-                          if r.get("_article")],
-                "pool": [tuple(r["_article"]) for r in state.get("pool") or [] if r.get("_article")],
-                "grades": grades, "events": events, "first_read_s": stages.get("first_read_search_s"),
-                "cap": topic_cap(state.get("topics") or [], state.get("others") or [])}
+        return {**first, "events": events, **({"writer": at_writer} if writer else {})}
+
+    def _to_the_writer(self, text: str, intake_result: Dict[str, Any], first: Dict[str, Any]) -> Dict[str, Any]:
+        """v79.19.12 (item 6): the single shot up to the writer's call -- round 1 read into `first` as analyse_case
+        returns; the writer's message read and its call stopped (_AtTheWriter, no Exception: no step catches it)."""
+        from src.rag import interactive_flow as flow, opinion_writer as O
+        held: Dict[str, Any] = {}
+        real_analyse, real_write, real_call = flow.analyse_case, O.write, O._default_call
+
+        def analyse(*a, **k):
+            state = real_analyse(*a, **k)
+            first.update(round1_view(state))
+            held["t_round1"] = time.time()
+            return state
+
+        def write(state, verified, *a, **k):
+            held.update(state=state, verified=verified)
+            return real_write(state, verified, *a, **k)
+
+        def call(messages, max_tokens):
+            held["human"] = str(getattr(messages[-1], "content", "") or "")
+            raise _AtTheWriter()
+        flow.analyse_case, O.write, O._default_call = analyse, write, call
+        before = os.environ.get("OPINION_WRITER")
+        os.environ["OPINION_WRITER"] = "true"
+        try:
+            flow.single_shot(text, "it", "", intake=intake_result)
+            reached = False
+        except _AtTheWriter:
+            reached = True
+        finally:
+            flow.analyse_case, O.write, O._default_call = real_analyse, real_write, real_call
+            if before is None:
+                os.environ.pop("OPINION_WRITER", None)
+            else:
+                os.environ["OPINION_WRITER"] = before
+        return writer_view(held, reached, O)
 
     # the article itself
     def law_documents(self, label: str) -> List[str]:
@@ -358,6 +398,43 @@ class GraphBackend:
             family_gate.classify(law)[0] != family_gate.OTHER
 
 
+class _AtTheWriter(BaseException):
+    """The writer's call reached: the run stops there (a BaseException -- interactive_flow._isolated lets it through)."""
+
+
+def round1_view(state: Dict[str, Any]) -> Dict[str, Any]:
+    """Round 1 as analyse_case returns it: the saved rows (rows + reserve), the pool, every topic's grades, the first-read
+    search's seconds, the topic cap, the topics kept and spilled."""
+    grades: Dict[str, Any] = {}
+    for t in list(state.get("topics") or []) + list(state.get("others") or []):
+        for label, g in ((t or {}).get("grades") or {}).items():
+            grades.setdefault(label, g)
+    stages = ((state.get("timings") or {}).get("round1_stages") or {})
+    return {"saved": [tuple(r["_article"]) for r in list(state.get("rows") or []) + list(state.get("reserve") or [])
+                      if r.get("_article")],
+            "pool": [tuple(r["_article"]) for r in state.get("pool") or [] if r.get("_article")],
+            "grades": grades, "first_read_s": stages.get("first_read_search_s"),
+            "cap": topic_cap(state.get("topics") or [], state.get("others") or []),
+            "topics": len(state.get("topics") or []), "spilled_topics": len(state.get("others") or [])}
+
+
+_GIVEN_RE = re.compile(r"^ARTICOLO: (.+?)(?: — .*)?$", re.MULTILINE)
+
+
+def writer_view(held: Dict[str, Any], reached: bool, O: Any) -> Dict[str, Any]:
+    """What the writer is handed: {"reached", "given" (the message's articles, in order), "lines" (the step's verified
+    lines), "records" {label: grade} (the live records), "material" (79.19.12: opinion_writer.material), "s"}."""
+    state, verified = held.get("state") or {}, held.get("verified")
+    records = {label: (rec or {}).get("grade") for label, rec in (state.get("records") or {}).items()
+               if isinstance(rec, dict) and not rec.get("dropped")}
+    out: Dict[str, Any] = {"reached": reached, "given": _GIVEN_RE.findall(held.get("human") or ""),
+                           "lines": O.line_labels(verified) if state else [], "records": records,
+                           "s": round(time.time() - held["t_round1"], 1) if held.get("t_round1") else None}
+    if state and hasattr(O, "material"):
+        out["material"] = O.material(state, verified)
+    return out
+
+
 def topic_cap(topics: Sequence[Dict[str, Any]], others: Sequence[Dict[str, Any]] = ()) -> Dict[str, Any]:
     """v79.19.11 (item 5, count only): the graded-2+ articles a topic lists past its saved rows (its first
     TOPIC_ARTICLES planned, interactive_flow._topic_refs), and those of the topics spilled past TOPICS_MAX -- the same
@@ -391,7 +468,7 @@ def article_of_section(name: str) -> str:
 
 # --- one case -----------------------------------------------------------------------------------------------------------
 
-def run_case(case: Dict[str, Any], backend: Any, round1: bool = True) -> Dict[str, Any]:
+def run_case(case: Dict[str, Any], backend: Any, round1: bool = True, writer: bool = False) -> Dict[str, Any]:
     expected = list(case["expected"])
     want = {key(x): x for x in expected}
     per_stage: Dict[str, Dict[str, Any]] = {}
@@ -421,7 +498,7 @@ def run_case(case: Dict[str, Any], backend: Any, round1: bool = True) -> Dict[st
     if round1:
         t0 = time.time()
         try:
-            r1 = backend.round1(case["text"])
+            r1 = backend.round1(case["text"], writer=True) if writer else backend.round1(case["text"])
         except Exception as exc:        # noqa: BLE001
             r1 = {"error": f"{type(exc).__name__}: {exc}"[:300]}
         if "error" not in r1:
@@ -442,11 +519,43 @@ def run_case(case: Dict[str, Any], backend: Any, round1: bool = True) -> Dict[st
                              "events": named, "paths": where, "s": round(time.time() - t0, 1),
                              # v79.19.11: the noise -- the articles saved that are no expected one
                              "saved_other": sorted(f"{n} {c}" for n, c in saved - set(want)),
-                             "first_read_s": r1.get("first_read_s"), "cap": r1.get("cap") or {}}
+                             "first_read_s": r1.get("first_read_s"), "cap": r1.get("cap") or {},
+                             # v79.19.12 (item 1): the grade of every saved row, the expected and the others
+                             "saved_grades": {f"{k[0]} {k[1]}": grades.get(k) for k in sorted(saved)},
+                             "topics": r1.get("topics"), "spilled_topics": r1.get("spilled_topics")}
+            if r1.get("writer") is not None:        # v79.19.12 (item 6): at the writer
+                out["round1"]["writer"] = at_writer(r1["writer"], want)
         else:
             out["round1"] = r1
     out["misses"] = classify(out, backend, saved)
     return out
+
+
+def at_writer(w: Dict[str, Any], want: Dict[Tuple[str, str], str]) -> Dict[str, Any]:
+    """The writer's material read against the expected articles: {"reached", "expected" (handed over), "noise" (the
+    others handed over), "expected_withheld" {article: grade} (a record of an expected article not handed over),
+    "lines", "records_grades" {"3": n, "2": n}, "material", "s"}."""
+    given = []
+    for x in w.get("given") or []:
+        try:
+            given.append((x, key(x)))
+        except Exception:           # noqa: BLE001
+            given.append((x, (x, "")))
+    expected = [want[k] for _, k in given if k in want]
+    noise = [x for x, k in given if k not in want]
+    recs: Dict[Tuple[str, str], Any] = {}
+    for label, g in (w.get("records") or {}).items():
+        try:
+            recs.setdefault(key(label), g)
+        except Exception:           # noqa: BLE001
+            continue
+    handed = {k for _, k in given}
+    withheld = {want[k]: g for k, g in recs.items() if k in want and k not in handed}
+    grades = [g for g in (w.get("records") or {}).values()]
+    return {"reached": bool(w.get("reached")), "expected": list(dict.fromkeys(expected)),
+            "noise": list(dict.fromkeys(noise)), "expected_withheld": withheld, "lines": w.get("lines") or [],
+            "records_grades": {"3": grades.count(3), "2": grades.count(2)}, "material": w.get("material") or {},
+            "s": w.get("s")}
 
 
 def classify(result: Dict[str, Any], backend: Any, saved: Optional[set]) -> List[Dict[str, Any]]:
@@ -559,9 +668,38 @@ def summary(results: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     other = sum(len((r.get("round1") or {}).get("saved_other") or []) for r in results)
     past = sum(int(((r.get("round1") or {}).get("cap") or {}).get("past") or 0) for r in results)
     spilled = sum(int(((r.get("round1") or {}).get("cap") or {}).get("spilled") or 0) for r in results)
-    return {"cases": len(results), "articles": total, "per_stage": per_stage, "found_by_none": none,
-            "round1_saved": saved, "round1_saved_other": other, "misses": sum(len(r["misses"]) for r in results),
-            "classes": classes, "tags": tags, "past_topic_rows": past, "spilled_topics": spilled}
+    out = {"cases": len(results), "articles": total, "per_stage": per_stage, "found_by_none": none,
+           "round1_saved": saved, "round1_saved_other": other, "misses": sum(len(r["misses"]) for r in results),
+           "classes": classes, "tags": tags, "past_topic_rows": past, "spilled_topics": spilled}
+    grade_count = saved_grade_counts(results)
+    if grade_count:                     # v79.19.12 (item 1)
+        out["saved_grades"] = grade_count
+    writers = [(r.get("round1") or {}).get("writer") for r in results]
+    if any(w is not None for w in writers):     # v79.19.12 (item 6)
+        ws = [w or {} for w in writers]
+        out["writer"] = {"reached": sum(1 for w in ws if w.get("reached")),
+                         "expected": sum(len(w.get("expected") or []) for w in ws),
+                         "noise": sum(len(w.get("noise") or []) for w in ws),
+                         "noise_max": max((len(w.get("noise") or []) for w in ws), default=0),
+                         "expected_withheld": sum(len(w.get("expected_withheld") or {}) for w in ws),
+                         "records_grades": {g: sum(int((w.get("records_grades") or {}).get(g) or 0) for w in ws)
+                                            for g in ("3", "2")}}
+    return out
+
+
+def saved_grade_counts(results: Sequence[Dict[str, Any]]) -> Dict[str, Dict[str, int]]:
+    """v79.19.12 (item 1): the saved rows by grade -- {"expected": {"3", "2", "other"}, "noise": {...}}; {} for a run
+    that kept no grade of the noise (79.19.11's output: the expected only)."""
+    if not any("saved_grades" in (r.get("round1") or {}) for r in results):
+        return {}
+    out = {"expected": {"3": 0, "2": 0, "other": 0}, "noise": {"3": 0, "2": 0, "other": 0}}
+    for r in results:
+        r1 = r.get("round1") or {}
+        want = {key(x) for x in r["expected"]}
+        for label, g in (r1.get("saved_grades") or {}).items():
+            side = out["expected" if key(label) in want else "noise"]
+            side[str(g) if g in (2, 3) else "other"] += 1
+    return out
 
 
 def markdown(results: Sequence[Dict[str, Any]], head: str = "") -> str:
@@ -586,6 +724,28 @@ def markdown(results: Sequence[Dict[str, Any]], head: str = "") -> str:
                      f"| {r1.get('first_read_s', '')} |")
     lines += [f"| all | {s['round1_saved']}/{s['articles']} | {s['round1_saved_other']} | {s['past_topic_rows']} | "
               f"{s['spilled_topics']} | |"]
+    if s.get("saved_grades") or s.get("writer"):     # v79.19.12 (items 1, 6)
+        lines += ["", "## Per case: the saved rows' grades (item 1) and the writer's material (item 6)", "",
+                  "| case | expected saved g3/g2 | noise saved g3/g2 | topics kept/spilled | expected at the writer "
+                  "| noise at the writer | expected withheld (grade) | lines | writer s |", "|---|---|---|---|---|---|---|---|---|"]
+        for r in results:
+            r1 = r.get("round1") or {}
+            want = {key(x) for x in r["expected"]}
+            g = {"e3": 0, "e2": 0, "n3": 0, "n2": 0}
+            for label, grade in (r1.get("saved_grades") or {}).items():
+                side = "e" if key(label) in want else "n"
+                if grade in (2, 3):
+                    g[f"{side}{grade}"] += 1
+            w = r1.get("writer") or {}
+            withheld = ", ".join(f"{a} ({gr})" for a, gr in (w.get("expected_withheld") or {}).items())
+            lines.append(f"| {r['id']} | {g['e3']}/{g['e2']} | {g['n3']}/{g['n2']} | {r1.get('topics', '')}/"
+                         f"{r1.get('spilled_topics', '')} | "
+                         + (f"{len(w.get('expected') or [])} | {len(w.get('noise') or [])} | {withheld} | "
+                            f"{', '.join(w.get('lines') or [])} | {w.get('s', '')} |" if w else " | | | | |"))
+        if s.get("writer"):
+            sw = s["writer"]
+            lines.append(f"| all | | | | {sw['expected']} | {sw['noise']} (max {sw['noise_max']}) | "
+                         f"{sw['expected_withheld']} | | |")
     lines += ["", "## By tag", "", "| tag | articles | found by a stage | saved |", "|---|---|---|---|"]
     lines += [f"| {t} | {v['articles']} | {v['found']} | {v['saved']} |" for t, v in sorted(s["tags"].items())]
     lines += ["", "## Per case", ""]
@@ -619,6 +779,8 @@ def main(argv: Optional[Sequence[str]] = None, backend: Any = None) -> Dict[str,
     ap.add_argument("--out", help="the JSON results")
     ap.add_argument("--md", help="the markdown report (default: printed)")
     ap.add_argument("--no-round1", action="store_true", help="the stages only, not round 1 as a whole")
+    ap.add_argument("--writer", action="store_true", help="v79.19.12: on to the writer's material (single_shot, the "
+                    "writer's call not made)")
     ap.add_argument("--head", default="", help="a line for the report's title")
     ap.add_argument("--from-json", help="render the report of an earlier --out file (no graph, no model)")
     args = ap.parse_args(argv)
@@ -644,7 +806,7 @@ def main(argv: Optional[Sequence[str]] = None, backend: Any = None) -> Dict[str,
     backend = backend or GraphBackend()
     results = []
     for case in cases:
-        results.append(run_case(case, backend, round1=not args.no_round1))
+        results.append(run_case(case, backend, round1=not args.no_round1, writer=args.writer))
         if args.out:                    # each case saved as it ends
             with open(args.out, "w", encoding="utf-8") as fh:
                 json.dump({"summary": summary(results), "results": results}, fh, ensure_ascii=False, indent=1)

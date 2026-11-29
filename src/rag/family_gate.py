@@ -273,17 +273,26 @@ def institution_texts(items: Sequence[Any]) -> List[str]:
     return out
 
 
-def context(case: str, words: str = "", institutions: Sequence[Any] = (), frame_matter: str = "") -> Dict[str, Any]:
+def context(case: str, words: str = "", institutions: Sequence[Any] = (), frame_matter: str = "",
+            case_families: Sequence[str] = ()) -> Dict[str, Any]:
     """The case's family context: the words the signals are read in (the first read's, else the case's), the active
     modules' laws, the professional counterparty (B3), the case's own text (a law the user names). v79.10 (A5): the
     first read's institutions as words («institutions»: the «istituto» override door; a read_institutions dict is read
     by its name, rubricated name and claim -- v79.9 joined the dicts themselves). v79.12.1: the modules from
     lawyer_method.module_input -- the institutions as given (a dict's claim never switches a module on), the same input
-    as the answer stage's; «modules_active» each with the signal that switched it on."""
+    as the answer stage's; «modules_active» each with the signal that switched it on. v79.19.12 (item 3): a rito that
+    takes the case's families (special_laws.takes_case_families: civile) admits case_families too -- the case's
+    registered families (interactive_flow.first_read_documents' «families»: the frame's matter and the first read's);
+    «frame_sources» {family: «rito» | «caso»}."""
     from . import lawyer_method, special_laws
     insts = institution_texts(institutions)
     mctx = lawyer_method.module_input(case, institutions)     # v79.12.1: the answer stage's input, institutions whole
     mods = lawyer_method.active_modules(mctx)
+    sources = {f: "rito" for f in special_laws.rito_families(frame_matter)}
+    if special_laws.takes_case_families(frame_matter):         # v79.19.12 (item 3): civile -- the case's families too
+        for f in case_families or ():
+            if f and f not in sources:
+                sources[f] = "caso"
     return {"case": case or "", "words": words or case or "", "signals": special_laws.signals(words or case or ""),
             "module_laws": sorted({x for m in mods for x in m.get("laws") or []}),
             "modules": [m["id"] for m in mods], "professional": lawyer_method.professional_counterparty(mctx),
@@ -295,7 +304,8 @@ def context(case: str, words: str = "", institutions: Sequence[Any] = (), frame_
             "admin_act": bool(mctx.get("admin_act_words")), "admin_act_words": list(mctx.get("admin_act_words") or []),
             "modules_refused_no_act": list(mctx.get("modules_refused_no_act") or []),
             # v79.19.11 (item 3): the case frame's verified matter and the register's families for it
-            "frame_matter": frame_matter or "", "frame_families": special_laws.rito_families(frame_matter)}
+            "frame_matter": frame_matter or "", "frame_families": list(sources),
+            "frame_sources": sources}                                           # v79.19.12 (item 3)
 
 
 def frame_family(row: Dict[str, Any], ctx: Dict[str, Any]) -> str:
@@ -471,6 +481,9 @@ def _consumer_scope(family: str, number: str, ctx: Dict[str, Any]) -> str:
     return lawyer_method.consumer_scope(number, bool(ctx.get("sale", True)))
 
 
+FRAME_RULE = "materia del quadro"         # v79.19.11 (item 3): the family rule's «by» for the frame's families
+
+
 def _family_rule(family: str, law: str, is_table: bool, ctx: Dict[str, Any], number: str = "") -> str:
     """The family rule admitting the document (its by), "" when none: a default family (consumo with a professional
     counterparty; v79.12.5 item 10: the sale block only for a sale), an active module's law, a table law's signal or its
@@ -486,7 +499,7 @@ def _family_rule(family: str, law: str, is_table: bool, ctx: Dict[str, Any], num
     if is_table and law_module(law, ctx):
         return "modulo " + ", ".join(ctx.get("modules") or [])
     if is_table and family in (ctx.get("frame_families") or ()):      # v79.19.11 (item 3): the frame's matter
-        return f"materia del quadro: {ctx.get('frame_matter') or ''}"
+        return f"{FRAME_RULE}: {ctx.get('frame_matter') or ''}"
     return ""
 
 
@@ -504,12 +517,13 @@ def law_module(law_id: str, ctx: Dict[str, Any]) -> bool:
 
 
 def gate(rows: Sequence[Dict[str, Any]], ctx: Dict[str, Any], named: set, source: str = "retrieval",
-         overrides: Optional[List[Dict[str, Any]]] = None
+         overrides: Optional[List[Dict[str, Any]]] = None, frame_kept: Optional[List[Dict[str, Any]]] = None
          ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
     """(kept, dropped, admitted outside the codes): a row whose document the case's families do not admit goes, unless
     the user names its article (named: keys). v79.10 (A5): or an override door admits it (decide; the article door
     after the user's and the institution's, the whole-name door last) -- each appended to overrides {doc, article,
-    door, signal, source}; a row the family rules admit is never one."""
+    door, signal, source}; a row the family rules admit is never one. v79.19.12 (item 3): frame_kept -- each row the
+    frame's families admitted (_family_rule «materia del quadro»), {article, doc, family, from: «rito» | «caso»}."""
     from .interactive_flow import _key, _label
     kept, dropped, outside = [], [], []
     for r in rows or []:
@@ -535,6 +549,11 @@ def gate(rows: Sequence[Dict[str, Any]], ctx: Dict[str, Any], named: set, source
             item = {"doc": doc or str(ref[1]), "family": family, "by": by}
             if item not in outside:
                 outside.append(item)
+        if frame_kept is not None and str(by or "").startswith(FRAME_RULE):
+            item = {"article": _label(ref), "doc": doc or str(ref[1]), "family": family,
+                    "from": (ctx.get("frame_sources") or {}).get(family, "rito"), "source": source}
+            if item not in frame_kept:
+                frame_kept.append(item)
         kept.append(r)
     return kept, dropped, outside
 

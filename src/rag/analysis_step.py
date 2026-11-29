@@ -455,6 +455,16 @@ def is_contractual(frame: Optional[Dict[str, Any]]) -> bool:
     return any(re.search(rf"\b{re.escape(stem)}", words) for stem in cfg.get("stems") or [])
 
 
+DEFENCE_GENERAL = "difesa_generale"     # v79.19.12 (item 4): a norm of an accused's general-part set
+
+
+def never_line(n: Dict[str, Any]) -> bool:
+    """The fitted norm is never a line: the remedy set (is_remedy, «remedy») or, v79.19.12 (item 4), an accused's
+    general-part set in a penal frame («difesa_generale»: make_input) -- the set's articles reach the records and the
+    grading now, never a line; they are no remedy either (§4's «Rimedi», the view's «remedies» read «remedy» only)."""
+    return bool(n.get("remedy") or n.get(DEFENCE_GENERAL))
+
+
 def is_remedy(label: Any, contractual: bool = False) -> bool:
     """The article is in the remedy / general-part set (data/remedy_articles.json «articles»; «when_contractual» only
     when the frame is contractual). v79.15.2: the article read by art_parts -- «A41cp», «1453cc» are in it too."""
@@ -681,6 +691,12 @@ def make_input(frame: Optional[Dict[str, Any]], norms: Sequence[Dict[str, Any]],
     named_label = _cf().charge_label({"frame": f}) if addebito.get("articolo") else ""
     charge = named_label if not addebito.get("da_fatti") else ""
     charge_hyp = named_label if addebito.get("da_fatti") else ""
+    client = _flat(client or (f.get("cliente") or {}).get("nome"))
+    roles = [str(r) for r in client_roles or [] if str(r or "").strip()]
+    side, side_why = client_side(f, client, roles)  # v79.15.3 (item 2): the verified side; v79.19.5 (item 1): else the
+    #                                                 posture's role words; «claimant» its claimant
+    # v79.19.12 (item 4): an accused's general-part set (defence_graded_set) are records now -- never a line
+    accused = side == SIDE_DEFENCE and penal_frame(f, charge or charge_hyp)
     out_norms = []
     for n in norms or []:
         label = str(n.get("article") or "").strip()
@@ -701,15 +717,12 @@ def make_input(frame: Optional[Dict[str, Any]], norms: Sequence[Dict[str, Any]],
         out_norms.append({"article": label, "rubrica": _flat(n.get("rubrica")), "text": str(n.get("text") or ""),
                           "elements": elements, "periods": periods, "fit": str(n.get("fit") or ""),  # v79.19.0 (6)
                           "remedy": is_remedy(label, contractual) and not any(
-                              c and same_article(label, c) for c in (charge, charge_hyp))})
+                              c and same_article(label, c) for c in (charge, charge_hyp)),
+                          **({DEFENCE_GENERAL: True} if accused and in_defence_set(label) else {})})
     sents = [{"id": str(s.get("id")), "text": _flat(s.get("text")), "certainty": s.get("certainty"),
               "source": s.get("source"), "alleged_by": str(s.get("alleged_by") or "")}
              for s in sentences or [] if isinstance(s, dict) and s.get("id") and _flat(s.get("text"))
              and s.get("source") != "sistema"]
-    client = _flat(client or (f.get("cliente") or {}).get("nome"))
-    roles = [str(r) for r in client_roles or [] if str(r or "").strip()]
-    side, side_why = client_side(f, client, roles)  # v79.15.3 (item 2): the verified side; v79.19.5 (item 1): else the
-    #                                                 posture's role words; «claimant» its claimant
     return {"frame": f, "norms": out_norms, "sentences": sents, "questions": [_flat(q) for q in questions or [] if
                                                                               _flat(q)],
             "client": client, "client_roles": roles,
@@ -840,7 +853,7 @@ def fitted_fallback(inp: Dict[str, Any], skip: Sequence[str] = ()) -> Optional[D
     the step rejected as a line never lead this way either."""
     best: Optional[Tuple[int, int, Dict[str, Any]]] = None
     for i, n in enumerate(inp.get("norms") or []):
-        if n.get("remedy") or not n.get("article"):
+        if never_line(n) or not n.get("article"):
             continue
         if any(same_article(n["article"], x) for x in skip or ()):
             continue
@@ -907,7 +920,7 @@ def _frame_lines(f: Dict[str, Any]) -> List[str]:
 
 def _norm_block(n: Dict[str, Any], elements_only: bool = False) -> str:
     labels = config()["labels"]
-    head = [f"ARTICOLO: {n['article']}" + (f" ({config()['remedy_mark']})" if n.get("remedy") else ""),
+    head = [f"ARTICOLO: {n['article']}" + (f" ({config()['remedy_mark']})" if never_line(n) else ""),
             f"Rubrica: {n.get('rubrica') or labels['none']}", f"{labels['elements']}:"]
     head += [f"- [{e['eid']}] {e['testo']}" for e in n.get("elements") or []] or [f"- {labels['none']}"]
     if elements_only:           # v79.19.1 (item 2): the schede's text dropped, the elements kept (block_sizes)
@@ -980,7 +993,7 @@ def allowed_text(inp: Dict[str, Any]) -> str:
     rows = []
     for n in inp.get("norms") or []:
         ids = [e["eid"] for e in line_elements(n, inp)]
-        if n.get("remedy") or not ids:
+        if never_line(n) or not ids:
             continue
         rows.append(f"- A{_ap().article_token(n['article'])} (art. {n['article']}): {', '.join(ids)}")
     return "\n".join(rows) or f"- {config()['labels']['none']}"
@@ -1349,7 +1362,7 @@ def _verify_line(raw: Any, inp: Dict[str, Any], m: Dict[str, Any], counters: Dic
     if label is None:
         return None, f"articolo non tra le norme applicabili: {_flat(raw.get('articolo'))[:60] or '(vuoto)'}"
     norm = m["norms"][label]
-    if norm.get("remedy"):
+    if never_line(norm):
         return None, f"art. {label}: rimedio o parte generale, mai una linea"
     element = element_of(norm, raw.get("elemento_in_gioco"), m["labels"])
     if element is None:
@@ -1604,7 +1617,7 @@ def rubrica_fallback(inp: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         if not key:
             continue
         for n in inp.get("norms") or []:
-            if n.get("remedy") or not n.get("rubrica") or rubrica_key(n["rubrica"]) != key:
+            if never_line(n) or not n.get("rubrica") or rubrica_key(n["rubrica"]) != key:
                 continue
             tesi = FALLBACK_TESI["penale" if penal_frame(inp.get("frame"), n["article"]) else "civile"]
             return {"articolo": n["article"], "elemento_in_gioco": None, "elemento_id": None, "eid": None,
