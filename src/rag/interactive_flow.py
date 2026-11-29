@@ -954,6 +954,125 @@ def own_families(rito: str, case_fams: Sequence[str]) -> List[str]:
     return out
 
 
+# v79.19.15 (item 5): the frame's own queries -- one per quesito, one for the pretesa / addebito sentence -- against the
+# primary Sections' vector index only (defensive_generation._CASE_POOL_PRIMARY_INDEX), FRAME_QUERY_K refs each (env
+# FRAME_QUERY_K; 0: none), merged into round 1 before the gates (tag _frame_query). Today's vector query is the case
+# as a whole; these ask what the frame says the case is about.
+FRAME_QUERY_K = 10
+FRAME_QUERIES_MAX = 6           # quesiti read (the addebito's sentence besides)
+FRAME_QUERY_OVERFETCH = 3       # the index asked for k x this, so k article refs survive the name and code filters
+
+
+def frame_query_k() -> int:
+    try:
+        return max(0, int(os.getenv("FRAME_QUERY_K", str(FRAME_QUERY_K))))
+    except ValueError:
+        return FRAME_QUERY_K
+
+
+def frame_queries(frame: Optional[Dict[str, Any]]) -> List[Tuple[str, str]]:
+    """v79.19.15 (item 5): [(kind, text)] -- each verified quesito («quesito 1», ...; at most FRAME_QUERIES_MAX), then the
+    principal pretesa / addebito's sentence («addebito»: its frase, else its descrizione); each text once, three words
+    at least; [] with no frame (CASE_FRAME off, a failed read)."""
+    from . import case_frame
+    f = (frame or {}).get("frame") if isinstance(frame, dict) else None
+    if not isinstance(f, dict):
+        return []
+    out: List[Tuple[str, str]] = []
+    seen: set = set()
+
+    def add(kind: str, text: Any) -> None:
+        t = " ".join(str(text or "").split())
+        if len(t.split()) >= 3 and t.lower() not in seen:
+            seen.add(t.lower())
+            out.append((kind, t))
+    for i, q in enumerate(list(f.get("quesiti") or [])[:FRAME_QUERIES_MAX], 1):
+        add(f"quesito {i}", q.get("testo") if isinstance(q, dict) else q)
+    charges = case_frame._addebiti(f)
+    if charges:
+        add("addebito", charges[0].get("frase") or charges[0].get("descrizione"))
+    return out
+
+
+def frame_query_rows(session, documents: List[Dict[str, Any]], store, rows: List[Dict[str, Any]],
+                     queries: Sequence[Tuple[str, str]], out: Dict[str, Any], embed=None, fetch=None
+                     ) -> List[Dict[str, Any]]:
+    """v79.19.15 (item 5): the rows with the frame queries' hits -- each query embedded (one embed_documents call;
+    embed: tests), the primary index asked for its nearest Sections, FRAME_QUERY_K article refs kept per query (codes and
+    laws by name: defensive_generation._clean_refs); a candidate already there tagged «_frame_query» (the query's kind),
+    a new one read from the graph (fetch: defensive_generation._fetch_any) and added at its place in its query's list
+    (_fused_rank 1..k, its best over the queries -- the grade cap orders by it inside a tier), tagged too. Logged
+    frame_query {index, k, queries [{kind, text, refs}], tagged, added, missing, errors, embed_s, search_s, s};
+    out["frame_query"] the same. No query, k 0: rows as given."""
+    from . import article_text, defensive_generation as dg
+    k = frame_query_k()
+    if not queries or k <= 0:
+        return list(rows)
+    t0 = time.time()
+    index = (dg._CASE_POOL_PRIMARY_INDEX or "").strip()
+    log: Dict[str, Any] = {"index": index, "k": k, "queries": [], "tagged": [], "added": [], "missing": [],
+                           "errors": {}}
+    try:
+        vectors = list((embed or dg.embedding_model.embed_documents)([t for _, t in queries]))
+    except Exception as exc:        # noqa: BLE001 -- no embedding: no frame query, round 1 as before
+        log["errors"]["embedding"] = f"{type(exc).__name__}: {str(exc)[:160]}"
+        vectors = []
+    log["embed_s"] = round(time.time() - t0, 2)
+    t1 = time.time()
+    best: Dict[Tuple[str, str], Tuple[int, str, tuple]] = {}
+    for (kind, text), vector in zip(queries, vectors):
+        try:
+            found = session.run(
+                "CALL db.index.vector.queryNodes($index, $fetch, $embedding) YIELD node, score "
+                "WHERE 'Section' IN labels(node) AND node.plain_text IS NOT NULL AND node.plain_text <> '' "
+                "MATCH (d:Document)-[:CONTAINS]->(node) WHERE d.document_type = 'primary' "
+                "RETURN node.name AS name, d.name AS doc_name, score ORDER BY score DESC",
+                index=index, fetch=k * FRAME_QUERY_OVERFETCH, embedding=list(vector)).data()
+        except Exception as exc:    # noqa: BLE001 -- that query only
+            log["errors"][kind] = f"{type(exc).__name__}: {str(exc)[:160]}"
+            continue
+        refs = dg._clean_refs(found, k)
+        log["queries"].append({"kind": kind, "text": text[:200], "refs": [_label(_key(r)) for r in refs]})
+        for rank, ref in enumerate(refs, 1):
+            key = _key(ref)
+            if key not in best or rank < best[key][0]:
+                best[key] = (rank, kind, ref)
+    log["search_s"] = round(time.time() - t1, 2)
+    have = {_key(r["_article"]): r for r in rows if r.get("_article")}
+    wanted = []
+    for key, (rank, kind, ref) in best.items():
+        if key in have:
+            have[key].setdefault("_frame_query", kind)
+            log["tagged"].append(_label(key))
+        else:
+            wanted.append((key, rank, kind, ref))
+    added: List[Dict[str, Any]] = []
+    if wanted:
+        fetch = fetch or (lambda refs: dg._fetch_any(session, documents, refs, store))
+        got = {}
+        for row in fetch([ref for _, _, _, ref in wanted]) or []:
+            if row.get("_article"):
+                got.setdefault(_key(row["_article"]), row)
+        for key, rank, kind, _ in sorted(wanted, key=lambda w: w[1]):
+            row = got.get(key)
+            if row is None:
+                log["missing"].append(_label(key))
+                continue
+            row["_frame_query"] = kind
+            if not isinstance(row.get("_fused_rank"), (int, float)):
+                row["_fused_rank"] = rank
+            added.append(row)
+        if added:
+            _isolated("frame_query_texts", lambda: article_text.fill_texts(session, added, store))
+    log["added"] = [_label(_key(r["_article"])) for r in added]
+    if not log["errors"]:
+        log.pop("errors")
+    log["s"] = round(time.time() - t0, 2)
+    out["frame_query"] = log
+    _log("frame_query", log)
+    return list(rows) + added
+
+
 def rito_procedure_rows(session, documents: List[Dict[str, Any]], store, rows: List[Dict[str, Any]], must: List[str],
                         case: str, frame_matter: str, families: Sequence[str], accused: bool, out: Dict[str, Any],
                         fetch=None) -> Tuple[List[Dict[str, Any]], List[str]]:
@@ -1060,12 +1179,14 @@ def grading_breadth(rows: Sequence[Dict[str, Any]], limits: Dict[str, Any]) -> D
 
 
 def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pending=None, frame_matter: str = "",
-              accused: bool = False) -> Dict[str, Any]:
+              accused: bool = False, frame_queries: Sequence[Tuple[str, str]] = ()) -> Dict[str, Any]:
     """Retrieval as _case_analysis_pipeline runs it, up to its pool texts, then the topics and their articles' texts:
     {"article_rows", "regime_rows", "topics", "topic_rows"}. v79.19.11: frame_matter -- the case frame's verified rito
     (verified_matter): the first read's search orders the leggi speciali by its families, the special-law and family
     gates admit them (items 2, 3). v79.19.12 (item 4): accused -- the client accused in a penal frame (round_defence):
-    the general-part gate keeps the defence set (analysis_step.in_defence_set) for the records and the grading."""
+    the general-part gate keeps the defence set (analysis_step.in_defence_set) for the records and the grading.
+    v79.19.15 (item 5): frame_queries -- the frame's own queries (frame_queries: its quesiti, its addebito's sentence),
+    their hits on the primary index merged after the first read's, before the gates (frame_query_rows)."""
     import neo4j
     from . import (article_text, comma_material, defensive_generation as dg, pool_gates, query_router, source_tiers,
                    topic_step)
@@ -1159,6 +1280,10 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                 _log("first_read_search", {"documents": {k: v for k, v in order.items() if k != "laws"} | {
                     "laws": [d.get("name") for d in order.get("laws") or []]},
                     "hits": search_log.get("hits") or {}, "seconds": search_log["s"]})
+        if case_first and frame_queries:    # v79.19.15 (item 5): the frame's own queries, gated like every hit
+            stage_meter.mark("frame_query")
+            article_rows = _isolated("frame_query", lambda: frame_query_rows(
+                session, documents, store_, article_rows, frame_queries, out), article_rows) or article_rows
         links = topic_step.GraphLinks(session, documents)
         anchor_keep: List[str] = []
         if case_first:          # v60n: the fired rules' and tables' anchors -- candidates, graded like any other
@@ -1918,7 +2043,8 @@ def rules_in_area(analysis: Dict[str, Any]) -> List[str]:
 
 
 def _analysed_and_retrieved(text: str, request: str, lang: str, analysis: Dict[str, Any], t0: float, meter,
-                            pending=None, frame_matter: str = "", accused: bool = False) -> Dict[str, Any]:
+                            pending=None, frame_matter: str = "", accused: bool = False,
+                            frame_queries: Sequence[Tuple[str, str]] = ()) -> Dict[str, Any]:
     """The analysis' last steps and retrieval, under the request's stage meter; the times as "_t1", "_t2"."""
     from . import defensive_generation as dg
     meter.mark("unstated_rules")
@@ -1930,7 +2056,8 @@ def _analysed_and_retrieved(text: str, request: str, lang: str, analysis: Dict[s
     t1 = time.time()
     found = _isolated("retrieval", lambda: _retrieve(text, request, lang, analysis, pending,
                                                      **({"frame_matter": frame_matter} if frame_matter else {}),
-                                                     **({"accused": True} if accused else {})),
+                                                     **({"accused": True} if accused else {}),
+                                                     **({"frame_queries": frame_queries} if frame_queries else {})),
                       {"article_rows": [], "regime_rows": [], "topics": [], "others": [], "topic_rows": []})
     meter.stop()
     return {**found, "_t1": t1, "_t2": time.time()}
@@ -1967,9 +2094,11 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
         _isolated("relative_periods", lambda: relative_periods(analysis, text, request))      # v60g (6)
         _isolated("terms_untriggered", lambda: trigger_terms(analysis, text, request))         # v60h (3)
         defence = _isolated("round_defence", lambda: round_defence(frame), {}) or {}     # v79.19.12 (item 4)
+        queries = _isolated("frame_queries", lambda: frame_queries(frame), []) or []    # v79.19.15 (item 5)
         found = _analysed_and_retrieved(text, request, lang, analysis, t0, meter, pending,
                                         frame_matter=verified_matter(frame),     # v79.19.11 (items 2, 3)
-                                        **({"accused": True} if defence.get("accused") else {}))
+                                        **({"accused": True} if defence.get("accused") else {}),
+                                        **({"frame_queries": queries} if queries else {}))
     t1, t2 = found.pop("_t1"), found.pop("_t2")
     round1_stages = meter.as_log()
     _log("retrieval", round1_stages)
@@ -2039,6 +2168,7 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
                     "graded_round1": (found.get("grading") or {}).get("graded")},
         "grade_funnel": _jsonable(found.get("grade_funnel") or {}),
         "rito_procedure": _jsonable(found.get("rito_procedure") or {}),           # v79.19.14 (d)
+        "frame_query": _jsonable(found.get("frame_query") or {}),                 # v79.19.15 (item 5)
         "topic_own_family": _jsonable(found.get("topic_own_family") or {}),       # v79.19.15 (item 1)
         "general_part_gate": _jsonable(found.get("general_part_gate") or {}),     # v79.19.14 (c)
         "gate_demoted_by": dict(found.get("gate_demoted_by") or {}),              # v79.19.1 (item 6a, GATES_DEMOTE)
@@ -6089,7 +6219,7 @@ def general_part_grading(state: Dict[str, Any], posture: Dict[str, Any], rows: S
     unchanged), nothing else about them changes. [] when the side is not the defence, the frame not penal, or nothing is
     to grade. The labels graded.
     v79.19.10 (item 5, row 104): the decision logged on every call -- general_part_gate {graded_for_defence: {ran, why,
-    side, side_why, charge, penal, held, articles, grades, graded_0, ungraded, fetched, no_row}}: «why» the condition that
+    side, side_why, charge, penal, held, articles, grades, graded_0, ungraded, fetched, no_row, writable}}: «why» the condition that
     stopped it (GENERAL_PART_WHY), «held» the set's records with their grades before; once graded, «graded_0» the
     articles the grader judged 0 -- it removes a grade-0 row from what it returns («grade 0 is removed»), so 79.19.8
     wrote and logged nothing for them, the page reading as if the step never ran -- and «ungraded» the ones it returned
@@ -6098,7 +6228,8 @@ def general_part_grading(state: Dict[str, Any], posture: Dict[str, Any], rows: S
     decompose_records reads its own; «fetched»), its row kept in state["general_part_rows"] (the opinion writer reads
     its text); «no_row» what the graph did not give either. The penal test reads the posture too («penal»: «rito»,
     «accusa», «postura»): the settled charge is set after this step (posture.mark_sides), so with no verified rito
-    79.19.8's test read an empty charge and stopped on every first answer."""
+    79.19.8's test read an empty charge and stopped on every first answer. v79.19.15 (item 4): a record the build
+    left «non scrivibile» (no grade then) and graded 2+ now is writable (issue_records.graded_later; «writable»)."""
     from . import analysis_step, case_frame, defensive_generation as dg
     records = state.get("records") or {}
     gate: Dict[str, Any] = {"ran": False, "why": ""}
@@ -6161,6 +6292,8 @@ def general_part_grading(state: Dict[str, Any], posture: Dict[str, Any], rows: S
             state["general_part_rows"] = [_compact_row(got[_key(_parse_label(x))]) for x in fetched]
     grades: Dict[str, Any] = {}
     returned: set = set()
+    writable: List[str] = []
+    from . import issue_records
     if mine:
         analysis = _restored_analysis(state["analysis"])
         limits = {"graded": True}
@@ -6179,8 +6312,11 @@ def general_part_grading(state: Dict[str, Any], posture: Dict[str, Any], rows: S
                 rec["grade"] = row["_grade"]
                 rec["graded_for_defence"] = True
                 grades[label] = row["_grade"]
+                # v79.19.15 (item 4): the build's «non scrivibile» (no grade then) cleared by a grade 2+ written now
+                if issue_records.graded_later(rec, row["_grade"]):
+                    writable.append(label)
     sent = [_label(_key(r["_article"])) for r in mine]
-    gate.update(ran=True, articles=list(grades), grades=grades, no_row=no_row, fetched=fetched,
+    gate.update(ran=True, articles=list(grades), grades=grades, no_row=no_row, fetched=fetched, writable=writable,
                 graded_0=[x for x in sent if _key(_parse_label(x)) not in returned],
                 ungraded=[x for x in sent if _key(_parse_label(x)) in returned and x not in grades])
     if not grades:

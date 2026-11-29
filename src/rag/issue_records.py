@@ -463,6 +463,23 @@ def own_rubrica(label: str, row: Dict[str, Any], topic: Dict[str, Any],
     return str(topic.get("rubrica") or "") if label == str(topic.get("anchor") or "") else ""
 
 
+# a listed record with no grade at the build and outside the topic's plan (v79.19.9 (A): a grade 2+ makes it writable)
+UNWRITABLE = "elencato, non scrivibile (né graduato né del tema)"
+
+
+def graded_later(rec: Dict[str, Any], grade: int) -> bool:
+    """v79.19.15 (item 4): a grade a later step writes on a record the build left UNWRITABLE (no grade then): graded 2+,
+    the record is writable as build's rule reads it -- the drop cleared, «grado N» kept. 52 and 55 c.p. in an accused's
+    case reached the build ungraded (beyond the grade cap, or held by the general-part gate) and general_part_grading
+    graded them 3 and 2 afterwards; the record kept «non scrivibile» beside its grade. True when it changed the record."""
+    if rec.get("dropped") != UNWRITABLE or not isinstance(grade, int) or grade < 2:
+        return False
+    rec["dropped"] = None
+    kept = [x for x in rec.get("kept") or [] if x != "elencato nel tema"]
+    rec["kept"] = [f"grado {grade}"] + [x for x in kept if not x.startswith("grado ")]
+    return True
+
+
 def build(topics: Sequence[Dict[str, Any]], rows: Sequence[Dict[str, Any]], analysis: Dict[str, Any],
           questions: Sequence[Dict[str, Any]] = (), others: Sequence[Dict[str, Any]] = (),
           grading: Optional[Dict[str, Any]] = None, rubriche: Optional[Dict[str, str]] = None
@@ -500,6 +517,8 @@ def build(topics: Sequence[Dict[str, Any]], rows: Sequence[Dict[str, Any]], anal
                 kept.append(f"primo esame: {row['_first_read']}")
             if row.get("_rito_procedure"):          # v79.19.14 (d): an article of the case's rito (rito_procedure)
                 kept.append(f"procedura del rito: {row['_rito_procedure']}")
+            if row.get("_frame_query"):             # v79.19.15 (item 5): a hit of the frame's own queries
+                kept.append(f"ricerca dal quadro: {row['_frame_query']}")
             # v79.19.9 (A, row 107): a listed article graded 2 or more is writable whatever its place in the topic's
             # list (79.8's «non scrivibile» kept 21 key articles out); the writer's refs already rank every graded
             # article (capped_refs), the link, the plan issues and the fallback plan read them too (_topic_refs all_)
@@ -516,7 +535,7 @@ def build(topics: Sequence[Dict[str, Any]], rows: Sequence[Dict[str, Any]], anal
             out[label] = {"article": label, "rubrica": rubrica,
                           "topic": t.get("title") or "", "grade": grade if isinstance(grade, int) else None,
                           "issue": str(row.get("_grade_issue") or ""), "kept": kept or ["elencato nel tema"],
-                          "dropped": None if writable else "elencato, non scrivibile (né graduato né del tema)",
+                          "dropped": None if writable else UNWRITABLE,
                           "requisites": _requisites(row, analysis, frags) if split else [],
                           "linked": "", "answer": {}}
             if frags:

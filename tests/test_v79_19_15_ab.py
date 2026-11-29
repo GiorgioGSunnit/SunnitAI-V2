@@ -151,46 +151,77 @@ def test_judge_gives_every_verdict_its_state_and_counts_them():
     assert (c["fit_state_verified"], c["fit_state_weak"], c["fit_state_unverified"]) == (1, 1, 1)
     assert res["by_failing"] == {"articolo": 1, "cita_fatti+perche": 1}
     assert AP.second_judge(res)["640 c.p."] == {"fit": "si", "state": AP.STATE_VERIFIED, "failing": "",
-                                                "why": "cita_fatti: S1"}
+                                                "why": "cita_fatti: S1", "contradicts": False}
 
 
 def _judged(verdicts, protected=()):
-    return {"verdicts": {a: {"fit": f, "state": st, "failing": "", "why": ""} for a, (f, st) in verdicts.items()},
+    return {"verdicts": {a: {"fit": v[0], "state": v[1], "failing": "", "why": "", "contradicts": len(v) > 2 and v[2]}
+                         for a, v in verdicts.items()},
             "protected": list(protected)}
 
 
 def test_the_writers_material_a_no_that_counts_out_a_verified_si_in_a_line_never():
     V, W = AP.STATE_VERIFIED, AP.STATE_WEAK
-    records = {"2043 c.c.": _rec(3), "1490 c.c.": _rec(3), "1494 c.c.": _rec(3), "1495 c.c.": _rec(2),
-               "1218 c.c.": _rec(2), "2697 c.c.": _rec(2), "1176 c.c.": _rec(2)}
+    records = {"2043 c.c.": _rec(3), "1490 c.c.": _rec(3), "1494 c.c.": _rec(3), "2045 c.c.": _rec(2),
+               "2046 c.c.": _rec(2), "1495 c.c.": _rec(2), "1218 c.c.": _rec(2), "2697 c.c.": _rec(2),
+               "1176 c.c.": _rec(2)}
     verified = {"analysis": {"linea_principale": {"articolo": "2043 c.c."}}}
     state = {"records": records, "applicability": _judged({
         "2043 c.c.": ("no", V),          # a line: never out
-        "1490 c.c.": ("no", V),          # grade 3, verified: out
+        "1490 c.c.": ("no", V),          # grade 3, verified: stays (guard 1)
         "1494 c.c.": ("no", W),          # grade 3, weak: stays
-        "1495 c.c.": ("no", W),          # grade 2, weak: out
+        "2045 c.c.": ("no", V),          # grade 2 near the line, verified: out
+        "2046 c.c.": ("no", W),          # grade 2 near the line, weak: out
+        "1495 c.c.": ("no", V),          # grade 2, no road: the road rule withholds it, not the fit
         "1218 c.c.": ("si", V),          # grade 2, no road: the fit's
         "2697 c.c.": ("si", W)})}        # a weak «sì» confirms nothing
     m = O.material(state, verified)
-    assert m["lines"] == ["2043 c.c."] and m["grade3"] == ["1494 c.c."]
-    assert m["fit_rejected"] == ["1490 c.c.", "1495 c.c."] and m["fit_confirmed"] == ["1218 c.c."]
+    assert m["lines"] == ["2043 c.c."] and m["grade3"] == ["1490 c.c.", "1494 c.c."]
+    assert m["fit_rejected"] == ["2045 c.c.", "2046 c.c."] and m["fit_confirmed"] == ["1218 c.c."]
     assert m["grade2_why"] == {"1218 c.c.": "confermato dal giudizio di applicabilità"}
-    assert m["grade2_withheld"] == ["2697 c.c.", "1176 c.c."]
-    assert set(records) == {"2043 c.c.", "1490 c.c.", "1494 c.c.", "1495 c.c.", "1218 c.c.", "2697 c.c.", "1176 c.c."}
+    assert m["grade2_withheld"] == ["1495 c.c.", "2697 c.c.", "1176 c.c."]
+    assert set(records) == {"2043 c.c.", "1490 c.c.", "1494 c.c.", "2045 c.c.", "2046 c.c.", "1495 c.c.", "1218 c.c.",
+                            "2697 c.c.", "1176 c.c."}
     # a protected article (the frame's charge, a named one) stays, logged
-    state["applicability"]["protected"] = ["1490 c.c."]
+    state["applicability"]["protected"] = ["2045 c.c."]
     m = O.material(state, verified)
-    assert "1490 c.c." in m["grade3"] and m["fit_protected_kept"] == ["1490 c.c."]
-    assert "fit_rejected" in m and m["fit_rejected"] == ["1495 c.c."]
+    assert "2045 c.c." in m["grade2"] and m["fit_protected_kept"] == ["2045 c.c."]
+    assert m["fit_rejected"] == ["2046 c.c."]
     # no verdicts (the page's path): nothing moves, no key added
     m = O.material({"records": records}, verified)
     assert not {"fit_rejected", "fit_confirmed", "fit_protected_kept"} & set(m)
-    assert m["grade3"] == ["1490 c.c.", "1494 c.c."]
+    assert m["grade3"] == ["1490 c.c.", "1494 c.c."] and m["grade2"] == ["2045 c.c.", "2046 c.c."]
+
+
+def test_the_fit_guards_grade_3_the_cases_own_roads_a_contradicting_no():
+    V, W = AP.STATE_VERIFIED, AP.STATE_WEAK
+    # (1) grade 3 never out, the general part neither (it goes at grade 3 only)
+    assert not AP.counts_for_no({"fit": "no", "state": V}, 3) and AP.counts_for_no({"fit": "no", "state": V}, 2)
+    # (2) a weak «no» never closes the case's own roads: the rito's procedure, the charged offence
+    records = {"409 c.p.c.": _rec(3), "414 c.p.c.": _rec(2, "procedura del rito: rito del lavoro"),
+               "612 c.p.": _rec(2, "reato identificato"), "416 c.p.c.": _rec(2, "procedura del rito: rito del lavoro")}
+    verified = {"analysis": {"linea_principale": {"articolo": "409 c.p.c."}}}
+    state = {"records": records, "applicability": _judged({"414 c.p.c.": ("no", W), "416 c.p.c.": ("no", V),
+                                                           "612 c.p.": ("no", W)})}
+    m = O.material(state, verified)
+    assert m["grade2_why"]["414 c.p.c."] == "procedura del rito" and m["fit_rejected"] == ["416 c.p.c."]
+    assert "612 c.p." in m["grade2_withheld"]        # no frame, no charge: no road -- withheld, not the fit's removal
+    assert AP.counts_for_no({"fit": "no", "state": W}, 2, "vicino a una linea", O.FRAMED)
+    assert not AP.counts_for_no({"fit": "no", "state": W}, 2, "reato identificato", O.FRAMED)
+    # (3) a «no» whose perché contradicts the fact it names never counts
+    assert not AP.counts_for_no({"fit": "no", "state": V, "contradicts": True}, 2)
+    state["applicability"] = _judged({"416 c.p.c.": ("no", V, True)})
+    assert "fit_rejected" not in O.material(state, verified)
+    got = AP.second_judge({"judgments": [{"article": "14 L. 689/1981", "fit": "no", "state": V,
+                                          "reason": AP.CONTRADICTS + ": contestata, notificata"},
+                                         {"article": "22 L. 689/1981", "fit": "no", "state": V, "reason": ""}]})
+    assert got["14 L. 689/1981"]["contradicts"] is True and got["22 L. 689/1981"]["contradicts"] is False
 
 
 def test_with_the_writer_on_the_fit_moves_no_record_and_keeps_its_verdicts(monkeypatch):
     monkeypatch.setenv("OPINION_WRITER", "true")
-    state = {"records": {"640 c.p.": _rec(3)}, "topics": [{"title": "Truffa", "articles": ["640 c.p."]}]}
+    state = {"records": {"640 c.p.": _rec(2), "641 c.p.": _rec(3)},
+             "topics": [{"title": "Truffa", "articles": ["640 c.p."]}]}
     reply = {"giudizi": [_item(cita_fatti=["S2"])]}
     real = AP.judge
     monkeypatch.setattr(AP, "judge", lambda norms, facts, role="", **k: real(
@@ -204,8 +235,8 @@ def test_with_the_writer_on_the_fit_moves_no_record_and_keeps_its_verdicts(monke
     assert state["applicability"]["judge"] == "writer" and not state.get("fit_removed")
     assert state["applicability"]["verdicts"]["640 c.p."]["state"] == AP.STATE_VERIFIED
     assert state["block_counters"]["fit_removed"] == 0 and state["block_counters"]["fit_state_verified"] == 1
-    m = O.material(state, None)
-    assert m["fit_rejected"] == ["640 c.p."] and m["grade3"] == []      # out of the writer's material only
+    m = O.material(state, {"analysis": {"linea_principale": {"articolo": "641 c.p."}}})
+    assert m["fit_rejected"] == ["640 c.p."] and m["grade2"] == []      # out of the writer's material only
     # the writer off: the page's path as 79.15.0 (its own verification, its removal)
     monkeypatch.setenv("OPINION_WRITER", "false")
     state2 = {"records": {"640 c.p.": _rec(3)}, "topics": [{"title": "Truffa", "articles": ["640 c.p."]}]}

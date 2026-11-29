@@ -31,6 +31,8 @@ message hands over (its «ARTICOLO:» blocks: the build's own material -- 79.19.
 grades, the step's lines. Item 1: the grade (2 or 3) of every saved row, expected or not. v79.19.15 (Part B): the fit's
 verdicts at the writer (writer.fit: each judgment's fit, 79.15.0's verified / reason, the id state and failing field),
 the material's fit_rejected / fit_confirmed; --fit-inputs PATH keeps the fit's inputs per case (the flip check).
+v79.19.15 (items 3, 5): six cases on themes unlike the twelve (set NEW_SET, each result's «set», reported apart from
+the 51 key articles); round 1's frame_query (the frame's own queries: their refs, the candidates tagged and added).
 
 A miss is an expected article round 1 did not save. Each is classed, first match:
   not_in_graph      no Section of the law's documents holds the number in any spelling (the law's documents: a code's
@@ -153,7 +155,59 @@ CASES: List[Dict[str, Any]] = [
              "Come può opporsi e davanti a quale giudice?",
      "expected": {"14 L. 689/1981": [SPECIAL_27_NOV], "18 L. 689/1981": [SPECIAL_27_NOV],
                   "22 L. 689/1981": [SPECIAL_27_NOV, PROCEDURE], "6 d.lgs. 150/2011": [SPECIAL_27_NOV, PROCEDURE]}},
+    # v79.19.15 (item 3): six themes unlike the twelve above (NEW_SET, reported apart from the 51) -- each key article
+    # fetched on the test copy's graph with _fetch_any (29 Nov), its text read; a document name where the law has no
+    # citation in data/corpus_expected.json (the Statuto, the TUIR, the Codice degli Appalti)
+    {"id": "suc_beneficio_inventario", "area": "civile", "set": "new6",
+     "text": "Mio padre, Aldo Ferri, è morto il 3 settembre 2026 senza lasciare testamento; io vivevo con lui nella sua "
+             "casa, dove abito ancora e dove ci sono tutti i suoi mobili. Due settimane fa una banca mi ha scritto che "
+             "papà aveva un debito di 85.000 euro per un fido non rientrato, più di quanto valgono la casa e il conto "
+             "corrente. Non ho ancora fatto nulla. Posso rinunciare all'eredità, oppure accettarla senza rispondere "
+             "dei debiti con i miei beni? Entro quando devo decidere, visto che abito ancora lì?",
+     "expected": {"470 c.c.": [], "484 c.c.": [COMMON_NAME], "485 c.c.": [], "490 c.c.": [],
+                  "519 c.c.": [COMMON_NAME]}},
+    {"id": "cond_delibera", "area": "civile", "set": "new6",
+     "text": "Sono proprietaria di un appartamento in un condominio di dodici unità a Bologna. All'assemblea del 6 "
+             "ottobre 2026, a cui non ho partecipato, sono stati approvati lavori straordinari al tetto per 120.000 "
+             "euro con il voto di quattro condòmini che rappresentano 380 millesimi, senza costituire alcun fondo; la "
+             "spesa è stata divisa in parti uguali tra tutti, non secondo i millesimi. Il verbale mi è arrivato il 20 "
+             "ottobre. Posso impugnare la delibera, entro quale termine e davanti a chi?",
+     "expected": {"1123 c.c.": [], "1135 c.c.": [], "1136 c.c.": [], "1137 c.c.": [COMMON_NAME]}},
+    {"id": "fam_affidamento", "area": "civile", "set": "new6",
+     "text": "Ho un figlio, Leo, di sei anni, avuto con Sara Conti; non siamo mai stati sposati e da luglio 2026 non "
+             "viviamo più insieme. Leo sta con la madre a Torino, nella casa dove vivevamo, che è di proprietà di Sara. "
+             "Ora Sara mi ha detto che a gennaio si trasferirà con Leo a Lecce, a 900 chilometri, per un nuovo lavoro. "
+             "Io vorrei l'affidamento condiviso e che Leo resti a Torino, dove va a scuola. Che cosa posso chiedere al "
+             "giudice, con quale procedimento, e come si stabilisce il mantenimento?",
+     "expected": {"316 c.c.": [], "337-ter c.c.": [BIS, COMMON_NAME], "337-sexies c.c.": [BIS],
+                  "473-bis c.p.c.": [PROCEDURE, BIS]}},
+    {"id": "app_esclusione", "area": "amministrativo", "set": "new6",
+     "text": "La nostra impresa, Costruzioni Valle srl, ha partecipato a una gara del Comune per la manutenzione delle "
+             "strade comunali, importo 1,8 milioni di euro. Il 12 novembre 2026 la stazione appaltante ci ha escluso "
+             "perché nella documentazione amministrativa mancava la dichiarazione sul subappalto, senza chiederci "
+             "prima di integrarla. L'esclusione ci è stata comunicata via PEC il 14 novembre. Possiamo contestarla, "
+             "davanti a chi e in quale termine?",
+     "expected": {"10 Codice degli Appalti 2026": [], "101 Codice degli Appalti 2026": [COMMON_NAME],
+                  "119 c.p.a.": [PROCEDURE], "120 c.p.a.": [PROCEDURE]}},
+    {"id": "cons_garanzia", "area": "civile", "set": "new6",
+     "text": "Ad aprile 2026 ho comprato online una lavatrice da 650 euro sul sito di un negozio di elettrodomestici, "
+             "Elettro Casa srl. A settembre la lavatrice ha smesso di centrifugare; il negozio risponde che sono "
+             "passati più di quattordici giorni e che devo rivolgermi al produttore. Il tecnico che ho chiamato dice "
+             "che è un difetto della scheda elettronica. Ho diritto alla riparazione o alla sostituzione gratuita da "
+             "parte del venditore, o alla restituzione dei soldi?",
+     "expected": {"129 d.lgs. 206/2005": [], "133 d.lgs. 206/2005": [COMMON_NAME], "135 d.lgs. 206/2005": [],
+                  "135-bis d.lgs. 206/2005": [BIS], "135-ter d.lgs. 206/2005": [BIS]}},
+    {"id": "trib_contraddittorio", "area": "tributario", "set": "new6",
+     "text": "La società Omega Consulting srl ha ricevuto il 5 novembre 2026 un avviso di accertamento IRES per il 2022: "
+             "l'Agenzia delle Entrate contesta la deduzione di 140.000 euro di costi per consulenze, sostenendo che non "
+             "sono inerenti all'attività. Prima dell'avviso non ci è mai stato mandato uno schema di atto né chiesto di "
+             "presentare osservazioni, e la motivazione rinvia a un documento che non abbiamo mai ricevuto. Possiamo "
+             "far annullare l'avviso? Quali difese abbiamo nel merito sulla deducibilità dei costi?",
+     "expected": {"6-bis Statuto dei Diritti del Contribuente 2025": [BIS, COMMON_NAME],
+                  "7 Statuto dei Diritti del Contribuente 2025": [],
+                  "109 Testo unico delle imposte sui redditi 2026": [COMMON_NAME]}},
 ]
+NEW_SET = "new6"            # v79.19.15 (item 3): the six cases reported apart from the twelve (the 51 key articles)
 
 
 # --- labels -----------------------------------------------------------------------------------------------------------
@@ -440,7 +494,9 @@ def round1_view(state: Dict[str, Any]) -> Dict[str, Any]:
             "graded_round1": (state.get("timings") or {}).get("graded_round1"),
             # v79.19.15: every stage's seconds (round 1's stage meter), the analysis', the topics' own-family rule
             "stages_s": dict(stages), "analysis_s": (state.get("timings") or {}).get("analysis_s"),
-            "topic_own_family": dict(state.get("topic_own_family") or {})}
+            "topic_own_family": dict(state.get("topic_own_family") or {}),
+            # v79.19.15 (item 5): the frame's own queries -- their refs, the candidates they tagged and added
+            "frame_query": dict(state.get("frame_query") or {})}
 
 
 _GIVEN_RE = re.compile(r"^ARTICOLO: (.+?)(?: — .*)?$", re.MULTILINE)
@@ -546,7 +602,8 @@ def run_case(case: Dict[str, Any], backend: Any, round1: bool = True, writer: bo
                             **({"error": error} if error else {})}
         if stage == "vector" and getattr(backend, "vector_info", None):     # v79.19.14 (a): per index
             per_stage[stage]["indexes"] = dict(backend.vector_info)
-    out: Dict[str, Any] = {"id": case["id"], "area": case["area"], "expected": case["expected"], "stages": per_stage,
+    out: Dict[str, Any] = {"id": case["id"], "area": case["area"], "set": case.get("set", ""),       # v79.19.15
+                           "expected": case["expected"], "stages": per_stage,
                            "found_by": found_by, "none": [x for x in expected if not found_by[x]]}
     saved: Optional[set] = None
     if round1:
@@ -586,7 +643,7 @@ def run_case(case: Dict[str, Any], backend: Any, round1: bool = True, writer: bo
                              # v79.19.14: the rito's articles, an accused's general part, round 1's seconds
                              **{k: r1.get(k) for k in ("rito_procedure", "general_part_gate", "retrieval_s",
                                                        "graded_round1", "stages_s", "analysis_s",
-                                                       "topic_own_family") if k in r1}}
+                                                       "topic_own_family", "frame_query") if k in r1}}
             if r1.get("writer") is not None:        # v79.19.12 (item 6): at the writer
                 out["round1"]["writer"] = at_writer(r1["writer"], want)
                 if r1["writer"].get("fit_inputs"):  # v79.19.15 (Part B): main() writes them to --fit-inputs

@@ -63,17 +63,20 @@ CODES = ("c.c.", "c.p.", "c.p.c.", "c.p.p.", "c.p.a.")      # family_gate._ORDIN
 GRADE2_ROADS = {"law": "legge di una linea", "near": "vicino a una linea", "offence": "reato identificato",
                 "rito": "procedura del rito",          # v79.19.15 (item 2): an article of the case's rito
                 "fit": "confermato dal giudizio di applicabilità"}     # v79.19.15 (Part B): a verified «sì»
+# v79.19.15 (item 1): the roads the case itself sets (its rito, the charged offence) -- a weak fit «no» never closes them
+FRAMED = (GRADE2_ROADS["rito"], GRADE2_ROADS["offence"])
 PROCEDURE_HEADING = "Profili processuali (calcolati)"
 VERIFY_MARK = "[da verificare]"
 
-# Antonelo's system text (strategy_review_ceiling_28nov.md, row 112, «The opinion writer we used»), verbatim.
+# Antonelo's system text (strategy_review_ceiling_28nov.md, row 112, «The opinion writer we used»); 29 Nov review
+# (row 120): four parts, the procedural profiles being the code's section 5 (final_text), no longer a fifth of its own
 SYSTEM_ROW_112 = (
     "Sei un avvocato italiano con lunga esperienza. Scrivi un parere legale per chi lo chiede nel caso, come lo "
     "consegneresti a un collega: in prosa, senza tabelle e senza elenchi di frammenti di norma.\n"
     "Il parere contiene, in quest'ordine: (1) la qualificazione giuridica dei fatti e la posizione dell'assistito; (2) "
     "la linea principale, argomentata applicando le norme ai fatti del caso, e una linea subordinata se esiste; (3) la "
     "risposta a ciascuna domanda posta nella richiesta (rimedi, contro chi, termini, oneri di prova, che cosa conviene, "
-    "che cosa si può ottenere), una per una; (4) i profili processuali essenziali; (5) i rischi.\n"
+    "che cosa si può ottenere), una per una; (4) i rischi.\n"
     "Regole: sostieni la posizione dell'assistito; non contestare ciò che il caso dà per pacifico; cita solo norme di "
     "cui sei certo; se sotto trovi i testi di alcuni articoli, fonda il parere su quelli che servono, non attribuire "
     "loro contenuti che non hanno e ignora quelli che non c'entrano; non inventare sentenze né numeri di sentenze. "
@@ -138,7 +141,9 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
     "general_part" graded 3 only, the others "general_part_withheld" (by no road; the key only when it holds one).
     v79.19.15 (Part B): the fit as the second judge (SecondJudge) -- a «no» that counts takes a general-part, grade-3 or
     grade-2 article out (a line never), a verified «sì» hands a grade-2 record over by no other road («confermato dal
-    giudizio di applicabilità»); logged "fit_rejected", "fit_confirmed", "fit_protected_kept"."""
+    giudizio di applicabilità»); logged "fit_rejected", "fit_confirmed", "fit_protected_kept". v79.19.15 (item 1):
+    the guards of applicability.counts_for_no -- grade 3 never out, so the general part neither; a grade-2 record judged
+    only when a road would hand it over."""
     records = state.get("records") or {}
     keys_of = {_key(label): label for label in records}
     out: Dict[str, Any] = {"lines": [], "general_part": [], "grade3": [], "grade2": [], "grade2_why": {},
@@ -178,10 +183,13 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
     for label, rec in records.items():
         if not isinstance(rec, dict) or rec.get("dropped") or label in given or rec.get("grade") != 2:
             continue
-        if judge.rejects(label, 2):
+        # v79.19.15 (item 1): the road first -- the fit judges what would reach the writer (a record no road hands over
+        # is withheld by the road rule, never the fit's removal); a weak «no» never on the case's own roads (FRAMED)
+        road = grade2_road(label, rec, anchors, charged)
+        if road and judge.rejects(label, 2, road):
             given.append(label)
             continue
-        road = grade2_road(label, rec, anchors, charged) or (GRADE2_ROADS["fit"] if judge.confirms(label) else "")
+        road = road or (GRADE2_ROADS["fit"] if judge.confirms(label) else "")
         if road:
             out["grade2"].append(label)
             out["grade2_why"][label] = road
@@ -198,8 +206,9 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
 
 class SecondJudge:
     """v79.19.15 (Part B): the fit's verdicts as the writer's second judge (interactive_flow.fit_second_judge,
-    state["applicability"]["verdicts"], OPINION_WRITER on): rejects(label, grade) -- a «no» that counts
-    (applicability.counts_for_no: verified, or verified_weak on grade 2), never for a protected article
+    state["applicability"]["verdicts"], OPINION_WRITER on): rejects(label, grade, road) -- a «no» that counts
+    (applicability.counts_for_no: verified, or verified_weak on grade 2; v79.19.15 item 1: never grade 3, a weak one
+    never on a FRAMED road, a contradicting one never), never for a protected article
     (fit_protected: the frame's verified charge, a named article -- kept, logged «fit_protected_kept»); confirms(label)
     -- a verified «sì». No verdicts (the page's path, the flag off): it rejects and confirms nothing. log(): the
     material's {"fit_rejected", "fit_confirmed", "fit_protected_kept"}, each key only when it holds one."""
@@ -215,10 +224,10 @@ class SecondJudge:
         self.confirmed: List[str] = []
         self.protected_kept: List[str] = []
 
-    def rejects(self, label: str, grade: Any) -> bool:
+    def rejects(self, label: str, grade: Any, road: str = "") -> bool:
         from .applicability import counts_for_no
         key = _key(label)
-        if not counts_for_no(self.verdicts.get(key), grade):
+        if not counts_for_no(self.verdicts.get(key), grade, road, FRAMED):
             self.confirms(label)
             return False
         if key in self.protected:
@@ -418,6 +427,25 @@ def proven_facts(verified: Optional[Dict[str, Any]]) -> List[Dict[str, str]]:
     return out
 
 
+def writer_rendered(rendered: str, labels: Sequence[str], records: Dict[str, Any]) -> str:
+    """29 Nov review (row 119): the procedural section as the writer reads it and its checks cite from -- a line that
+    opens on an offence (a c.p. article from 241 on, the code's special part) the grader graded below 2 and the
+    writer is not given is left out; every other line as rendered (prescription, complaint, probation, plea, civil
+    terms). The printed section 5 (final_text) is unchanged."""
+    from . import citations
+    keep = {_key(x) for x in labels}
+    rejected = {_key(label) for label, rec in (records or {}).items()
+                if isinstance(rec, dict) and isinstance(rec.get("grade"), int) and rec["grade"] < 2} - keep
+    out: List[str] = []
+    for line in (rendered or "").split("\n"):
+        refs = citations.article_refs(line)
+        first = _key(citations.label(refs[0])) if refs else None
+        if first and first in rejected and first[1] == "c.p." and (_number(first) or 0) >= 241:
+            continue
+        out.append(line)
+    return "\n".join(out)
+
+
 def empty_log() -> Dict[str, Any]:
     return {"articles_removed": [], "rulings_stripped": [], "terms_flagged": [], "terms_unmarked_by_known": [],
             "facts_contested": []}
@@ -519,6 +547,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         extra += graph_rows(missing, fetch)
     texts = article_texts(labels, list(rows or []) + extra, records)
     given = [t["label"] for t in texts if t.get("text")]
+    rendered = writer_rendered(rendered, labels, records)      # 29 Nov review (row 119)
     human = human_message(case, texts, rendered)
     messages = [SystemMessage(content=SYSTEM), HumanMessage(content=human)]
     raw, error = "", ""

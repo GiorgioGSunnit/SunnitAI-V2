@@ -593,7 +593,7 @@ def verify(item: Any, norm: Dict[str, Any], facts: Sequence[Dict[str, Any]], cas
         return rec
     against = contradicted(plain, fact_texts)                                   # (c) the facts' polarity
     if against:
-        rec["reason"] = f"contraddice il fatto nominato: {', '.join(against[:6])}"
+        rec["reason"] = f"{CONTRADICTS}: {', '.join(against[:6])}"
         return rec
     if fit == DIPENDE:                                                          # (d), as 79.13
         cond = " ".join(str(item.get("condizione") or "").split())
@@ -635,6 +635,7 @@ def verify(item: Any, norm: Dict[str, Any], facts: Sequence[Dict[str, Any]], cas
 # 79.15.0's string checks (verify: the cited periods' grounding, «perché mancante», «contenuto non nei periodi citati»)
 # stay for the page's path and its printed effects; they no longer decide what the writer's judge counts.
 STATE_VERIFIED, STATE_WEAK, STATE_UNVERIFIED, STATE_SKIPPED = "verified", "verified_weak", "unverified", "skipped"
+CONTRADICTS = "contraddice il fatto nominato"           # 79.15.0's reason (verify, (c) the facts' polarity)
 QUOTE_MIN_WORDS = 6
 _ART_LEAD_RE = re.compile(r"^\s*(?:art(?:icolo|t)?\.?)\s*", re.IGNORECASE)
 
@@ -723,26 +724,34 @@ def verdict_state(item: Any, norm: Dict[str, Any], facts: Sequence[Dict[str, Any
 
 
 def second_judge(result: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
-    """v79.19.15 (Part B): {article: {"fit", "state", "failing", "why"}} of every judged norm (a skipped one out)."""
+    """v79.19.15 (Part B): {article: {"fit", "state", "failing", "why", "contradicts"}} of every judged norm (a skipped
+    one out); «contradicts»: 79.15.0's check found the perché against the very fact it names (CONTRADICTS)."""
     out: Dict[str, Dict[str, Any]] = {}
     for rec in result.get("judgments") or []:
         if rec and rec.get("state") and rec["state"] != STATE_SKIPPED:
             out[str(rec.get("article") or "")] = {"fit": _canon_fit(rec.get("fit")), "state": rec["state"],
-                                                  "failing": rec.get("failing") or "", "why": rec.get("why") or ""}
+                                                  "failing": rec.get("failing") or "", "why": rec.get("why") or "",
+                                                  "contradicts": str(rec.get("reason") or "").startswith(CONTRADICTS)}
     return out
 
 
-def counts_for_no(verdict: Optional[Dict[str, Any]], grade: Any) -> bool:
+def counts_for_no(verdict: Optional[Dict[str, Any]], grade: Any, road: str = "", framed: Sequence[str] = ()) -> bool:
     """v79.19.15 (Part B): a «no» that removes the article from the writer's material -- verified, or verified_weak on a
-    grade-2 article."""
-    if not verdict or verdict.get("fit") != NO:
+    grade-2 article. v79.19.15 (item 1, the fit guards): (1) a grade-3 article never (the 02fd73f recall: 3 key
+    articles out for 5 noise); (2) a weak «no» never takes out a grade-2 record on a road the case itself sets (framed:
+    the rito's procedure, the charged offence -- road, the one it takes; 414 c.p.c. on the rito del lavoro); (3) a «no»
+    whose perché contradicts the very fact it names (contradicts: 14 L. 689/1981, «contestata, notificata»), never."""
+    if not verdict or verdict.get("fit") != NO or verdict.get("contradicts"):
+        return False
+    try:
+        g = int(grade)
+    except (TypeError, ValueError):
+        g = None
+    if g == 3:
         return False
     if verdict.get("state") == STATE_VERIFIED:
         return True
-    try:
-        return verdict.get("state") == STATE_WEAK and int(grade) == 2
-    except (TypeError, ValueError):
-        return False
+    return verdict.get("state") == STATE_WEAK and g == 2 and not (road and road in framed)
 
 
 # --- the call ---------------------------------------------------------------------------------------------------------
