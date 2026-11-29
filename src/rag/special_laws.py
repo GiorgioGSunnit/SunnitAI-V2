@@ -316,16 +316,20 @@ def gate(rows: Sequence[Dict[str, Any]], text: str, named: set, keep: Optional[C
 
 # v69: «Delle controversie in materia di lavoro» -- an appalto's «lavori» never brings the labour rito's articles
 LABOUR_CODE, LABOUR_RANGE = "c.p.c.", (409, 447)
+# v79.19.13: art. 447-bis c.p.c. opens Capo II, «Delle controversie in materia di locazione, di comodato e di affitto»:
+# the lease rito, never the labour gate's (79.19.12's recall: dropped from a commercial-lease case)
+NOT_LABOUR = {"447-bis"}
 
 
 def labour_article(ref: Any) -> bool:
-    """v69: the reference is one of c.p.c. 409-447 (their -bis … too)."""
+    """v69: the reference is one of c.p.c. 409-447 (their -bis … too; v79.19.13: never 447-bis, the lease rito)."""
     if not ref or len(ref) != 2:
         return False
     from .interactive_flow import _key
     number, code = _key(ref)
     base = re.match(r"\d+", str(number))
-    return code == LABOUR_CODE and bool(base) and LABOUR_RANGE[0] <= int(base.group(0)) <= LABOUR_RANGE[1]
+    return (code == LABOUR_CODE and bool(base) and str(number) not in NOT_LABOUR
+            and LABOUR_RANGE[0] <= int(base.group(0)) <= LABOUR_RANGE[1])
 
 
 def labour_gate(rows: Sequence[Dict[str, Any]], labour: bool, named: set) -> Tuple[List[Dict[str, Any]], List[str]]:

@@ -123,3 +123,35 @@ def test_round1_keeps_every_retrieved_article_and_the_gate_that_dropped_it():
     flow.track_gate(every, gate_of, "area_gate", [{"_article": ("1", "c.c.")}, {"_article": ("3", "c.c.")}])
     flow.track_gate(every, gate_of, "grade_cap", [{"_article": ("1", "c.c.")}])
     assert gate_of == {"2 c.c.": "area_gate", "3 c.c.": "grade_cap"}
+
+
+def test_the_writers_message_holds_the_grade_2_records_a_road_hands_over():
+    # 79.19.13's first recall: material listed them, the message did not (write() read lines + grade 3 only)
+    state = {"records": {"1490 c.c.": {"grade": 3, "dropped": None, "rubrica": ""},
+                         "1494 c.c.": {"grade": 2, "dropped": None, "rubrica": ""},
+                         "1218 c.c.": {"grade": 2, "dropped": None, "rubrica": ""}},
+             "reserve": [{"_article": ["1495", "c.c."], "s": {"plain_text": "L'azione si prescrive in un anno."}}]}
+    state["records"]["1495 c.c."] = {"grade": 2, "dropped": None, "rubrica": ""}
+    rows = [{"_article": ("1490", "c.c."), "s": {"plain_text": "Il venditore è tenuto a garantire."}},
+            {"_article": ("1494", "c.c."), "s": {"plain_text": "Il venditore è tenuto al risarcimento del danno."}},
+            {"_article": ("1218", "c.c."), "s": {"plain_text": "Il debitore che non esegue esattamente."}}]
+    verified = {"analysis": {"linea_principale": {"articolo": "1490 c.c."}}}
+    seen = []
+
+    def call(messages, max_tokens):
+        seen.append(messages[-1].content)
+        return "Si applica l'art. 1490 c.c."
+    out = O.write(state, verified, rows, "Caso.", "", call=call)
+    assert out["articles"] == ["1490 c.c.", "1494 c.c.", "1495 c.c."]          # 1495 from the reserve
+    assert "ARTICOLO: 1494 c.c." in seen[0] and "prescrive in un anno" in seen[0]
+    assert "ARTICOLO: 1218 c.c." not in seen[0] and out["material"]["grade2_withheld"] == ["1218 c.c."]
+
+
+# --- the labour gate never takes the lease rito ----------------------------------------------------------------------
+
+def test_447_bis_is_the_lease_rito_and_passes_the_labour_gate():
+    from src.rag import special_laws
+    rows = [{"_article": (n, "c.p.c."), "s": {}} for n in ("414", "441-bis", "447", "447-bis")]
+    kept, dropped = special_laws.labour_gate(rows, False, set())
+    assert dropped == ["414 c.p.c.", "441-bis c.p.c.", "447 c.p.c."]
+    assert [r["_article"][0] for r in kept] == ["447-bis"]

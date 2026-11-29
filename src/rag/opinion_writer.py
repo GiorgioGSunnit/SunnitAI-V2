@@ -377,11 +377,14 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     t0 = time.time()
     records = state.get("records") or {}
     given_material = material(state, verified)          # v79.19.12 (item 2): lines + grade 3, grade 2 withheld
-    labels = given_material["lines"] + given_material["general_part"] + given_material["grade3"]
-    # v79.19.10 (item 2): a general-part article's row may be in the reserve only (general_part_grading reads both)
-    general = {_key(x) for x in general_part_labels(verified)}
+    # v79.19.13: and the grade-2 records a road hands over (article_labels' order)
+    labels = (given_material["lines"] + given_material["general_part"] + given_material["grade3"]
+              + given_material["grade2"])
+    # v79.19.10 (item 2): a general-part article's row may be in the reserve only (general_part_grading reads both);
+    # v79.19.13: a grade-2 record's too
+    wanted = {_key(x) for x in general_part_labels(verified)} | {_key(x) for x in given_material["grade2"]}
     have = {_row_key(r) for r in rows or [] if r.get("_article")}
-    extra = [r for r in reserve_rows(state) if r.get("_article") and _row_key(r) in general - have]
+    extra = [r for r in reserve_rows(state) if r.get("_article") and _row_key(r) in wanted - have]
     texts = article_texts(labels, list(rows or []) + extra, records)
     given = [t["label"] for t in texts if t.get("text")]
     human = human_message(case, texts, rendered)
