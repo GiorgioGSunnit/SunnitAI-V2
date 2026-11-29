@@ -1,5 +1,5 @@
 {
-  "_about": "v79.19.14 (d): the procedure articles of the case's rito, read by src/rag/rito_procedure.py. Round 1 (interactive_flow._retrieve, after the gates, before the grade cap) adds them to the candidates as the first read's hits are added -- read from the graph when no stage found them, graded first, inside the cap -- so they enter the records like any graded article (kept «procedura del rito: <nome>»); grading decides, nothing makes them a line or gives them to the writer. The rito: the case frame's verified one (case_frame «rito»), else intake.rito_rule on the case's text. «riti»: per rito of data/case_frame.json «riti» its articles (labels as the grader writes them: «414 c.p.c.», «4 Competenza Penale del Giudice di Pace 2026» -- the archive's exact names), «accused»: only for an accused in a penal frame (round_defence). «procedimenti»: a procedure inside a rito, its articles when the rito is one of «riti» and either a family of the case (interactive_flow.case_families: the frame's matter and the first read's words) is one of «families» or the case's text matches «words». Each article checked on the test copy's graph (29 Nov): found, with its rubrica. Code's draft from the rules that open each rito, for the PO to correct.",
+  "_about": "v79.19.14 (d): the procedure articles of the case's rito, read by src/rag/rito_procedure.py. Round 1 (interactive_flow._retrieve, after the gates, before the grade cap) adds them to the candidates as the first read's hits are added -- read from the graph when no stage found them, graded first, inside the cap -- so they enter the records like any graded article (kept «procedura del rito: <nome>»); grading decides, nothing makes them a line or gives them to the writer. The rito: the case frame's verified one (case_frame «rito»), else intake.rito_rule on the case's text. «riti»: per rito of data/case_frame.json «riti» its articles (labels as the grader writes them: «414 c.p.c.», «4 Competenza Penale del Giudice di Pace 2026» -- the archive's exact names), «accused»: only for an accused in a penal frame (round_defence). «procedimenti»: a procedure inside a rito, its articles when the rito is one of «riti» and either a family of the case (interactive_flow.case_families: the frame's matter and the first read's words) is one of «families» or the case's text matches «words». Each article checked on the test copy's graph (29 Nov): found, with its rubrica. Code's draft from the rules that open each rito, for the PO to correct. «riti_da_procedimento» (v79.19.15, Part A): a procedure that moves the case to another rito -- the rito read (the frame's, else the text's; \"\" none) one of «from», the case's text matching «words» and not «unless»: the case's rito is «rito» (where from: «<from> + <nome>»).",
   "riti": {
     "lavoro": {
       "nome": "rito del lavoro",
@@ -47,6 +47,17 @@
       "_note": "the ordinary rito's articles (163, 167, 183 c.p.c.) would reach every civil case: not listed; the procedimenti below by the case's family or words"
     }
   },
+  "riti_da_procedimento": [
+    {
+      "id": "opposizione_sanzione_amministrativa",
+      "nome": "opposizione a sanzione amministrativa (art. 6 d.lgs. 150/2011)",
+      "from": ["amministrativo", ""],
+      "rito": "civile",
+      "words": "\\bordinanz\\w*[\\s\\-–]+ingiunzion|\\bopposizion\\w*\\W+(?:\\w+\\W+){0,4}?sanzion\\w*\\s+amministrativ|\\bl(?:egge|\\.)\\s*(?:n\\.\\s*)?689\\s*(?:/|del\\s+)\\s*1981",
+      "unless": "\\bedilizi|\\bpermess\\w*\\s+di\\s+costruire|\\babus\\w*\\s+edilizi",
+      "_note": "v79.19.15 (Part A, the brief): the opposition to an ordinanza-ingiunzione (L. 689/1981) is heard by the ordinary judge under art. 6 d.lgs. 150/2011 -- the civil rito, whatever the frame's «amministrativo»; «unless»: a building-law ordinanza-ingiunzione stays the administrative judge's (art. 133, co. 1, lett. f c.p.a.). For the lawyer's review: art. 7 d.lgs. 150/2011 (the codice della strada's verbale) and art. 22 L. 689/1981 not listed."
+    }
+  ],
   "procedimenti": [
     {
       "id": "locatizio",
@@ -68,6 +79,14 @@
       "riti": ["civile"],
       "words": "\\bsfratt|\\bconvalid\\w*\\s+(?:di|della|dello|del)\\s+(?:sfratto|licenza)|\\bintimazion\\w*\\s+di\\s+(?:licenza|sfratto)",
       "articles": ["657 c.p.c.", "658 c.p.c.", "663 c.p.c.", "665 c.p.c."]
+    },
+    {
+      "id": "opposizione_sanzione_amministrativa",
+      "nome": "opposizione a sanzione amministrativa",
+      "riti": ["civile"],
+      "words": "\\bordinanz\\w*[\\s\\-–]+ingiunzion|\\bopposizion\\w*\\W+(?:\\w+\\W+){0,4}?sanzion\\w*\\s+amministrativ|\\bl(?:egge|\\.)\\s*(?:n\\.\\s*)?689\\s*(?:/|del\\s+)\\s*1981",
+      "unless": "\\bedilizi|\\bpermess\\w*\\s+di\\s+costruire|\\babus\\w*\\s+edilizi",
+      "articles": ["6 Riti Civili Semplificati 2026"]
     }
   ]
 }

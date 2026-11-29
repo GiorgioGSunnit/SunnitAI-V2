@@ -102,7 +102,8 @@ DATA_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path
 COUNTERS = ("fit_judged", "fit_si", "fit_no", "fit_dipende", "fit_unverified", "fit_added_content", "fit_skipped",
             "fit_calls", "fit_failed_calls", "fit_timeouts",
             "fit_no_verified",                                     # v79.14.2 (A)
-            "fit_unverified_ids", "fit_no_unverified_ids")         # v79.15.0 (item 3)
+            "fit_unverified_ids", "fit_no_unverified_ids",         # v79.15.0 (item 3)
+            "fit_state_verified", "fit_state_weak", "fit_state_unverified")      # v79.19.15 (Part B)
 REMOVED_REASON = "removed: fit no (verified)"         # v79.14.2 (A): the removal's «applicability_fit_discard» reason
 SI, NO, DIPENDE = "si", "no", "dipende"
 ASSUMED = "assunto"     # v79.15.0 (item 3): issue_records.ASSUNTO -- the system's assumption, never a fact cited
@@ -621,6 +622,129 @@ def verify(item: Any, norm: Dict[str, Any], facts: Sequence[Dict[str, Any]], cas
 
 
 
+# --- v79.19.15 (Part B): the verdict's state, by id -------------------------------------------------------------------
+# The fit as the writer's second judge (interactive_flow.fit_second_judge, opinion_writer.material). A verdict is
+#   verified       its «articolo» is a candidate by id (article_id: the article's token, as its period ids spell it --
+#                  «Art. 640 c.p. (Truffa)» -> «640cp» -- or the token of the period ids it cites in cita_norma), and
+#                  its cita_fatti names at least one case sentence by S-id (a fact given, never the system's
+#                  assumption) or its perché holds QUOTE_MIN_WORDS consecutive words of the article's text or the case's
+#                  text (quote_found: accents folded, punctuation out, lowercased);
+#   verified_weak  the id, and neither the S-id nor the quote: a «no» counts only on a grade-2 article (a grade-3 one
+#                  needs a verified «no» to leave the writer's material);
+#   unverified     no id (or no verdict: a fit out of schema, the reply missing it): ignored.
+# 79.15.0's string checks (verify: the cited periods' grounding, «perché mancante», «contenuto non nei periodi citati»)
+# stay for the page's path and its printed effects; they no longer decide what the writer's judge counts.
+STATE_VERIFIED, STATE_WEAK, STATE_UNVERIFIED, STATE_SKIPPED = "verified", "verified_weak", "unverified", "skipped"
+QUOTE_MIN_WORDS = 6
+_ART_LEAD_RE = re.compile(r"^\s*(?:art(?:icolo|t)?\.?)\s*", re.IGNORECASE)
+
+
+def article_id(raw: Any) -> str:
+    """v79.19.15 (Part B): an echoed «articolo» as its id token (article_token) -- a leading «art.» / «articolo», a
+    bracket, a rubrica after a dash or a colon and a trailing comma («co. 2», «comma 2») out: «Art. 640 c.p. (Truffa)»,
+    «640 c.p. — Truffa», «640 c.p., co. 2» -> «640cp»."""
+    s = " ".join(str(raw or "").split())
+    s = re.sub(r"\([^)]*\)", " ", s)
+    s = _ART_LEAD_RE.sub("", s)
+    s = re.split(r"\s+[—–-]\s+|:\s", s)[0]
+    s = re.sub(r",?\s+(?:co\.|comma)\s*\S+\s*$", "", s, flags=re.IGNORECASE)
+    return article_token(s)
+
+
+def cited_tokens(cita_norma: Any) -> List[str]:
+    """v79.19.15 (Part B): the article tokens of the period ids a reply cites («A640cp.2» -> «640cp»), each once."""
+    out: List[str] = []
+    for x in id_list(cita_norma):
+        m = re.fullmatch(r"A([0-9a-z]+)\.\d+", x)
+        if m and m.group(1) not in out:
+            out.append(m.group(1))
+    return out
+
+
+def _plain_words(text: Any) -> List[str]:
+    folded = unicodedata.normalize("NFKD", str(text or "").lower())
+    folded = "".join(c for c in folded if not unicodedata.combining(c))
+    return re.findall(r"[0-9a-z]+", folded)
+
+
+def quote_found(perche: Any, texts: Sequence[Any], n: int = QUOTE_MIN_WORDS) -> bool:
+    """v79.19.15 (Part B): the perché holds n consecutive words of one of the texts (the article's, the case's) --
+    accents folded, punctuation out, lowercased, every word counted."""
+    words = _plain_words(perche)
+    if len(words) < n:
+        return False
+    grams = {tuple(words[i:i + n]) for i in range(len(words) - n + 1)}
+    for text in texts or []:
+        t = _plain_words(text)
+        if any(tuple(t[i:i + n]) in grams for i in range(len(t) - n + 1)):
+            return True
+    return False
+
+
+def by_id(item: Any, norm: Dict[str, Any]) -> bool:
+    """v79.19.15 (Part B): the verdict names this candidate by id -- its «articolo» (article_id) or the period ids it
+    cites (cited_tokens) are the norm's token."""
+    if not isinstance(item, dict):
+        return False
+    token = article_token(norm.get("article"))
+    return bool(token) and (article_id(item.get("articolo", item.get("article"))) == token
+                            or token in cited_tokens(item.get("cita_norma")))
+
+
+def verdict_state(item: Any, norm: Dict[str, Any], facts: Sequence[Dict[str, Any]], case_text: str = "",
+                  missing: str = "") -> Dict[str, Any]:
+    """v79.19.15 (Part B): {"state", "failing" (the field that failed: "" verified), "why", "quote" (the perché's
+    six words found)} of one verdict -- the rule above. missing: why there is no item (the reply left the norm out,
+    the call failed): unverified, failing «giudizio»."""
+    if missing or not isinstance(item, dict) or item.get(CONFLICT):
+        why = missing or ("giudizi contrastanti" if isinstance(item, dict) else "giudizio non è un oggetto")
+        return {"state": STATE_UNVERIFIED, "failing": "giudizio", "why": why, "quote": False}
+    if _canon_fit(item.get("fit")) is None:
+        return {"state": STATE_UNVERIFIED, "failing": "fit", "why": f"fit fuori schema: {item.get('fit')!r}",
+                "quote": False}
+    if not by_id(item, norm):
+        return {"state": STATE_UNVERIFIED, "failing": "articolo",
+                "why": f"articolo non tra i candidati per id: {item.get('articolo', item.get('article'))!r}",
+                "quote": False}
+    given = {str(f.get("id")): f for f in facts or [] if isinstance(f, dict) and f.get("id")}
+    cited = [i for i in id_list(item.get("cita_fatti")) if i in given and given[i].get("certainty") != ASSUMED]
+    if cited:
+        return {"state": STATE_VERIFIED, "failing": "", "why": f"cita_fatti: {', '.join(cited[:6])}", "quote": False}
+    perche = str(item.get("perche") or item.get("perché") or "")
+    texts = [norm.get("text") or "", case_text or " ".join(str(f.get("text") or "") for f in facts or []
+                                                            if isinstance(f, dict))]
+    if quote_found(perche, texts):
+        return {"state": STATE_VERIFIED, "failing": "", "why": "perché: sei parole del testo", "quote": True}
+    why = "perché mancante" if not perche.strip() else f"perché senza {QUOTE_MIN_WORDS} parole del testo"
+    unknown = [i for i in id_list(item.get("cita_fatti")) if i not in given]
+    why = (f"cita_fatti: fatto inesistente: {', '.join(unknown[:6])}" if unknown else "cita_fatti mancante") + \
+        f"; {why}"
+    return {"state": STATE_WEAK, "failing": "cita_fatti+perche", "why": why, "quote": False}
+
+
+def second_judge(result: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """v79.19.15 (Part B): {article: {"fit", "state", "failing", "why"}} of every judged norm (a skipped one out)."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for rec in result.get("judgments") or []:
+        if rec and rec.get("state") and rec["state"] != STATE_SKIPPED:
+            out[str(rec.get("article") or "")] = {"fit": _canon_fit(rec.get("fit")), "state": rec["state"],
+                                                  "failing": rec.get("failing") or "", "why": rec.get("why") or ""}
+    return out
+
+
+def counts_for_no(verdict: Optional[Dict[str, Any]], grade: Any) -> bool:
+    """v79.19.15 (Part B): a «no» that removes the article from the writer's material -- verified, or verified_weak on a
+    grade-2 article."""
+    if not verdict or verdict.get("fit") != NO:
+        return False
+    if verdict.get("state") == STATE_VERIFIED:
+        return True
+    try:
+        return verdict.get("state") == STATE_WEAK and int(grade) == 2
+    except (TypeError, ValueError):
+        return False
+
+
 # --- the call ---------------------------------------------------------------------------------------------------------
 
 def request_kwargs() -> Dict[str, Any]:
@@ -754,6 +878,9 @@ def _match(items: List[Any], norms: Sequence[Dict[str, Any]]) -> Dict[int, Any]:
                     i = only
                 elif not re.fullmatch(r"c[cp]{1,2}", code):     # a code the batch's norm spells otherwise
                     i = only
+        if i is None:               # v79.19.15 (Part B): by the period ids it cites, when they name one candidate
+            hit = [j for j, n in enumerate(norms) if article_token(n.get("article")) in cited_tokens(it.get("cita_norma"))]
+            i = hit[0] if len(hit) == 1 else None
         if i is None:
             continue
         if i not in out:
@@ -807,6 +934,7 @@ def judge(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, Any]], role
         if not str(n.get("text") or "").strip() or not facts:
             rec = _record(n)
             rec["reason"] = "testo dell'articolo mancante" if facts else "nessun fatto"
+            rec.update(state=STATE_SKIPPED, failing="", why=rec["reason"], quote=False)    # v79.19.15 (Part B)
             records[i] = rec
             counters["fit_skipped"] += 1
         else:
@@ -843,16 +971,28 @@ def judge(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, Any]], role
                         rec = _record(norms[i])
                         rec["reason"] = {"ok": "giudizio mancante nella risposta", "malformed": "risposta non JSON",
                                          "failed": "chiamata fallita", "timeout": "chiamata oltre il tempo"}[res["status"]]
+                        rec.update(verdict_state(None, norms[i], facts, case_text, missing=rec["reason"]))
                     else:
                         rec = verify(item, norms[i], facts, case_text)
+                        rec.update(verdict_state(item, norms[i], facts, case_text))     # v79.19.15 (Part B)
                     records[i] = rec
         finally:
             pool.shutdown(wait=False, cancel_futures=True)     # a batch still queued never calls the model
     sent = set(sendable)
+    states: List[Dict[str, Any]] = []
+    by_failing: Dict[str, int] = {}
     for i, rec in enumerate(records):
         if i not in sent:
             log.append({"article": rec["article"], "reason": rec["reason"]})
             continue
+        if rec.get("state") is None:            # a batch never back (the pool shut): no verdict
+            rec.update(verdict_state(None, norms[i], facts, case_text, missing=rec.get("reason") or "nessuna risposta"))
+        short = {STATE_VERIFIED: "verified", STATE_WEAK: "weak", STATE_UNVERIFIED: "unverified"}[rec["state"]]
+        counters[f"fit_state_{short}"] += 1                                    # v79.19.15 (Part B)
+        if rec["failing"]:
+            by_failing[rec["failing"]] = by_failing.get(rec["failing"], 0) + 1
+        states.append({"article": rec["article"], "fit": _canon_fit(rec.get("fit")), "state": rec["state"],
+                       "failing": rec["failing"], "why": rec.get("why") or ""})
         if rec["verified"]:
             counters[f"fit_{rec['fit']}"] += 1
             counters["fit_no_verified"] += int(rec["fit"] == NO)           # v79.14.2 (A)
@@ -870,7 +1010,9 @@ def judge(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, Any]], role
     total = time.time() - t0
     result = {"prompt_hash": prompt_hash(), "judgments": records,
               "by_article": {str(r["article"]): r for r in records if r is not None},
-              "counters": counters, "timing": {"total_s": round(total, 3), "calls": calls}, "log": log}
+              "counters": counters, "timing": {"total_s": round(total, 3), "calls": calls}, "log": log,
+              "by_failing": by_failing}
+    _log("applicability_fit_states", {"states": states, "by_failing": by_failing})      # v79.19.15 (Part B)
     _log("applicability_fit", {"prompt_hash": result["prompt_hash"], "counters": counters,
                                "total_s": result["timing"]["total_s"], "calls": calls})
     return result
@@ -907,7 +1049,8 @@ FLOW_COUNTERS = ("fit_judged", "fit_si", "fit_no", "fit_dipende", "fit_unverifie
                  "fit_skipped", "fit_calls", "fit_failed_calls", "fit_timeouts", "norms_removed_by_fit",
                  "fit_kept_named", "fit_added_content_in_effects", "fit_seconds",
                  "fit_no_verified", "fit_removed",                                 # v79.14.2 (A)
-                 "fit_unverified_ids", "fit_no_unverified_ids", "fit_protected_kept")   # v79.15.0 (item 3)
+                 "fit_unverified_ids", "fit_no_unverified_ids", "fit_protected_kept",   # v79.15.0 (item 3)
+                 "fit_state_verified", "fit_state_weak", "fit_state_unverified")      # v79.19.15 (Part B)
 
 
 def _quoted(parts: Iterable[Any]) -> str:

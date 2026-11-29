@@ -61,7 +61,8 @@ GRADES = (3,)            # v79.19.12 (item 2): grade 3 only (79.19.9: 2 or 3)
 GRADE2_NEAR = 5
 CODES = ("c.c.", "c.p.", "c.p.c.", "c.p.p.", "c.p.a.")      # family_gate._ORDINARY_CODES
 GRADE2_ROADS = {"law": "legge di una linea", "near": "vicino a una linea", "offence": "reato identificato",
-                "rito": "procedura del rito"}          # v79.19.15 (item 2): an article of the case's rito
+                "rito": "procedura del rito",          # v79.19.15 (item 2): an article of the case's rito
+                "fit": "confermato dal giudizio di applicabilità"}     # v79.19.15 (Part B): a verified «sì»
 PROCEDURE_HEADING = "Profili processuali (calcolati)"
 VERIFY_MARK = "[da verificare]"
 
@@ -133,40 +134,112 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
     (whatever their grade), "general_part": an accused's general-part articles of the page's section (79.19.10 item 2:
     general_part_labels, a dropped record too), "grade3": the other live records graded 3 (GRADES), "grade2":
     v79.19.13, the live records graded 2 by the lines (grade2_road), "grade2_why": {label: the road}, "grade2_withheld":
-    the live records graded 2 none of those roads hands over}; each label once, in that order."""
+    the live records graded 2 none of those roads hands over}; each label once, in that order. v79.19.15 (Part A):
+    "general_part" graded 3 only, the others "general_part_withheld" (by no road; the key only when it holds one).
+    v79.19.15 (Part B): the fit as the second judge (SecondJudge) -- a «no» that counts takes a general-part, grade-3 or
+    grade-2 article out (a line never), a verified «sì» hands a grade-2 record over by no other road («confermato dal
+    giudizio di applicabilità»); logged "fit_rejected", "fit_confirmed", "fit_protected_kept"."""
     records = state.get("records") or {}
     keys_of = {_key(label): label for label in records}
     out: Dict[str, Any] = {"lines": [], "general_part": [], "grade3": [], "grade2": [], "grade2_why": {},
                            "grade2_withheld": []}
+    gp_withheld: List[str] = []
+    judge = SecondJudge(state)              # v79.19.15 (Part B): the fit's verdicts, by id
     given: List[str] = []
     for label in line_labels(verified):
         have = keys_of.get(_key(label))
         if have and not (records[have] or {}).get("dropped") and have not in given:
             out["lines"].append(have)
             given.append(have)
+    gp_grades = general_part_grades(verified)
     for label in general_part_labels(verified):
         have = keys_of.get(_key(label)) or label
-        if have not in given:
-            out["general_part"].append(have)
+        if have in given:
+            continue
+        # v79.19.15 (Part A): an accused's general-part article goes at grade 3 only -- by no other road either (its
+        # record unchanged); .15's recall: 3 key articles (52, 55, 168-bis c.p.) all graded 3, 6 of 9 noise graded 2
+        grade = _grade_of(records.get(have), gp_grades.get(label))
+        if grade not in GRADES:
+            gp_withheld.append(have)
             given.append(have)
+            continue
+        given.append(have)
+        if not judge.rejects(have, grade):
+            out["general_part"].append(have)
     for label, rec in records.items():
         if not isinstance(rec, dict) or rec.get("dropped") or label in given:
             continue
         if rec.get("grade") in GRADES:
-            out["grade3"].append(label)
             given.append(label)
+            if not judge.rejects(label, rec.get("grade")):
+                out["grade3"].append(label)
     anchors = [_key(x) for x in out["lines"] + out["general_part"]]
+    charged = charged_keys(state)
     for label, rec in records.items():
         if not isinstance(rec, dict) or rec.get("dropped") or label in given or rec.get("grade") != 2:
             continue
-        road = grade2_road(label, rec, anchors)
+        if judge.rejects(label, 2):
+            given.append(label)
+            continue
+        road = grade2_road(label, rec, anchors, charged) or (GRADE2_ROADS["fit"] if judge.confirms(label) else "")
         if road:
             out["grade2"].append(label)
             out["grade2_why"][label] = road
             given.append(label)
         else:
             out["grade2_withheld"].append(label)
+    if gp_withheld:                     # v79.19.15 (Part A): present when it holds one
+        out["general_part_withheld"] = gp_withheld
+    for label in out["lines"]:          # v79.19.15 (Part B): a line is the step's -- the fit never takes it out
+        judge.confirms(label)
+    out.update(judge.log())
     return out
+
+
+class SecondJudge:
+    """v79.19.15 (Part B): the fit's verdicts as the writer's second judge (interactive_flow.fit_second_judge,
+    state["applicability"]["verdicts"], OPINION_WRITER on): rejects(label, grade) -- a «no» that counts
+    (applicability.counts_for_no: verified, or verified_weak on grade 2), never for a protected article
+    (fit_protected: the frame's verified charge, a named article -- kept, logged «fit_protected_kept»); confirms(label)
+    -- a verified «sì». No verdicts (the page's path, the flag off): it rejects and confirms nothing. log(): the
+    material's {"fit_rejected", "fit_confirmed", "fit_protected_kept"}, each key only when it holds one."""
+
+    def __init__(self, state: Dict[str, Any]):
+        fit = (state or {}).get("applicability") if isinstance((state or {}).get("applicability"), dict) else {}
+        self.verdicts: Dict[Tuple[str, str], Dict[str, Any]] = {}
+        for label, v in ((fit or {}).get("verdicts") or {}).items():
+            if isinstance(v, dict):
+                self.verdicts.setdefault(_key(label), v)
+        self.protected = {_key(x) for x in (fit or {}).get("protected") or [] if x}
+        self.rejected: List[str] = []
+        self.confirmed: List[str] = []
+        self.protected_kept: List[str] = []
+
+    def rejects(self, label: str, grade: Any) -> bool:
+        from .applicability import counts_for_no
+        key = _key(label)
+        if not counts_for_no(self.verdicts.get(key), grade):
+            self.confirms(label)
+            return False
+        if key in self.protected:
+            if label not in self.protected_kept:
+                self.protected_kept.append(label)
+            return False
+        if label not in self.rejected:
+            self.rejected.append(label)
+        return True
+
+    def confirms(self, label: str) -> bool:
+        from .applicability import SI, STATE_VERIFIED
+        v = self.verdicts.get(_key(label)) or {}
+        ok = v.get("fit") == SI and v.get("state") == STATE_VERIFIED
+        if ok and label not in self.confirmed:
+            self.confirmed.append(label)
+        return ok
+
+    def log(self) -> Dict[str, List[str]]:
+        return {k: list(v) for k, v in (("fit_rejected", self.rejected), ("fit_confirmed", self.confirmed),
+                                        ("fit_protected_kept", self.protected_kept)) if v}
 
 
 def _number(key: Tuple[str, str]) -> Optional[int]:
@@ -174,12 +247,46 @@ def _number(key: Tuple[str, str]) -> Optional[int]:
     return int(m.group(1)) if m else None
 
 
-def grade2_road(label: str, rec: Dict[str, Any], anchors: Sequence[Tuple[str, str]]) -> str:
+def _grade_of(rec: Optional[Dict[str, Any]], fallback: Any = None) -> Optional[int]:
+    """A record's grade as an int (the view's when the record has none); None when neither holds one."""
+    for g in ((rec or {}).get("grade") if isinstance(rec, dict) else None, fallback):
+        try:
+            if g is not None:
+                return int(g)
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def general_part_grades(verified: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """v79.19.15 (Part A): {article: grade} of the general-part section's records (general_part_labels' view)."""
+    g = ((verified or {}).get("general_part") or {}) if isinstance(verified, dict) else {}
+    return {str(r["article"]): r.get("grade") for r in (g.get("records") or []) if isinstance(r, dict)
+            and r.get("article")} if isinstance(g, dict) else {}
+
+
+def charged_keys(state: Dict[str, Any]) -> set:
+    """v79.19.15 (Part A): the keys of the offences the frame charges (case_frame.charges, the held frame's addebiti,
+    with the store's aliases: «73 d.P.R. 309/1990» is «73 Testo Unico …»); empty with no frame (CASE_FRAME off)."""
+    try:
+        from . import case_frame
+        from .interactive_flow import _with_aliases
+        return {_key(x) for x in _with_aliases(state, case_frame.charges(state))}
+    except Exception as exc:    # noqa: BLE001 -- no frame read: no offence charged
+        logger.info("opinion_writer: the frame's charges not read: %s", exc)
+        return set()
+
+
+def grade2_road(label: str, rec: Dict[str, Any], anchors: Sequence[Tuple[str, str]],
+                charged: Optional[set] = None) -> str:
     """v79.19.13: why a grade-2 record goes to the writer (GRADE2_ROADS), "" when it does not -- its special law holds
     a line («legge di una linea»); in a code, a line is at most GRADE2_NEAR articles away («vicino a una linea»); the
     record is the identified offence (issue_records: kept «reato identificato»). v79.19.15 (item 2): a procedure article
-    of the case's rito (issue_records: kept «procedura del rito: …», rito_procedure) -- relevant by its rito."""
-    if any(str(k).startswith(GRADE2_ROADS["offence"]) for k in rec.get("kept") or []):
+    of the case's rito (issue_records: kept «procedura del rito: …», rito_procedure) -- relevant by its rito.
+    v79.19.15 (Part A): «reato identificato» only for an offence the frame charges (charged: charged_keys; None -- a
+    caller of 79.19.13 -- every identified offence, as before); .15's recall: 10 noise and no key article by it."""
+    if any(str(k).startswith(GRADE2_ROADS["offence"]) for k in rec.get("kept") or []) and \
+            (charged is None or _key(label) in charged):
         return GRADE2_ROADS["offence"]
     if any(str(k).startswith(GRADE2_ROADS["rito"]) for k in rec.get("kept") or []):
         return GRADE2_ROADS["rito"]

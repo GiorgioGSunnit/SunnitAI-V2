@@ -629,9 +629,6 @@ def case_families(read: Optional[Dict[str, Any]], frame_matter: str = "") -> Lis
     return sorted(families)
 
 
-LAW_CHUNKS = 8      # v79.19.15 (item 4): the leggi speciali's rubrica pass, per institution, in this many jobs at once
-
-
 def first_read_search(driver, database: str, documents: List[Dict[str, Any]], institutions: Sequence[Any],
                       codes: Sequence[str], session=None, resolve=None, text_search=None, index_search=None,
                       user_text: Optional[str] = None, concept_fetch=None, laws: Sequence[Dict[str, Any]] = (),
@@ -718,10 +715,10 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
     text_many = text_many or fact_resolver.text_channel_docs
     light = [d for d in laws or [] if isinstance(d, dict) and d.get("id") and d.get("name")]
 
-    def rubrica_job(item, docs):        # v79.19.11 (item 2): the leggi speciali, after the codes -- their rubriche
+    def light_job(item):                # v79.19.11 (item 2): the leggi speciali, after the codes
         def job(own):
             found_all, tried, missed = [], [], []
-            for doc in docs:
+            for doc in light:
                 got_rows = []
                 for query, how in attempts(item):
                     got = resolve(own, [doc], {"nome": query, "codice": doc["name"], "documento": doc,
@@ -736,61 +733,36 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
                     found_all.append((doc["name"], got_rows))
                 else:
                     missed.append(doc)
-            return found_all, tried, missed
-        return job
-
-    def text_job(item, missed):         # then one text channel over the documents no rubrica found
-        def job(own):
-            query = item.get("rubricated") or item["name"]
-            try:
-                got = text_many(own, missed, query, claim_nouns(item.get("claim")))
-            except Exception as exc:        # noqa: BLE001 -- a channel failing is a channel missing
-                logger.info("first read search: the leggi speciali's text channel failed: %s", exc)
-                got = []
-            rows_t = (got[0] if isinstance(got, tuple) else got) or []
-            by_doc: Dict[str, List[Dict[str, Any]]] = {}
-            for r in rows_t:
-                if r.get("_article"):
-                    by_doc.setdefault(str(r["_article"][1]), []).append({**r, "_first_read_channel": "testo"})
-            return [(name, by_doc[name]) for name in [d["name"] for d in missed] if name in by_doc], \
-                [[query, "testo", "leggi speciali", len(rows_t)]]
-        return job
-
-    def run_all(jobs):
-        got = dg.graph_parallel(driver, database, jobs) if driver is not None else []
-        if not got and session is not None and jobs:
-            got = []
-            for job in jobs:
+            if missed:
+                query = item.get("rubricated") or item["name"]
                 try:
-                    got.append(job(session))
-                except Exception as exc:    # noqa: BLE001 -- one search failing is no search
-                    got.append(exc)
-        return got
-    # v79.19.15 (item 4): the leggi speciali's rubrica pass split per institution into LAW_CHUNKS jobs of consecutive
-    # documents, run beside the codes' jobs (79.19.11: one job per institution walked every document in turn), then
-    # the text channel per institution over the documents none of its chunks found -- the same queries, the same order
-    size = max(1, -(-len(light) // LAW_CHUNKS)) if light else 1
-    chunks = [light[i:i + size] for i in range(0, len(light), size)]
+                    got = text_many(own, missed, query, claim_nouns(item.get("claim")))
+                except Exception as exc:        # noqa: BLE001 -- a channel failing is a channel missing
+                    logger.info("first read search: the leggi speciali's text channel failed: %s", exc)
+                    got = []
+                rows_t = (got[0] if isinstance(got, tuple) else got) or []
+                tried.append([query, "testo", "leggi speciali", len(rows_t)])
+                by_doc: Dict[str, List[Dict[str, Any]]] = {}
+                for r in rows_t:
+                    if r.get("_article"):
+                        by_doc.setdefault(str(r["_article"][1]), []).append({**r, "_first_read_channel": "testo"})
+                found_all += [(name, by_doc[name]) for name in [d["name"] for d in missed] if name in by_doc]
+            return found_all, tried
+        return job
+    # v79.19.15 (Part A): one job per institution, as 79.19.11 -- item 4's chunked pass measured slower (first-read
+    # search 21.0 -> 26.2 s a case on the 12 recall cases), undone
     pairs = [(item, code) for item in searches for code in codes]
-    jobs = [job_for(item, code) for item, code in pairs] + [rubrica_job(item, c) for item in searches for c in chunks]
-    results = run_all(jobs)
-    parts = results[len(pairs):]
+    jobs = [job_for(item, code) for item, code in pairs] + ([light_job(item) for item in searches] if light else [])
+    results = dg.graph_parallel(driver, database, jobs) if driver is not None else []
+    if not results and session is not None:
+        results = []
+        for job in jobs:
+            try:
+                results.append(job(session))
+            except Exception as exc:        # noqa: BLE001 -- one search failing is no search
+                results.append(exc)
+    light_results = results[len(pairs):]
     results = results[:len(pairs)]
-    light_results: List[Any] = []
-    for i, item in enumerate(searches if light else []):
-        mine = parts[i * len(chunks):(i + 1) * len(chunks)]
-        if any(isinstance(p, Exception) for p in mine) or len(mine) < len(chunks):
-            light_results.append(next((p for p in mine if isinstance(p, Exception)), None))
-            continue
-        light_results.append(([x for p in mine for x in p[0]], [x for p in mine for x in p[1]],
-                              [d for p in mine for d in p[2]]))
-    texts = [(i, text_job(searches[i], got[2])) for i, got in enumerate(light_results) if isinstance(got, tuple) and got[2]]
-    for (i, _), got in zip(texts, run_all([job for _, job in texts])):
-        if isinstance(got, Exception):
-            continue
-        found_all, tried_now, missed = light_results[i]
-        light_results[i] = (found_all + got[0], tried_now + got[1], missed)
-    light_results = [got[:2] if isinstance(got, tuple) else got for got in light_results]
     rows: List[Dict[str, Any]] = []
     hits: Dict[str, List[str]] = {item["name"]: [] for item in searches}
     tried: Dict[str, List[list]] = {item["name"]: [] for item in searches}
@@ -8569,8 +8541,11 @@ def applicability_fit(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequ
     from . import case_frame                    # v79.14.0 (CASE_FRAME): the verified frame as the judgment's context
     context = case_frame.fit_context(case_frame.held(state)) if case_frame.enabled() else ""    # v79.19.0: settled
     # v79.15.0 (item 3): every judgment verified by the ids it cites (the facts' S-ids, the article's period ids)
-    result = applicability.judge(norms, facts, role, started=started, frame_context=context)
+    result = applicability.judge(norms, facts, role, started=started, frame_context=context,
+                                 case_text=case_text(state))
     protected = fit_protected(state, posture)
+    if opinion_flag():          # v79.19.15 (Part B): the writer's second judge -- the records, the frame, the lines kept
+        return fit_second_judge(state, result, protected, labels, facts, started)
     done = applicability.effects(result, protected)
     # v79.19.0 (item 5): a disputed article settled by the judgment, into the one frame (a correction, logged)
     _isolated("frame_apply_fit", lambda: case_frame.apply_fit(state, result.get("judgments") or []))
@@ -8635,6 +8610,37 @@ def applicability_fit(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequ
                                             for e in done["open"]],
                                    "counters": {k: counters.get(k) for k in applicability.FLOW_COUNTERS}})
     return removed
+
+
+def fit_second_judge(state: Dict[str, Any], result: Dict[str, Any], protected: Sequence[str],
+                     labels: Sequence[str], facts: Sequence[Dict[str, Any]], started: float) -> set:
+    """v79.19.15 (Part B, OPINION_WRITER on): the fit as the writer's second judge. Every verdict's state by id
+    (applicability.verdict_state: verified / verified_weak / unverified, the failing field) kept in
+    state["applicability"]["verdicts"]; nothing else moves -- no record removed, no topic stripped, no frame article
+    settled, no element forced «da provare» (the analysis step's lines are the step's alone). opinion_writer.material
+    reads the verdicts: a «no» that counts (applicability.counts_for_no) takes the article out of the writer's material
+    (a line never; a protected article never -- fit_protected), a verified «sì» confirms it and hands a grade-2 record
+    over. The counters into block_counters (fit_state_*; fit_removed 0); logged «applicability_second_judge». Returns
+    no label (nothing removed)."""
+    from . import applicability
+    verdicts = applicability.second_judge(result)
+    state["applicability"] = {
+        "prompt_hash": result.get("prompt_hash"), "judge": "writer", "verdicts": verdicts,
+        "by_failing": dict(result.get("by_failing") or {}), "protected": list(protected),
+        "removed": [], "kept_named": [], "open": [], "texts": {}, "facts": [f["id"] for f in facts],
+        "facts_sig": applicability.facts_signature(facts), "timing": result.get("timing") or {},
+        "judgments": [{k: r.get(k) for k in ("article", "fit", "verified", "reason", "added_content", "passage",
+                                             "perche", "condizione", "ambito", "state", "failing", "why")}
+                      for r in result.get("judgments") or [] if r]}
+    counters = state.setdefault("block_counters", {})
+    counters.update({k: int(v) for k, v in (result.get("counters") or {}).items()})
+    counters.update(norms_removed_by_fit=0, fit_removed=0, fit_kept_named=0, fit_protected_kept=0,
+                    fit_added_content_in_effects=0, fit_seconds=round(time.time() - started, 3))
+    state.setdefault("timings", {})["applicability_s"] = counters["fit_seconds"]
+    _log("applicability_second_judge", {"prompt_hash": result.get("prompt_hash"), "candidates": list(labels),
+                                        "verdicts": verdicts, "by_failing": state["applicability"]["by_failing"],
+                                        "counters": {k: counters.get(k) for k in applicability.FLOW_COUNTERS}})
+    return set()
 
 
 def fit_force(state: Dict[str, Any]) -> Dict[str, List[str]]:

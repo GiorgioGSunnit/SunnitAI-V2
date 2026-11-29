@@ -86,10 +86,13 @@ def _records():
             "612 c.p.": rec(2, kept=["grado 2", "reato identificato"]), "2043 c.c.": rec(2, dropped="prefiltro")}
 
 
-def test_a_grade_2_record_by_a_line_goes_and_one_by_no_line_is_withheld():
+def test_a_grade_2_record_by_a_line_goes_and_one_by_no_line_is_withheld(monkeypatch):
     verified = {"analysis": {"linea_principale": {"articolo": "1492 c.c."}, "linea_subordinata": {
         "articolo": f"34 {LOC}"}}}
     state = {"records": {**_records(), "1492 c.c.": {"grade": 2, "dropped": None, "rubrica": ""}}}
+    # v79.19.15 (Part A): «reato identificato» only for an offence the frame charges -- the frame charges 612 c.p.
+    monkeypatch.setenv("CASE_FRAME", "true")
+    state["case_frame"] = {"frame": {"addebiti": [{"label": "612 c.p."}]}}
     m = O.material(state, verified)
     assert m["lines"] == ["1492 c.c.", f"34 {LOC}"] and m["grade3"] == ["1490 c.c."]
     assert m["grade2_why"] == {"1494 c.c.": "vicino a una linea", "1495 c.c.": "vicino a una linea",
@@ -99,8 +102,12 @@ def test_a_grade_2_record_by_a_line_goes_and_one_by_no_line_is_withheld():
                                                  f"28 {LOC}", "612 c.p."]
 
 
-def test_without_lines_only_the_identified_offence_goes_at_grade_2():
+def test_without_lines_only_the_identified_offence_goes_at_grade_2(monkeypatch):
+    # v79.19.15 (Part A): the offence the frame charges -- no frame, no offence charged: 612 c.p. withheld
     m = O.material({"records": _records()}, None)
+    assert m["grade2"] == [] and {"612 c.p.", "1494 c.c."} <= set(m["grade2_withheld"])
+    monkeypatch.setenv("CASE_FRAME", "true")
+    m = O.material({"records": _records(), "case_frame": {"frame": {"addebiti": [{"label": "612 c.p."}]}}}, None)
     assert m["grade2"] == ["612 c.p."] and "1494 c.c." in m["grade2_withheld"]
     assert O.GRADE2_NEAR == 5 and O.GRADES == (3,)
 

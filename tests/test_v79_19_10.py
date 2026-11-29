@@ -61,16 +61,16 @@ def test_a_term_the_known_text_lets_through_is_logged_once_per_sentence():
 
 # --- 2. the general-part articles of an accused ------------------------------------------------------------------------
 
-def _gp_state(dropped="parte generale (gate)"):
+def _gp_state(dropped="parte generale (gate)"):         # v79.19.15 (Part A): 52 c.p. graded 3 (the writer's grade)
     return {"records": {"582 c.p.": {"grade": 3, "dropped": None, "rubrica": "Lesione personale"},
-                        "52 c.p.": {"grade": 2, "dropped": dropped, "rubrica": "Difesa legittima"}},
+                        "52 c.p.": {"grade": 3, "dropped": dropped, "rubrica": "Difesa legittima"}},
             "reserve": [{"_article": ["52", "c.p."], "s": {"plain_text": ART_52, "titolo_articolo": "Difesa legittima"}}]}
 
 
 def _gp_verified(side="difesa", records=("52 c.p.",)):
     return {"analysis": {"linea_principale": {"articolo": "582 c.p."}},
             "general_part": {"title": "Profili di parte generale", "side": side,
-                             "records": [{"article": a, "rubrica": "Difesa legittima", "grade": 2, "elements": []}
+                             "records": [{"article": a, "rubrica": "Difesa legittima", "grade": 3, "elements": []}
                                          for a in records]}}
 
 

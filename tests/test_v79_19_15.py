@@ -124,9 +124,9 @@ def test_the_graded_check_runs_six_calls_at_once(monkeypatch):
     assert ungraded == [] and len(got) == len(texts) and most[0] == 6
 
 
-# --- 4. the leggi speciali's first read in chunks ------------------------------------------------------------------------
+# --- 4. the leggi speciali's first read (the chunks undone by Part A) -----------------------------------------------
 
-def test_the_leggi_speciali_rubrica_pass_runs_in_chunks_with_the_same_rows_and_order(monkeypatch):
+def test_the_leggi_speciali_rubrica_pass_one_job_per_institution_with_the_same_rows_and_order(monkeypatch):
     laws = [{"id": f"l{i}", "name": f"Legge di prova {i} 2026"} for i in range(1, 20)]
     asked, texts = [], []
 
@@ -151,10 +151,10 @@ def test_the_leggi_speciali_rubrica_pass_runs_in_chunks_with_the_same_rows_and_o
                                                        "leggi speciali"]
     assert log["laws_hits"]["recesso"] == ["5 Legge di prova 3 2026", "5 Legge di prova 12 2026",
                                            "9 Legge di prova 17 2026"]
-    # with a driver, the chunks are jobs of their own beside the codes'
+    # v79.19.15 (Part A): the chunked pass undone -- with a driver, one job per institution beside the codes', once
     jobs_seen = []
     monkeypatch.setattr(dg, "graph_parallel", lambda driver, db, jobs, workers=8: jobs_seen.append(len(jobs)) or
                         [job(object()) for job in jobs])
     flow.first_read_search(object(), "neo4j", laws, [{"name": "recesso", "rubricated": "", "claim": ""}], ["c.c."],
                            resolve=resolve, text_search=nothing, index_search=nothing, laws=laws, text_many=text_many)
-    assert flow.LAW_CHUNKS == 8 and jobs_seen == [1 + 7, 1]     # 19 laws: 7 chunks of 3 (the codes' job first), one text
+    assert not hasattr(flow, "LAW_CHUNKS") and jobs_seen == [1 + 1]     # the codes' job, then the leggi speciali's

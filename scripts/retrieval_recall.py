@@ -28,7 +28,9 @@ topic answered, OPINION_WRITER on) up to the opinion writer's call, which is not
 stopped: no opinion, no page) -- round 1 read as analyse_case returns, then «at the writer»: the articles the writer's
 message hands over (its «ARTICOLO:» blocks: the build's own material -- 79.19.11 the live records graded 2 or 3,
 79.19.12 the lines and the records graded 3), the expected ones and the others (the noise at the writer), the records'
-grades, the step's lines. Item 1: the grade (2 or 3) of every saved row, expected or not.
+grades, the step's lines. Item 1: the grade (2 or 3) of every saved row, expected or not. v79.19.15 (Part B): the fit's
+verdicts at the writer (writer.fit: each judgment's fit, 79.15.0's verified / reason, the id state and failing field),
+the material's fit_rejected / fit_confirmed; --fit-inputs PATH keeps the fit's inputs per case (the flip check).
 
 A miss is an expected article round 1 did not save. Each is classed, first match:
   not_in_graph      no Section of the law's documents holds the number in any spelling (the law's documents: a code's
@@ -326,9 +328,9 @@ class GraphBackend:
     def _to_the_writer(self, text: str, intake_result: Dict[str, Any], first: Dict[str, Any]) -> Dict[str, Any]:
         """v79.19.12 (item 6): the single shot up to the writer's call -- round 1 read into `first` as analyse_case
         returns; the writer's message read and its call stopped (_AtTheWriter, no Exception: no step catches it)."""
-        from src.rag import interactive_flow as flow, opinion_writer as O
+        from src.rag import applicability as AP, interactive_flow as flow, opinion_writer as O
         held: Dict[str, Any] = {}
-        real_analyse, real_write, real_call = flow.analyse_case, O.write, O._default_call
+        real_analyse, real_write, real_call, real_judge = flow.analyse_case, O.write, O._default_call, AP.judge
 
         def analyse(*a, **k):
             state = real_analyse(*a, **k)
@@ -343,7 +345,14 @@ class GraphBackend:
         def call(messages, max_tokens):
             held["human"] = str(getattr(messages[-1], "content", "") or "")
             raise _AtTheWriter()
-        flow.analyse_case, O.write, O._default_call = analyse, write, call
+
+        def judge(norms, facts, role="", *a, **k):      # v79.19.15 (Part B): the fit's verdicts and its inputs
+            result = real_judge(norms, facts, role, *a, **k)
+            held.setdefault("fit", []).append({"result": result, "inputs": {
+                "norms": list(norms or []), "facts": list(facts or []), "role": role,
+                "frame_context": k.get("frame_context", ""), "case_text": k.get("case_text", "")}})
+            return result
+        flow.analyse_case, O.write, O._default_call, AP.judge = analyse, write, call, judge
         before = os.environ.get("OPINION_WRITER")
         os.environ["OPINION_WRITER"] = "true"
         try:
@@ -352,7 +361,7 @@ class GraphBackend:
         except _AtTheWriter:
             reached = True
         finally:
-            flow.analyse_case, O.write, O._default_call = real_analyse, real_write, real_call
+            flow.analyse_case, O.write, O._default_call, AP.judge = real_analyse, real_write, real_call, real_judge
             if before is None:
                 os.environ.pop("OPINION_WRITER", None)
             else:
@@ -448,7 +457,34 @@ def writer_view(held: Dict[str, Any], reached: bool, O: Any) -> Dict[str, Any]:
                            "s": round(time.time() - held["t_round1"], 1) if held.get("t_round1") else None}
     if state and hasattr(O, "material"):
         out["material"] = O.material(state, verified)
+    if state:                           # v79.19.15 (Part A): the frame's charges, each record's kept reasons
+        try:
+            from src.rag import case_frame
+            out["charged"] = list(case_frame.charges(state))
+            out["charged_keys"] = sorted(" ".join(k) for k in O.charged_keys(state)) if hasattr(O, "charged_keys") \
+                else []
+        except Exception as exc:        # noqa: BLE001
+            out["charged"] = [f"error: {exc}"[:200]]
+        out["kept"] = {label: list((rec or {}).get("kept") or []) for label, rec in (state.get("records") or {}).items()
+                       if isinstance(rec, dict) and not rec.get("dropped")}
+    if held.get("fit"):                 # v79.19.15 (Part B): every fit verdict, the flow's counters; the inputs apart
+        out["fit"] = fit_view(held["fit"], state)
+        out["fit_inputs"] = [x["inputs"] for x in held["fit"]]
     return out
+
+
+FIT_FIELDS = ("article", "fit", "verified", "reason", "ids_failed", "added_content", "cita_fatti", "cita_norma",
+              "state", "failing", "quote")
+
+
+def fit_view(runs: Sequence[Dict[str, Any]], state: Dict[str, Any]) -> Dict[str, Any]:
+    """v79.19.15 (Part B): the fit's judgments as the recall stores them -- {"runs": n, "verdicts": [{FIT_FIELDS} of
+    the last run, the fields the code has], "counters": the run's, "block_counters": the flow's fit_*}."""
+    last = (runs[-1] or {}).get("result") or {}
+    verdicts = [{k: r.get(k) for k in FIT_FIELDS if k in r} for r in last.get("judgments") or [] if r]
+    counters = {k: v for k, v in ((state or {}).get("block_counters") or {}).items() if str(k).startswith("fit_")}
+    return {"runs": len(runs), "verdicts": verdicts, "counters": dict(last.get("counters") or {}),
+            "block_counters": counters, "timing_s": (last.get("timing") or {}).get("total_s")}
 
 
 def topic_cap(topics: Sequence[Dict[str, Any]], others: Sequence[Dict[str, Any]] = ()) -> Dict[str, Any]:
@@ -553,6 +589,8 @@ def run_case(case: Dict[str, Any], backend: Any, round1: bool = True, writer: bo
                                                        "topic_own_family") if k in r1}}
             if r1.get("writer") is not None:        # v79.19.12 (item 6): at the writer
                 out["round1"]["writer"] = at_writer(r1["writer"], want)
+                if r1["writer"].get("fit_inputs"):  # v79.19.15 (Part B): main() writes them to --fit-inputs
+                    out["_fit_inputs"] = r1["writer"]["fit_inputs"]
         else:
             out["round1"] = r1
     out["misses"] = classify(out, backend, saved)
@@ -584,7 +622,8 @@ def at_writer(w: Dict[str, Any], want: Dict[Tuple[str, str], str]) -> Dict[str, 
             "noise": list(dict.fromkeys(noise)), "expected_withheld": withheld, "lines": w.get("lines") or [],
             "records_grades": {"3": grades.count(3), "2": grades.count(2)}, "material": w.get("material") or {},
             "records": dict(w.get("records") or {}),          # v79.19.13: the live records, {label: grade}
-            "s": w.get("s")}
+            "s": w.get("s"), **({"fit": w["fit"]} if w.get("fit") else {}),      # v79.19.15 (Part B)
+            **{k: w[k] for k in ("charged", "charged_keys", "kept") if k in w}}   # v79.19.15 (Part A)
 
 
 def classify(result: Dict[str, Any], backend: Any, saved: Optional[set]) -> List[Dict[str, Any]]:
@@ -811,6 +850,7 @@ def main(argv: Optional[Sequence[str]] = None, backend: Any = None) -> Dict[str,
     ap.add_argument("--writer", action="store_true", help="v79.19.12: on to the writer's material (single_shot, the "
                     "writer's call not made)")
     ap.add_argument("--head", default="", help="a line for the report's title")
+    ap.add_argument("--fit-inputs", help="v79.19.15: the fit's inputs per case (the flip check reads them)")
     ap.add_argument("--from-json", help="render the report of an earlier --out file (no graph, no model)")
     args = ap.parse_args(argv)
     if args.from_json:
@@ -834,8 +874,14 @@ def main(argv: Optional[Sequence[str]] = None, backend: Any = None) -> Dict[str,
     cases = [c for c in CASES if not wanted or c["id"] in wanted]
     backend = backend or GraphBackend()
     results = []
+    fit_inputs: Dict[str, Any] = {}
     for case in cases:
         results.append(run_case(case, backend, round1=not args.no_round1, writer=args.writer))
+        got = results[-1].pop("_fit_inputs", None)
+        if got is not None and args.fit_inputs:
+            fit_inputs[case["id"]] = got
+            with open(args.fit_inputs, "w", encoding="utf-8") as fh:
+                json.dump(fit_inputs, fh, ensure_ascii=False)
         if args.out:                    # each case saved as it ends
             with open(args.out, "w", encoding="utf-8") as fh:
                 json.dump({"summary": summary(results), "results": results}, fh, ensure_ascii=False, indent=1)
