@@ -69,7 +69,8 @@ def test_the_material_is_the_lines_then_the_records_graded_3_and_a_grade_2_is_wi
     state = {"records": _records()}
     verified = {"analysis": {"linea_principale": {"articolo": "582 c.p."}}}       # a line graded 2: handed over
     got = O.material(state, verified)
-    assert got == {"lines": ["582 c.p."], "general_part": [], "grade3": ["640 c.p."], "grade2_withheld": ["2043 c.c."]}
+    assert got == {"lines": ["582 c.p."], "general_part": [], "grade3": ["640 c.p."], "grade2": [], "grade2_why": {},
+                   "grade2_withheld": ["2043 c.c."]}            # v79.19.13: 2043 c.c. is by no line (grade2_road)
     assert O.article_labels(state, verified) == ["582 c.p.", "640 c.p."]
     assert O.material(state, None)["grade2_withheld"] == ["582 c.p.", "2043 c.c."]
     assert O.article_labels(state, None) == ["640 c.p."] and O.GRADES == (3,)
@@ -77,7 +78,7 @@ def test_the_material_is_the_lines_then_the_records_graded_3_and_a_grade_2_is_wi
     gp = {"analysis": {"linea_principale": {"articolo": "640 c.p."}},
           "general_part": {"side": "difesa", "records": [{"article": "2043 c.c."}]}}
     assert O.material(state, gp) == {"lines": ["640 c.p."], "general_part": ["2043 c.c."], "grade3": [],
-                                     "grade2_withheld": ["582 c.p."]}
+                                     "grade2": [], "grade2_why": {}, "grade2_withheld": ["582 c.p."]}
 
 
 def test_the_writers_message_holds_no_grade_2_text_and_the_result_carries_the_material():
@@ -104,7 +105,7 @@ def test_the_material_is_logged_in_the_opinion_writer_event(monkeypatch, tmp_pat
     [logged] = [d for e, d, _ in run["events"] if e == "interactive_opinion_writer"]
     m = logged["material"]
     assert m["grade2_withheld"] == ["2043 c.c."] and m["lines"] and "2043 c.c." not in logged["articles"]
-    assert set(logged["articles"]) == set(m["lines"] + m["general_part"] + m["grade3"]) - {
+    assert set(logged["articles"]) == set(m["lines"] + m["general_part"] + m["grade3"] + m["grade2"]) - {
         t["label"] for t in logged["texts"] if t.get("omitted")}
 
 
@@ -112,8 +113,8 @@ def test_a_writer_with_no_text_logs_its_material_on_the_pages_path(monkeypatch, 
     monkeypatch.setattr(O, "_default_call", lambda messages, max_tokens: "Si applica l'art. 2043 c.c.")   # all removed
     run = H.run(monkeypatch, tmp_path, N._case(CASE_ID="v791912_empty", ENV={"OPINION_WRITER": "true"}))
     [logged] = [d for e, d, _ in run["events"] if e == "interactive_opinion_writer"]
-    assert logged["opinion_text"] == "" and set(logged["material"]) == {"lines", "general_part", "grade3",
-                                                                         "grade2_withheld"}
+    assert logged["opinion_text"] == "" and set(logged["material"]) == {"lines", "general_part", "grade3", "grade2",
+                                                                         "grade2_why", "grade2_withheld"}
     assert "method_s" in run["state"]["timings"]["answer_stages"]                    # the page as before
 
 

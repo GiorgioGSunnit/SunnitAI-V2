@@ -635,6 +635,16 @@ Not changed: 79.19.3-79.19.10; GATES_DEMOTE (off); `TOPICS_MAX`; the grade cap; 
 
 Not changed: the grade cap (50), the fit, the grading prompt, dottrina, 79.19.3-79.19.11 otherwise.
 
+## 5u. v79.19.13 additions (branch v79.19; no new environment variable)
+
+| Item | What changed |
+|---|---|
+| Grade cap by tier | `interactive_flow.grade_cap`: past the kept labels and the anchors, the rows in the evidence tiers' order (`evidence_tiers`, Rule 1: T1, T2, then the rest, each by rank) -- the rank alone dropped T2 articles (found by two channels or applied by the similar rulings). `interactive_grade_funnel` logs `evidenced_kept` (the T1/T2 the rank alone would have dropped) and `evidenced_dropped` (T1/T2 still past the cap) when the rows carry tiers; without tiers, by rank as before. |
+| First read: the area's codes | `interactive_flow.first_read_documents`: the case's area codes only (79.19.11 searched the other codes after them -- an institution's words matched rubriche of every code, and a first-read hit passes the area gate); the leggi speciali as 79.19.11. |
+| Rule 2: grade-2 roads | `opinion_writer.material`: a live record graded 2 goes to the writer when its special law holds a verified line («legge di una linea»), in a code within `GRADE2_NEAR` (5) articles of a line or of an accused's general-part article («vicino a una linea»), or it is the identified offence («reato identificato»); else withheld. `material` logs `grade2` and `grade2_why {label: road}` beside `grade2_withheld`; `article_labels` = lines, general part, grade 3, then those grade 2. |
+
+Not changed: the grade cap's size (50), the fit, the grading prompt, dottrina, `GRADES` (3,), the vector and full-text searches (their crowding by rulings needs a primary-law index: not a code change).
+
 ## 6. Which copy sets what
 
 This section covers which file sets the flags in each copy. Only the code defaults are documented here; check the

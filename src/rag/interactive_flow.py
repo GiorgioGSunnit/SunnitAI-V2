@@ -587,7 +587,7 @@ def first_read_documents(documents: Sequence[Dict[str, Any]], analysis: Dict[str
                          frame_matter: str = "") -> Dict[str, Any]:
     """v79.19.11 (item 2): the documents the first read's institutions are searched in -- every primary document
     (corpus_laws.names: document_type «primary»; dottrina and the CCNL never), in order: the codes (the case's area
-    codes, as before, then the other codes), then the leggi speciali of the families the frame's verified matter
+    codes; v79.19.13: those only -- 79.19.11 added the other codes after them), then the leggi speciali of the families the frame's verified matter
     (special_laws.rito_families) and the first read's words (special_laws.signals on read_text) name, then the rest.
     {"codes": [siglas], "laws": [document dicts], "families": [...], "in_families": n, "rest": n}; the primary names not
     read: the area codes alone, as before ("why")."""
@@ -604,10 +604,9 @@ def first_read_documents(documents: Sequence[Dict[str, Any]], analysis: Dict[str
         if name in wanted and name not in seen and d.get("id"):
             seen.add(name)
             docs.append(d)
-    for abbr in family_gate._ORDINARY_CODES:          # the other codes after the area's
-        prefix = dg._CODE_PREFIXES[abbr].lower()
-        if abbr not in codes and any(corpus_laws.norm(d["name"]).lower().startswith(prefix) for d in docs):
-            codes.append(abbr)
+    # v79.19.13: the area's codes only (79.19.11 added the other codes after them): a word of an institution matched
+    # rubriche of every code -- 603-ter c.p., 320 c.p.p., 133 c.p.a. in a payment-order case -- and a first-read hit
+    # passes the area gate; no key article of the 12 recall cases came from a code outside the area (79.19.11, 79.19.12)
     code_prefixes = tuple(dg._CODE_PREFIXES[a].lower() for a in family_gate._ORDINARY_CODES)
     laws = [d for d in docs if not corpus_laws.norm(d["name"]).lower().startswith(code_prefixes)]
     families = set(case_families(read, frame_matter))
@@ -874,8 +873,14 @@ def grade_cap(rows: Sequence[Dict[str, Any]], keep: Sequence[str], cap: int = GR
     the user names, the rules' and tables' anchors, the first read's institution articles: always inside the cap),
     then the others by the retrieval's rank until cap articles. (rows, {"kept": n, "dropped": [labels]}). v79.10.4
     (D2): anchors (cap_anchors: what the similar rulings point to, the anchor's own section) are inside the cap too,
-    whatever their rank; "anchors_kept" lists those the rank alone would have dropped."""
-    def chosen_by(want: set) -> List[Tuple[str, str]]:
+    whatever their rank; "anchors_kept" lists those the rank alone would have dropped. v79.19.13: the others in the
+    evidence tiers' order (evidence_tiers, Rule 1: T1, then T2, then the rest, each by rank) -- the rank alone dropped
+    T2 articles, found by two channels or applied by the similar rulings (633/642 c.p.c., 27-28 L. 392/1978);
+    "evidenced_kept" lists those the rank alone would have dropped, "evidenced_dropped" the T1/T2 still past the cap
+    (target none). Rows without a tier: by rank, as before."""
+    from . import evidence_tiers
+
+    def chosen_by(want: set, order: Sequence[Tuple[tuple, Dict[str, Any]]]) -> List[Tuple[str, str]]:
         picked = [k for k in dict.fromkeys(_key(r["_article"]) for _, r in order) if k in want]
         for _, r in order:
             k = _key(r["_article"])
@@ -886,15 +891,23 @@ def grade_cap(rows: Sequence[Dict[str, Any]], keep: Sequence[str], cap: int = GR
         return picked
     want = {_key(_parse_label(x)) for x in keep or ()}
     held = {_key(_parse_label(x)) for x in anchors or ()}
-    order = sorted(((_rank_of(r, i), r) for i, r in enumerate(rows or []) if r.get("_article")), key=lambda x: x[0])
-    chosen = chosen_by(want | held)
-    by_rank = set(chosen_by(want)) if held else set(chosen)
+    ranked = [(_rank_of(r, i), r) for i, r in enumerate(rows or []) if r.get("_article")]
+    by_rank_order = sorted(ranked, key=lambda x: x[0])
+    order = sorted(ranked, key=lambda x: (evidence_tiers.tier(x[1]) or evidence_tiers.T3,) + x[0])
+    chosen = chosen_by(want | held, order)
+    by_rank = set(chosen_by(want, order)) if held else set(chosen)
     kept = set(chosen)
+    rank_alone = set(chosen_by(want | held, by_rank_order))
+    evidenced = {_key(r["_article"]) for _, r in ranked if evidence_tiers.evidenced(r)}
     out = [r for r in rows or [] if not r.get("_article") or _key(r["_article"]) in kept]
     dropped = list(dict.fromkeys(_label(_key(r["_article"])) for r in rows or []
                                  if r.get("_article") and _key(r["_article"]) not in kept))
     saved = [_label(k) for k in chosen if k in held and k not in want and k not in by_rank]
-    return out, {"kept": len(kept), "dropped": dropped, "anchors_kept": saved}
+    log = {"kept": len(kept), "dropped": dropped, "anchors_kept": saved}
+    if evidenced:
+        log["evidenced_kept"] = [_label(k) for k in chosen if k in evidenced and k not in rank_alone]
+        log["evidenced_dropped"] = [x for x in dropped if _key(_parse_label(x)) in evidenced]
+    return out, log
 
 
 def cap_anchors(rows: Sequence[Dict[str, Any]], rule_topics: Sequence[Dict[str, Any]] = (),
@@ -1011,14 +1024,20 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
         article_rows = picked["article_rows"]
         top = retrieval_top(article_rows)       # v79.7 (item 3): the retrieval's top-ranked, each gate that drops one
         gates: Dict[str, str] = {}
+        every = retrieval_top(article_rows, 10 ** 6)    # v79.19.13: every retrieved article, the gate that drops it
+        gate_of: Dict[str, str] = {}
+
+        def track_gates(stage: str, rows: Sequence[Dict[str, Any]]) -> None:
+            track_gate(top, gates, stage, rows)
+            track_gate(every, gate_of, stage, rows)
         if hybrid:
             article_rows = source_tiers.keep_types(session, article_rows, source_tiers.AUTHORITY_TYPES, "authority")
             regime_rows = source_tiers.keep_types(session, regime_rows, source_tiers.AUTHORITY_TYPES, "authority_regimes")
-            track_gate(top, gates, "authority", article_rows)
+            track_gates("authority", article_rows)
         if pool_gates.enabled():
             article_rows = _isolated("pool_gates", lambda: pool_gates.apply(session, article_rows, analysis, case)[0],
                                      article_rows)
-            track_gate(top, gates, "pool_gates", article_rows)
+            track_gates("pool_gates", article_rows)
         case_first = case_first_enabled()
         must: List[str] = []
         search_log: Dict[str, Any] = {}
@@ -1081,7 +1100,7 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             if gated is not None:
                 (article_rows, out_a), (regime_rows, out_r) = gated
                 outside = out_a + out_r
-                track_gate(top, gates, "area_gate", article_rows)
+                track_gates("area_gate", article_rows)
                 gone = {_key(r["_article"]) for r in outside}
                 anchor_keep = [a for a in anchor_keep if _key(_parse_label(a)) not in gone]
                 must = [a for a in must if _key(_parse_label(a)) not in gone]
@@ -1092,7 +1111,7 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             scope = _isolated("capo_scope", lambda: topic_groups.contract_scope(analysis, case), {}) or {}
             article_rows = _isolated("capo_gate", lambda: topic_groups.gate_rows(article_rows, scope, gate_log),
                                      article_rows)
-            track_gate(top, gates, "capo_gate", article_rows)
+            track_gates("capo_gate", article_rows)
             gone = {x["article"] for x in gate_log.get("rows") or []}
             anchor_keep = [a for a in anchor_keep if a not in gone]
             must = [a for a in must if a not in gone]
@@ -1105,7 +1124,7 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                                                                   anchor_keep, held_scope), None)        # institutions
             if code_log is not None:
                 article_rows = demote_instead("code_scope_gate", article_rows, code_log.pop("_rows"), out)   # v79.19.1
-                track_gate(top, gates, "code_scope_gate", article_rows)
+                track_gates("code_scope_gate", article_rows)
                 gone = {x["article"] for x in code_log.get("dropped") or []}
                 must = [a for a in must if a not in gone]
                 out["code_scope"] = code_log
@@ -1119,7 +1138,7 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             article_rows = demote_instead("matter_gate", article_rows, _isolated("matter_gate", lambda: topic_groups.matter_gate(
                 article_rows, list(anchor_keep) + list(must) + named_labels, matter_log, every=True, held=held_scope),
                 article_rows), out)
-            track_gate(top, gates, "matter_gate", article_rows)
+            track_gates("matter_gate", article_rows)
             if matter_log.get("dropped") or matter_log.get("held"):
                 gone = {x["article"] for x in matter_log.get("dropped") or []}
                 anchor_keep = [a for a in anchor_keep if a not in gone]
@@ -1136,7 +1155,7 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             kept_as: List[str] = []
             kept_general, general_out = cenni.general_part_gate(article_rows, named_keys, keep_set, kept_as)
             article_rows = demote_instead("general_part_gate", article_rows, kept_general, out)      # v79.19.1 (6a)
-            track_gate(top, gates, "general_part_gate", article_rows)
+            track_gates("general_part_gate", article_rows)
             kept_regime, regime_out = cenni.general_part_gate(regime_rows, named_keys, keep_set, kept_as)
             regime_rows = demote_instead("general_part_gate", regime_rows, kept_regime, out)
             if general_out or regime_out or kept_as:
@@ -1181,7 +1200,7 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
         regime_rows, special_regime = special_laws.gate(regime_rows, words, named_keys, special_door)
         special_kept = {id(r) for r in article_rows}
         special_dropped_rows = [r for r in special_before if id(r) not in special_kept]
-        track_gate(top, gates, "special_law_gate", article_rows)
+        track_gates("special_law_gate", article_rows)
         if special_out or special_regime:
             gone = {_key(_parse_label(x.split(" (", 1)[0])) for x in special_out + special_regime}
             anchor_keep = [a for a in anchor_keep if _key(_parse_label(a)) not in gone]
@@ -1235,7 +1254,7 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                 regime_rows = kept_rows
             else:
                 outside = kept_rows
-        track_gate(top, gates, "family_gate", article_rows)
+        track_gates("family_gate", article_rows)
         if fam["dropped"]:
             gone = {_key(_parse_label(x["article"])) for x in fam["dropped"]}
             anchor_keep = [a for a in anchor_keep if _key(_parse_label(a)) not in gone]
@@ -1251,7 +1270,7 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             labour = intake_mod.rito_rule(case)[0] == "lavoro"
             article_rows, labour_out = special_laws.labour_gate(article_rows, labour, named_keys)
             regime_rows, labour_regime = special_laws.labour_gate(regime_rows, labour, named_keys)
-            track_gate(top, gates, "labour_gate", article_rows)
+            track_gates("labour_gate", article_rows)
             if labour_out or labour_regime:
                 gone = {_key(_parse_label(x)) for x in labour_out + labour_regime}
                 anchor_keep = [a for a in anchor_keep if _key(_parse_label(a)) not in gone]
@@ -1264,12 +1283,14 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             held = _isolated("cap_anchors", lambda: cap_anchors(article_rows, pre, anchor_keep), []) or []   # v79.10.4
             capped_rows, cap_log = grade_cap(article_rows, keep_now, anchors=held)                        # (D2)
             article_rows = demote_instead("grade_funnel", article_rows, capped_rows, out)        # v79.19.1 (item 6a)
-            track_gate(top, gates, "grade_cap", article_rows)
+            track_gates("grade_cap", article_rows)
             out["grade_funnel"] = {"retrieved": len({_key(r["_article"]) for r in picked["article_rows"]
                                                      if r.get("_article")}),
                                    "matter_gated": len((out.get("matter_gate") or {}).get("dropped") or []),
                                    "hits": hits_n, "capped": cap_log["dropped"], "graded": cap_log["kept"],
                                    "anchors_kept": cap_log["anchors_kept"],            # v79.10.4 (D2)
+                                   **{k: cap_log[k] for k in ("evidenced_kept", "evidenced_dropped")
+                                      if k in cap_log},                                # v79.19.13
                                    "cap": GRADE_CAP}                                   # v79.19.9 (C)
             _log("grade_funnel", out["grade_funnel"])
         stage_meter.mark("grading")
@@ -1289,7 +1310,7 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                 have = {tuple(g["_article"]) for g in graded if g.get("_article") and isinstance(g.get("_grade"), int)}
                 ungraded = [r for r in graded if r.get("_article") and tuple(r["_article"]) in kept - have]
                 article_rows = graded
-                track_gate(top, gates, "grading", article_rows)
+                track_gates("grading", article_rows)
             else:
                 ungraded = []
             out["grading"] = {"s": round(time.time() - t_grade, 1), "rounds": limits.get("rounds_run"),
@@ -1352,6 +1373,8 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
         out["retrieval_top"] = [{**t, **({"gate": gates[t["article"]]} if t["article"] in gates else {})}
                                 for t in top]           # v79.7 (item 3): the nightly's table
         out["ranked"] = ranked_labels(out["retrieval_top"])     # v79 (D2), v79.7: the retrieval's own ranking
+        out["retrieved"] = [t["article"] for t in every]        # v79.19.13: every article retrieved, before the gates,
+        out["gate_of"] = dict(gate_of)                           # and the gate each dropped one went at
         if case_first:          # v60 (B): the topics from the graded rows; the rules' and tables' attach to them
             from . import topic_groups
             stage_meter.mark("topic_groups")
@@ -1896,6 +1919,8 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
         "rows": [_compact_row(r) for r in found["topic_rows"]],
         "ranked": list(found.get("ranked") or []),                         # v79 (D2)
         "retrieval_top": _jsonable(found.get("retrieval_top") or []),      # v79.7 (item 3)
+        "retrieved": list(found.get("retrieved") or []),                   # v79.19.13
+        "gate_of": dict(found.get("gate_of") or {}),                       # v79.19.13
         "defence_gate": _jsonable(found.get("defence_gate") or {}),         # v79 (D1, D4)
         "family_gate": _jsonable(found.get("family_gate") or {}),           # v79.9 (C1, C2)
         "code_scope": _jsonable(found.get("code_scope") or {}),             # v79.12.1: the Capo-scope gate, every book

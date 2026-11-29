@@ -54,6 +54,13 @@ MAX_TOKENS = 3000
 PER_ARTICLE_CHARS = 9000
 TOTAL_CHARS = 45000
 GRADES = (3,)            # v79.19.12 (item 2): grade 3 only (79.19.9: 2 or 3)
+# v79.19.13: a grade-2 record goes too when it sits by the case's own lines (grade2_road) -- in a special law that holds
+# a line, in a code within GRADE2_NEAR articles of a line (an accused's general-part articles count as lines), or the
+# identified offence. Replayed on 79.19.12's writer material (12 recall cases): key articles at the writer 23 -> 28
+# (every grade 2: 32), noise 26 -> 33 (every grade 2: 102), at most 5 a case.
+GRADE2_NEAR = 5
+CODES = ("c.c.", "c.p.", "c.p.c.", "c.p.p.", "c.p.a.")      # family_gate._ORDINARY_CODES
+GRADE2_ROADS = {"law": "legge di una linea", "near": "vicino a una linea", "offence": "reato identificato"}
 PROCEDURE_HEADING = "Profili processuali (calcolati)"
 VERIFY_MARK = "[da verificare]"
 
@@ -123,11 +130,13 @@ def general_part_labels(verified: Optional[Dict[str, Any]]) -> List[str]:
 def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[str, List[str]]:
     """v79.19.12 (item 2): what the writer is handed, by its road -- {"lines": the step's verified lines' live records
     (whatever their grade), "general_part": an accused's general-part articles of the page's section (79.19.10 item 2:
-    general_part_labels, a dropped record too), "grade3": the other live records graded 3 (GRADES), "grade2_withheld":
+    general_part_labels, a dropped record too), "grade3": the other live records graded 3 (GRADES), "grade2":
+    v79.19.13, the live records graded 2 by the lines (grade2_road), "grade2_why": {label: the road}, "grade2_withheld":
     the live records graded 2 none of those roads hands over}; each label once, in that order."""
     records = state.get("records") or {}
     keys_of = {_key(label): label for label in records}
-    out: Dict[str, List[str]] = {"lines": [], "general_part": [], "grade3": [], "grade2_withheld": []}
+    out: Dict[str, Any] = {"lines": [], "general_part": [], "grade3": [], "grade2": [], "grade2_why": {},
+                           "grade2_withheld": []}
     given: List[str] = []
     for label in line_labels(verified):
         have = keys_of.get(_key(label))
@@ -145,9 +154,39 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
         if rec.get("grade") in GRADES:
             out["grade3"].append(label)
             given.append(label)
-        elif rec.get("grade") == 2:
+    anchors = [_key(x) for x in out["lines"] + out["general_part"]]
+    for label, rec in records.items():
+        if not isinstance(rec, dict) or rec.get("dropped") or label in given or rec.get("grade") != 2:
+            continue
+        road = grade2_road(label, rec, anchors)
+        if road:
+            out["grade2"].append(label)
+            out["grade2_why"][label] = road
+            given.append(label)
+        else:
             out["grade2_withheld"].append(label)
     return out
+
+
+def _number(key: Tuple[str, str]) -> Optional[int]:
+    m = re.match(r"(\d+)", str(key[0] or ""))
+    return int(m.group(1)) if m else None
+
+
+def grade2_road(label: str, rec: Dict[str, Any], anchors: Sequence[Tuple[str, str]]) -> str:
+    """v79.19.13: why a grade-2 record goes to the writer (GRADE2_ROADS), "" when it does not -- its special law holds
+    a line («legge di una linea»); in a code, a line is at most GRADE2_NEAR articles away («vicino a una linea»); the
+    record is the identified offence (issue_records: kept «reato identificato»)."""
+    if any(str(k).startswith(GRADE2_ROADS["offence"]) for k in rec.get("kept") or []):
+        return GRADE2_ROADS["offence"]
+    key = _key(label)
+    if key[1] not in CODES:
+        return GRADE2_ROADS["law"] if any(a[1] == key[1] for a in anchors) else ""
+    n = _number(key)
+    if n is not None and any(a[1] == key[1] and _number(a) is not None and abs(_number(a) - n) <= GRADE2_NEAR
+                             for a in anchors):
+        return GRADE2_ROADS["near"]
+    return ""
 
 
 def article_labels(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> List[str]:
@@ -155,7 +194,7 @@ def article_labels(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) ->
     79.19.9: 2 or 3), each once. v79.19.10 (item 2): after the lines, an accused's general-part articles of the page's
     section (general_part_labels, a dropped record too), so the uncited-article check keeps a sentence citing one."""
     m = material(state, verified)
-    return m["lines"] + m["general_part"] + m["grade3"]
+    return m["lines"] + m["general_part"] + m["grade3"] + m["grade2"]
 
 
 def article_texts(labels: Sequence[str], rows: Sequence[Dict[str, Any]], records: Dict[str, Any]

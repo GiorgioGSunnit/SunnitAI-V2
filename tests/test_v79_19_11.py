@@ -115,7 +115,7 @@ DOCS = [{"id": "cp", "name": "Codice Penale 2026"}, {"id": "cpp", "name": "Codic
 def test_first_read_documents_orders_the_codes_the_case_families_and_the_rest(monkeypatch):
     _names(monkeypatch, primary=[d["name"] for d in DOCS if d["id"] != "dot"], others=["Codice antimafia commentato"])
     order = flow.first_read_documents(DOCS, {"frame": {"areas": ["penale"]}}, {}, "penale")
-    assert order["codes"] == ["c.p.", "c.p.p.", "c.c."]                  # the area's first, then the other codes
+    assert order["codes"] == ["c.p.", "c.p.p."]          # the area's codes only (v79.19.13; 79.19.11: then the others)
     assert [d["name"] for d in order["laws"]] == ["Codice antimafia", "Testo Unico IVA 2026"]   # penale, then the rest
     assert order["families"] == ["penale"] and order["in_families"] == 1 and order["rest"] == 1
     # the primary names not read: the area's codes, as before

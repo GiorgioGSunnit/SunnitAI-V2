@@ -415,7 +415,10 @@ def round1_view(state: Dict[str, Any]) -> Dict[str, Any]:
             "pool": [tuple(r["_article"]) for r in state.get("pool") or [] if r.get("_article")],
             "grades": grades, "first_read_s": stages.get("first_read_search_s"),
             "cap": topic_cap(state.get("topics") or [], state.get("others") or []),
-            "topics": len(state.get("topics") or []), "spilled_topics": len(state.get("others") or [])}
+            "topics": len(state.get("topics") or []), "spilled_topics": len(state.get("others") or []),
+            # v79.19.13: every article retrieved before the gates, the gate that dropped each, the funnel's counts
+            "retrieved": list(state.get("retrieved") or []), "gate_of": dict(state.get("gate_of") or {}),
+            "funnel": dict(state.get("grade_funnel") or {})}
 
 
 _GIVEN_RE = re.compile(r"^ARTICOLO: (.+?)(?: — .*)?$", re.MULTILINE)
@@ -522,7 +525,13 @@ def run_case(case: Dict[str, Any], backend: Any, round1: bool = True, writer: bo
                              "first_read_s": r1.get("first_read_s"), "cap": r1.get("cap") or {},
                              # v79.19.12 (item 1): the grade of every saved row, the expected and the others
                              "saved_grades": {f"{k[0]} {k[1]}": grades.get(k) for k in sorted(saved)},
-                             "topics": r1.get("topics"), "spilled_topics": r1.get("spilled_topics")}
+                             "topics": r1.get("topics"), "spilled_topics": r1.get("spilled_topics"),
+                             # v79.19.13: the whole funnel, the noise too -- every article retrieved before the
+                             # gates and the gate that dropped each, the funnel's counts, the pool and every grade
+                             "retrieved": list(r1.get("retrieved") or []), "gate_of": dict(r1.get("gate_of") or {}),
+                             "funnel": dict(r1.get("funnel") or {}),
+                             "pool_all": [f"{k[0]} {k[1]}" for k in sorted(pool)],
+                             "grades_all": {f"{k[0]} {k[1]}": g for k, g in sorted(grades.items())}}
             if r1.get("writer") is not None:        # v79.19.12 (item 6): at the writer
                 out["round1"]["writer"] = at_writer(r1["writer"], want)
         else:
@@ -555,6 +564,7 @@ def at_writer(w: Dict[str, Any], want: Dict[Tuple[str, str], str]) -> Dict[str, 
     return {"reached": bool(w.get("reached")), "expected": list(dict.fromkeys(expected)),
             "noise": list(dict.fromkeys(noise)), "expected_withheld": withheld, "lines": w.get("lines") or [],
             "records_grades": {"3": grades.count(3), "2": grades.count(2)}, "material": w.get("material") or {},
+            "records": dict(w.get("records") or {}),          # v79.19.13: the live records, {label: grade}
             "s": w.get("s")}
 
 
