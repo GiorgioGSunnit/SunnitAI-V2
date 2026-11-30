@@ -1244,6 +1244,8 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
         gates: Dict[str, str] = {}
         every = retrieval_top(article_rows, 10 ** 6)    # v79.19.13: every retrieved article, the gate that drops it
         gate_of: Dict[str, str] = {}
+        retrieved_by: Dict[str, List[str]] = {}         # v79.19.17 (answer_trace): the stages that found each one
+        _isolated("retrieved_by", lambda: note_found(retrieved_by, article_rows))
 
         def track_gates(stage: str, rows: Sequence[Dict[str, Any]]) -> None:
             track_gate(top, gates, stage, rows)
@@ -1291,6 +1293,7 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                 if added:
                     _isolated("first_read_texts", lambda: article_text.fill_texts(session, added, store_))
                 article_rows = list(article_rows) + added
+                _isolated("retrieved_by", lambda: note_found(retrieved_by, found_rows, every))     # v79.19.17
                 search_log = {**search_log, "new": len(added), "s": round(time.time() - t_search, 1)}
                 _log("first_read_search", {"documents": {k: v for k, v in order.items() if k != "laws"} | {
                     "laws": [d.get("name") for d in order.get("laws") or []]},
@@ -1299,6 +1302,8 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             stage_meter.mark("frame_query")
             article_rows = _isolated("frame_query", lambda: frame_query_rows(
                 session, documents, store_, article_rows, frame_queries, out), article_rows) or article_rows
+            _isolated("retrieved_by", lambda: note_found(                                        # v79.19.17
+                retrieved_by, [r for r in article_rows if r.get("_frame_query")], every))
         links = topic_step.GraphLinks(session, documents)
         anchor_keep: List[str] = []
         if case_first:          # v60n: the fired rules' and tables' anchors -- candidates, graded like any other
@@ -1308,6 +1313,8 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             added, anchor_log = _isolated("rule_anchors", lambda: rule_anchor_rows(
                 session, documents, pre, article_rows, regime_rows, store_), ([], {})) or ([], {})
             article_rows = list(article_rows) + list(added)
+            _isolated("retrieved_by", lambda: note_found(                                        # v79.19.17
+                retrieved_by, [r for r in article_rows if r.get("_rule_anchor")], every))
             anchor_keep = list(anchor_log.get("keep") or [])
             out["rule_anchors"] = anchor_log
             _log("rule_anchors", anchor_log)
@@ -1508,6 +1515,8 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             article_rows, must = _isolated("rito_procedure", lambda: rito_procedure_rows(
                 session, documents, store_, article_rows, must, case, frame_matter, fams_case, accused, out),
                 (article_rows, must))
+            _isolated("retrieved_by", lambda: note_found(                                        # v79.19.17
+                retrieved_by, [r for r in article_rows if r.get("_rito_procedure")], every))
         if case_first:          # v79.8 (A2): at most GRADE_CAP articles graded -- the user's, the anchors' and the first
             keep_now = grading_keep(article_rows, case, anchor_keep, must)       # read's always, then by retrieval rank
             hits_n = len({_key(r["_article"]) for r in article_rows if r.get("_article")})
@@ -1614,6 +1623,7 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
         out["ranked"] = ranked_labels(out["retrieval_top"])     # v79 (D2), v79.7: the retrieval's own ranking
         out["retrieved"] = [t["article"] for t in every]        # v79.19.13: every article retrieved, before the gates,
         out["gate_of"] = dict(gate_of)                           # and the gate each dropped one went at
+        out["retrieved_by"] = dict(retrieved_by)                 # v79.19.17 (answer_trace): the stages that found it
         if case_first:          # v60 (B): the topics from the graded rows; the rules' and tables' attach to them
             from . import topic_groups
             stage_meter.mark("topic_groups")
@@ -2172,6 +2182,7 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
         "retrieval_top": _jsonable(found.get("retrieval_top") or []),      # v79.7 (item 3)
         "retrieved": list(found.get("retrieved") or []),                   # v79.19.13
         "gate_of": dict(found.get("gate_of") or {}),                       # v79.19.13
+        "retrieved_by": _jsonable(found.get("retrieved_by") or {}),        # v79.19.17 (scripts/answer_trace.py)
         "defence_gate": _jsonable(found.get("defence_gate") or {}),         # v79 (D1, D4)
         "family_gate": _jsonable(found.get("family_gate") or {}),           # v79.9 (C1, C2)
         "code_scope": _jsonable(found.get("code_scope") or {}),             # v79.12.1: the Capo-scope gate, every book
@@ -9119,6 +9130,49 @@ def _rank_of(row: Dict[str, Any], position: int) -> tuple:
     if row.get("_demoted"):         # v79.19.1 (item 6a, GATES_DEMOTE): a demoted row after every undemoted one
         rank += 10 ** 7
     return (rank, position)
+
+
+# v79.19.17 (scripts/answer_trace.py): a candidate's source tag as the stage that found it
+SOURCE_STAGES = {"broaden_article_crossref": "crossref", "method_candidates": "method_list",
+                 "regime_candidate": "regime", "issue_spotting": "issue_spotting", "ruling_support": "ruling_support"}
+
+
+def found_by(row: Dict[str, Any]) -> List[str]:
+    """v79.19.17 (answer_trace): the stages that found a candidate row -- the fusion's searches (_found_by:
+    defensive_generation.fusion_stages), its source tag (SOURCE_STAGES, else the tag itself), «relations», «first_read»
+    (with its channel), «frame_query», «rule_anchor», «rito» (the rito's procedure articles); «pool» when nothing
+    says."""
+    out = list(row.get("_found_by") or [])
+    if row.get("_source"):
+        out.append(SOURCE_STAGES.get(str(row["_source"]), str(row["_source"])))
+    if row.get("_related"):
+        out.append("relations")
+    if row.get("_first_read"):
+        channel = row.get("_first_read_channel")
+        out.append(f"first_read·{channel}" if channel else "first_read")
+    if row.get("_frame_query"):
+        out.append("frame_query")
+    if row.get("_rule_anchor"):
+        out.append("rule_anchor")
+    if row.get("_rito_procedure"):
+        out.append("rito")
+    return list(dict.fromkeys(out)) or ["pool"]
+
+
+def note_found(found: Dict[str, List[str]], rows: Sequence[Dict[str, Any]], every: Optional[List[Dict[str, Any]]] = None
+               ) -> None:
+    """v79.19.17 (answer_trace): each row's stages (found_by) into found {label: [stage]}; with `every` (round 1's
+    every retrieved article), a label new to it appended -- the first read's, the frame query's, the rule anchors' and
+    the rito's own rows, so the gates after them are tracked for them too (gate_of)."""
+    have = {t["article"] for t in every} if every is not None else set()
+    for r in rows or []:
+        if not r.get("_article"):
+            continue
+        label = _label(_key(r["_article"]))
+        found[label] = list(dict.fromkeys(list(found.get(label) or []) + found_by(r)))
+        if every is not None and label not in have:
+            every.append({"article": label, "rank": len(every) + 1})
+            have.add(label)
 
 
 def retrieval_top(rows: Sequence[Dict[str, Any]], n: int = RANKED_TOP) -> List[Dict[str, Any]]:

@@ -1136,6 +1136,14 @@ class _SimDone(Exception):
     """The single-shot sim's case is recorded: past the rounds' loop."""
 
 
+# v79.19.17: the state's fields scripts/answer_trace.py reads (its STATE_KEYS), kept in the case's record --
+# not «intake»: the record's own is the API's read (log_view)
+TRACE_KEYS = ("frame", "case_frame", "charge", "analysis", "retrieved", "retrieved_by", "gate_of",
+              "grade_funnel", "round1_graded", "grade3_cited", "frame_query", "topics", "others", "rows", "reserve",
+              "pool", "applicability", "opinion_writer", "timings", "rito_procedure", "general_part_gate",
+              "topic_own_family", "block_counters")
+
+
 def _sim_tail(record: dict, state: Optional[dict], spec: dict, ev, case: dict, answer: str, citations: list) -> None:
     """The answer's score, timings, grading and the state's funnel material, into the case's record."""
     record["answer"] = answer
@@ -1148,7 +1156,7 @@ def _sim_tail(record: dict, state: Optional[dict], spec: dict, ev, case: dict, a
     record["score"] = mentioned_score(ev, case, answer, citations)
     record["rendered"] = state.get("rendered") if state else ""
     for key in ("records", "ledger", "sentences", "client", "chosen",         # v60f: the funnel's exact reasons
-                "read", "read_side"):                                         # v60g: the parties' lines
+                "read", "read_side") + TRACE_KEYS:                            # v60g: the parties' lines
         if state and state.get(key) is not None:
             record[key] = state[key]
     if state and state.get("posture") is not None:          # v62: the client's posture and what it drove

@@ -3643,19 +3643,37 @@ def _primary_vector_rows(session, embedding: List[float], index: str, fetch: int
     return out
 
 
+class FoundRefs(list):
+    """v79.19.17 (answer_trace): a ranked ref list that also says which search found each ref -- `by` {ref: [stage]};
+    every reader that only ranks sees a plain list."""
+
+    def __init__(self, refs: Sequence[tuple] = (), by: Optional[Dict[tuple, List[str]]] = None):
+        super().__init__(refs)
+        self.by: Dict[tuple, List[str]] = dict(by or {})
+
+
+def vector_stage(index: str) -> str:
+    """v79.19.17: a vector index's stage name -- «vector·primary» for the primary Sections' own index
+    (_CASE_POOL_PRIMARY_INDEX), «vector·shared» for any other."""
+    return "vector·primary" if index and index == (_CASE_POOL_PRIMARY_INDEX or "").strip() else "vector·shared"
+
+
 def _refs_by_index(found: List[Tuple[str, List[Dict[str, Any]]]], refs_of: Callable[[List[Dict[str, Any]]], List[tuple]],
                    k: Optional[int], info: Dict[str, Any]) -> List[tuple]:
     """v79.19.14 (a): the refs of each index's rows in the indexes' order, an index adding only refs not already found,
-    at most k (None: all); info["refs"] {index: the refs it added}; the hits logged (case_pool_vector_indexes)."""
+    at most k (None: all); info["refs"] {index: the refs it added}; the hits logged (case_pool_vector_indexes).
+    v79.19.17: a FoundRefs -- each ref's index as its stage (vector_stage)."""
     refs: List[tuple] = []
+    by: Dict[tuple, List[str]] = {}
     for name, rows in found:
         added = [ref for ref in refs_of(rows) if ref not in refs]
         if k is not None:
             added = added[:max(0, k - len(refs))]
         info.setdefault("refs", {})[name] = len(added)
         refs += added
+        by.update({ref: [vector_stage(name)] for ref in added})
     vlog("case_pool_vector_indexes", info)
-    return refs
+    return FoundRefs(refs, by)
 
 
 def _distinct_refs(rows: List[Dict[str, Any]]) -> List[tuple]:
@@ -3862,12 +3880,46 @@ def _fusion_search_fn():
     return lambda own, text: _fusion_text_search(own, text, _CASE_POOL_VECTOR_INDEX, _FUSION_SEARCH_K)
 
 
+def fusion_stages(ref: tuple, baseline: Sequence[tuple], current: set, resolved: set,
+                  others: Sequence[Tuple[str, set]], named: set, mapped: bool = False, voted: bool = False
+                  ) -> List[str]:
+    """v79.19.17 (answer_trace): the fusion's searches that found ref -- the baseline's (vector·primary /
+    vector·shared / fulltext: baseline_stages; «baseline» when it does not say), «institution» (v2's selection,
+    resolved for an institution) or «code_search» (v2's selection otherwise), «distill», «frame_search», «issues»,
+    «rulings_map» (a confirmed map hypothesis), «vote», «named» (the user's text names it). Kept on the row as
+    _found_by; nothing reads it to rank or gate."""
+    by = getattr(baseline, "by", None) or {}
+    out = list(by.get(ref) or (["baseline"] if ref in set(baseline) else []))
+    if ref in current:
+        out.append("institution" if ref in resolved else "code_search")
+    out += [name for name, refs in others if ref in refs]
+    if mapped:
+        out.append("rulings_map")
+    if voted:
+        out.append("vote")
+    if ref in named:
+        out.append("named")
+    return out
+
+
+def baseline_stages(vector: Sequence[tuple], fulltext: Sequence[tuple]) -> "FoundRefs":
+    """v79.19.17 (answer_trace): the clean searches' best-rank merge (_fusion_best_rank_merge, unchanged) with each
+    ref's searches -- its vector index (the vector list's own `by`, else «vector») and «fulltext»."""
+    own = getattr(vector, "by", {}) or {}
+    by: Dict[tuple, List[str]] = {ref: list(own.get(ref) or ["vector"]) for ref in vector}
+    for ref in fulltext:
+        by.setdefault(ref, []).append("fulltext")
+    return FoundRefs(_fusion_best_rank_merge(vector, fulltext), by)
+
+
 def _baseline_branch(driver, database: str, case: str, clean: bool, session=None) -> List[tuple]:
-    """The fusion's BASELINE signal: the case's own search (its own session; the caller's without a driver)."""
+    """The fusion's BASELINE signal: the case's own search (its own session; the caller's without a driver).
+    v79.19.17: a FoundRefs -- each ref's search (baseline_stages)."""
     def run(own):
         if clean:
-            return _fusion_best_rank_merge(*_fusion_clean_searches(own, case, _CASE_POOL_VECTOR_INDEX, _FUSION_SEARCH_K))
-        return _fusion_search_fn()(own, case)
+            return baseline_stages(*_fusion_clean_searches(own, case, _CASE_POOL_VECTOR_INDEX, _FUSION_SEARCH_K))
+        refs = _fusion_search_fn()(own, case)
+        return FoundRefs(refs, {ref: ["baseline"] for ref in refs})
     found = graph_parallel(driver, database, [run])
     if not found:
         return run(session)
@@ -4136,6 +4188,8 @@ def _select_articles_fusion(session, driver, database: str, facts: str, request:
         + (["issues"] if issue_refs else [])
     signal_sets = [set(refs) for refs in signals]
     resolved_set = set(institutions_resolved)
+    current_set, named_set = set(current_refs), set(named or [])         # v79.19.17 (answer_trace)
+    other_sets = [("distill", set(distill_refs)), ("frame_search", set(frame_refs)), ("issues", set(issue_refs))]
     for row in candidate_rows:
         ref = row.get("_article")
         if ref in fused_rank:
@@ -4170,6 +4224,8 @@ def _select_articles_fusion(session, driver, database: str, facts: str, request:
             # kept by the prompt's trimming like a multi-signal row; never removed by the plan check.
             row["_vote"] = True
             row["_vote_rank"] = voted.index(ref) + 1
+        row["_found_by"] = fusion_stages(ref, baseline_refs, current_set, resolved_set, other_sets, named_set,
+                                         bool(row.get("_map")), ref in vote_tagged)
     article_rows = sorted((r for r in candidate_rows if r.get("_article") in selected),
                           key=lambda r: selected.index(r["_article"]))
     have = {((r.get("d") or {}).get("id"), (r.get("s") or {}).get("name")) for r in article_rows}

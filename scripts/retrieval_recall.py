@@ -498,7 +498,9 @@ def round1_view(state: Dict[str, Any]) -> Dict[str, Any]:
             # v79.19.15 (item 5): the frame's own queries -- their refs, the candidates they tagged and added
             "frame_query": dict(state.get("frame_query") or {}),
             # v79.19.16 (item 2): every grade of round 1's grading (the flip rate's), the re-ask on the 3s
-            "graded": dict(state.get("round1_graded") or {}), "grade3_cited": dict(state.get("grade3_cited") or {})}
+            "graded": dict(state.get("round1_graded") or {}), "grade3_cited": dict(state.get("grade3_cited") or {}),
+            # v79.19.17: the stages that found each article (scripts/answer_trace.py reads it)
+            "retrieved_by": dict(state.get("retrieved_by") or {})}
 
 
 _GIVEN_RE = re.compile(r"^ARTICOLO: (.+?)(?: — .*)?$", re.MULTILINE)
@@ -531,6 +533,9 @@ def writer_view(held: Dict[str, Any], reached: bool, O: Any) -> Dict[str, Any]:
             out["charged"] = [f"error: {exc}"[:200]]
         out["kept"] = {label: list((rec or {}).get("kept") or []) for label, rec in (state.get("records") or {}).items()
                        if isinstance(rec, dict) and not rec.get("dropped")}
+        # v79.19.17: the frame the answer read and its charge (scripts/answer_trace.py's first section)
+        out["frame"] = dict(state.get("frame") or (state.get("case_frame") or {}).get("frame") or {})
+        out["charge"] = dict(state.get("charge") or {})
     if held.get("fit"):                 # v79.19.15 (Part B): every fit verdict, the flow's counters; the inputs apart
         out["fit"] = fit_view(held["fit"], state)
         out["fit_inputs"] = [x["inputs"] for x in held["fit"]]
@@ -657,7 +662,7 @@ def run_case(case: Dict[str, Any], backend: Any, round1: bool = True, writer: bo
                              **{k: r1.get(k) for k in ("rito_procedure", "general_part_gate", "retrieval_s",
                                                        "graded_round1", "stages_s", "analysis_s",
                                                        "topic_own_family", "frame_query", "graded",
-                                                       "grade3_cited") if k in r1}}
+                                                       "grade3_cited", "retrieved_by") if k in r1}}
             if r1.get("writer") is not None:        # v79.19.12 (item 6): at the writer
                 out["round1"]["writer"] = at_writer(r1["writer"], want)
                 if r1["writer"].get("fit_inputs"):  # v79.19.15 (Part B): main() writes them to --fit-inputs
@@ -695,7 +700,8 @@ def at_writer(w: Dict[str, Any], want: Dict[Tuple[str, str], str]) -> Dict[str, 
             "records": dict(w.get("records") or {}),          # v79.19.13: the live records, {label: grade}
             "s": w.get("s"), **({"fit": w["fit"]} if w.get("fit") else {}),      # v79.19.15 (Part B)
             **{k: w[k] for k in ("charged", "charged_keys", "kept") if k in w},   # v79.19.15 (Part A)
-            **{k: w[k] for k in ("human_chars", "timings") if k in w}}           # v79.19.15 (release)
+            **{k: w[k] for k in ("human_chars", "timings") if k in w},           # v79.19.15 (release)
+            **{k: w[k] for k in ("given", "frame", "charge") if k in w}}         # v79.19.17 (answer_trace)
 
 
 def classify(result: Dict[str, Any], backend: Any, saved: Optional[set]) -> List[Dict[str, Any]]:
