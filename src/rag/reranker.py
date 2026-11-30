@@ -100,6 +100,56 @@ def dedup_rows(rows: list) -> list:
     return kept
 
 
+_INSTRUCT = "Instruct: Given a legal query in Italian, retrieve the most relevant legal document sections\nQuery: "
+
+
+def _request(query: str, documents: list, timeout: float):
+    """One request to the reranker service (RERANKER_URL, RERANKER_MODEL, the LLM key): its results, [{index,
+    relevance_score}]; raises on an HTTP error."""
+    import requests
+    payload = {"model": os.getenv("RERANKER_MODEL", "reranker"), "query": f"{_INSTRUCT}{query}", "documents": documents}
+    resp = requests.post(
+        _RERANKER_URL,
+        headers={"Authorization": f"Bearer {os.getenv('LLM_API_KEY', '')}", "Content-Type": "application/json"},
+        json=payload,
+        timeout=timeout,
+    )
+    resp.raise_for_status()
+    return resp.json().get("results", [])
+
+
+def score(query: str, documents: list, timeout: float = 5.0, requests_max: int = 2) -> list:
+    """v79.19.25: each document's relevance score against the query, in the documents' order -- rerank_results' request
+    (_request: the same service, model, key and instruction), the documents in at most requests_max requests sent at
+    once, every one back within timeout seconds in all. Raises on an error, a missing score or the timeout (the caller
+    keeps its own order); RERANKER_ENABLED is not read (the caller has its own flag)."""
+    from concurrent.futures import ThreadPoolExecutor, wait
+    if not documents:
+        return []
+    n = max(1, min(int(requests_max), len(documents)))
+    size = -(-len(documents) // n)
+    parts = [(i, documents[i:i + size]) for i in range(0, len(documents), size)]
+    pool = ThreadPoolExecutor(max_workers=len(parts))
+    try:
+        futures = {pool.submit(_request, query, docs, timeout): start for start, docs in parts}
+        done, pending = wait(futures, timeout=timeout)
+        if pending:
+            raise TimeoutError(f"reranker: {len(pending)} of {len(parts)} requests not back in {timeout:g} s")
+        out: list = [None] * len(documents)
+        for fut in done:
+            start = futures[fut]
+            for result in fut.result():
+                i = start + int(result["index"])
+                if start <= i < len(out):
+                    out[i] = float(result["relevance_score"])
+        missing = sum(1 for x in out if x is None)
+        if missing:
+            raise ValueError(f"reranker: {missing} of {len(documents)} documents without a score")
+        return out
+    finally:
+        pool.shutdown(wait=False)
+
+
 def rerank_results(query: str, rows: list, top_k: int = 12) -> list:
     """Re-sort rows by reranker score. Fail-open: returns rows unchanged on any error.
 
@@ -111,29 +161,9 @@ def rerank_results(query: str, rows: list, top_k: int = 12) -> list:
     if all(r.get("_source") == "clarification" for r in rows):
         return rows  # skip reranker for clarification rerank — scores already set
     import time as _time
-    import requests
     t0 = _time.time()
     try:
-        reranker_query = (
-            f"Instruct: Given a legal query in Italian, retrieve the most relevant legal document sections\n"
-            f"Query: {query}"
-        )
-        payload = {
-            "model": os.getenv("RERANKER_MODEL", "reranker"),
-            "query": reranker_query,
-            "documents": [
-                _format_for_reranker(row) for row in rows
-            ],
-        }
-        api_key = os.getenv("LLM_API_KEY", "")
-        resp = requests.post(
-            _RERANKER_URL,
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-            json=payload,
-            timeout=10,
-        )
-        resp.raise_for_status()
-        scored = resp.json().get("results", [])
+        scored = _request(query, [_format_for_reranker(row) for row in rows], timeout=10)
         if not scored:
             return rows
         for result in scored:

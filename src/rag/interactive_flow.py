@@ -904,8 +904,8 @@ def round1_prefilter_n() -> int:
     return max(n, GRADE_CAP) if n > 0 else n
 
 
-def grade_cap(rows: Sequence[Dict[str, Any]], keep: Sequence[str], cap: int = GRADE_CAP, anchors: Sequence[str] = ()
-              ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+def grade_cap(rows: Sequence[Dict[str, Any]], keep: Sequence[str], cap: int = GRADE_CAP, anchors: Sequence[str] = (),
+              reranked: Optional[Dict[Tuple[str, str], int]] = None) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """v79.8 (A2): the rows the applicability grading reads -- every row of a kept label (grading_keep: the articles
     the user names, the rules' and tables' anchors, the first read's institution articles: always inside the cap),
     then the others by the retrieval's rank until cap articles. (rows, {"kept": n, "dropped": [labels]}). v79.10.4
@@ -914,7 +914,10 @@ def grade_cap(rows: Sequence[Dict[str, Any]], keep: Sequence[str], cap: int = GR
     evidence tiers' order (evidence_tiers, Rule 1: T1, then T2, then the rest, each by rank) -- the rank alone dropped
     T2 articles, found by two channels or applied by the similar rulings (633/642 c.p.c., 27-28 L. 392/1978);
     "evidenced_kept" lists those the rank alone would have dropped, "evidenced_dropped" the T1/T2 still past the cap
-    (target none). Rows without a tier: by rank, as before."""
+    (target none). Rows without a tier: by rank, as before. v79.19.25 (RERANK_CANDIDATES): reranked ({label key:
+    position}, rerank_candidates) takes the retrieval rank's place within each tier -- a demoted row still after every
+    undemoted one, a row the reranker did not score after every scored one, the rank breaking ties; the kept labels
+    and the anchors as before."""
     from . import evidence_tiers
 
     def chosen_by(want: set, order: Sequence[Tuple[tuple, Dict[str, Any]]]) -> List[Tuple[str, str]]:
@@ -930,7 +933,13 @@ def grade_cap(rows: Sequence[Dict[str, Any]], keep: Sequence[str], cap: int = GR
     held = {_key(_parse_label(x)) for x in anchors or ()}
     ranked = [(_rank_of(r, i), r) for i, r in enumerate(rows or []) if r.get("_article")]
     by_rank_order = sorted(ranked, key=lambda x: x[0])
-    order = sorted(ranked, key=lambda x: (evidence_tiers.tier(x[1]) or evidence_tiers.T3,) + x[0])
+    if reranked:
+        last = len(reranked)
+        order = sorted(ranked, key=lambda x: (evidence_tiers.tier(x[1]) or evidence_tiers.T3,
+                                              1 if x[1].get("_demoted") else 0,
+                                              reranked.get(_key(x[1]["_article"]), last)) + x[0])
+    else:
+        order = sorted(ranked, key=lambda x: (evidence_tiers.tier(x[1]) or evidence_tiers.T3,) + x[0])
     chosen = chosen_by(want | held, order)
     by_rank = set(chosen_by(want, order)) if held else set(chosen)
     kept = set(chosen)
@@ -945,6 +954,72 @@ def grade_cap(rows: Sequence[Dict[str, Any]], keep: Sequence[str], cap: int = GR
         log["evidenced_kept"] = [_label(k) for k in chosen if k in evidenced and k not in rank_alone]
         log["evidenced_dropped"] = [x for x in dropped if _key(_parse_label(x)) in evidenced]
     return out, log
+
+
+# v79.19.25: the reranker orders the candidate pool before the grade cap (RERANK_CANDIDATES, default off; scripts/
+# serve_test.sh: on). Each candidate article -- its rubrica and the first RERANK_TEXT_CHARS of its text -- scored against
+# the case's text (its first RERANK_QUERY_CHARS) by the reranker service (reranker.score: the legacy chat path's
+# client, RERANKER_URL / RERANKER_MODEL), every article of a case in at most RERANK_REQUESTS requests, all back within
+# RERANK_TIMEOUT_S; grade_cap then orders by the score within each tier. Late, failed or incomplete: today's order,
+# logged rerank_candidates.fallback. The kept labels and the anchors pass as before; the cap, the grader and the fit
+# unchanged.
+RERANK_CANDIDATES_FLAG = "RERANK_CANDIDATES"
+RERANK_TEXT_CHARS = 1500
+RERANK_QUERY_CHARS = 4000
+RERANK_TIMEOUT_S = 5.0
+RERANK_REQUESTS = 2
+
+
+def rerank_candidates_enabled() -> bool:
+    return feature_flags.enabled(RERANK_CANDIDATES_FLAG)
+
+
+def rerank_document(row: Dict[str, Any]) -> str:
+    """The text a candidate is scored on: «Art. <label> -- <rubrica>», then its first RERANK_TEXT_CHARS characters."""
+    from . import article_text
+    s = row.get("s") or {}
+    rubrica = article_text.heading(s) if hasattr(s, "get") else ""
+    text = " ".join(str((s.get("plain_text") if hasattr(s, "get") else "") or "").split())[:RERANK_TEXT_CHARS]
+    head = f"Art. {_label(_key(row['_article']))}" + (f" — {rubrica}" if rubrica else "")
+    return f"{head}\n{text}" if text else head
+
+
+def rerank_candidates(rows: Sequence[Dict[str, Any]], case: str, keep: Sequence[str] = (), anchors: Sequence[str] = (),
+                      score: Optional[Callable[..., List[float]]] = None) -> Optional[Dict[Tuple[str, str], int]]:
+    """v79.19.25: {label key: position by the reranker's score} for every candidate article of the rows (one text per
+    article: its best-ranked row's), or None -- nothing to score, or the reranker late, failing or incomplete (logged
+    rerank_candidates.fallback: grade_cap keeps today's order). Logged rerank_candidates: {n, seconds, moved_into_cap,
+    moved_out_of_cap} -- the articles the order brings inside the cap and those it leaves out, against today's order.
+    score(query, documents, timeout=, requests_max=) replaces the service (tests)."""
+    from . import reranker
+    order = sorted(((_rank_of(r, i), r) for i, r in enumerate(rows or []) if r.get("_article")), key=lambda x: x[0])
+    first: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for _, r in order:
+        first.setdefault(_key(r["_article"]), r)
+    if not first:
+        return None
+    keys = list(first)
+    t0 = time.time()
+    try:
+        scores = (score or reranker.score)(" ".join(str(case or "").split())[:RERANK_QUERY_CHARS],
+                                           [rerank_document(first[k]) for k in keys],
+                                           timeout=RERANK_TIMEOUT_S, requests_max=RERANK_REQUESTS)
+        if len(scores) != len(keys):
+            raise ValueError(f"{len(scores)} scores for {len(keys)} articles")
+    except Exception as exc:            # noqa: BLE001 -- today's order
+        _log("rerank_candidates.fallback", {"n": len(keys), "seconds": round(time.time() - t0, 2),
+                                            "error": f"{type(exc).__name__}: {exc}"[:300]})
+        return None
+    seconds = round(time.time() - t0, 2)
+    ranked = sorted(range(len(keys)), key=lambda i: (-scores[i], i))
+    positions = {keys[i]: n for n, i in enumerate(ranked)}
+    before = {_key(r["_article"]) for r in grade_cap(rows, keep, anchors=anchors)[0] if r.get("_article")}
+    after = {_key(r["_article"]) for r in grade_cap(rows, keep, anchors=anchors, reranked=positions)[0]
+             if r.get("_article")}
+    _log("rerank_candidates", {"n": len(keys), "seconds": seconds,
+                               "moved_into_cap": [_label(k) for k in keys if k in after - before],
+                               "moved_out_of_cap": [_label(k) for k in keys if k in before - after]})
+    return positions
 
 
 GENERAL_PART_BY = {"_map": "mappa delle sentenze", "_vote": "voto delle sentenze", "_first_read": "prima lettura"}
@@ -1671,7 +1746,9 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             keep_now = grading_keep(article_rows, case, anchor_keep, must)       # read's always, then by retrieval rank
             hits_n = len({_key(r["_article"]) for r in article_rows if r.get("_article")})
             held = _isolated("cap_anchors", lambda: cap_anchors(article_rows, pre, anchor_keep), []) or []   # v79.10.4
-            capped_rows, cap_log = grade_cap(article_rows, keep_now, anchors=held)                        # (D2)
+            reranked = _isolated("rerank_candidates", lambda: rerank_candidates(                      # v79.19.25
+                article_rows, case, keep_now, held), None) if rerank_candidates_enabled() else None
+            capped_rows, cap_log = grade_cap(article_rows, keep_now, anchors=held, reranked=reranked)     # (D2)
             article_rows = demote_instead("grade_funnel", article_rows, capped_rows, out)        # v79.19.1 (item 6a)
             track_gates("grade_cap", article_rows)
             out["grade_funnel"] = {"retrieved": len({_key(r["_article"]) for r in picked["article_rows"]
