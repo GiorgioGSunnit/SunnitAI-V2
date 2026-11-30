@@ -122,13 +122,18 @@ def test_the_opinion_cites_an_archive_title_after_step_aside_answer(monkeypatch)
 # --- 4. the page's method and write stages skipped --------------------------------------------------------------------
 
 def _record():
-    return {"kept": [{"article": "646 c.p.", "estremi": "Cass. pen., Sez. II, n. 1111/2024", "passage": ""}],
+    # v79.19.20 (moved pin): a ruling with a passage -- the check judges passages; one with none is dropped
+    return {"kept": [{"article": "646 c.p.", "estremi": "Cass. pen., Sez. II, n. 1111/2024",
+                      "passage": "Integra l'appropriazione indebita il trattenere la somma ricevuta per un incarico."}],
             "orientations": [], "landmarks": {}}
 
 
 def test_flag_on_skips_the_method_and_write_stages_and_keeps_rendered_and_the_rulings(monkeypatch, tmp_path):
     monkeypatch.setattr(O, "_default_call", lambda messages, max_tokens: N.PROSE)
     monkeypatch.setattr(flow, "rulings_record", lambda ctx, rows: _record())
+    # v79.19.20 (moved pin): the rulings check keeps the passage (it bears on the case's first sentence)
+    monkeypatch.setattr(rulings, "_default_check_call",
+                        lambda messages, max_tokens: '[{"id": "R1", "riguarda": "sì", "frase": "S1"}]')
 
     def never(name):
         def refuse(*a, **k):
@@ -146,8 +151,10 @@ def test_flag_on_skips_the_method_and_write_stages_and_keeps_rendered_and_the_ru
         assert kept in stages
     assert out["opinion_text"] == state["opinion_text"] and out["page_text"] == ""
     assert f"**5. {ptw.SECTION_TITLES[4]}**\n\nRENDERED BLOCK" in answer               # rendered
-    assert rulings.section_text(_record()) in answer and "Cass. pen., Sez. II, n. 1111/2024" in answer  # the rulings
-    assert state.get("rulings_record") == _record()
+    checked = rulings.check_against_case(_record(), [("S1", "x")],
+                                         lambda m, t: '[{"id": "R1", "riguarda": "sì", "frase": "S1"}]')[0]
+    assert rulings.section_text(checked) in answer and "Cass. pen., Sez. II, n. 1111/2024" in answer  # the rulings
+    assert state.get("rulings_record") == checked and state["rulings_check"]["kept"][0]["frase"] == "S1"
     assert "Cass. n. 123/2020" not in answer and "entro 90 giorni dalla conoscenza del fatto. [da verificare]" in answer
     skipped = [d for e, d, _ in run["events"] if e == "interactive_opinion_page_skipped"]
     assert len(skipped) == 1 and skipped[0]["stages"] == ["method", "write"]

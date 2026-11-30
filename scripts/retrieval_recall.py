@@ -33,6 +33,9 @@ verdicts at the writer (writer.fit: each judgment's fit, 79.15.0's verified / re
 the material's fit_rejected / fit_confirmed; --fit-inputs PATH keeps the fit's inputs per case (the flip check).
 v79.19.15 (items 3, 5): six cases on themes unlike the twelve (set NEW_SET, each result's «set», reported apart from
 the 51 key articles); round 1's frame_query (the frame's own queries: their refs, the candidates tagged and added).
+v79.19.20 (item 4): per case, the co-cited set alone (round 1's co_cited_anchors, the answer's co_cited_lines) read
+against the expected articles before any gate or grade judges it -- «co_cited» {leads, set, key_in_set, key_at_writer};
+the report counts the leads with fewer than MIN_CO_RULINGS citing rulings and those of a law with no CITES edge.
 
 A miss is an expected article round 1 did not save. Each is classed, first match:
   not_in_graph      no Section of the law's documents holds the number in any spelling (the law's documents: a code's
@@ -63,6 +66,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 STAGES = ("vector", "fulltext", "rulings_map", "by_name", "first_read")
+MIN_CO_RULINGS = 3          # v79.19.20 (item 4): src/rag/co_cited.MIN_RULINGS
 CLASSES = ("not_in_graph", "cut_before_rows", "unregistered_law", "name_form", "not_reached")
 SPECIAL_27_NOV, COMMON_NAME, BIS, PROCEDURE = "legge_27nov", "nome_comune", "bis_ter", "procedura"
 
@@ -500,7 +504,9 @@ def round1_view(state: Dict[str, Any]) -> Dict[str, Any]:
             # v79.19.16 (item 2): every grade of round 1's grading (the flip rate's), the re-ask on the 3s
             "graded": dict(state.get("round1_graded") or {}), "grade3_cited": dict(state.get("grade3_cited") or {}),
             # v79.19.17: the stages that found each article (scripts/answer_trace.py reads it)
-            "retrieved_by": dict(state.get("retrieved_by") or {})}
+            "retrieved_by": dict(state.get("retrieved_by") or {}),
+            # v79.19.20 (item 4): the frame's charge's co-cited anchors -- the set, the gates passed, the grades
+            "co_cited_anchors": dict(state.get("co_cited_anchors") or {})}
 
 
 _GIVEN_RE = re.compile(r"^ARTICOLO: (.+?)(?: — .*)?$", re.MULTILINE)
@@ -536,6 +542,14 @@ def writer_view(held: Dict[str, Any], reached: bool, O: Any) -> Dict[str, Any]:
         # v79.19.17: the frame the answer read and its charge (scripts/answer_trace.py's first section)
         out["frame"] = dict(state.get("frame") or (state.get("case_frame") or {}).get("frame") or {})
         out["charge"] = dict(state.get("charge") or {})
+        # v79.19.20: the rulings checked against the case before the writer -- kept / dropped, and the passages the
+        # writer's message carries under its articles
+        if state.get("rulings_check") is not None:
+            from src.rag import rulings
+            out["rulings_check"] = dict(state["rulings_check"])
+            out["writer_passages"] = sum(len(v) for v in rulings.writer_passages(state.get("rulings_record")).values())
+        if state.get("co_cited_lines") is not None:     # v79.19.20 (item 4): the verified lines' co-cited anchors
+            out["co_cited_lines"] = list(state["co_cited_lines"])
     if held.get("fit"):                 # v79.19.15 (Part B): every fit verdict, the flow's counters; the inputs apart
         out["fit"] = fit_view(held["fit"], state)
         out["fit_inputs"] = [x["inputs"] for x in held["fit"]]
@@ -662,11 +676,16 @@ def run_case(case: Dict[str, Any], backend: Any, round1: bool = True, writer: bo
                              **{k: r1.get(k) for k in ("rito_procedure", "general_part_gate", "retrieval_s",
                                                        "graded_round1", "stages_s", "analysis_s",
                                                        "topic_own_family", "frame_query", "graded",
-                                                       "grade3_cited", "retrieved_by") if k in r1}}
+                                                       "grade3_cited", "retrieved_by", "co_cited_anchors")
+                                if k in r1}}
             if r1.get("writer") is not None:        # v79.19.12 (item 6): at the writer
                 out["round1"]["writer"] = at_writer(r1["writer"], want)
                 if r1["writer"].get("fit_inputs"):  # v79.19.15 (Part B): main() writes them to --fit-inputs
                     out["_fit_inputs"] = r1["writer"]["fit_inputs"]
+            # v79.19.20 (item 4): the key articles the co-cited set alone holds (the charge's and the lines')
+            out["co_cited"] = co_cited_view(r1.get("co_cited_anchors") or {},
+                                            (r1.get("writer") or {}).get("co_cited_lines") or [], expected,
+                                            out["round1"].get("writer") or {})
         else:
             out["round1"] = r1
     out["misses"] = classify(out, backend, saved)
@@ -701,7 +720,41 @@ def at_writer(w: Dict[str, Any], want: Dict[Tuple[str, str], str]) -> Dict[str, 
             "s": w.get("s"), **({"fit": w["fit"]} if w.get("fit") else {}),      # v79.19.15 (Part B)
             **{k: w[k] for k in ("charged", "charged_keys", "kept") if k in w},   # v79.19.15 (Part A)
             **{k: w[k] for k in ("human_chars", "timings") if k in w},           # v79.19.15 (release)
-            **{k: w[k] for k in ("given", "frame", "charge") if k in w}}         # v79.19.17 (answer_trace)
+            **{k: w[k] for k in ("given", "frame", "charge") if k in w},         # v79.19.17 (answer_trace)
+            **{k: w[k] for k in ("rulings_check", "writer_passages", "co_cited_lines") if k in w}}  # v79.19.20
+
+
+def co_cited_view(lead_log: Dict[str, Any], line_logs: Sequence[Dict[str, Any]], expected: Sequence[str],
+                  writer: Dict[str, Any]) -> Dict[str, Any]:
+    """v79.19.20 (item 4): the co-cited set read against the expected articles, before anything else judges it --
+    {"leads": [{lead, rulings, cites, anchors, stage}] (round 1's charge, then the answer's lines), "set": every anchor,
+    "key_in_set": the expected articles the set holds, "key_at_writer": those of them handed to the writer, "kept",
+    "bypassed", "gated", "grades" (round 1's), "past_topic_limit"}."""
+    leads = []
+    for log, stage in [(lead_log, "round 1")] + [(x, "answer") for x in line_logs or []]:
+        if log and log.get("lead"):
+            leads.append({"lead": log["lead"], "rulings": int(log.get("rulings") or 0), "cites": bool(log.get("cites")),
+                          "anchors": [a[0] if isinstance(a, (list, tuple)) else a for a in log.get("anchors") or []],
+                          "stage": stage, **({"graded": log["graded"]} if log.get("graded") else {})})
+    every = list(dict.fromkeys(a for x in leads for a in x["anchors"]))
+    keys = set()
+    for a in every:
+        try:
+            keys.add(key(a))
+        except Exception:           # noqa: BLE001
+            continue
+    want = {}
+    for x in expected:
+        try:
+            want[key(x)] = x
+        except Exception:           # noqa: BLE001
+            continue
+    in_set = [x for k, x in want.items() if k in keys]
+    at_writer = set(writer.get("expected") or [])
+    return {"leads": leads, "set": every, "key_in_set": in_set,
+            "key_at_writer": [x for x in in_set if x in at_writer],
+            **{k: lead_log[k] for k in ("kept", "bypassed", "gated", "grades", "past_topic_limit", "added")
+               if lead_log.get(k)}}
 
 
 def classify(result: Dict[str, Any], backend: Any, saved: Optional[set]) -> List[Dict[str, Any]]:
@@ -817,6 +870,17 @@ def summary(results: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     out = {"cases": len(results), "articles": total, "per_stage": per_stage, "found_by_none": none,
            "round1_saved": saved, "round1_saved_other": other, "misses": sum(len(r["misses"]) for r in results),
            "classes": classes, "tags": tags, "past_topic_rows": past, "spilled_topics": spilled}
+    co = [r["co_cited"] for r in results if r.get("co_cited") is not None]
+    if co:                              # v79.19.20 (item 4): the co-cited set alone
+        leads = [x for c in co for x in c.get("leads") or []]
+        out["co_cited"] = {"cases": len(co), "cases_with_lead": sum(1 for c in co if c.get("leads")),
+                           "key_in_set": sum(len(c.get("key_in_set") or []) for c in co),
+                           "key_at_writer": sum(len(c.get("key_at_writer") or []) for c in co),
+                           "anchors": sum(len(c.get("set") or []) for c in co),
+                           "leads": len(leads),
+                           "leads_below_min": sum(1 for x in leads if x["rulings"] < MIN_CO_RULINGS),
+                           "leads_no_cites": sum(1 for x in leads if not x["cites"]),
+                           "leads_no_cites_list": [x["lead"] for x in leads if not x["cites"]]}
     grade_count = saved_grade_counts(results)
     if grade_count:                     # v79.19.12 (item 1)
         out["saved_grades"] = grade_count
@@ -892,6 +956,29 @@ def markdown(results: Sequence[Dict[str, Any]], head: str = "") -> str:
             sw = s["writer"]
             lines.append(f"| all | | | | {sw['expected']} | {sw['noise']} (max {sw['noise_max']}) | "
                          f"{sw['expected_withheld']} | | |")
+    if s.get("co_cited"):               # v79.19.20 (item 4)
+        sc = s["co_cited"]
+        lines += ["", "## Co-cited anchors (item 4): the set alone, before any gate or grade", "",
+                  f"{sc['key_in_set']} key articles in the co-cited sets ({sc['anchors']} anchors over "
+                  f"{sc['cases_with_lead']} cases with a lead), {sc['key_at_writer']} of them at the writer. Leads: "
+                  f"{sc['leads']}; with fewer than {MIN_CO_RULINGS} citing rulings: {sc['leads_below_min']}; of a "
+                  f"law the CITES edges do not know (a special law): {sc['leads_no_cites']}"
+                  + (f" ({', '.join(sc['leads_no_cites_list'])})" if sc['leads_no_cites_list'] else "") + ".", "",
+                  "| case | leads (rulings) | anchors | key in the set | key at the writer | round 1 grades | "
+                  "passed (gate) | taken out (gate) |", "|---|---|---|---|---|---|---|---|"]
+        for r in results:
+            c = r.get("co_cited")
+            if c is None:
+                continue
+            leads = ", ".join(f"{x['lead']} ({x['rulings']}{'' if x['cites'] else ', no CITES'}"
+                              f"{', ' + x['stage'] if x['stage'] != 'round 1' else ''})" for x in c.get("leads") or [])
+            grades = ", ".join(f"{a} {g}" for a, g in (c.get("grades") or {}).items())
+            passed = "; ".join(f"{g}: {', '.join(v)}" for g, v in (c.get("bypassed") or {}).items())
+            out_ = ", ".join(f"{a} ({g})" for a, g in (c.get("gated") or {}).items())
+            lines.append(f"| {r['id']} | {leads or '-'} | {len(c.get('set') or [])} | "
+                         f"{len(c.get('key_in_set') or [])}/{len(r['expected'])} "
+                         f"{', '.join(c.get('key_in_set') or [])} | {len(c.get('key_at_writer') or [])} | {grades} | "
+                         f"{passed} | {out_} |")
     lines += ["", "## By tag", "", "| tag | articles | found by a stage | saved |", "|---|---|---|---|"]
     lines += [f"| {t} | {v['articles']} | {v['found']} | {v['saved']} |" for t, v in sorted(s["tags"].items())]
     lines += ["", "## Per case", ""]

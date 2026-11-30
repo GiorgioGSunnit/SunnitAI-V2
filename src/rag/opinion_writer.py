@@ -37,6 +37,13 @@ v79.19.12 (item 2): the material is the step's verified lines' records first (wh
 general-part articles (79.19.10 item 2, unchanged), then the live records graded 3 only (GRADES): a record graded 2 stays
 in the records, the page, the rulings search and the counts and is never handed to the writer -- material() {lines,
 general_part, grade3, grade2_withheld}, in the result and the «opinion_writer» event («material»).
+
+v79.19.20: the writer argues verdicts, not candidates -- each article text in the message carries its status line
+(annotate, status_line: «linea verificata (principale|subordinata)», the leading line's weak or contested fit after it
+-- fit_signal --, «parte generale», «grado 3», «rito», «grado 2, confermato dal giudizio», «grado 2, <road>»), a line its
+elements' esiti by S-id (element_lines), and the rulings' passages the check kept under it (rulings.writer_passages of
+interactive_flow.writer_rulings' record: the principle and the S-id it bears on, never the estremi); the system text
+gains VERDICTS_RULE and QUALIFICATION_RULE. The four checks are unchanged.
 """
 from __future__ import annotations
 
@@ -88,10 +95,23 @@ SYSTEM_RAILS = (
     "Cita solo gli articoli i cui testi trovi sotto.\n"
     "Non citare sentenze né numeri di sentenze.\n"
     f"Per termini e riti usa esclusivamente il blocco \"{PROCEDURE_HEADING}\" riportato sotto, senza aggiungerne altri.")
-SYSTEM = SYSTEM_ROW_112 + "\n" + SYSTEM_RAILS
+# v79.19.20: the writer argues verdicts, not candidates -- two rules; each article's status line in the message
+VERDICTS_RULE = ("Argomenta sulle norme segnate come linea o grado 3; presenta quelle di grado 2 come ipotesi possibili, "
+                 "mai come applicabili; non dare per accertato un elemento segnato da provare o contestato.")
+QUALIFICATION_RULE = ("La qualificazione va esposta come la più probabile sui fatti dati; se il giudizio di applicabilità "
+                      "sulla linea principale era debole o contestato, mantieni la linea subordinata come alternativa "
+                      "reale, non come ripiego.")
+SYSTEM = SYSTEM_ROW_112 + "\n" + SYSTEM_RAILS + "\n" + VERDICTS_RULE + "\n" + QUALIFICATION_RULE
 
 CASE_HEADING = "CASO"
 ARTICLES_HEADING = "TESTI DEGLI ARTICOLI"
+STATUS_LEAD = "STATO"                       # v79.19.20: each article's status line
+ELEMENTS_LEAD = "ELEMENTI"                  # a line's elements, by esito and S-id
+PASSAGES_LEAD = "GIURISPRUDENZA SUI FATTI DEL CASO (principi, senza estremi)"     # the checked rulings' passages
+ESITI = {"provato": "provato", "contestato": "contestato", "da_provare": "da provare", "escluso": "escluso"}
+WEAK_FIT_STATES = ("verified_weak", "unverified")       # applicability.STATE_WEAK, STATE_UNVERIFIED
+CONTESTED_FITS = ("no", "dipende")                      # applicability.NO, DIPENDE
+ELEMENT_CHARS = 160
 
 
 def enabled() -> bool:
@@ -393,14 +413,109 @@ def questions_line(state: Dict[str, Any]) -> str:
     return f"{QUESTIONS_LEAD}: " + " ".join(parts)
 
 
+def _line_of(verified: Optional[Dict[str, Any]], label: str) -> Tuple[str, Dict[str, Any]]:
+    """(«principale» / «subordinata», the line) when label is one of the step's lines, else ("", {})."""
+    a = ((verified or {}).get("analysis") or {}) if isinstance(verified, dict) else {}
+    for kind, word in (("linea_principale", "principale"), ("linea_subordinata", "subordinata")):
+        x = a.get(kind) or {}
+        if isinstance(x, dict) and x.get("articolo") and _key(str(x["articolo"])) == _key(label):
+            return word, x
+    return "", {}
+
+
+def fit_signal(state: Dict[str, Any], label: str) -> str:
+    """v79.19.20: the fit's state on an article, as the writer reads it -- «contestato» (a «no» or a «dipende», or a
+    perché against the very fact it names), «debole» (verified_weak / unverified), "" otherwise or not judged."""
+    v = (((state or {}).get("applicability") or {}).get("verdicts") or {}).get(label)
+    if not isinstance(v, dict):
+        return ""
+    if v.get("fit") in CONTESTED_FITS or v.get("contradicts"):
+        return "contestato"
+    return "debole" if v.get("state") in WEAK_FIT_STATES else ""
+
+
+def status_line(label: str, given: Dict[str, Any], verified: Optional[Dict[str, Any]], state: Dict[str, Any]) -> str:
+    """v79.19.20: an article's status as the writer's message gives it -- «linea verificata (principale)» (a line the
+    step did not verify: «linea (<its stato>)»; the leading line with the fit's weak or contested signal after it),
+    «parte generale», «grado 3», «rito» (a grade-2 record of the rito's road), «grado 2, confermato dal giudizio», «grado
+    2, <the road>»."""
+    from .analysis_step import VERIFIED
+    if label in (given.get("lines") or []):
+        word, line = _line_of(verified, label)
+        stato = str(line.get("stato") or "")
+        out = "linea verificata" if stato in ("", VERIFIED) else f"linea ({stato.replace('_', ' ')})"
+        out += f" ({word})" if word else ""
+        signal = fit_signal(state, label) if word == "principale" else ""
+        return out + (f"; giudizio di applicabilità: {signal}" if signal else "")
+    if label in (given.get("general_part") or []):
+        return "parte generale"
+    if label in (given.get("grade3") or []):
+        return "grado 3"
+    why = (given.get("grade2_why") or {}).get(label) or ""
+    if why == GRADE2_ROADS["rito"]:
+        return "rito"
+    if why == GRADE2_ROADS["fit"]:
+        return "grado 2, confermato dal giudizio"
+    return f"grado 2, {why}" if why else "grado 2"
+
+
+def element_lines(verified: Optional[Dict[str, Any]], label: str) -> List[str]:
+    """v79.19.20: a line's elements as the step verified them -- «- <element>: provato (S2, S4)», «… : da provare»."""
+    a = ((verified or {}).get("analysis") or {}) if isinstance(verified, dict) else {}
+    items = next((v for k, v in (a.get("elementi") or {}).items() if _key(str(k)) == _key(label)), None) or []
+    out = []
+    for e in items:
+        if not isinstance(e, dict):
+            continue
+        esito = str(e.get("esito") or "da_provare")
+        ids = [str(x) for x in e.get("cita_fatti") or []] if esito != "da_provare" else []
+        text = " ".join(str(e.get("elemento") or e.get("testo") or "").split())[:ELEMENT_CHARS]
+        out.append(f"- {text}: {ESITI.get(esito, esito.replace('_', ' '))}" + (f" ({', '.join(ids)})" if ids else ""))
+    return out
+
+
+def annotate(texts: Sequence[Dict[str, Any]], given: Dict[str, Any], verified: Optional[Dict[str, Any]],
+             state: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """v79.19.20: each article text with its «status» (status_line), a line's «elements» (element_lines) and the checked
+    rulings' «passages» under it (rulings.writer_passages of the record writer_rulings checked: none unchecked)."""
+    from . import rulings
+    passages = rulings.writer_passages(state.get("rulings_record")) if state.get("rulings_check") is not None else {}
+    by_key = {_key(k): v for k, v in passages.items()}
+    out = []
+    for t in texts:
+        label = t["label"]
+        extra = {"status": status_line(label, given, verified, state)}
+        if label in (given.get("lines") or []):
+            extra["elements"] = element_lines(verified, label)
+        if by_key.get(_key(label)):
+            extra["passages"] = by_key[_key(label)]
+        out.append({**t, **extra})
+    return out
+
+
+def article_block(t: Dict[str, Any]) -> str:
+    """One article in the writer's message: its heading, its status line (v79.19.20), a line's elements, the text, the
+    checked rulings' passages."""
+    out = f"ARTICOLO: {t['label']}" + (f" — {t['rubrica']}" if t.get("rubrica") else "")
+    if t.get("status"):
+        out += f"\n{STATUS_LEAD}: {t['status']}"
+    if t.get("elements"):
+        out += f"\n{ELEMENTS_LEAD}:\n" + "\n".join(t["elements"])
+    out += f"\n{t['text']}"
+    if t.get("passages"):
+        out += f"\n{PASSAGES_LEAD}:\n" + "\n".join(
+            f"- «{p['text']}»" + (f" (riguarda {p['frase']})" if p.get("frase") else "") for p in t["passages"])
+    return out
+
+
 def human_message(case: str, texts: Sequence[Dict[str, Any]], rendered: str, questions: str = "") -> str:
-    """The writer's message: the case (v79.19.16: with questions_line's line under it, when given), the article texts,
-    the procedural profiles."""
+    """The writer's message: the case (v79.19.16: with questions_line's line under it, when given), the article texts
+    (v79.19.20: each with its status line, a line's elements, the checked passages -- article_block), the procedural
+    profiles."""
     parts = [f"{CASE_HEADING}:\n{(case or '').strip()}" + (f"\n{questions.strip()}" if (questions or "").strip() else "")]
     given = [t for t in texts if t.get("text")]
     if given:
-        blocks = [f"ARTICOLO: {t['label']}" + (f" — {t['rubrica']}" if t.get("rubrica") else "") + f"\n{t['text']}"
-                  for t in given]
+        blocks = [article_block(t) for t in given]
         parts.append(f"{ARTICLES_HEADING}:\n\n" + "\n\n".join(blocks))
     if (rendered or "").strip():
         parts.append(f"{PROCEDURE_HEADING}:\n{rendered.strip()}")
@@ -585,6 +700,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     if missing:
         extra += graph_rows(missing, fetch)
     texts = article_texts(labels, list(rows or []) + extra, records)
+    texts = annotate(texts, given_material, verified, state)      # v79.19.20: status, elements, checked passages
     given = [t["label"] for t in texts if t.get("text")]
     rendered = writer_rendered(rendered, labels, records)      # 29 Nov review (row 119)
     human = human_message(case, texts, rendered, questions_line(state))      # v79.19.16: «Domande poste: …»
@@ -605,7 +721,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     known = case + "\n" + "\n".join(str(t.get("text") or "") for t in texts)
     text, log = checks(raw, given, rendered, verified, known=known) if raw.strip() else ("", empty_log())
     return {"text": text, "raw": raw, "articles": given, "lines": line_labels(verified), "material": given_material,
-            "texts": [{k: v for k, v in t.items() if k != "text"} for t in texts], "checks": log,
+            "texts": [{k: v for k, v in t.items() if k not in ("text", "elements", "passages")} for t in texts],
+            "checks": log,
             "seconds": round(time.time() - t0, 1), "error": error, "prompt_chars": len(SYSTEM) + len(human),
             "max_tokens": MAX_TOKENS, "material_chars": material_chars, "omitted": omitted, "call_s": call_s}
 

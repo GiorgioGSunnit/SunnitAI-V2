@@ -906,8 +906,11 @@ _CROSS_REF_NUM = re.compile(
 # crossref rows then carried, protected, into the answer and its sources.
 # Comma/letter/number clauses may sit in between; "del presente codice",
 # "dello stesso decreto" and plain runs are kept. Used with .match(text, pos).
+# v79.19.20: \d+(?!\d) -- a number is one clause, never split ("208" as 2|0|8, 20|8, ...): with the separator free
+# to be empty, a window of numbers and no act after them (TU spese art. 249, "si applicano gli articoli: 208, ...,
+# 246") tried every split and hung the answer for hours. No act starts with a digit, so the outcome is the same.
 _CROSS_REF_CLAUSE = (r"(?:comma|commi|co\.|lett(?:era|ere)?\.?|nn?\.|numer[oi]|primo|secondo|terzo|"
-                     r"quarto|quinto|sesto|[a-z]\)|\d+|e|ed)")
+                     r"quarto|quinto|sesto|[a-z]\)|\d+(?!\d)|e|ed)")
 _OTHER_ACT_AFTER = re.compile(
     rf"(?:[\s,;]*{_CROSS_REF_CLAUSE})*[\s,;]*"
     r"(?:(?:del|della|dello|dell'|dei|delle|di cui al(?:la|l')?|ai sensi del(?:la|l')?|"

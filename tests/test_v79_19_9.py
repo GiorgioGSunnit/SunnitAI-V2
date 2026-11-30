@@ -192,7 +192,9 @@ def test_flag_on_the_opinion_is_the_answer_checked_the_page_kept(monkeypatch, tm
     # the call: the shipped system prompt, the case, the article texts (the line first), the rendered section
     assert seen["system"] == O.SYSTEM and seen["max_tokens"] == 3000
     assert seen["system"].startswith("Sei un avvocato italiano con lunga esperienza.")
-    assert seen["system"].endswith('"Profili processuali (calcolati)" riportato sotto, senza aggiungerne altri.')
+    # v79.19.20 (moved pin): the rails, then the two rules (verdicts, qualification)
+    assert '"Profili processuali (calcolati)" riportato sotto, senza aggiungerne altri.\n' in seen["system"]
+    assert seen["system"].endswith(O.QUALIFICATION_RULE)
     human = seen["human"]
     assert human.startswith("CASO:\n" + P.TEXT)
     assert human.index("ARTICOLO: 646 c.p.") < human.index("ARTICOLO: 62-bis c.p.")
@@ -277,6 +279,7 @@ def test_the_flag_is_registered_and_the_prompt_is_the_row_112_text():
     row = (Path("/Users/flavioporocani/Downloads/strategy_review_ceiling_28nov.md"))
     assert O.SYSTEM_ROW_112.startswith("Sei un avvocato italiano con lunga esperienza.")
     assert O.SYSTEM_ROW_112.endswith("Massimo 1.200 parole.")
-    assert O.SYSTEM == O.SYSTEM_ROW_112 + "\n" + O.SYSTEM_RAILS and O.SYSTEM_RAILS.count("\n") == 2
+    assert O.SYSTEM == O.SYSTEM_ROW_112 + "\n" + O.SYSTEM_RAILS + "\n" + O.VERDICTS_RULE + "\n" + \
+        O.QUALIFICATION_RULE and O.SYSTEM_RAILS.count("\n") == 2         # v79.19.20 (moved pin): the two rules
     docs = (ROOT / "docs" / "FLAGS.md").read_text(encoding="utf-8")
     assert "| `OPINION_WRITER` | false |" in docs

@@ -1422,8 +1422,8 @@ def section_text(record: Dict[str, Any], points: Optional[List[str]] = None) -> 
             lines.append(f"\nArt. {label}:")
             lines += [ruling_line(r) for r in mine]
         parts.append("\n".join(lines))
-    else:
-        parts.append(NO_RULINGS_LINE)
+    else:       # v79.19.20: a checked record whose every passage the check dropped says so
+        parts.append(CHECKED_NONE_LINE if record.get("checked") and record.get("checked_dropped") else NO_RULINGS_LINE)
     orients = record.get("orientations") or []
     if orients:
         parts.append(SECTION_TITLES["orientations"] + "\n\n" + "\n".join(orientation_line(o) for o in orients))
@@ -1513,3 +1513,145 @@ def section_lines_ok(section: str) -> List[str]:
             continue
         bad.append(s[:120])
     return bad
+
+
+# --- v79.19.20: the rulings checked against the case --------------------------------------------------------------------
+# Before the rulings section is printed and before the opinion writer is called (OPINION_WRITER on): one batched call per
+# answer -- for each ruling passage under an article (a kept ruling's passage, a pronuncia di riferimento's principio),
+# «does this passage bear on the case's facts?», by ruling id, with the S-id of the fact it bears on. Only a passage
+# answered «sì» with an S-id the case holds is kept (printed, and handed to the writer under its article); every other
+# entry is dropped -- a «no», no or an unknown S-id, no answer, a ruling with no passage to judge, the call failed --,
+# and the orientations, which the check does not see, with it. Logged rulings_check {kept, dropped}.
+CHECK_SYSTEM = (
+    "Ricevi le frasi del caso, numerate S1, S2, …, e alcuni passaggi di sentenze, ciascuno sotto l'articolo a cui si "
+    "riferisce e con un identificativo (R1, R2, …). Per ciascun passaggio rispondi se riguarda i fatti del caso: «sì» "
+    "solo se il principio che enuncia si applica a una situazione che il caso descrive (indica la frase S del caso a cui "
+    "si riferisce), «no» se riguarda una situazione diversa, un altro tema o fatti che il caso non pone. Non inventare "
+    "identificativi: usa solo quelli ricevuti. Rispondi SOLO con un JSON: [{\"id\": \"R1\", \"riguarda\": \"sì\", "
+    "\"frase\": \"S3\"}, {\"id\": \"R2\", \"riguarda\": \"no\", \"frase\": null}, …], un oggetto per ciascun passaggio.")
+CHECK_TOKENS = (120, 45)
+CHECKED_NONE_LINE = "Nessuna pronuncia del corpus sulle norme applicate riguarda i fatti del caso."
+YES = ("sì", "si", "yes", "true")
+
+
+def check_items(record: Optional[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """(the passages to judge, each {"id": R<n>, "kind": ruling | landmark, "article", "estremi", "text", "entry"};
+    the entries with no passage to judge, dropped as such)."""
+    items: List[Dict[str, Any]] = []
+    unjudged: List[Dict[str, Any]] = []
+    for r in (record or {}).get("kept") or []:
+        text = printed(r.get("passage") or "") if r.get("passage") else ""
+        entry = {"kind": "ruling", "article": r.get("article"), "estremi": r.get("estremi"), "entry": r}
+        if text.strip():
+            items.append({**entry, "id": f"R{len(items) + 1}", "text": text})
+        else:
+            unjudged.append(entry)
+    for label, marks in ((record or {}).get("landmarks") or {}).items():
+        for x in marks or []:
+            text = _plain(x.get("principio"))
+            entry = {"kind": "landmark", "article": label, "estremi": x.get("estremi"), "entry": x}
+            if text.strip():
+                items.append({**entry, "id": f"R{len(items) + 1}", "text": text})
+            else:
+                unjudged.append(entry)
+    return items, unjudged
+
+
+def check_message(items: Sequence[Dict[str, Any]], sentences: Sequence[Tuple[str, str]]) -> str:
+    by_article: Dict[str, List[Dict[str, Any]]] = {}
+    for it in items:
+        by_article.setdefault(str(it["article"]), []).append(it)
+    blocks = [f"Art. {label}:\n" + "\n".join(f"[{it['id']}] «{it['text']}»" for it in mine)
+              for label, mine in by_article.items()]
+    case = "\n".join(f"{sid} {text}" for sid, text in sentences)
+    return (f"Frasi del caso:\n{case}\n\nPassaggi da valutare, {len(items)}: un oggetto per ciascuno degli "
+            f"identificativi {', '.join(it['id'] for it in items)}.\n\n" + "\n\n".join(blocks))
+
+
+def check_reply(raw: str, ids: Sequence[str], known: set) -> Dict[str, Dict[str, Any]]:
+    """{R-id: {"yes": bool, "frase": the S-id if the case holds it, else ""}} for each passage the reply answers (its
+    first object)."""
+    from .defensive_generation import _json_objects
+    read: Dict[str, Dict[str, Any]] = {}
+    for obj in _json_objects(raw or ""):
+        m = re.match(r"\[?\s*(R\d+)\b", str(obj.get("id") or obj.get("r") or ""), re.IGNORECASE)
+        rid = m.group(1).upper() if m else ""
+        if rid not in ids or rid in read:
+            continue
+        said = str(obj.get("riguarda") if obj.get("riguarda") is not None else obj.get("risposta") or "")
+        frase = re.findall(r"\b[Ss]\d+\b", str(obj.get("frase") or ""))
+        sid = frase[0].upper() if frase else ""
+        read[rid] = {"yes": said.strip().lower().rstrip(".") in YES, "frase": sid if sid in known else ""}
+    return read
+
+
+def _default_check_call(messages: List[Any], max_tokens: int) -> str:
+    from .defensive_generation import _chat
+    return _chat(messages, max_tokens=max_tokens, temperature=0)
+
+
+def check_against_case(record: Optional[Dict[str, Any]], sentences: Sequence[Tuple[str, str]],
+                       call: Optional[Callable[[List[Any], int], str]] = None) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """(the record as printed and handed to the writer -- «kept» and «landmarks» only the passages answered «sì» with
+    a valid S-id, each with its «frase»; no orientations --, the log {"kept": [{id, kind, article, estremi, frase}],
+    "dropped": [{id, kind, article, estremi, why}], "orientations_dropped", "calls", "s", "error"}). No passage to
+    judge: no call."""
+    from langchain_core.messages import HumanMessage, SystemMessage
+    t0 = time.time()
+    items, unjudged = check_items(record)
+    known = {sid for sid, _ in sentences}
+    log: Dict[str, Any] = {"kept": [], "dropped": [], "calls": 0, "s": 0.0, "error": "",
+                           "orientations_dropped": len((record or {}).get("orientations") or [])}
+    read: Dict[str, Dict[str, Any]] = {}
+    if items:
+        log["calls"] = 1
+        try:
+            raw = (call or _default_check_call)(
+                [SystemMessage(content=CHECK_SYSTEM), HumanMessage(content=check_message(items, sentences))],
+                CHECK_TOKENS[0] + CHECK_TOKENS[1] * len(items))
+            read = check_reply(str(raw or ""), [it["id"] for it in items], known)
+        except Exception as exc:        # noqa: BLE001 -- nothing the check has not seen is printed
+            log["error"] = f"{type(exc).__name__}: {exc}"[:200]
+    kept_rulings: List[Dict[str, Any]] = []
+    kept_marks: Dict[str, List[Dict[str, Any]]] = {}
+    for it in items:
+        got = read.get(it["id"])
+        why = ("chiamata fallita" if log["error"] else "non risposto") if got is None else \
+            ("no" if not got["yes"] else ("" if got["frase"] else "frase non valida"))
+        brief = {"id": it["id"], "kind": it["kind"], "article": it["article"], "estremi": it["estremi"]}
+        if why:
+            log["dropped"].append({**brief, "why": why})
+            continue
+        log["kept"].append({**brief, "frase": got["frase"]})
+        if it["kind"] == "ruling":
+            kept_rulings.append({**it["entry"], "frase": got["frase"]})
+        else:
+            kept_marks.setdefault(str(it["article"]), []).append({**it["entry"], "frase": got["frase"]})
+    log["dropped"] += [{"id": "", "kind": u["kind"], "article": u["article"], "estremi": u["estremi"],
+                        "why": "nessun passaggio"} for u in unjudged]
+    log["s"] = round(time.time() - t0, 2)
+    out = {**(record or {}), "kept": kept_rulings, "landmarks": kept_marks, "orientations": [], "checked": True,
+           "checked_dropped": len(log["dropped"])}
+    return out, log
+
+
+def cited_part(record: Dict[str, Any], cited: Sequence[str]) -> Dict[str, Any]:
+    """A checked record restricted to the articles the prose cites (what the rulings section prints)."""
+    want = set(cited or [])
+    return {**record, "kept": [r for r in record.get("kept") or [] if r.get("article") in want],
+            "landmarks": {k: v for k, v in (record.get("landmarks") or {}).items() if k in want}}
+
+
+def writer_passages(record: Optional[Dict[str, Any]]) -> Dict[str, List[Dict[str, str]]]:
+    """{article: [{"text": the passage, "frase": its S-id}]} -- a checked record's passages, for the writer's message
+    under each article ({} for a record the check has not seen)."""
+    if not record or not record.get("checked"):
+        return {}
+    out: Dict[str, List[Dict[str, str]]] = {}
+    for r in record.get("kept") or []:
+        if r.get("passage"):
+            out.setdefault(str(r["article"]), []).append({"text": printed(r["passage"]), "frase": r.get("frase") or ""})
+    for label, marks in (record.get("landmarks") or {}).items():
+        for x in marks or []:
+            out.setdefault(str(label), []).append({"text": _plain(x.get("principio")), "frase": x.get("frase") or ""})
+    return out

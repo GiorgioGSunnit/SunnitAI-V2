@@ -757,14 +757,17 @@ def gate_rows(rows: Iterable[Dict[str, Any]], scope: Dict[str, Any], log: Dict[s
     return out
 
 
-def gate_topics(topics: Sequence[Dict[str, Any]], scope: Dict[str, Any], log: Dict[str, Any], key: str = "topics"
-                ) -> List[Dict[str, Any]]:
+def gate_topics(topics: Sequence[Dict[str, Any]], scope: Dict[str, Any], log: Dict[str, Any], key: str = "topics",
+                keep: Sequence[str] = ()) -> List[Dict[str, Any]]:
     """The topics without the articles the gate drops (articles, matched, planned; the anchor the first kept); a topic
-    left with none is gone. log[key]: each topic changed or dropped."""
+    left with none is gone. log[key]: each topic changed or dropped. v79.19.20 (item 4): keep -- the co-cited anchors,
+    never dropped."""
+    held = {_parse(x) for x in keep or ()}
     out = []
     for t in topics:
         arts = list(t.get("articles") or [])
-        gone = [a for a in arts + [t.get("anchor") or ""] if a and _parse(a) and out_of_scope(_parse(a), scope)]
+        gone = [a for a in arts + [t.get("anchor") or ""] if a and _parse(a) and _parse(a) not in held
+                and out_of_scope(_parse(a), scope)]
         if not gone:
             out.append(t)
             continue

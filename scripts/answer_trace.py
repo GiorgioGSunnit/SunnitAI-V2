@@ -46,7 +46,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 STAGE_ORDER = ("vector·primary", "vector·shared", "vector", "fulltext", "baseline", "code_search", "institution",
                "distill", "frame_search", "issues", "rulings_map", "vote", "named", "crossref", "method_list", "regime",
                "issue_spotting", "relations", "ruling_support", "first_read", "frame_query", "rule_anchor", "rito",
-               "by_name", "pool")
+               "co_cited", "by_name", "pool")
 # A state's fields the trace reads (scripts/diagnose_long.py keeps them in its case records: TRACE_KEYS)
 STATE_KEYS = ("frame", "case_frame", "charge", "analysis", "retrieved", "retrieved_by", "gate_of", "grade_funnel",
               "round1_graded", "grade3_cited", "frame_query", "topics", "others", "rows", "reserve", "pool",
@@ -156,6 +156,8 @@ def row_stages(row: Dict[str, Any]) -> List[str]:
         out.append("rule_anchor")
     if row.get("_rito_procedure"):
         out.append("rito")
+    if row.get("_co_cited"):            # v79.19.20 (item 4)
+        out.append("co_cited")
     return out
 
 
@@ -403,6 +405,9 @@ def from_events(record: Dict[str, Any], title: str, source: str) -> Dict[str, An
         elif name == "frame_query":
             for label in labels_of(list(data.get("tagged") or []) + list(data.get("added") or [])):
                 add_stages(view, label, ["frame_query"])
+        elif name == "co_cited_anchors":    # v79.19.20 (item 4)
+            for label in labels_of(list(data.get("present") or []) + list(data.get("added") or [])):
+                add_stages(view, label, ["co_cited"])
         elif name == "first_read_search":
             for hits in (data.get("hits") or {}).values():
                 for label in labels_of(hits if isinstance(hits, list) else []):

@@ -591,6 +591,16 @@ def round_defence(frame: Optional[Dict[str, Any]]) -> Dict[str, Any]:
             "side": side, "why": why, "penal": penal}
 
 
+def co_cited_lead_of(frame: Optional[Dict[str, Any]]) -> str:
+    """v79.19.20 (item 4): the lead of round 1's co-cited anchors -- the request's case frame's charge / claim article
+    (case_frame.charge_label: its verified article, the first of its charges); "" without one, or with the anchors off
+    (co_cited.enabled: OPINION_WRITER, case-first)."""
+    from . import case_frame, co_cited
+    if not isinstance(frame, dict) or not co_cited.enabled():
+        return ""
+    return case_frame.charge_label(frame) or ""
+
+
 def verified_matter(frame: Optional[Dict[str, Any]]) -> str:
     """v79.19.11 (items 2, 3): the case frame's verified rito (case_frame: «valore» is set only when its quote is found
     in the text); "" without one."""
@@ -1126,6 +1136,104 @@ def rito_procedure_rows(session, documents: List[Dict[str, Any]], store, rows: L
     return list(rows) + added, list(dict.fromkeys(list(must) + labels))
 
 
+# v79.19.20 (item 4, OPINION_WRITER): the co-cited anchors (co_cited.py) -- the articles the rulings citing the frame's
+# settled charge / claim cite most often beside it; always candidates: past the scope and matter gates, graded first
+# inside the cap, their rows kept past a topic's TOPIC_ARTICLES. CO_CITED_GATES: the gates they pass.
+CO_CITED_GATES = ("area_gate", "capo_gate", "code_scope_gate", "matter_gate")
+
+
+def co_cited_rows(session, documents: List[Dict[str, Any]], store, rows: List[Dict[str, Any]], lead: str,
+                  out: Dict[str, Any], query=None, fetch=None) -> List[Dict[str, Any]]:
+    """v79.19.20 (item 4): the rows with the lead's co-cited anchors (co_cited.anchors) -- one a stage already found
+    tagged «_co_cited» (the lead), one no stage found read from the graph (fetch: defensive_generation._fetch_any, its text
+    filled) and tagged so. out["co_cited_anchors"] {lead, rulings, anchors: [[article, rulings]], cites, s, present,
+    added, missing}; no anchor: rows as given (the log still kept)."""
+    from . import article_text, co_cited, defensive_generation as dg, topic_step
+    got = (query or (lambda lead_: co_cited.anchors(session, lead_)))(lead)
+    log: Dict[str, Any] = {**got, "present": [], "added": [], "missing": []}
+    out["co_cited_anchors"] = log
+    want = {_key(_parse_label(label)): label for label, _ in got.get("anchors") or []}
+    if not want:
+        _log("co_cited_anchors", log)
+        return rows
+    have = {_key(r["_article"]) for r in rows if r.get("_article")}
+    log["present"] = [label for k, label in want.items() if k in have]
+    by_code = {topic_step._code(d.get("name")): d.get("name") for d in documents or [] if d.get("name")}
+    refs = [(k[0], k[1] if k[1] in dg._CODE_PREFIXES else by_code.get(k[1], k[1])) for k in want if k not in have]
+    fetch = fetch or (lambda refs_: dg._fetch_any(session, documents, refs_, store))
+    added: List[Dict[str, Any]] = []
+    for row in (fetch(refs) or []) if refs else []:
+        k = _key(row["_article"]) if row.get("_article") else None
+        if k in want and k not in have:
+            have.add(k)
+            added.append(row)
+    if added:
+        _isolated("co_cited_texts", lambda: article_text.fill_texts(session, added, store))
+    for row in list(rows) + added:
+        if row.get("_article") and _key(row["_article"]) in want:
+            row["_co_cited"] = str(lead)
+    log["added"] = [want[_key(r["_article"])] for r in added]
+    log["missing"] = [label for k, label in want.items() if k not in have]
+    _log("co_cited_anchors", log)
+    return list(rows) + added
+
+
+def keep_co_cited(before: Sequence[Dict[str, Any]], after: Sequence[Dict[str, Any]], gate: str,
+                  out: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """v79.19.20 (item 4): the co-cited anchors' rows a scope or matter gate dropped (before minus after, by identity)
+    back after the kept ones; out["co_cited_anchors"]["bypassed"][gate] their labels."""
+    ids = {id(r) for r in after}
+    back = [r for r in before or [] if r.get("_co_cited") and id(r) not in ids]
+    if not back:
+        return list(after)
+    log = out.setdefault("co_cited_anchors", {})
+    labels = [_label(_key(r["_article"])) for r in back if r.get("_article")]
+    log.setdefault("bypassed", {})[gate] = list(dict.fromkeys(list(log.get("bypassed", {}).get(gate) or []) + labels))
+    return list(after) + back
+
+
+def co_cited_keep(rows: Sequence[Dict[str, Any]], must: Sequence[str], gate_of: Dict[str, str],
+                  out: Dict[str, Any]) -> List[str]:
+    """v79.19.20 (item 4): must with the co-cited anchors still candidates after the gates (grading_keep: graded first,
+    past the prefilter, inside the grade cap); out["co_cited_anchors"]["kept"] their labels, ["gated"] {label: gate}
+    the ones another gate (the general part, the special laws, the families, the labour rito) took out."""
+    log = out.setdefault("co_cited_anchors", {})
+    kept = list(dict.fromkeys(_label(_key(r["_article"])) for r in rows or [] if r.get("_co_cited") and r.get("_article")))
+    log["kept"] = kept
+    have = {_key(_parse_label(x)) for x in kept}
+    log["gated"] = {label: gate_of.get(label) or "?" for label, _ in log.get("anchors") or []
+                    if _key(_parse_label(label)) not in have and label not in (log.get("missing") or [])}
+    return list(dict.fromkeys(list(must) + kept))
+
+
+def co_cited_grades(out: Dict[str, Any]) -> None:
+    """v79.19.20 (item 4): out["co_cited_anchors"]["grades"] {label: round 1's grade (the grading's every grade, 0
+    included), None when not graded} of the anchors kept; logged co_cited_anchors_graded."""
+    log = out.get("co_cited_anchors") or {}
+    every = {_key(_parse_label(x)): g for x, g in ((out.get("grading") or {}).get("grades") or {}).items()}
+    log["grades"] = {label: every.get(_key(_parse_label(label))) for label in log.get("kept") or []}
+    _log("co_cited_anchors_graded", {"lead": log.get("lead"), "grades": log["grades"]})
+
+
+def co_cited_past_topics(topics: Sequence[Dict[str, Any]], rows: Sequence[Dict[str, Any]], wanted: Sequence[tuple]
+                         ) -> List[tuple]:
+    """v79.19.20 (item 4): the co-cited anchors a topic lists past its TOPIC_ARTICLES (_topic_refs) and grades 2 or
+    more -- their rows saved too (the writer reads their text); refs not already wanted, in the topics' order."""
+    anchors = {_key(r["_article"]) for r in rows or [] if r.get("_article") and r.get("_co_cited")}
+    if not anchors:
+        return []
+    have = {_key(r) for r in wanted or ()}
+    out: List[tuple] = []
+    for t in topics or []:
+        grades = t.get("grades") or {}
+        for ref in _topic_refs(t, all_=True):
+            k = _key(ref)
+            if k in anchors and k not in have and int(grades.get(_label(ref)) or 0) >= 2:
+                have.add(k)
+                out.append(ref)
+    return out
+
+
 def cap_anchors(rows: Sequence[Dict[str, Any]], rule_topics: Sequence[Dict[str, Any]] = (),
                 anchors: Sequence[str] = ()) -> List[str]:
     """v79.10.4 (D2): the labels the grade cap keeps whatever their rank, among the rows -- those the similar-rulings
@@ -1194,14 +1302,18 @@ def grading_breadth(rows: Sequence[Dict[str, Any]], limits: Dict[str, Any]) -> D
 
 
 def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pending=None, frame_matter: str = "",
-              accused: bool = False, frame_queries: Sequence[Tuple[str, str]] = ()) -> Dict[str, Any]:
+              accused: bool = False, frame_queries: Sequence[Tuple[str, str]] = (), co_cited_lead: str = ""
+              ) -> Dict[str, Any]:
     """Retrieval as _case_analysis_pipeline runs it, up to its pool texts, then the topics and their articles' texts:
     {"article_rows", "regime_rows", "topics", "topic_rows"}. v79.19.11: frame_matter -- the case frame's verified rito
     (verified_matter): the first read's search orders the leggi speciali by its families, the special-law and family
     gates admit them (items 2, 3). v79.19.12 (item 4): accused -- the client accused in a penal frame (round_defence):
     the general-part gate keeps the defence set (analysis_step.in_defence_set) for the records and the grading.
     v79.19.15 (item 5): frame_queries -- the frame's own queries (frame_queries: its quesiti, its addebito's sentence),
-    their hits on the primary index merged after the first read's, before the gates (frame_query_rows)."""
+    their hits on the primary index merged after the first read's, before the gates (frame_query_rows). v79.19.20 (item
+    4): co_cited_lead -- the frame's settled charge / claim article: its co-cited anchors (co_cited_rows) join before the
+    gates, the scope and matter gates keep them (keep_co_cited), the grading takes them first inside the cap, a topic
+    keeps their rows past its TOPIC_ARTICLES (co_cited_past_topics)."""
     import neo4j
     from . import (article_text, comma_material, defensive_generation as dg, pool_gates, query_router, source_tiers,
                    topic_step)
@@ -1318,6 +1430,13 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             anchor_keep = list(anchor_log.get("keep") or [])
             out["rule_anchors"] = anchor_log
             _log("rule_anchors", anchor_log)
+        if case_first and co_cited_lead:    # v79.19.20 (item 4): the charge's co-cited anchors, always candidates
+            stage_meter.mark("co_cited_anchors")
+            article_rows = _isolated("co_cited_anchors", lambda: co_cited_rows(
+                session, documents, store_, article_rows, co_cited_lead, out), article_rows) or article_rows
+            _isolated("retrieved_by", lambda: note_found(                                        # v79.19.20
+                retrieved_by, [r for r in article_rows if r.get("_co_cited")], every))
+            stage_meter.mark("rule_anchors")        # the gates' seconds where they were (rule_anchors')
         scope: Dict[str, Any] = {}
         gate_log: Dict[str, Any] = {}
         outside: List[Dict[str, Any]] = []
@@ -1327,8 +1446,11 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             gated = _isolated("area_gate", lambda: (area_gate(article_rows, analysis, case, by_rules, area_log),
                                                     area_gate(regime_rows, analysis, case, by_rules, area_log)), None)
             if gated is not None:
+                before_area = article_rows
                 (article_rows, out_a), (regime_rows, out_r) = gated
-                outside = out_a + out_r
+                article_rows = keep_co_cited(before_area, article_rows, "area_gate", out)      # v79.19.20 (item 4)
+                back = {id(r) for r in article_rows}
+                outside = [r for r in out_a if id(r) not in back] + out_r
                 track_gates("area_gate", article_rows)
                 gone = {_key(r["_article"]) for r in outside}
                 anchor_keep = [a for a in anchor_keep if _key(_parse_label(a)) not in gone]
@@ -1338,8 +1460,10 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
         if case_first:          # v60q: Titolo III c.c., a Capo only for the case's own contract type
             from . import topic_groups
             scope = _isolated("capo_scope", lambda: topic_groups.contract_scope(analysis, case), {}) or {}
+            before_capo = article_rows
             article_rows = _isolated("capo_gate", lambda: topic_groups.gate_rows(article_rows, scope, gate_log),
                                      article_rows)
+            article_rows = keep_co_cited(before_capo, article_rows, "capo_gate", out)          # v79.19.20 (item 4)
             track_gates("capo_gate", article_rows)
             gone = {x["article"] for x in gate_log.get("rows") or []}
             anchor_keep = [a for a in anchor_keep if a not in gone]
@@ -1352,7 +1476,9 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             code_log = _isolated("code_scope", lambda: code_scope(article_rows, case, first_read,           # the case's
                                                                   anchor_keep, held_scope), None)        # institutions
             if code_log is not None:
+                before_code = article_rows
                 article_rows = demote_instead("code_scope_gate", article_rows, code_log.pop("_rows"), out)   # v79.19.1
+                article_rows = keep_co_cited(before_code, article_rows, "code_scope_gate", out)   # v79.19.20 (4)
                 track_gates("code_scope_gate", article_rows)
                 gone = {x["article"] for x in code_log.get("dropped") or []}
                 must = [a for a in must if a not in gone]
@@ -1364,9 +1490,11 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             named_labels = [_label(_key(r)) for r in dg._refs_in(case) if len(r) == 2]
             # v79.19.5 (item 6, row 85): the held labels (cap_anchors) as a separate argument -- never dropped, their
             # matter not added to the case's (through keep the whole matter would come in)
+            before_matter = article_rows
             article_rows = demote_instead("matter_gate", article_rows, _isolated("matter_gate", lambda: topic_groups.matter_gate(
                 article_rows, list(anchor_keep) + list(must) + named_labels, matter_log, every=True, held=held_scope),
                 article_rows), out)
+            article_rows = keep_co_cited(before_matter, article_rows, "matter_gate", out)      # v79.19.20 (item 4)
             track_gates("matter_gate", article_rows)
             if matter_log.get("dropped") or matter_log.get("held"):
                 gone = {x["article"] for x in matter_log.get("dropped") or []}
@@ -1517,6 +1645,8 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                 (article_rows, must))
             _isolated("retrieved_by", lambda: note_found(                                        # v79.19.17
                 retrieved_by, [r for r in article_rows if r.get("_rito_procedure")], every))
+        if case_first and out.get("co_cited_anchors"):     # v79.19.20 (item 4): graded first, inside the cap
+            must = _isolated("co_cited_keep", lambda: co_cited_keep(article_rows, must, gate_of, out), must) or must
         if case_first:          # v79.8 (A2): at most GRADE_CAP articles graded -- the user's, the anchors' and the first
             keep_now = grading_keep(article_rows, case, anchor_keep, must)       # read's always, then by retrieval rank
             hits_n = len({_key(r["_article"]) for r in article_rows if r.get("_article")})
@@ -1562,6 +1692,8 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                 _log("grade_funnel_cost", {k: out["grade_funnel"].get(k) for k in ("cap", "hits", "graded", "graded_n",
                                                                                      "calls", "grading_s")})
             out["grading"]["grades"] = dict(limits.get("grades_all") or {})      # v79.19.16 (item 2): the flip rate's
+            if out.get("co_cited_anchors"):     # v79.19.20 (item 4): what the grader made of the anchors
+                _isolated("co_cited_grades", lambda: co_cited_grades(out))
             out["grade3_cited"] = grade3_cited_log(limits.get("grade3_cited"))    # the re-ask on the 3s
             _log("grade3_cited_round1", out["grade3_cited"])
             out["grading"]["breadth"] = grading_breadth(article_rows, limits)
@@ -1657,10 +1789,12 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             if outside:         # v60q: the code-area gate's articles, «altri profili» (never graded, never a topic)
                 out["others"] = list(out["others"]) + (_isolated("area_profiles", lambda: topic_groups.outside_profiles(
                     outside, unit_of, AREA_OUT_WHY), []) or [])
+            co_kept = [_label(_key(r["_article"])) for r in article_rows                     # v79.19.20 (item 4)
+                       if r.get("_co_cited") and r.get("_article")]
             out["topics"] = _isolated("capo_gate_topics", lambda: topic_groups.gate_topics(    # v60q: the anchors the
-                out["topics"], scope, gate_log), out["topics"])                                 # rules attached after
+                out["topics"], scope, gate_log, keep=co_kept), out["topics"])                  # rules attached after
             out["others"] = _isolated("capo_gate_others", lambda: topic_groups.gate_topics(    # the rows' gate
-                out["others"], scope, gate_log, "others"), out["others"])
+                out["others"], scope, gate_log, "others", keep=co_kept), out["others"])
             out["capo_gate"] = {k: v for k, v in scope.items()} | gate_log
             _log("capo_gate", out["capo_gate"])
             out["grading"]["topics_s"] = round(time.time() - t_topics, 1)
@@ -1674,6 +1808,11 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             if row.get("_article"):
                 pool.setdefault(_key(row["_article"]), row)
         wanted = list(dict.fromkeys(ref for t in topics for ref in _topic_refs(t)))
+        if out.get("co_cited_anchors"):     # v79.19.20 (item 4): an anchor past a topic's TOPIC_ARTICLES, its row kept
+            past = _isolated("co_cited_topics", lambda: co_cited_past_topics(topics, article_rows, wanted), []) or []
+            if past:
+                wanted += past
+                out["co_cited_anchors"]["past_topic_limit"] = [_label(_key(r)) for r in past]
         missing = [ref for ref in wanted if ref not in pool]
         by_code = {topic_step._code(d.get("name")): d.get("name") for d in documents if d.get("name")}
         fetch = [(n, c if c in dg._CODE_PREFIXES else by_code.get(c, c)) for n, c in missing]
@@ -2072,7 +2211,7 @@ def rules_in_area(analysis: Dict[str, Any]) -> List[str]:
 
 def _analysed_and_retrieved(text: str, request: str, lang: str, analysis: Dict[str, Any], t0: float, meter,
                             pending=None, frame_matter: str = "", accused: bool = False,
-                            frame_queries: Sequence[Tuple[str, str]] = ()) -> Dict[str, Any]:
+                            frame_queries: Sequence[Tuple[str, str]] = (), co_cited_lead: str = "") -> Dict[str, Any]:
     """The analysis' last steps and retrieval, under the request's stage meter; the times as "_t1", "_t2"."""
     from . import defensive_generation as dg
     meter.mark("unstated_rules")
@@ -2085,7 +2224,8 @@ def _analysed_and_retrieved(text: str, request: str, lang: str, analysis: Dict[s
     found = _isolated("retrieval", lambda: _retrieve(text, request, lang, analysis, pending,
                                                      **({"frame_matter": frame_matter} if frame_matter else {}),
                                                      **({"accused": True} if accused else {}),
-                                                     **({"frame_queries": frame_queries} if frame_queries else {})),
+                                                     **({"frame_queries": frame_queries} if frame_queries else {}),
+                                                     **({"co_cited_lead": co_cited_lead} if co_cited_lead else {})),
                       {"article_rows": [], "regime_rows": [], "topics": [], "others": [], "topic_rows": []})
     meter.stop()
     return {**found, "_t1": t1, "_t2": time.time()}
@@ -2123,10 +2263,12 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
         _isolated("terms_untriggered", lambda: trigger_terms(analysis, text, request))         # v60h (3)
         defence = _isolated("round_defence", lambda: round_defence(frame), {}) or {}     # v79.19.12 (item 4)
         queries = _isolated("frame_queries", lambda: frame_queries(frame), []) or []    # v79.19.15 (item 5)
+        lead = _isolated("co_cited_lead", lambda: co_cited_lead_of(frame), "") or ""      # v79.19.20 (item 4)
         found = _analysed_and_retrieved(text, request, lang, analysis, t0, meter, pending,
                                         frame_matter=verified_matter(frame),     # v79.19.11 (items 2, 3)
                                         **({"accused": True} if defence.get("accused") else {}),
-                                        **({"frame_queries": queries} if queries else {}))
+                                        **({"frame_queries": queries} if queries else {}),
+                                        **({"co_cited_lead": lead} if lead else {}))
     t1, t2 = found.pop("_t1"), found.pop("_t2")
     round1_stages = meter.as_log()
     _log("retrieval", round1_stages)
@@ -2198,6 +2340,7 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
         "grade_funnel": _jsonable(found.get("grade_funnel") or {}),
         "rito_procedure": _jsonable(found.get("rito_procedure") or {}),           # v79.19.14 (d)
         "frame_query": _jsonable(found.get("frame_query") or {}),                 # v79.19.15 (item 5)
+        "co_cited_anchors": _jsonable(found.get("co_cited_anchors") or {}),       # v79.19.20 (item 4)
         "round1_graded": dict((found.get("grading") or {}).get("grades") or {}),  # v79.19.16 (item 2)
         "grade3_cited": _jsonable(found.get("grade3_cited") or {}),               # v79.19.16 (item 2)
         "topic_own_family": _jsonable(found.get("topic_own_family") or {}),       # v79.19.15 (item 1)
@@ -7128,9 +7271,16 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     state.pop("opinion_writer", None)
     state.pop("opinion_text", None)
     state.pop("page_text", None)
+    state.pop("rulings_check", None)
+    state.pop("co_cited_lines", None)
     if opinion_flag():
-        mark("opinion_writer")
         from . import opinion_writer
+        mark("co_cited_lines")      # v79.19.20 (item 4): each verified line's co-cited anchors, graded and judged
+        all_rows = list(all_rows) + list(_isolated("co_cited_lines", lambda: line_anchors(
+            state, verified, posture, all_rows, dead), []) or [])
+        mark("rulings_check")       # v79.19.20: the rulings checked against the case, before the writer and the section
+        _isolated("rulings_check", lambda: writer_rulings(state, verified, all_rows, case))
+        mark("opinion_writer")
         state["opinion_writer"] = _isolated("opinion_writer", lambda: opinion_writer.write(
             state, verified, all_rows, case, rendered or ""), None)
         # v79.19.10 (item 4): an opinion with text is the answer -- the page's method and write stages are not run
@@ -8195,6 +8345,174 @@ def rulings_record(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], call=Non
 
 
 STEP_ASIDE_NO_CANDIDATE = {"id": "step_aside", "contesta": []}     # v79.12.1: no selection, so no controverted point
+
+
+def writer_rulings(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Sequence[Dict[str, Any]], case: str,
+                   build: Optional[Callable] = None, call: Optional[Callable] = None) -> Optional[Dict[str, Any]]:
+    """v79.19.20 (OPINION_WRITER, RULINGS_RECORD): the rulings record of the writer's material articles (its roads:
+    opinion_writer.material) built as step_aside_answer builds its own (rulings_record; build: tests), then checked
+    against the case (rulings.check_against_case: one batched call, the case's sentences by S-id -- state «sentences»,
+    the system's assumptions never --): state["rulings_record"] the checked record (the writer's passages, and the
+    section's: step_aside_answer prints its part the prose cites), state["rulings_check"] the log, logged
+    rulings_check {kept, dropped, orientations_dropped, calls, s, error}. RULINGS_RECORD off: nothing."""
+    from . import opinion_writer, rulings as rulings_mod
+    if not rulings_mod.enabled():
+        return None
+    m = opinion_writer.material(state, verified)
+    labels = list(dict.fromkeys(m["lines"] + m["general_part"] + m["grade3"] + m["grade2"]))
+    records = state.get("records") or {}
+    chosen = {k: records[k] for k in labels if isinstance(records.get(k), dict)}
+    record: Dict[str, Any] = {"kept": [], "orientations": [], "landmarks": {}, "log": {}}
+    if chosen:
+        ctx = {"records": chosen, "circumstances": {}, "case": case, "candidates": [dict(STEP_ASIDE_NO_CANDIDATE)],
+               "assessment": {}}
+        record = (build or rulings_record)(ctx, rows) or record
+    sentences = [(str(x["id"]), str(x.get("text") or "")) for x in state.get("sentences") or []
+                 if isinstance(x, dict) and x.get("id") and x.get("source") != "sistema"]
+    checked, log = rulings_mod.check_against_case(record, sentences, call)
+    state["rulings_record"], state["rulings_check"] = checked, log
+    _log("rulings_check", {**log, "articles": labels})
+    return checked
+
+
+CO_CITED_LINE_WHY = "citato con la linea {lead} dalle sentenze"       # v79.19.20 (item 4): a line anchor's record
+
+
+def _co_cited_query(lead: str) -> Dict[str, Any]:
+    import neo4j
+    from . import co_cited
+    from .main import NEO4J_DATABASE, driver
+    with driver.session(database=NEO4J_DATABASE, default_access_mode=neo4j.READ_ACCESS) as session:
+        return co_cited.anchors(session, lead)
+
+
+def _co_cited_grade(state: Dict[str, Any], rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The rows graded as grade_chosen grades them (a grade-0 row is not returned)."""
+    from . import defensive_generation as dg
+    analysis = _restored_analysis(state["analysis"])
+    limits = {"graded": True}
+    with dg.grading_limits(limits):
+        return dg._filter_applicable_articles(state.get("text") or "", state.get("request") or "", rows, analysis)
+
+
+def _co_cited_judge(state: Dict[str, Any], posture: Dict[str, Any], labels: List[str],
+                    have: Dict[Tuple[str, str], Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """The fit on these labels alone (applicability.judge, as applicability_fit calls it), as the second judge's
+    verdicts (applicability.second_judge)."""
+    from . import applicability, case_frame
+    records = state.get("records") or {}
+    norms = [applicability.norm_input(x, have.get(_key(_parse_label(x))), records.get(x), list(have.values()))
+             for x in labels]
+    facts = applicability.facts_input(state.get("sentences") or case_sentences(state))
+    context = case_frame.fit_context(case_frame.held(state)) if case_frame.enabled() else ""
+    result = applicability.judge(norms, facts, str((posture or {}).get("role") or ""), started=time.time(),
+                                 frame_context=context, case_text=case_text(state))
+    return applicability.second_judge(result)
+
+
+def line_anchors(state: Dict[str, Any], verified: Optional[Dict[str, Any]], posture: Dict[str, Any],
+                 rows: Sequence[Dict[str, Any]], dead: set, query: Optional[Callable] = None,
+                 fetch: Optional[Callable] = None, grade: Optional[Callable] = None,
+                 judge: Optional[Callable] = None) -> List[Dict[str, Any]]:
+    """v79.19.20 (item 4, OPINION_WRITER): each verified line's co-cited anchors (co_cited.anchors; query: tests) -- a
+    line other than round 1's lead (the frame's charge: state["co_cited_anchors"]). An anchor with a graded record is a
+    candidate as it is (its row read when the rows hold none: the writer reads its text); one dead (abrogated, removed)
+    is left; any other -- no record, or a record with no grade -- has its row (the rows', the reserve's, else the
+    graph's: fetch) graded now (grade: as grade_chosen grades), a grade 2 or 3 written on its record (a new one:
+    «citato con la linea … dalle sentenze»; an ungraded one made writable), its row kept in state["rows"]. The new
+    records judged by the fit alone (judge: applicability.judge on them, OPINION_WRITER's second judge -- the verdicts
+    merged into state["applicability"]["verdicts"], no other verdict moves; the procedure articles not judged, as
+    applicability_fit leaves them). state["co_cited_lines"] [{lead, rulings, anchors, cites, s, stage «answer», already,
+    dead, graded, records, fit}]; logged co_cited_anchors. The rows added (for the writer's rows); [] with nothing to do."""
+    from . import applicability, co_cited, opinion_writer
+    state.pop("co_cited_lines", None)
+    records = state.get("records")
+    if not co_cited.enabled() or not isinstance(records, dict):
+        return []
+    done = {_key(_parse_label(x)) for x in [(state.get("co_cited_anchors") or {}).get("lead")] if x}
+    leads = [x for x in dict.fromkeys(opinion_writer.line_labels(verified)) if _key(_parse_label(x)) not in done]
+    if not leads:
+        return []
+    query = query or _co_cited_query
+    by_key = {_key(_parse_label(x)): x for x in records}
+    have = {_key(r["_article"]): r for r in rows or [] if r.get("_article")}
+    for r in _restored_rows(list(state.get("reserve") or []) + list(state.get("general_part_rows") or [])):
+        if r.get("_article"):
+            have.setdefault(_key(r["_article"]), r)
+    logs: List[Dict[str, Any]] = []
+    todo: Dict[Tuple[str, str], Tuple[str, Dict[str, Any]]] = {}       # key -> (label, its lead's log)
+    row_only: List[Tuple[str, str]] = []
+    for lead in leads:
+        got = _isolated("co_cited_query", lambda: query(lead), None) or {"lead": lead, "rulings": 0, "anchors": []}
+        log = {**got, "stage": "answer", "already": [], "dead": [], "graded": {}, "records": [], "fit": {}}
+        logs.append(log)
+        for label, _ in got.get("anchors") or []:
+            k = _key(_parse_label(label))
+            rec = records.get(by_key.get(k, ""))
+            if k in dead:
+                log["dead"].append(label)
+            elif isinstance(rec, dict) and isinstance(rec.get("grade"), int):
+                log["already"].append(label)
+                if k not in have and not rec.get("dropped") and k not in row_only:
+                    row_only.append(k)
+            elif k not in todo:
+                todo[k] = (label, log)
+    wanted = [k for k in list(todo) + row_only if k not in have]
+    added: List[Dict[str, Any]] = []
+    if wanted:
+        from . import cenni
+        fetch = fetch or cenni.graph_tools(_documents)[0]
+        for r in _isolated("co_cited_fetch", lambda: fetch(wanted), []) or []:
+            if r.get("_article") and _key(r["_article"]) not in have:
+                have[_key(r["_article"])] = r
+                if _key(r["_article"]) in row_only:
+                    added.append(r)
+    graded_rows = [have[k] for k in todo if k in have]
+    judged: List[str] = []
+    if graded_rows:
+        got_rows = _isolated("co_cited_grading", lambda: (grade or _co_cited_grade)(state, graded_rows), []) or []
+        grades = {_key(r["_article"]): r.get("_grade") for r in got_rows if r.get("_article")}
+        for k, (label, log) in todo.items():
+            g = grades.get(k) if k in have else None
+            log["graded"][label] = g if isinstance(g, int) else (0 if k in have else None)
+            if not isinstance(g, int) or g < 2:
+                continue
+            why = CO_CITED_LINE_WHY.format(lead=log["lead"])
+            have_label = by_key.get(k)
+            rec = records.get(have_label) if have_label else None
+            if isinstance(rec, dict):           # an ungraded record: graded now, writable
+                rec["grade"] = g
+                if rec.get("dropped"):
+                    rec["dropped"] = None
+                rec["kept"] = [f"grado {g}", why] + [x for x in rec.get("kept") or [] if not str(x).startswith("grado ")
+                                                     and x != "elencato nel tema"]
+                name = have_label
+            else:
+                row = have[k]
+                name = label
+                records[name] = {"article": name, "rubrica": _row_rubrica(row) or "", "topic": "", "grade": g,
+                                 "issue": str(row.get("_grade_issue") or ""), "kept": [f"grado {g}", why],
+                                 "dropped": None, "requisites": [], "linked": "", "answer": {}, "co_cited": log["lead"]}
+            log["records"].append(name)
+            judged.append(name)
+            added.append(have[k])
+    if added:
+        state["rows"] = list(state.get("rows") or []) + [_compact_row(r) for r in added]
+    fit = state.get("applicability")
+    if judged and applicability.enabled() and isinstance(fit, dict) and isinstance(fit.get("verdicts"), dict):
+        skip = [x for x in judged if opinion_writer.procedure_article(x, records.get(x))]
+        ask = [x for x in judged if x not in skip]
+        verdicts = (_isolated("co_cited_fit", lambda: (judge or _co_cited_judge)(state, posture, ask, have), {}) or {}
+                    ) if ask else {}
+        fit["verdicts"].update(verdicts)
+        if skip:
+            fit["not_judged"] = list(dict.fromkeys(list(fit.get("not_judged") or []) + skip))
+        for log in logs:
+            log["fit"] = {x: (verdicts.get(x) or {}).get("fit") for x in log["records"] if x in ask}
+    state["co_cited_lines"] = _jsonable(logs)
+    for log in logs:
+        _log("co_cited_anchors", log)
+    return added
 # v79.19.2 (item 4): why the method stepped aside -- a closed vocabulary, the one word both events carry
 STEP_ASIDE_NO_ACTION = "no_action"          # no norm confers an action on the claimant (lawyer_method.client_refusal)
 STEP_ASIDE_PLACEHOLDER = "placeholder"      # the main line is the placeholder thesis (no candidate line)
@@ -8334,12 +8652,17 @@ def step_aside_answer(state: Dict[str, Any], draft: str, rows: Sequence[Dict[str
     «removed» in the ledger; then §5 (rulings.section_text) from the rulings record built for the record articles the
     prose cites (rulings_for_record; build: rulings_record), after the «Norme e giurisprudenza» section (or last). No
     thesis was selected: no point is controverted, so no orientation -- each ruling is graded on its article's elements.
-    Logged (step_aside_answer)."""
+    Logged (step_aside_answer). v79.19.20: with the writer's checked record (state «rulings_check», writer_rulings) no
+    record is built -- its part the prose cites is printed (rulings.cited_part), nothing the check has not seen."""
     from . import answer_ledger, plan_then_write as ptw, rule_statements, rulings as rulings_mod
     records = state.get("records") or {}
     cited = step_aside_cited(state, draft)
     record = None
-    if cited and rulings_mod.enabled():
+    checked = state.get("rulings_record") if state.get("rulings_check") is not None else None
+    if checked is not None:     # v79.19.20: the writer's checked record -- no ruling the check has not seen
+        record = rulings_mod.cited_part(checked, cited) if cited else None
+        state["rulings_record"] = record or rulings_mod.cited_part(checked, [])     # what is printed, as before
+    elif cited and rulings_mod.enabled():
         ctx = {"records": {k: records[k] for k in cited}, "circumstances": {}, "case": case,
                "candidates": [dict(STEP_ASIDE_NO_CANDIDATE)], "assessment": {}}
         record = _isolated("rulings_for_record", lambda: (build or rulings_record)(ctx, rows), None)
@@ -9140,8 +9463,8 @@ SOURCE_STAGES = {"broaden_article_crossref": "crossref", "method_candidates": "m
 def found_by(row: Dict[str, Any]) -> List[str]:
     """v79.19.17 (answer_trace): the stages that found a candidate row -- the fusion's searches (_found_by:
     defensive_generation.fusion_stages), its source tag (SOURCE_STAGES, else the tag itself), «relations», «first_read»
-    (with its channel), «frame_query», «rule_anchor», «rito» (the rito's procedure articles); «pool» when nothing
-    says."""
+    (with its channel), «frame_query», «rule_anchor», «rito» (the rito's procedure articles), «co_cited» (v79.19.20: the
+    charge's co-cited anchors); «pool» when nothing says."""
     out = list(row.get("_found_by") or [])
     if row.get("_source"):
         out.append(SOURCE_STAGES.get(str(row["_source"]), str(row["_source"])))
@@ -9156,6 +9479,8 @@ def found_by(row: Dict[str, Any]) -> List[str]:
         out.append("rule_anchor")
     if row.get("_rito_procedure"):
         out.append("rito")
+    if row.get("_co_cited"):            # v79.19.20 (item 4): the charge's co-cited anchors
+        out.append("co_cited")
     return list(dict.fromkeys(out)) or ["pool"]
 
 
