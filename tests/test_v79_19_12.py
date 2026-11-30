@@ -162,8 +162,12 @@ def test_rito_civile_keeps_a_procedura_civile_row_at_both_gates_and_logs_why():
     assert family_gate.gate([_row("5", LOC)], framed, set(), "retrieval", None, logged)[0] == [] and logged == []
     leased = family_gate.context(case, words, [{"name": "locazione ad uso abitativo", "rubricated": "Locazione"}],
                                  frame_matter="civile", case_families=["locazioni"])
-    kept, _, admitted = family_gate.gate([_row("5", LOC)], leased, set(), "retrieval")
-    assert kept and family_gate.admissions(admitted)[0]["admitted_by"] == "institution"
+    # v79.19.22 (item 0): the laws the register maps the institution to (L. 431/1998, L. 392/1978), never another of
+    # the family -- the contratti tipo (LOC) stay out
+    abit = "Locazioni Abitative 2026"
+    kept, gone, admitted = family_gate.gate([_row("5", LOC), _row("2", abit)], leased, set(), "retrieval")
+    assert [r["_article"][1] for r in kept] == [abit] and [x["doc"] for x in gone] == [LOC]
+    assert admitted == [{"doc": abit, "family": "locazioni", "by": "modulo locazione"}]   # the institution's module
     # another rito takes no case families: a penal frame admits its own family only
     penal = family_gate.context(case, words, [], frame_matter="penale", case_families=["locazioni"])
     assert penal["frame_families"] == ["penale"] and family_gate.frame_family(_row("5", LOC), penal) == ""

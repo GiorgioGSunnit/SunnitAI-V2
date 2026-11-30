@@ -1638,7 +1638,7 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
         fam["admitted_by"] = family_gate.admissions(fam["admitted"])
         fam["refused_signal_only"] = [{k: x[k] for k in ("article", "doc", "family", "signal_only", "source")}
                                       for x in fam["dropped"] if x.get("signal_only")]
-        fam["institution_families"] = dict(fam_ctx.get("institution_families") or {})
+        fam["institution_laws"] = dict(fam_ctx.get("institution_laws") or {})        # v79.19.22 (item 0)
         fam["mapped_laws"] = list(fam_ctx.get("mapped_laws") or [])
         out["family_gate"] = fam
         _log("family_gate", fam)

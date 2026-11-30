@@ -127,7 +127,7 @@ def test_a_special_law_outside_the_matter_is_refused_with_its_signal_and_admitte
 def test_a_registered_institution_or_the_rulings_map_admits_the_law():
     inst = [{"name": "servizi di pagamento", "rubricated": "", "claim": "un bonifico non autorizzato"}]
     kept, dropped, admitted, ctx = run_gate(SALE, inst, "civile", [row("12", PAYMENTS)])
-    assert ctx["institution_families"] == {"bancario": "servizi di pagamento"}
+    assert ctx["institution_laws"] == {"dlgs_11_2010": "servizi di pagamento"}     # v79.19.22 (item 0): by law
     assert len(kept) == 1 and not dropped
     assert F.admissions(admitted)[0]["admitted_by"] == "institution"
     kept, dropped, admitted, ctx = run_gate(SALE, (), "civile", [row("12", PAYMENTS), row("10", PAYMENTS, _map=True)])
