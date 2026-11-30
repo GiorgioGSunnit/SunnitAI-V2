@@ -42,7 +42,8 @@ def exception_data(stage: str, exc: BaseException, **detail: Any) -> dict:
 
 
 def _emit(event: str, data: dict = None, duration_ms: float = None):
-    parts = [f"[VERBOSE:{event}]"]
+    from .answer_log import prefix                  # v79.19.18: the answer's [sid=<session>], when one is bound
+    parts = [f"{prefix()}[VERBOSE:{event}]"]
     if duration_ms is not None:
         parts.append(f"duration={duration_ms:.1f}ms")
     if data:

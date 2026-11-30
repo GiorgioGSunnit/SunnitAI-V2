@@ -52,6 +52,8 @@ from ..db.models import Tenant
 from ..db.crud import find_user_document_by_name, get_user_document, find_expired_user_document_by_name, create_user_document, link_documents_to_conversation
 from ..rag.main import run as rag_run, driver as neo4j_driver, NEO4J_DATABASE
 from ..rag.verbose_logger import vlog
+from ..rag import answer_log
+answer_log.install()        # v79.19.18: [sid=<session>] on an answer's every log line, its workers' too
 from ..rag.document_generation import (
     DOCUMENT_TYPE_REGISTRY,
     SYSTEM_TEMPLATES_BY_KEY,
@@ -2178,6 +2180,7 @@ def _interactive_reply(session, session_id: str, message: str, result: dict, mod
                                                    if (result.get("state") or {}).get("intake") else {})
         heldout.save(session_id, message, result, mode, read, case)
     session.anchors = interactive_flow.store(session.anchors, result["state"])
+    answer_log.note_state(result.get("state"))         # v79.19.18: the answer's summary line reads it
     session.add_message("user", message, metadata={"type": "interactive", **(user_meta or {})})
     if user_meta and user_meta.get("document_id"):
         mark_document_session(session)
@@ -2525,6 +2528,17 @@ async def _keepalive_body(task: "asyncio.Future", request: ChatRequest):
 
 
 async def _chat_impl(request: ChatRequest, current_user: Optional[dict], db: Session) -> ChatResponse:
+    """v79.19.18: the answer (_chat_answer), then its summary line -- one per answer, prefixed [sid=<session>]
+    (answer_log.log_summary: a case-first answer's from its state, the others' fields «-»). Logging only."""
+    response = await _chat_answer(request, current_user, db)
+    try:
+        answer_log.log_summary(getattr(response, "session_id", None) or request.session_id, request.message)
+    except Exception:           # noqa: BLE001 -- a log line never fails an answer
+        logger.debug("chat: the answer's summary line not logged", exc_info=True)
+    return response
+
+
+async def _chat_answer(request: ChatRequest, current_user: Optional[dict], db: Session) -> ChatResponse:
     """Send a message and get a response.
 
     If session_id is provided, continues the conversation.
@@ -2540,6 +2554,7 @@ async def _chat_impl(request: ChatRequest, current_user: Optional[dict], db: Ses
     if not session_id:
         session = chatbot.create_session(user_id=_uid, tenant_id=_tid)
         session_id = session.session_id
+    answer_log.bind(session_id)         # v79.19.18: every log line of this answer prefixed [sid=<session>]
 
     _req_start = time.time()
     vlog("request_start", {"session_id": session_id, "message_length": len(request.message)})
