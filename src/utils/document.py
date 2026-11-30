@@ -3,6 +3,7 @@
 import os
 
 from ..constants import SUPPORTED_EXTENSIONS
+from ..rag import context_budget
 
 
 def document_char_limit() -> int:
@@ -12,8 +13,10 @@ def document_char_limit() -> int:
     ~11-13k tokens, which fits the 20k-token serving context beside the prompt
     and a 2,500-token answer (document questions carry no chat history). Read
     per call so DOCUMENT_TEXT_CHARS in .env applies when the context changes.
+    v79.19.24: unset, sized from CONTEXT_BUDGET (context_budget.scaled, the
+    2,500-token answer fixed): 72,949 at 32,768; 40,000 at 20,000.
     """
-    return int(os.environ.get("DOCUMENT_TEXT_CHARS", "40000"))
+    return int(os.environ.get("DOCUMENT_TEXT_CHARS") or context_budget.scaled(40000, fixed=2500))
 
 
 def extract_text_from_file(path: str) -> str:

@@ -21,6 +21,7 @@ import src.rag.defensive_generation as dg  # noqa: E402
 from src.rag.nodes.cypher import CROSSREF_SOURCE  # noqa: E402
 
 SYSTEM = "Istruzioni per il parere. " * 200                       # ~5,000 characters, like _parere_system
+BUDGET_20K = 13000      # v79.19.24: the draft's budget at the 20k-token context (CONTEXT_BUDGET=20000), where h9 failed
 
 
 def _article(number, text_char, **tags):
@@ -65,10 +66,10 @@ def test_a_long_case_is_trimmed_to_fit_rulings_first_protected_articles_kept():
     analysis = {"questioni": [], "fatti": []}
     before = dg._parere_human(case, analysis, dg._grouped_source_block(rows, [], dg._ARTICLE_CHARS),
                               dg._source_block(rulings, dg._PASSAGE_CHARS + 100))
-    assert _tokens(SYSTEM, before) > dg._DRAFT_INPUT_BUDGET                 # the h9 situation
+    assert _tokens(SYSTEM, before) > BUDGET_20K                             # the h9 situation
 
-    articles, ruling_block, human = dg._fit_parere_prompt(SYSTEM, case, analysis, rows, rulings)
-    assert _tokens(SYSTEM, human) <= dg._DRAFT_INPUT_BUDGET
+    articles, ruling_block, human = dg._fit_parere_prompt(SYSTEM, case, analysis, rows, rulings, budget=BUDGET_20K)
+    assert _tokens(SYSTEM, human) <= BUDGET_20K
     assert case in human                                                   # the case is never cut
     for char in "NCHM":                                                    # protected: full article text
         assert char * dg._ARTICLE_CHARS in articles
@@ -80,8 +81,9 @@ def test_a_long_case_is_trimmed_to_fit_rulings_first_protected_articles_kept():
 def test_the_last_step_shortens_protected_articles_rather_than_fail():
     case, analysis = _long_case(), {"questioni": [], "fatti": []}
     rows = [_article(str(i), "H", _heading_match=True) for i in range(1, 25)]   # 24 protected, ~36,000 chars
-    articles, _, human = dg._fit_parere_prompt(SYSTEM, case, analysis, rows, [_ruling(i) for i in range(10)])
-    assert _tokens(SYSTEM, human) <= dg._DRAFT_INPUT_BUDGET
+    articles, _, human = dg._fit_parere_prompt(SYSTEM, case, analysis, rows, [_ruling(i) for i in range(10)],
+                                               budget=BUDGET_20K)
+    assert _tokens(SYSTEM, human) <= BUDGET_20K
     assert "H" * 800 in articles and "H" * 801 not in articles
     assert articles.count("[art. ") == 24 and case in human               # every article still there
 

@@ -37,7 +37,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from . import feature_flags
+from . import context_budget, feature_flags
 from .ai_chat import _call_chat, last_reply, parse_json_reply
 from . import article_text
 from .llm_reply import salvage_json
@@ -65,7 +65,7 @@ RULES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fact_sign
 # case set years ago would have every term "DECORSO" (fact bench, run 1415).
 TODAY_ENV = "FACT_SIGNALS_TODAY"
 MAX_CENTRAL = 6                         # institutions the fired rules add as central issues, in the rules' order
-_CASE_CHARS = 12000
+_CASE_CHARS = context_budget.scaled(12000)     # v79.19.24: dg._FACTS_CHARS' twin, from CONTEXT_BUDGET
 _EXTRACT_TOKENS = 5000                  # run 1415's longest cases (n2, n9) came back cut at 1800
 
 

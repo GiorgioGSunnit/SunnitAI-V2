@@ -316,11 +316,15 @@ def _call_chat(
     stop: Optional[List[str]] = None,
     temperature: Optional[float] = None,
     thinking: Optional[bool] = None,
+    seed: Optional[int] = None,
 ) -> str:
     """Call the chat model and trim whitespace from the response.
 
     thinking (v70, 3): True asks this call to reason -- under LLM_THINKING=per_call only (thinking_bind), with
     THINKING_EXTRA_TOKENS more max_tokens; ignored under any other setting.
+
+    seed (v79.19.24): the request's «seed» (deterministic_calls.sampling: the decision calls under
+    DETERMINISTIC_CALLS); None sends none.
 
     A long prompt plus a fixed answer budget can exceed the serving context: a
     25k-character template asked for 4000 output tokens against a 10000-token
@@ -341,6 +345,8 @@ def _call_chat(
         bind_kwargs["stop"] = stop
     if temperature is not None:
         bind_kwargs["temperature"] = temperature
+    if seed is not None:
+        bind_kwargs["seed"] = seed
     bind_kwargs.update(thinking_bind(thinking, max_tokens))
     model = chat_model.bind(**bind_kwargs) if bind_kwargs else chat_model
     name, started = _caller(), time.time()

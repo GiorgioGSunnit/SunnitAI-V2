@@ -59,6 +59,7 @@ class SessionExpiredError(LookupError):
 
 
 from .. import state_paths
+from ..rag import context_budget
 
 # v77: the runtime state folder (src/state_paths.py: /opt/chatbot/state/sessions.json on the server)
 SESSIONS_FILE = os.environ.get("SESSIONS_FILE", state_paths.sessions_file())
@@ -471,7 +472,9 @@ DOCUMENT_SESSION_HISTORY_LIMIT = 5
 # answer (2.4k) already take ~7.5k. Without it, stored history reaches
 # SUMMARIZATION_CHAR_THRESHOLD (~25k tokens) before anything shrinks it, so long
 # conversations overflowed first. Set HISTORY_CHAR_BUDGET when the context changes.
-HISTORY_CHAR_BUDGET = int(os.environ.get("HISTORY_CHAR_BUDGET", "24000"))
+# v79.19.24: unset, sized from CONTEXT_BUDGET (context_budget.scaled, the ~7.5k
+# above fixed): 53,184 at 32,768; 24,000 at 20,000.
+HISTORY_CHAR_BUDGET = int(os.environ.get("HISTORY_CHAR_BUDGET") or context_budget.scaled(24000, fixed=7500))
 # When older turns are dropped, the opening message is kept (it usually states
 # the case), capped so it cannot crowd out the recent exchange.
 OPENING_MESSAGE_CHARS = 1500

@@ -21,7 +21,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from . import article_cards, article_text, comma_material, feature_flags, protected_sources
+from . import article_cards, article_text, comma_material, context_budget, deterministic_calls, feature_flags, protected_sources
 from .ai_chat import _call_chat, embedding_model, last_reply, parse_json_reply
 from .llm_reply import salvage_json
 from .article_suffix import SUFFIX, normalize_number, number_variants
@@ -700,14 +700,18 @@ _PASSAGE_CHARS = 2500
 _PARERE_TOKENS = 5000
 # The case as read by the analysis and the writer (~3,400 tokens): an uploaded
 # act can be long, and the 20k-token context also holds sources and the answer.
-_FACTS_CHARS = 12000
+# v79.19.24: sized from CONTEXT_BUDGET (context_budget.scaled: 20,512 at 32,768;
+# 12,000 at 20,000).
+_FACTS_CHARS = context_budget.scaled(12000)
 # The draft prompt must leave room for _PARERE_TOKENS in the 20k-token context.
 # Prod, 19 Oct (held-out h9): a long case plus the fusion pool's uncapped
 # articles came to ~15,018 input tokens + 5,000 and the user got an error.
 # _fit_parere_prompt trims the sources until this estimate fits; the estimate
 # counts 3 characters per token, more than this model's tokenizer uses on
 # Italian legal text (~3.5, see _FACTS_CHARS), so it errs on the safe side.
-_DRAFT_INPUT_BUDGET = 13000
+# v79.19.24: the window less the headroom less _PARERE_TOKENS (context_budget:
+# 25,768 at 32,768; 13,000 at 20,000).
+_DRAFT_INPUT_BUDGET = context_budget.scaled(13000, fixed=_PARERE_TOKENS)
 _CHARS_PER_TOKEN = 3.0
 
 _CASE_ANALYSIS_SYSTEM = (
@@ -4548,7 +4552,7 @@ _APPLICABILITY_SYSTEM = (
 # the pipeline's order (the ones that can reach the draft), _APPLICABILITY_BATCH per call,
 # up to _APPLICABILITY_WORKERS calls at once, and the long verdict only for the articles
 # dropped -- the check took a median 26 s on prod, most of it writing reasons for articles kept.
-_APPLICABILITY_MAX_CHECKED = 36
+_APPLICABILITY_MAX_CHECKED = 36 * _DRAFT_INPUT_BUDGET // 13000     # v79.19.24: with the draft's budget (71 at 32,768)
 _APPLICABILITY_BATCH = 12
 _APPLICABILITY_WORKERS = 3
 # v79.19.15 (item 4): the graded check's calls at once (_graded_verdicts: round 1's grading, the shadow and the answer's
@@ -5176,7 +5180,8 @@ def _graded_batch(case: str, texts: Dict[str, str], retry: bool = False, system:
     )
     try:
         raw = _chat([SystemMessage(content=system), HumanMessage(content=human)],
-                    max_tokens=_GRADED_TOKENS[0] + _GRADED_TOKENS[1] * len(ids), temperature=temperature)
+                    max_tokens=_GRADED_TOKENS[0] + _GRADED_TOKENS[1] * len(ids),
+                    **deterministic_calls.sampling(temperature))      # v79.19.24: temperature 0 and the seed
     except Exception as exc:
         _log_exception("_graded_batch", exc)
         logger.warning("graded check failed for a batch of %d articles: %s", len(ids), exc)
@@ -5404,7 +5409,8 @@ def _cited_threes(facts: str, request: str, verdicts: Dict[str, Dict[str, Any]],
                  + "\n\n".join(f"[{key}] {label}\n{texts[label]}" for key, label in ids.items()))
         try:
             raw = _chat([SystemMessage(content=_GRADE3_SYSTEM), HumanMessage(content=human)],
-                        max_tokens=_GRADE3_TOKENS[0] + _GRADE3_TOKENS[1] * len(ids), temperature=0)
+                        max_tokens=_GRADE3_TOKENS[0] + _GRADE3_TOKENS[1] * len(ids),
+                        **deterministic_calls.sampling(0))        # v79.19.24: temperature 0 and the seed
         except Exception as exc:            # noqa: BLE001 -- the 3s stay
             return labels, None, f"{type(exc).__name__}: {exc}"[:200], False
         cut = not re.sub(r"`+\s*$", "", (raw or "").strip()).rstrip().endswith("]")

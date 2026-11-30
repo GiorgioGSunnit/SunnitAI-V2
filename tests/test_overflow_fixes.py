@@ -198,8 +198,9 @@ def checker(monkeypatch):
     return seen, state, logged
 
 
-def test_check_is_capped_and_batched(checker):
+def test_check_is_capped_and_batched(checker, monkeypatch):
     seen, _, logged = checker
+    monkeypatch.setattr(dg, "_APPLICABILITY_MAX_CHECKED", 36)      # v79.19.24: the cap at the 20k-token context
     rows = [_row("116")] + [_row(str(600 + i)) for i in range(49)]            # 50 candidates
     kept = [r["_article"][0] for r in dg._filter_applicable_articles(FACTS, "", rows)]
     sent = [label for call in seen for label in call["labels"]]

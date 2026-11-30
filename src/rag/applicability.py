@@ -92,6 +92,7 @@ from concurrent.futures import ThreadPoolExecutor, wait as _wait
 from functools import lru_cache
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from . import deterministic_calls
 from .feature_flags import enabled as _flag_enabled
 
 logger = logging.getLogger(__name__)
@@ -753,9 +754,10 @@ def counts_for_no(verdict: Optional[Dict[str, Any]], grade: Any, procedure: bool
 
 def request_kwargs() -> Dict[str, Any]:
     """The call's bind kwargs: temperature 0, the reply's budget, thinking off (Qwen3's chat template:
-    enable_thinking=False -- ai_chat's no-reasoning body)."""
+    enable_thinking=False -- ai_chat's no-reasoning body). v79.19.24: under DETERMINISTIC_CALLS the seed too
+    (deterministic_calls.sampling)."""
     return {"temperature": 0, "max_tokens": int(config().get("max_tokens") or 1800),
-            "extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}
+            "extra_body": {"chat_template_kwargs": {"enable_thinking": False}}, **deterministic_calls.sampling(0)}
 
 
 def _default_call(messages: List[Any], kwargs: Dict[str, Any]) -> str:

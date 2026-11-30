@@ -54,7 +54,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from .ai_chat import last_reply
 from . import defensive_generation as dg
-from . import ai_chat, anchored_writing, article_text, citation_ledger, comma_material, grounded_review, method_candidates, practical_checklist, protected_sources, render_computed, repetition_guard, role_fit, rule_quote, section_fit
+from . import ai_chat, anchored_writing, article_text, citation_ledger, comma_material, context_budget, grounded_review, method_candidates, practical_checklist, protected_sources, render_computed, repetition_guard, role_fit, rule_quote, section_fit
 from .verbose_logger import exception_data
 
 
@@ -65,6 +65,9 @@ def _log_exception(stage: str, exc: BaseException, **detail: Any) -> None:
 
 logger = logging.getLogger(__name__)
 
+# v79.19.24: the article texts' totals of §2, §3, §4 (write_sections' per_article), sized for the 20k-token context
+# (8,000 / 15,000 / 9,000 chars), from CONTEXT_BUDGET: 13,674 / 25,640 / 15,384 at 32,768
+SECTION_TEXT_CHARS = tuple(context_budget.scaled(n) for n in (8000, 15000, 9000))
 _PLAN_TOKENS = 6000       # Leonardo on Qwen3: cut at 4000 twice. _call_chat lowers it if the context has less room
 _PLAN_MIN_ISSUES = 2      # a cut plan with these complete needs no retry
 _PLAN_CAPS = ("\n\nLa risposta precedente è stata troncata: rispondi di nuovo con lo stesso JSON, più conciso: al massimo 5 "
@@ -1993,7 +1996,8 @@ def section_jobs(plan: Dict[str, Any], facts: str, request: str, analysis: Dict[
                   if plan.get(NORME_SCOPE_KEY) is not None else "")
     headings = _headings(article_rows)
     # Article text per section within a fixed total, so that a plan naming many articles still
-    # leaves each call well inside the context with the case text (up to ~5,000 tokens).
+    # leaves each call well inside the context with the case text (up to ~5,000 tokens). v79.19.24: the totals
+    # from CONTEXT_BUDGET (SECTION_TEXT_CHARS).
     def per_article(total_chars: int, most: int) -> int:
         return max(300, min(most, total_chars // max(1, len(refs))))
 
@@ -2093,14 +2097,14 @@ def section_jobs(plan: Dict[str, Any], facts: str, request: str, analysis: Dict[
          "norme nel dettaglio (sezione 3) né sviluppare gli argomenti (sezione 4)." + scoped + no_rulings,
          material(case, fixed, block("FATTI DEL CASO", facts_list), block(_QUALIFIED_TITLE, qualified),
                   _plan_text(plan, rulings=False), scope,
-                  block("TESTI DELLE NORME", texts(refs, per_article(8000, 700)))), 1000),
+                  block("TESTI DELLE NORME", texts(refs, per_article(SECTION_TEXT_CHARS[0], 700)))), 1000),
         (SECTION_TITLES[2],
          f"SEZIONE: Norme e giurisprudenza. {norms}; per ogni pronuncia del PIANO: il principio che "
          "afferma, con il suo riferimento, e che cosa comporta per questo caso, senza svolgere gli argomenti "
          "(sezione 4). Solo norme e pronunce del PIANO; tra virgolette solo frasi dei testi e dei passi forniti."
          + every + scoped + adverse + norme_only + (quote if rules_norme else "") + objected,
          material(case, fixed, _plan_text(_scoped_plan(plan)), scope, rules_norme, objections,
-                  block("TESTI DELLE NORME", texts(norme_refs, per_article(15000, dg._ARTICLE_CHARS))),
+                  block("TESTI DELLE NORME", texts(norme_refs, per_article(SECTION_TEXT_CHARS[1], dg._ARTICLE_CHARS))),
                   block("PASSI DELLE PRONUNCE", _ruling_texts(plan, references, 1200)),
                   block("PRINCIPI DALLA GIURISPRUDENZA", principles)), 1600 if keep_all else 1200),
         (SECTION_TITLES[3],
@@ -2113,7 +2117,7 @@ def section_jobs(plan: Dict[str, Any], facts: str, request: str, analysis: Dict[
          material(case, fixed, to_sue, block("FATTI DEL CASO", facts_list), block(_QUALIFIED_TITLE, qualified),
                   block(_ROLES_TITLE, roles), block(_DAMAGES_TITLE, damages),
                   _plan_text(plan, issues="full", subordinate=True), scope, remedies, rules_all, objections, read_only,
-                  block("TESTI DELLE NORME", texts(refs, per_article(9000, 600))),
+                  block("TESTI DELLE NORME", texts(refs, per_article(SECTION_TEXT_CHARS[2], 600))),
                   block("PASSI DELLE PRONUNCE", _ruling_texts(plan, references, 600))), 2200 if keep_all else 1800),
         (SECTION_TITLES[4],
          "SEZIONE: Profili processuali e termini. La fase in cui si trova la vicenda e che cosa consente di fare "
@@ -3425,7 +3429,7 @@ def _review_call(title: str, text: str, spans: List[Tuple[int, int]], case_text:
         return []
     listing = "\n".join(f"{n}. {sentence}" for n, (_, sentence) in enumerate(numbered, 1))
     human = (f"PARTE ASSISTITA: {party}\n\n" if party else "") + \
-        f"CASO:\n{(case_text or '')[:12000]}\n\n" + \
+        f"CASO:\n{(case_text or '')[:dg._FACTS_CHARS]}\n\n" + \
         (f"NORME CON ELEMENTI REGISTRATI (del cliente e della controparte):\n{threats}\n\n" if threats else "") + \
         f"SEZIONE «{title}»:\n{listing}"
     system = _REVIEW_SYSTEM.replace(_REVIEW_ANSWER, REVIEW_REQUIREMENT_TYPE + _REVIEW_ANSWER) if threats else _REVIEW_SYSTEM

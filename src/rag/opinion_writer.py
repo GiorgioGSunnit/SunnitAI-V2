@@ -52,7 +52,7 @@ import re
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from . import feature_flags
+from . import deterministic_calls, feature_flags
 
 logger = logging.getLogger(__name__)
 
@@ -119,10 +119,12 @@ def enabled() -> bool:
 
 
 def _default_call(messages: List[Any], max_tokens: int) -> str:
-    """The chat call: defensive_generation._call_chat with thinking asked where the installed _call_chat takes it."""
+    """The chat call: defensive_generation._call_chat with thinking asked where the installed _call_chat takes it.
+    v79.19.24: under DETERMINISTIC_CALLS at temperature 0 and the seed (deterministic_calls.sampling)."""
     from . import defensive_generation as dg
     from .lawyer_method import thinking_supported
-    return dg._call_chat(messages, max_tokens=max_tokens, **({"thinking": True} if thinking_supported() else {}))
+    return dg._call_chat(messages, max_tokens=max_tokens, **({"thinking": True} if thinking_supported() else {}),
+                         **deterministic_calls.sampling())
 
 
 # --- the material -----------------------------------------------------------------------------------------------------------
