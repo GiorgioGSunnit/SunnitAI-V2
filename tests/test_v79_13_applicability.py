@@ -343,7 +343,8 @@ def test_batches_are_at_most_eight_and_balanced():
     assert ap.batches([], 8) == []
 
 
-def test_thirty_norms_four_calls_concurrent_and_bounded():
+def test_thirty_norms_four_calls_concurrent_and_bounded(monkeypatch):
+    monkeypatch.setenv("SEQUENTIAL_JUDGES", "false")       # v79.19.26: the calls at once, as before
     lock, state = threading.Lock(), {"now": 0, "peak": 0}
 
     def reply_for(labels):

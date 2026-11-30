@@ -193,6 +193,7 @@ def test_the_grading_calls_run_concurrently_and_a_retry_never_waits_for_the_othe
     _, skip, _ = grader
     monkeypatch.setattr(dg, "_APPLICABILITY_WORKERS", 3)
     monkeypatch.setattr(dg, "_GRADED_WORKERS", 3)           # v79.19.15 (item 4): the graded check's pool is its own
+    monkeypatch.setenv("SEQUENTIAL_JUDGES", "false")       # v79.19.26: the calls at once, as before
     lock, active, peak, events = threading.Lock(), [0], [0], []
 
     def batch(case, texts, retry=False, *a, **k):

@@ -4557,18 +4557,19 @@ _APPLICABILITY_BATCH = 12
 _APPLICABILITY_WORKERS = 3
 # v79.19.15 (item 4): the graded check's calls at once (_graded_verdicts: round 1's grading, the shadow and the answer's
 # gradings) -- independent model calls, the vLLM server serves 6 in parallel; GRADED_WORKERS overrides (the yes/no
-# check keeps _APPLICABILITY_WORKERS)
+# check keeps _APPLICABILITY_WORKERS). v79.19.26: 1 under SEQUENTIAL_JUDGES (deterministic_calls.workers)
 _GRADED_WORKERS = 6
 GRADED_WORKERS_ENV = "GRADED_WORKERS"
 
 
 def graded_workers() -> int:
-    """The graded check's pool: GRADED_WORKERS when a positive number, else _GRADED_WORKERS."""
+    """The graded check's pool (the grader's calls and the grade-3 re-ask's): 1 under SEQUENTIAL_JUDGES (v79.19.26,
+    default off); else GRADED_WORKERS when a positive number, else _GRADED_WORKERS."""
     try:
         n = int(os.getenv(GRADED_WORKERS_ENV) or 0)
     except ValueError:
         n = 0
-    return n if n > 0 else _GRADED_WORKERS
+    return deterministic_calls.workers(n if n > 0 else _GRADED_WORKERS)
 
 
 def _applicability_key(label: str) -> str:

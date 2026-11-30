@@ -100,6 +100,7 @@ def test_only_the_general_part_the_rulings_map_or_the_first_read_brought_is_kept
 # --- 4. the graded check: six calls at once ------------------------------------------------------------------------------
 
 def test_the_graded_check_runs_six_calls_at_once(monkeypatch):
+    monkeypatch.setenv("SEQUENTIAL_JUDGES", "false")       # v79.19.26: the pool of 79.19.15
     monkeypatch.delenv(dg.GRADED_WORKERS_ENV, raising=False)
     monkeypatch.delenv(dg.GRADER_VOTE_FLAG, raising=False)
     assert dg.graded_workers() == 6 and dg._APPLICABILITY_WORKERS == 3

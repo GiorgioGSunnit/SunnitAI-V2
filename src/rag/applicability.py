@@ -14,7 +14,9 @@ facts (each with its id, labelled «certo» or «allegazione») and the client's
 condizione (with dipende only: the question to the user), ambito (fattispecie / scriminante / circostanza / rimedio /
 procedura / definizione). A failed call, a reply that is no JSON, a norm the reply leaves out or answers out of the
 schema: that norm unjudged (fit_unverified, logged), never a crash. A batch not back by «deadline_s» likewise
-(fit_timeouts): the step never holds the answer past its budget.
+(fit_timeouts). v79.19.26: «deadline_s» is each call's own, from its own start (calls_each_timed), no longer a limit the
+calls share from the step's start; a late call is abandoned and its place goes to the next. SEQUENTIAL_JUDGES (default
+off): the calls one at a time.
 
 The verification (verify -- pure code, no model):
   (a) the perche's quoted passage(s) («…», “…”, "…") occur in the article's text word by word in order (_align: a
@@ -88,7 +90,7 @@ import os
 import re
 import time
 import unicodedata
-from concurrent.futures import ThreadPoolExecutor, wait as _wait
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait as _wait
 from functools import lru_cache
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -956,13 +958,44 @@ def empty_counters() -> Dict[str, int]:
     return {k: 0 for k in COUNTERS}
 
 
+def calls_each_timed(jobs: Sequence[Callable[[], Dict[str, Any]]], workers: int, deadline: float
+                     ) -> List[Dict[str, Any]]:
+    """v79.19.26: the fit's calls (each job a call_batch), at most `workers` in flight, each with `deadline` seconds of
+    its own from its own start -- no limit the calls share: a call not back by then is abandoned (status «timeout»; a
+    late reply is never read) and its place goes to the next job. The results in the jobs' order."""
+    results: List[Optional[Dict[str, Any]]] = [None] * len(jobs)
+    queue = list(range(len(jobs)))
+    live: Dict[Any, Tuple[int, float]] = {}
+    pool = ThreadPoolExecutor(max_workers=max(1, len(jobs)), thread_name_prefix="applicability")    # an abandoned
+    try:                                                                       # call holds its thread, never a place
+        while queue or live:
+            while queue and len(live) < max(1, workers):
+                j = queue.pop(0)
+                live[pool.submit(contextvars.copy_context().run, jobs[j])] = (j, time.time())
+            soonest = min(t for _, t in live.values()) + deadline
+            done, _ = _wait(list(live), timeout=max(0.0, soonest - time.time()), return_when=FIRST_COMPLETED)
+            now = time.time()
+            for fut, (j, t) in list(live.items()):
+                if fut in done:
+                    results[j] = fut.result()
+                elif now - t >= deadline:
+                    results[j] = {"status": "timeout", "seconds": now - t, "items": {}, "error": f"oltre {deadline} s"}
+                else:
+                    continue
+                del live[fut]
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    return results
+
+
 def judge(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, Any]], role: str = "",
           call: Optional[Callable[[List[Any], Dict[str, Any]], str]] = None,
           started: Optional[float] = None, frame_context: str = "", case_text: str = "") -> Dict[str, Any]:
     """The step over the admitted candidates. norms: [{article, text, rubrica, note?, elements?, schema?}]; facts:
     [{id, text, certainty}]; role: the client's. Every norm gets a record (judgments, input order; by_article); only a
     verified one may have an effect -- the caller's. No facts: nothing is sent (every record «nessun fatto»).
-    started: when the caller's step began (build B: the flow's, its inputs read) -- the deadline counts from then.
+    started: when the caller's step began (build B: the flow's, its inputs read) -- the step's total_s counts from
+    then (v79.19.26: not the deadline -- each call has «deadline_s» of its own, calls_each_timed).
     frame_context: v79.14.0 -- the verified case frame as the calls' context (case_frame.fit_context); "" none.
     case_text: unused since v79.15.0 (item 3: the fit verified by ids; kept for the callers)."""
     t0 = started if started is not None else time.time()
@@ -987,9 +1020,8 @@ def judge(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, Any]], role
     capped = {"max_call_chars": int(cfg.get("max_call_chars") or 0), "calls_capped": 0, "chars_cut": 0,
               "norms_cut": []}
     if groups:
-        deadline = float(cfg.get("deadline_s") or 20)
-        pool = ThreadPoolExecutor(max_workers=max(1, min(int(cfg.get("concurrency") or 4), len(groups))),
-                                  thread_name_prefix="applicability")
+        deadline = float(cfg.get("deadline_s") or 20)           # v79.19.26: each call's own
+        workers = deterministic_calls.workers(max(1, min(int(cfg.get("concurrency") or 4), len(groups))))
         # v79.19.15 (release): each call's material bounded (call_caps) -- the case never skipped; what it cuts logged
         per = int(cfg.get("max_article_chars") or 6000)
         caps_of, cut_of = [], []
@@ -1003,41 +1035,30 @@ def judge(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, Any]], role
                 capped["calls_capped"] += 1
                 capped["chars_cut"] += sum(cut.values())
                 capped["norms_cut"] += list(cut)
-        sent_left = round(max(0.0, deadline - (time.time() - t0)), 3)       # the budget each call is sent with
-        try:
-            futures = {pool.submit(contextvars.copy_context().run, call_batch, [norms[i] for i in g], facts, role, call,
-                                   frame_context, caps_of[j]): j
-                       for j, g in enumerate(groups)}
-            done, _ = _wait(list(futures), timeout=max(0.0, deadline - (time.time() - t0)))
-            for fut, j in sorted(futures.items(), key=lambda kv: kv[1]):
-                g = groups[j]
-                counters["fit_calls"] += 1
-                if fut not in done:
-                    res = {"status": "timeout", "seconds": time.time() - t0, "items": {}, "error": f"oltre {deadline} s"}
-                    counters["fit_timeouts"] += 1
+        jobs = [(lambda g=g, j=j: call_batch([norms[i] for i in g], facts, role, call, frame_context, caps_of[j]))
+                for j, g in enumerate(groups)]
+        for j, (g, res) in enumerate(zip(groups, calls_each_timed(jobs, workers, deadline))):
+            counters["fit_calls"] += 1
+            counters["fit_timeouts"] += int(res["status"] == "timeout")
+            if res["status"] in ("failed", "timeout"):
+                counters["fit_failed_calls"] += 1
+            if res["status"] != "ok":
+                logger.warning("applicability: batch %d (%d norms) %s: %s", j, len(g), res["status"], res["error"])
+            calls.append({"batch": j, "norms": len(g), "seconds": round(res["seconds"], 3),
+                          "status": res["status"], "error": res["error"], "deadline_s": deadline,
+                          "chars": res.get("chars"), "chars_cut": sum(cut_of[j].values()),
+                          "norms_cut": sorted(cut_of[j])})
+            for k, i in enumerate(g):
+                item = res["items"].get(k)
+                if item is None:
+                    rec = _record(norms[i])
+                    rec["reason"] = {"ok": "giudizio mancante nella risposta", "malformed": "risposta non JSON",
+                                     "failed": "chiamata fallita", "timeout": "chiamata oltre il tempo"}[res["status"]]
+                    rec.update(verdict_state(None, norms[i], facts, case_text, missing=rec["reason"]))
                 else:
-                    res = fut.result()
-                if res["status"] in ("failed", "timeout"):
-                    counters["fit_failed_calls"] += 1
-                if res["status"] != "ok":
-                    logger.warning("applicability: batch %d (%d norms) %s: %s", j, len(g), res["status"], res["error"])
-                calls.append({"batch": j, "norms": len(g), "seconds": round(res["seconds"], 3),
-                              "status": res["status"], "error": res["error"], "deadline_s": sent_left,
-                              "chars": res.get("chars"), "chars_cut": sum(cut_of[j].values()),
-                              "norms_cut": sorted(cut_of[j])})
-                for k, i in enumerate(g):
-                    item = res["items"].get(k)
-                    if item is None:
-                        rec = _record(norms[i])
-                        rec["reason"] = {"ok": "giudizio mancante nella risposta", "malformed": "risposta non JSON",
-                                         "failed": "chiamata fallita", "timeout": "chiamata oltre il tempo"}[res["status"]]
-                        rec.update(verdict_state(None, norms[i], facts, case_text, missing=rec["reason"]))
-                    else:
-                        rec = verify(item, norms[i], facts, case_text)
-                        rec.update(verdict_state(item, norms[i], facts, case_text))     # v79.19.15 (Part B)
-                    records[i] = rec
-        finally:
-            pool.shutdown(wait=False, cancel_futures=True)     # a batch still queued never calls the model
+                    rec = verify(item, norms[i], facts, case_text)
+                    rec.update(verdict_state(item, norms[i], facts, case_text))     # v79.19.15 (Part B)
+                records[i] = rec
     sent = set(sendable)
     states: List[Dict[str, Any]] = []
     by_failing: Dict[str, int] = {}

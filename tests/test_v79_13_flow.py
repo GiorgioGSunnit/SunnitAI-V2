@@ -546,7 +546,9 @@ def test_the_nightly_turns_the_flag_on_for_its_cells(monkeypatch, tmp_path):
     monkeypatch.delenv("APPLICABILITY_FIT", raising=False)
 
 
-def test_the_budget_counts_from_the_flow_steps_start():
+def test_each_call_s_deadline_counts_from_its_own_start_not_the_steps():
+    """v79.19.26: a step begun 19.8 s ago still gives its call the 20 s of its own (79.13-79.19.25: cut at 0.2 s); the
+    step's total_s still counts from the step's start."""
     import time
 
     def slow(messages, kwargs):
@@ -555,6 +557,5 @@ def test_the_budget_counts_from_the_flow_steps_start():
     norm = {"article": "588 c.p.", "rubrica": "Rissa", "text": ART_588}
     facts = [{"id": "S1", "text": RISSA_FACTS[0], "certainty": "accertato"}]
     late = ap.judge([norm], facts, "imputato", call=slow, started=time.time() - (ap.config()["deadline_s"] - 0.2))
-    assert late["counters"]["fit_timeouts"] == 1 and late["judgments"][0]["reason"] == "chiamata oltre il tempo"
-    on_time = ap.judge([norm], facts, "imputato", call=slow)
-    assert on_time["counters"]["fit_timeouts"] == 0
+    assert late["counters"]["fit_timeouts"] == 0 and late["timing"]["calls"][0]["status"] == "ok"
+    assert late["timing"]["total_s"] >= ap.config()["deadline_s"] and late["timing"]["calls"][0]["deadline_s"] == 20

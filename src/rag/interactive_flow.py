@@ -9119,7 +9119,7 @@ def applicability_fit(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequ
     state["applicability"]["kept_named"]); a «dipende» is marked on its elements after the decomposition (fit_force)
     and asked in §10. The counters into block_counters; logged. Returns the labels removed."""
     from . import applicability
-    started = time.time()                       # the 20 s budget counts from here, the inputs' reading included
+    started = time.time()                       # the step's total_s from here (v79.19.26: each fit call its own 20 s)
     records = state.get("records") or {}
     have = dict(have or {})
     for r in rows or []:

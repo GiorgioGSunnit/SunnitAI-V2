@@ -220,7 +220,10 @@ def test_conflicting_judgments_for_one_norm_leave_it_unjudged():
     assert same["counters"]["fit_no"] == 1                          # the same fit twice: the first
 
 
-def test_a_batch_still_queued_at_the_deadline_never_calls_the_model(monkeypatch):
+def test_a_late_call_gives_its_place_to_the_next_which_has_its_own_deadline(monkeypatch):
+    """v79.19.26: each call's deadline is its own (79.13-79.19.25: one limit shared from the step's start, a batch still
+    queued at it never sent): the four late calls cut at 0.5 s, the fifth sent then and cut at 1.0 s."""
+    monkeypatch.setenv("SEQUENTIAL_JUDGES", "false")       # 4 at once
     cfg = dict(ap.config(), deadline_s=0.5)
     monkeypatch.setattr(ap, "config", lambda: cfg)
     started: list = []
@@ -232,10 +235,11 @@ def test_a_batch_still_queued_at_the_deadline_never_calls_the_model(monkeypatch)
         time.sleep(1.0)
         return _reply()
     norms = [dict(RISSA, article=f"{600 + i} c.p.") for i in range(36)]     # 5 batches, 4 at once
+    t0 = time.time()
     res = ap.judge(norms, FACTS_RISSA, "imputato", call=slow)
-    assert res["counters"]["fit_timeouts"] == 5
-    time.sleep(1.3)
-    assert len(started) == 4                                         # the fifth was cancelled, never sent
+    assert res["counters"]["fit_timeouts"] == 5 and 0.95 <= time.time() - t0 < 1.4
+    assert len(started) == 5 and started[-1] - min(started) >= 0.45      # the fifth once a place was free
+    assert all(c["deadline_s"] == 0.5 and c["seconds"] >= 0.5 for c in res["timing"]["calls"])
 
 
 # --- 3. the flow ------------------------------------------------------------------------------------------------------
