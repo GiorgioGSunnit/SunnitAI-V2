@@ -36,6 +36,8 @@ the 51 key articles); round 1's frame_query (the frame's own queries: their refs
 v79.19.20 (item 4): per case, the co-cited set alone (round 1's co_cited_anchors, the answer's co_cited_lines) read
 against the expected articles before any gate or grade judges it -- «co_cited» {leads, set, key_in_set, key_at_writer};
 the report counts the leads with fewer than MIN_CO_RULINGS citing rulings and those of a law with no CITES edge.
+v79.19.28: one case more, an appalto in execution (set SET_28, civ_appalto_in_corso: 1662 c.c. among its keys, 1655 c.c.
+the contract type's article the writer's contract-type road hands over).
 
 A miss is an expected article round 1 did not save. Each is classed, first match:
   not_in_graph      no Section of the law's documents holds the number in any spelling (the law's documents: a code's
@@ -210,8 +212,23 @@ CASES: List[Dict[str, Any]] = [
      "expected": {"6-bis Statuto dei Diritti del Contribuente 2025": [BIS, COMMON_NAME],
                   "7 Statuto dei Diritti del Contribuente 2025": [],
                   "109 Testo unico delle imposte sui redditi 2026": [COMMON_NAME]}},
+    # v79.19.28: an appalto in execution (set SET_28) -- the committente's verification and term (1662 c.c.), the
+    # contract type's own article (1655 c.c., the writer's contract-type road), the resolution and its restitution, the
+    # damage's two heads (the writer's two knowledge rails)
+    {"id": "civ_appalto_in_corso", "area": "civile", "set": "v79.19.28",
+     "text": "Ad aprile 2026 ho firmato un contratto di appalto con l'impresa Edilnova srl per rifare il tetto e i due "
+             "bagni della mia casa di Cesena, per 62.000 euro, con fine lavori prevista per il 30 settembre. Ho già "
+             "pagato due acconti per 30.000 euro. I lavori non sono finiti e da metà ottobre il cantiere è fermo: il "
+             "geometra che ho incaricato ha verificato che le travi del tetto sono state montate senza il trattamento "
+             "previsto dal capitolato e che gli scarichi dei bagni non sono fatti a regola d'arte. Edilnova non "
+             "risponde alle mie lettere. Posso dare all'impresa un termine per mettersi in regola e, se non lo fa, "
+             "sciogliere il contratto e far finire i lavori a un'altra ditta? Che cosa posso chiedere indietro degli "
+             "acconti, visto che una parte dei lavori è stata fatta, e quali danni posso chiedere, compreso l'affitto "
+             "di un'altra casa che pago da novembre?",
+     "expected": {"1662 c.c.": [], "1655 c.c.": [COMMON_NAME], "1453 c.c.": [], "1458 c.c.": [], "1223 c.c.": []}},
 ]
 NEW_SET = "new6"            # v79.19.15 (item 3): the six cases reported apart from the twelve (the 51 key articles)
+SET_28 = "v79.19.28"        # v79.19.28: the appalto in execution, apart from the twelve and the six
 
 
 # --- labels -----------------------------------------------------------------------------------------------------------

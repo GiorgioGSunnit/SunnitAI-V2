@@ -8457,7 +8457,8 @@ def writer_rulings(state: Dict[str, Any], verified: Optional[Dict[str, Any]], ro
     if not rulings_mod.enabled():
         return None
     m = opinion_writer.material(state, verified)
-    labels = list(dict.fromkeys(m["lines"] + m["general_part"] + m["grade3"] + m["grade2"]))
+    labels = list(dict.fromkeys(m["lines"] + m.get("contract_type", []) + m["general_part"] + m["grade3"]
+                                + m["grade2"]))         # v79.19.28: the contract type's defining article too
     records = state.get("records") or {}
     chosen = {k: records[k] for k in labels if isinstance(records.get(k), dict)}
     record: Dict[str, Any] = {"kept": [], "orientations": [], "landmarks": {}, "log": {}}

@@ -44,10 +44,20 @@ v79.19.20: the writer argues verdicts, not candidates -- each article text in th
 elements' esiti by S-id (element_lines), and the rulings' passages the check kept under it (rulings.writer_passages of
 interactive_flow.writer_rulings' record: the principle and the S-id it bears on, never the estremi); the system text
 gains VERDICTS_RULE and QUALIFICATION_RULE. The four checks are unchanged.
+
+v79.19.28: two knowledge rails in the system text (CONTRACT_TYPE_RULE: the contract type named by the article that
+defines it, never the remedy's; RESOLUTION_RULE: a partly performed contract's restitution net of what was received,
+danno emergente apart from lucro cessante), and the defining article of the contract type the verified frame names
+(contract_type: data/contract_types.json, the register's contract-type map; never for a penal frame) handed to the
+writer as a record of its own road -- material «contract_type» right after the lines (a line keeps its road), «contract_
+type_of» {type, name, article, read, field}; status «tipo contrattuale (<name>): l'articolo che lo definisce»; its text
+from the answer's rows, the reserve or the graph; never judged by the fit.
 """
 from __future__ import annotations
 
+import json
 import logging
+import os
 import re
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -101,7 +111,19 @@ VERDICTS_RULE = ("Argomenta sulle norme segnate come linea o grado 3; presenta q
 QUALIFICATION_RULE = ("La qualificazione va esposta come la più probabile sui fatti dati; se il giudizio di applicabilità "
                       "sulla linea principale era debole o contestato, mantieni la linea subordinata come alternativa "
                       "reale, non come ripiego.")
-SYSTEM = SYSTEM_ROW_112 + "\n" + SYSTEM_RAILS + "\n" + VERDICTS_RULE + "\n" + QUALIFICATION_RULE
+# v79.19.28: two knowledge rails -- the contract type by its defining article; the restitution in a resolution
+CONTRACT_TYPE_RULE = ("Indica il tipo contrattuale con l'articolo che lo definisce (es. appalto: 1655 c.c.; vendita: "
+                      "1470 c.c.), mai con l'articolo del rimedio")
+RESOLUTION_RULE = ("Nella risoluzione di un contratto parzialmente eseguito, la restituzione è al netto del valore delle "
+                   "prestazioni ricevute; distingui danno emergente e lucro cessante.")
+SYSTEM = (SYSTEM_ROW_112 + "\n" + SYSTEM_RAILS + "\n" + VERDICTS_RULE + "\n" + QUALIFICATION_RULE + "\n"
+          + CONTRACT_TYPE_RULE + "\n" + RESOLUTION_RULE)
+# v79.19.28: the register's contract-type map (data); the road's name; the frame's penal riti (no contract type read)
+CONTRACT_TYPES_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data",
+                                   "contract_types.json")
+CONTRACT_TYPE_STATUS = "tipo contrattuale ({name}): l'articolo che lo definisce"
+PENAL_RITI = ("penale", "penale_gdp")
+_CONTRACT_TYPES: Dict[str, Any] = {}
 
 CASE_HEADING = "CASO"
 ARTICLES_HEADING = "TESTI DEGLI ARTICOLI"
@@ -181,6 +203,14 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
         if have and not (records[have] or {}).get("dropped") and have not in given:
             out["lines"].append(have)
             given.append(have)
+    ct = contract_type(state)          # v79.19.28: the frame's contract type -- its defining article, after the lines
+    if ct:
+        have = keys_of.get(_key(ct["article"])) or ct["article"]
+        ct["road"] = "lines" if have in given else "contract_type"
+        if have not in given:
+            out["contract_type"] = [have]
+            given.append(have)
+        out["contract_type_of"] = ct
     gp_grades = general_part_grades(verified)
     for label in general_part_labels(verified):
         have = keys_of.get(_key(label)) or label
@@ -312,6 +342,53 @@ def charged_keys(state: Dict[str, Any]) -> set:
         return set()
 
 
+def contract_types() -> List[Dict[str, Any]]:
+    """v79.19.28: data/contract_types.json's «types», in order (read once; [] when missing or unreadable, logged)."""
+    if "d" not in _CONTRACT_TYPES:
+        try:
+            with open(CONTRACT_TYPES_FILE, encoding="utf-8") as f:
+                _CONTRACT_TYPES["d"] = [t for t in json.load(f).get("types") or [] if isinstance(t, dict)]
+        except (OSError, ValueError, AttributeError) as exc:
+            logger.warning("opinion_writer: %s not read: %s", CONTRACT_TYPES_FILE, exc)
+            _CONTRACT_TYPES["d"] = []
+    return _CONTRACT_TYPES["d"]
+
+
+def type_named(words: str) -> Optional[Dict[str, Any]]:
+    """v79.19.28: the first contract type (contract_types' order) one of whose «patterns» the words match and none of
+    whose «not» patterns does; None."""
+    words = " ".join(str(words or "").split())
+    for t in contract_types() if words else []:
+        if any(re.search(p, words, re.IGNORECASE) for p in t.get("patterns") or []) and \
+                not any(re.search(p, words, re.IGNORECASE) for p in t.get("not") or []):
+            return t
+    return None
+
+
+def contract_type(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """v79.19.28: the contract type the verified frame names -- {"type", "name", "article" (its defining article),
+    "read" (the frame's words), "field"}: its «istituto» testo, else its «addebito_o_domanda» descrizione
+    (type_named); None with no frame (CASE_FRAME off), a penal frame (rito PENAL_RITI, or a charge that is a penal
+    provision: case_frame.is_penal -- a civil claim, «1453 c.c.», is no offence) or no type named."""
+    from . import case_frame
+    held = case_frame.held(state)
+    frame = (held or {}).get("frame") if isinstance((held or {}).get("frame"), dict) else {}
+    if not frame:
+        return None
+    rito = frame.get("rito") if isinstance(frame.get("rito"), dict) else {}
+    if str(rito.get("valore") or "") in PENAL_RITI or \
+            any(case_frame.is_penal(case_frame.parse_article(x)) for x in case_frame.charges(state)):
+        return None
+    for field, part, key in (("istituto", frame.get("istituto"), "testo"),
+                             ("addebito_o_domanda", frame.get("addebito_o_domanda"), "descrizione")):
+        words = str((part or {}).get(key) or "") if isinstance(part, dict) else ""
+        t = type_named(words)
+        if t and t.get("article"):
+            return {"type": t.get("id"), "name": t.get("name"), "article": t["article"],
+                    "read": " ".join(words.split())[:200], "field": field}
+    return None
+
+
 def procedure_article(label: str, rec: Optional[Dict[str, Any]] = None) -> bool:
     """v79.19.15 (release, the fit guards): an article the fit does not judge -- of a procedural code (PROCEDURE_CODES),
     of d.lgs. 150/2011 or d.lgs. 274/2000 (PROCEDURE_LAWS, by special_laws.law_of: the archive name or the sigla), or a
@@ -353,7 +430,7 @@ def article_labels(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) ->
     79.19.9: 2 or 3), each once. v79.19.10 (item 2): after the lines, an accused's general-part articles of the page's
     section (general_part_labels, a dropped record too), so the uncited-article check keeps a sentence citing one."""
     m = material(state, verified)
-    return m["lines"] + m["general_part"] + m["grade3"] + m["grade2"]
+    return m["lines"] + m.get("contract_type", []) + m["general_part"] + m["grade3"] + m["grade2"]
 
 
 def article_texts(labels: Sequence[str], rows: Sequence[Dict[str, Any]], records: Dict[str, Any]
@@ -449,6 +526,8 @@ def status_line(label: str, given: Dict[str, Any], verified: Optional[Dict[str, 
         out += f" ({word})" if word else ""
         signal = fit_signal(state, label) if word == "principale" else ""
         return out + (f"; giudizio di applicabilità: {signal}" if signal else "")
+    if label in (given.get("contract_type") or []):        # v79.19.28
+        return CONTRACT_TYPE_STATUS.format(name=(given.get("contract_type_of") or {}).get("name") or "")
     if label in (given.get("general_part") or []):
         return "parte generale"
     if label in (given.get("grade3") or []):
@@ -688,16 +767,17 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     records = state.get("records") or {}
     given_material = material(state, verified)          # v79.19.12 (item 2): lines + grade 3, grade 2 withheld
     # v79.19.13: and the grade-2 records a road hands over (article_labels' order)
-    labels = (given_material["lines"] + given_material["general_part"] + given_material["grade3"]
-              + given_material["grade2"])
+    labels = (given_material["lines"] + given_material.get("contract_type", []) + given_material["general_part"]
+              + given_material["grade3"] + given_material["grade2"])         # v79.19.28: the contract type's
     # v79.19.10 (item 2): a general-part article's row may be in the reserve only (general_part_grading reads both);
     # v79.19.13: a grade-2 record's too
-    wanted = {_key(x) for x in general_part_labels(verified)} | {_key(x) for x in given_material["grade2"]}
+    road_rows = given_material["grade2"] + given_material.get("contract_type", [])      # v79.19.28: and the type's
+    wanted = {_key(x) for x in general_part_labels(verified)} | {_key(x) for x in road_rows}
     have = {_row_key(r) for r in rows or [] if r.get("_article")}
     extra = [r for r in reserve_rows(state) if r.get("_article") and _row_key(r) in wanted - have]
     # v79.19.13: a grade-2 record with no row in the rows or the reserve (a record the build listed, never saved: 10-bis
     # and 21-octies L. 241/1990 in the confirmation recall) read from the graph, as general_part_grading reads its own
-    missing = [x for x in given_material["grade2"]
+    missing = [x for x in road_rows
                if _key(x) not in have | {_row_key(r) for r in extra if r.get("_article")}]
     if missing:
         extra += graph_rows(missing, fetch)

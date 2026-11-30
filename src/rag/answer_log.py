@@ -28,7 +28,8 @@ QUERY_CHARS = 100
 _SID_RE = re.compile(r"[^A-Za-z0-9_.:-]")
 _installed: List[bool] = []
 
-ROADS = (("lines", "line"), ("general_part", "general part"), ("grade3", "grade 3"), ("grade2", "grade 2"))
+ROADS = (("lines", "line"), ("contract_type", "contract type"), ("general_part", "general part"), ("grade3", "grade 3"),
+         ("grade2", "grade 2"))         # v79.19.28: the contract type's defining article
 WITHHELD = (("fit_rejected", "fit no"), ("grade2_withheld", "grade 2, no road"),
             ("general_part_withheld", "general part, grade 2"))
 

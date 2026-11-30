@@ -1,0 +1,365 @@
+{
+  "_about": "v79.19.28: the register's contract-type map -- the article that defines each contract type, handed to the opinion writer as a record (opinion_writer.contract_type: material «contract_type», status «tipo contrattuale (<name>): l'articolo che lo definisce») when the verified frame names the type: its «istituto» testo, else its «addebito_o_domanda» descrizione, read against each entry's «patterns» (case-insensitive) in this order, the first that matches and none of whose «not» patterns does; never for a penal frame (rito penale / penale_gdp, or an offence charged). The specific types come before the ones whose words they contain (contratto estimatorio's «conto vendita» before the vendita, the agenzia's «plurimandatario» and the mandato di credito before the mandato, the opera intellettuale before the contratto d'opera). «article»: the defining article as the pipeline labels it; for Libro IV Titolo III c.c. each is the first article of its Capo (topic_groups.CONTRACT_CAPI, tested) -- except Capo XXI (giuoco e scommessa: 1933 is no definition) and, for the contratti bancari of Capo XVII, each contract's own first article. Code's draft list, for the lawyer's review; edit here.",
+  "types": [
+    {
+      "id": "mandato_di_credito",
+      "name": "mandato di credito",
+      "article": "1958 c.c.",
+      "patterns": [
+        "\\bmandato\\s+di\\s+credito"
+      ]
+    },
+    {
+      "id": "agenzia",
+      "name": "agenzia",
+      "article": "1742 c.c.",
+      "patterns": [
+        "\\bcontratto\\s+di\\s+agenzia",
+        "\\bagent\\w*\\s+di\\s+commercio",
+        "\\b(?:mono|pluri)mandatari"
+      ]
+    },
+    {
+      "id": "estimatorio",
+      "name": "contratto estimatorio",
+      "article": "1556 c.c.",
+      "patterns": [
+        "\\bcontratto\\s+estimatori",
+        "\\bconto\\s+vendita"
+      ]
+    },
+    {
+      "id": "riporto",
+      "name": "riporto",
+      "article": "1548 c.c.",
+      "patterns": [
+        "\\bcontratto\\s+di\\s+riporto"
+      ]
+    },
+    {
+      "id": "opera_intellettuale",
+      "name": "prestazione d'opera intellettuale",
+      "article": "2230 c.c.",
+      "patterns": [
+        "\\bopera\\s+intellettual",
+        "\\bincaric\\w*\\s+professional",
+        "\\bprestazion\\w*\\s+professional"
+      ]
+    },
+    {
+      "id": "opera",
+      "name": "contratto d'opera",
+      "article": "2222 c.c.",
+      "patterns": [
+        "\\bcontratto\\s+d['’]\\s*opera\\b",
+        "\\bprestazion\\w*\\s+d['’]\\s*opera\\b"
+      ]
+    },
+    {
+      "id": "appalto",
+      "name": "appalto",
+      "article": "1655 c.c.",
+      "patterns": [
+        "\\b(?:sub)?appalt"
+      ],
+      "not": [
+        "pubblic",
+        "\\bgara\\b",
+        "stazion\\w*\\s+appaltant",
+        "codice\\s+degli\\s+appalti"
+      ]
+    },
+    {
+      "id": "permuta",
+      "name": "permuta",
+      "article": "1552 c.c.",
+      "patterns": [
+        "\\bpermut"
+      ]
+    },
+    {
+      "id": "vendita",
+      "name": "vendita",
+      "article": "1470 c.c.",
+      "patterns": [
+        "\\bcompravendit",
+        "\\bvendit",
+        "\\bcontratto\\s+di\\s+acquisto"
+      ]
+    },
+    {
+      "id": "somministrazione",
+      "name": "somministrazione",
+      "article": "1559 c.c.",
+      "patterns": [
+        "\\bsomministrazion",
+        "\\bcontratto\\s+di\\s+fornitura",
+        "\\bfornitur\\w*\\s+(?:periodic|continuativ)"
+      ],
+      "not": [
+        "somministrazion\\w*\\s+di\\s+lavoro",
+        "\\blavorator",
+        "\\bfarmac"
+      ]
+    },
+    {
+      "id": "locazione",
+      "name": "locazione",
+      "article": "1571 c.c.",
+      "patterns": [
+        "\\b(?:sub)?locazion",
+        "\\baffitt\\w*\\s+(?:di\\s+|dell['’]\\s*|della\\s+|del\\s+)?(?:casa|appartament|abitazion|immobil|local|negozi|stanz|box|garage|uffic)"
+      ],
+      "not": [
+        "\\bazienda",
+        "fond\\w*\\s+rustic",
+        "locazion\\w*\\s+finanziari"
+      ]
+    },
+    {
+      "id": "trasporto",
+      "name": "trasporto",
+      "article": "1678 c.c.",
+      "patterns": [
+        "\\bcontratto\\s+di\\s+trasporto",
+        "\\bvettor"
+      ]
+    },
+    {
+      "id": "mandato",
+      "name": "mandato",
+      "article": "1703 c.c.",
+      "patterns": [
+        "\\bmandat"
+      ],
+      "not": [
+        "\\barrest",
+        "\\bcattur",
+        "\\bcomparizion",
+        "\\baccompagnament",
+        "di\\s+credito",
+        "di\\s+pagament",
+        "difensiv",
+        "alle\\s+liti",
+        "\\bprocura\\b",
+        "elettoral"
+      ]
+    },
+    {
+      "id": "mediazione",
+      "name": "mediazione",
+      "article": "1754 c.c.",
+      "patterns": [
+        "\\bmediazion\\w*\\s+immobiliar",
+        "\\bmediator\\w*\\s+immobiliar",
+        "\\bagenzi\\w*\\s+immobiliar",
+        "\\bprovvigion\\w*\\s+del\\s+mediator"
+      ]
+    },
+    {
+      "id": "deposito_bancario",
+      "name": "deposito bancario",
+      "article": "1834 c.c.",
+      "patterns": [
+        "\\bdeposit\\w*\\s+bancari"
+      ]
+    },
+    {
+      "id": "cassette_di_sicurezza",
+      "name": "servizio bancario delle cassette di sicurezza",
+      "article": "1839 c.c.",
+      "patterns": [
+        "\\bcassett\\w*\\s+di\\s+sicurezza"
+      ]
+    },
+    {
+      "id": "apertura_di_credito",
+      "name": "apertura di credito bancario",
+      "article": "1842 c.c.",
+      "patterns": [
+        "\\bapertura\\s+di\\s+credito",
+        "\\bfido\\s+bancari",
+        "\\baffidament\\w*\\s+bancari"
+      ]
+    },
+    {
+      "id": "anticipazione_bancaria",
+      "name": "anticipazione bancaria",
+      "article": "1846 c.c.",
+      "patterns": [
+        "\\banticipazion\\w*\\s+bancari"
+      ]
+    },
+    {
+      "id": "sconto",
+      "name": "sconto bancario",
+      "article": "1858 c.c.",
+      "patterns": [
+        "\\bsconto\\s+bancari",
+        "\\bcontratto\\s+di\\s+sconto"
+      ]
+    },
+    {
+      "id": "deposito",
+      "name": "deposito",
+      "article": "1766 c.c.",
+      "patterns": [
+        "\\bcontratto\\s+di\\s+deposito",
+        "\\bdeposit\\w*\\s+(?:irregolar|in\\s+albergo|nei\\s+magazzini|di\\s+(?:beni|cose|merci|mobili))",
+        "\\bdepositari"
+      ],
+      "not": [
+        "cauzional",
+        "bancari",
+        "giudiziari"
+      ]
+    },
+    {
+      "id": "sequestro_convenzionale",
+      "name": "sequestro convenzionale",
+      "article": "1798 c.c.",
+      "patterns": [
+        "\\bsequestro\\s+convenzional"
+      ]
+    },
+    {
+      "id": "comodato",
+      "name": "comodato",
+      "article": "1803 c.c.",
+      "patterns": [
+        "\\bcomodat"
+      ]
+    },
+    {
+      "id": "mutuo",
+      "name": "mutuo",
+      "article": "1813 c.c.",
+      "patterns": [
+        "\\bmutu[oi]\\b(?!\\s+(?:consenso|dissenso|accordo|riconosciment))",
+        "\\bcontratto\\s+di\\s+(?:finanziament|prestit)",
+        "\\bprestit[oi]\\b"
+      ]
+    },
+    {
+      "id": "conto_corrente",
+      "name": "conto corrente",
+      "article": "1823 c.c.",
+      "patterns": [
+        "\\bcontratto\\s+di\\s+conto\\s+corrente\\b(?!\\s+bancari)"
+      ]
+    },
+    {
+      "id": "rendita_perpetua",
+      "name": "rendita perpetua",
+      "article": "1861 c.c.",
+      "patterns": [
+        "\\brendita\\s+perpetu"
+      ]
+    },
+    {
+      "id": "rendita_vitalizia",
+      "name": "rendita vitalizia",
+      "article": "1872 c.c.",
+      "patterns": [
+        "\\brendita\\s+vitalizi",
+        "\\bvitalizio\\b"
+      ]
+    },
+    {
+      "id": "assicurazione",
+      "name": "assicurazione",
+      "article": "1882 c.c.",
+      "patterns": [
+        "\\bassicura",
+        "\\bpolizz"
+      ],
+      "not": [
+        "previdenz",
+        "\\bsocial",
+        "\\binail\\b",
+        "\\binps\\b"
+      ]
+    },
+    {
+      "id": "fideiussione",
+      "name": "fideiussione",
+      "article": "1936 c.c.",
+      "patterns": [
+        "\\bfideiuss"
+      ]
+    },
+    {
+      "id": "anticresi",
+      "name": "anticresi",
+      "article": "1960 c.c.",
+      "patterns": [
+        "\\banticresi"
+      ]
+    },
+    {
+      "id": "transazione",
+      "name": "transazione",
+      "article": "1965 c.c.",
+      "patterns": [
+        "\\btransazion",
+        "\\btransatti"
+      ],
+      "not": [
+        "\\bcarta\\b",
+        "bancari",
+        "pagament",
+        "bonific",
+        "\\bonline\\b",
+        "elettronic",
+        "fiscal",
+        "tributari"
+      ]
+    },
+    {
+      "id": "cessione_dei_beni",
+      "name": "cessione dei beni ai creditori",
+      "article": "1977 c.c.",
+      "patterns": [
+        "\\bcessione\\s+dei\\s+beni\\s+ai\\s+creditori"
+      ]
+    },
+    {
+      "id": "donazione",
+      "name": "donazione",
+      "article": "769 c.c.",
+      "patterns": [
+        "\\bdonazion"
+      ],
+      "not": [
+        "\\borgan",
+        "\\bsangue",
+        "\\bmidoll",
+        "\\btessut",
+        "\\bgamet"
+      ]
+    },
+    {
+      "id": "lavoro_subordinato",
+      "name": "lavoro subordinato",
+      "article": "2094 c.c.",
+      "patterns": [
+        "\\bcontratto\\s+di\\s+lavoro\\b",
+        "\\blavoro\\s+subordinat",
+        "\\brapporto\\s+di\\s+lavoro\\b"
+      ],
+      "not": [
+        "\\bautonom",
+        "parasubordin",
+        "co\\.co\\.co"
+      ]
+    },
+    {
+      "id": "societa",
+      "name": "società",
+      "article": "2247 c.c.",
+      "patterns": [
+        "\\bcontratto\\s+di\\s+societ"
+      ]
+    }
+  ]
+}

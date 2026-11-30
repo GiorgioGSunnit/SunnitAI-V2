@@ -33,6 +33,11 @@ NOT_PROMPTS = {"_CODE_END_RE", "_LEAD_CODE_RE"}
 # the document templates' drafting specs (src/rag/document_generation.py): the governing norm of the act to draft
 # (an opposizione a decreto ingiuntivo, a locazione, a licenziamento) is the act's content, not an example of one
 TEMPLATE_SPECS = re.compile(r"^src/rag/document_generation\.py:\d+:_(opposition|rental_\w+|employment_\w+)_system\(\)$")
+# v79.19.28: the writer's contract-type rail in the brief's own words -- two definitional pairs, each right for its own
+# type (appalto 1655 c.c., vendita 1470 c.c.); the writer's uncited-article check removes a sentence citing an article
+# outside its material. Those two only: any other article in it fails as before.
+DICTATED = {"CONTRACT_TYPE_RULE": ["1655 c.c.", "1470 c.c."]}
+DICTATED_AT = re.compile(r"^src/rag/opinion_writer\.py:\d+:(CONTRACT_TYPE_RULE)$")
 
 
 def offending(text: str):
@@ -106,7 +111,8 @@ def test_no_copyable_example_in_the_data_prompts(where, text):
 
 def test_no_copyable_example_in_the_source_prompts():
     hits = [(where, offending(s), s[:160]) for where, s in src_prompt_strings()
-            if offending(s) and not TEMPLATE_SPECS.match(where)]
+            if offending(s) and not TEMPLATE_SPECS.match(where)
+            and not (DICTATED_AT.match(where) and offending(s) == DICTATED[DICTATED_AT.match(where).group(1)])]
     assert not hits, "\n".join(f"{w}: {o} -- {t}" for w, o, t in hits)
 
 

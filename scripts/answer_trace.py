@@ -56,7 +56,8 @@ SIGNAL_STAGES = {"current": "code_search", "baseline": "baseline", "distill": "d
                  "issues": "issues", "map": "rulings_map"}
 SOURCE_STAGES = {"broaden_article_crossref": "crossref", "method_candidates": "method_list",
                  "regime_candidate": "regime", "issue_spotting": "issue_spotting", "ruling_support": "ruling_support"}
-ROADS = (("lines", "line"), ("general_part", "general part"), ("grade3", "grade 3"), ("grade2", "grade 2"))
+ROADS = (("lines", "line"), ("contract_type", "contract type"), ("general_part", "general part"), ("grade3", "grade 3"),
+         ("grade2", "grade 2"))         # v79.19.28: the contract type's defining article
 CHECKS = (("articles_removed", "articles removed"), ("rulings_stripped", "rulings stripped"),
           ("terms_flagged", "terms flagged"), ("terms_unmarked_by_known", "terms unmarked (known)"),
           ("facts_contested", "facts contested"))
