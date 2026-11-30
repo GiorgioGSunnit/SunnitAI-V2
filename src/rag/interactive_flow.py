@@ -57,6 +57,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from . import feature_flags
 from . import interaction_copy as C
+from . import progress
 from .topic_step import CODE_BOOKS, OPEN_TERM_STATUS
 
 logger = logging.getLogger(__name__)
@@ -1682,6 +1683,7 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                                       if k in cap_log},                                # v79.19.13
                                    "cap": GRADE_CAP}                                   # v79.19.9 (C)
             _log("grade_funnel", out["grade_funnel"])
+            progress.emit("search", f"{out['grade_funnel']['retrieved']} trovati")    # v79.19.22: display only
         stage_meter.mark("grading")
         if case_first:          # v60 (G): round 1's graded check -- the embedding prefilter's top N
             # v60o: every kept candidate graded (grade_kept) -- the user-named articles, the rules' and tables' anchors
@@ -11341,6 +11343,7 @@ def single_shot(message: str, lang: str = "it", request: str = "", intake: Optio
     (single_shot_timings). v61: the intake kept in the state (take_intake), its requested blocks passed to the plan."""
     t0 = time.time()
     state = analyse_case(message, request, lang, **framed_args(intake))      # v79.14.0: with its frame
+    progress_round1(state)      # v79.19.22: round 1's two counts as the progress' details (display only)
     state["mode"] = "single_shot"
     if case_id:                 # v71: the run's id, for the thesis log (logs/thesis_<case>.json)
         state["case_id"] = case_id
@@ -11675,6 +11678,19 @@ def shadow_counters(counts: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
             out["main_lines_by_rule"][rule] = out["main_lines_by_rule"].get(rule, 0) + 1
     shadow["candidate_recall"] = round(hit / of, 3) if of else None
     return out
+
+
+def progress_round1(state: Dict[str, Any]) -> None:
+    """v79.19.22: round 1's counts as the answer's progress details -- «N trovati» (the articles retrieved), «N valutati»
+    (the articles graded); a stage the progress is already past is ignored there (progress.emit). Display only."""
+    try:
+        found = len(state.get("retrieved") or []) or len(state.get("rows") or [])
+        graded = len(state.get("round1_graded") or {}) or sum(len(t.get("grades") or {}) for t in state.get("topics")
+                                                             or [] if isinstance(t, dict))
+        progress.emit("search", f"{found} trovati" if found else "")
+        progress.emit("grading", f"{graded} valutati" if graded else "")
+    except Exception:           # noqa: BLE001 -- the progress never fails an answer
+        logger.debug("progress: round 1's counts not emitted", exc_info=True)
 
 
 def single_shot_timings(state: Dict[str, Any], t0: float, t1: float) -> Dict[str, Any]:

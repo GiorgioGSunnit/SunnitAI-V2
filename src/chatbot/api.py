@@ -32,7 +32,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from fastapi.encoders import jsonable_encoder
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
@@ -53,6 +53,7 @@ from ..db.crud import find_user_document_by_name, get_user_document, find_expire
 from ..rag.main import run as rag_run, driver as neo4j_driver, NEO4J_DATABASE
 from ..rag.verbose_logger import vlog
 from ..rag import answer_log
+from ..rag import progress
 answer_log.install()        # v79.19.18: [sid=<session>] on an answer's every log line, its workers' too
 from ..rag.document_generation import (
     DOCUMENT_TYPE_REGISTRY,
@@ -77,6 +78,7 @@ from ..rag.prompts import legal_consultant_system_prefix, length_instruction
 from langchain_core.messages import SystemMessage, HumanMessage
 from .auth import get_current_user, require_user, create_access_token, verify_password, hash_password
 from .billing import enforce_tenant_product_access, serialize_subscription
+from . import opinion_export
 from .user_store import (get_user_by_email, get_user_by_id,
     get_tenant_by_id, get_tenant_profile_full, upsert_tenant_profile,
     get_user_document_for_generation, create_studio_and_admin,
@@ -321,6 +323,16 @@ class ChatResponse(BaseModel):
         "frame_restated, answered), round (1, 2, 3 = the answer), topics [{n, title, anchor, articles, to_verify, "
         "answered}], facts [{kind: party|date|term, text, ...}], questions [{id, n, text, kind: date|yesno|transfer, "
         "about, articles, unlocks}], chosen, changes, actions, seconds}; null on every other reply.",
+    )
+    answer_id: Optional[str] = Field(
+        default=None,
+        description="v79.19.22: a case-first answer's id in its session (the parere, or a follow-up answer) -- for "
+        "GET /api/opinion/{session_id}/{answer_id}.docx|.md; null on every other reply.",
+    )
+    answer_kind: Optional[str] = Field(
+        default=None,
+        description="v79.19.22: «opinion» (the case's first parere) or «follow_up» (an answer within its session); "
+        "null on every other reply.",
     )
 
 
@@ -1148,6 +1160,107 @@ def get_session(session_id: str, current_user: dict = Depends(require_user), db:
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
     return _protected_session_view(session.to_dict())
+
+
+# ── v79.19.22: the answer's progress (server-sent events) and the opinion's export ─────────────────────────────
+PROGRESS_WAIT_S = 60.0          # a stream waits this long for its answer to start (subscribed before /api/chat)
+PROGRESS_MAX_S = 1800.0         # one stream at most this long
+PROGRESS_POLL_S = 0.25
+PROGRESS_KEEPALIVE_S = 15.0
+DOCX_MEDIA = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+@app.get("/api/chat/progress/{session_id}")
+def chat_progress(session_id: str, current_user: dict = Depends(require_user), db: Session = Depends(get_db)):
+    """v79.19.22: the progress of the session's answer as server-sent events -- «event: progress» frames, data
+    {"type": "progress", "stage", "label_it", "detail", "seq"} (src/rag/progress.py), the answer in progress replayed
+    from its first event, else the next one to start (a client subscribes just before POST /api/chat); the stream ends
+    after «done», or with no answer started within PROGRESS_WAIT_S. Kept in memory for the answer's lifetime, never in
+    Postgres. Only the session's own user: 404 for any other."""
+    enforce_tenant_product_access(db, uuid.UUID(str(current_user["tenant_id"])))
+    user_id = str(current_user["sub"])
+    session = chatbot.get_session(session_id, user_id=user_id, db=db)
+    known = progress.snapshot(session_id)
+    if session is None or (known and known["user"] and known["user"] != user_id):
+        raise HTTPException(status_code=404, detail="Session not found")
+    logger.info("%sprogress: stream opened", answer_log.prefix(session_id))
+    return StreamingResponse(_progress_stream(session_id, user_id), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "Connection": "keep-alive",
+                                      "X-Accel-Buffering": "no"})
+
+
+async def _progress_stream(session_id: str, user_id: str):
+    first = progress.snapshot(session_id)
+    target = first["answer"] if first and not first["done"] else int((first or {}).get("answer") or 0) + 1
+    sent, t0 = 0, time.time()
+    last = t0
+    yield ": progress\n\n"
+    while time.time() - t0 < PROGRESS_MAX_S:
+        snap = progress.snapshot(session_id)
+        if snap and snap["answer"] >= target and snap["user"] in ("", user_id):
+            if snap["answer"] > target:             # a newer answer started meanwhile: that one
+                target, sent = snap["answer"], 0
+            for event in snap["events"][sent:]:
+                yield f"event: progress\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
+                last = time.time()
+            sent = len(snap["events"])
+            if snap["done"]:
+                logger.info("%sprogress: stream closed after %d events", answer_log.prefix(session_id), sent)
+                return
+        elif time.time() - t0 > PROGRESS_WAIT_S:
+            logger.info("%sprogress: no answer started, stream closed", answer_log.prefix(session_id))
+            return
+        if time.time() - last > PROGRESS_KEEPALIVE_S:
+            yield ": keep-alive\n\n"
+            last = time.time()
+        await asyncio.sleep(PROGRESS_POLL_S)
+
+
+def _opinion_answer(session_id: str, answer_id: str, current_user: dict, db: Session):
+    """(the answer's message, the case) of the requesting user's session, else 404."""
+    enforce_tenant_product_access(db, uuid.UUID(str(current_user["tenant_id"])))
+    session = chatbot.get_session(session_id, user_id=current_user["sub"], db=db)
+    found = opinion_export.find_answer(session, answer_id) if session is not None else None
+    if found is None:
+        raise HTTPException(status_code=404, detail="Answer not found")
+    return found
+
+
+def _export_profile(current_user: dict) -> Optional[dict]:
+    """The tenant's profile for the letterhead (as document generation reads it); None when unreadable."""
+    try:
+        tenant_id = current_user.get("tenant_id")
+        return get_tenant_profile_full(tenant_id) if tenant_id else None
+    except Exception:           # noqa: BLE001 -- no letterhead rather than no export
+        logger.warning("opinion export: tenant profile not read", exc_info=True)
+        return None
+
+
+def _attachment(name: str) -> dict:
+    return {"Content-Disposition": f"attachment; filename=\"{name}\"; filename*=UTF-8''{urllib.parse.quote(name)}"}
+
+
+@app.get("/api/opinion/{session_id}/{answer_id}.docx")
+def export_opinion_docx(session_id: str, answer_id: str, current_user: dict = Depends(require_user),
+                        db: Session = Depends(get_db)):
+    """v79.19.22: a case-first answer (the parere or a follow-up answer) as .docx -- the tenant's letterhead, its
+    sections as headings and paragraphs, §5 «Profili processuali e termini» as a list, the rulings as quotes with their
+    estremi (opinion_export). 404 unless the answer is in the requesting user's session."""
+    message, case = _opinion_answer(session_id, answer_id, current_user, db)
+    data = opinion_export.build_docx(message.content, _export_profile(current_user), case)
+    logger.info("%sopinion export: docx %s (%d bytes)", answer_log.prefix(session_id), answer_id, len(data))
+    return Response(content=data, media_type=DOCX_MEDIA, headers=_attachment(opinion_export.filename(case, "docx")))
+
+
+@app.get("/api/opinion/{session_id}/{answer_id}.md")
+def export_opinion_md(session_id: str, answer_id: str, current_user: dict = Depends(require_user),
+                      db: Session = Depends(get_db)):
+    """v79.19.22: the same answer as markdown (opinion_export.build_md). 404 unless it is the requesting user's."""
+    message, case = _opinion_answer(session_id, answer_id, current_user, db)
+    text = opinion_export.build_md(message.content, _export_profile(current_user), case)
+    logger.info("%sopinion export: md %s", answer_log.prefix(session_id), answer_id)
+    return Response(content=text.encode("utf-8"), media_type="text/markdown; charset=utf-8",
+                    headers=_attachment(opinion_export.filename(case, "md")))
 
 
 def _protected_session_view(data: dict) -> dict:
@@ -2181,6 +2294,9 @@ def _interactive_reply(session, session_id: str, message: str, result: dict, mod
         heldout.save(session_id, message, result, mode, read, case)
     session.anchors = interactive_flow.store(session.anchors, result["state"])
     answer_log.note_state(result.get("state"))         # v79.19.18: the answer's summary line reads it
+    # v79.19.22: the parere and each follow-up answer get an id in the session -- the export endpoints find them by it
+    answer_id = uuid.uuid4().hex if answer_version else None
+    answer_kind = ("follow_up" if mode == "follow_up" else "opinion") if answer_id else None
     session.add_message("user", message, metadata={"type": "interactive", **(user_meta or {})})
     if user_meta and user_meta.get("document_id"):
         mark_document_session(session)
@@ -2189,6 +2305,7 @@ def _interactive_reply(session, session_id: str, message: str, result: dict, mod
     session.add_message("assistant", result["answer"], metadata={
         "type": "interactive", "kind": result.get("kind"),
         **({"version": answer_version} if answer_version else {}),                  # v79.12.7 (item 8)
+        **({"answer_id": answer_id, "answer_kind": answer_kind} if answer_id else {}),  # v79.19.22
         **({"citations": result["citations"]} if result.get("citations") else {}),
         **({"article_citations": result["article_citations"]} if result.get("article_citations") else {})})
     confirmation = session._summarize_if_needed()
@@ -2208,7 +2325,8 @@ def _interactive_reply(session, session_id: str, message: str, result: dict, mod
         original_query=message, resolved_query=message, session_language=session.session_language,
         status_messages=[f"interactive_{mode}"], awaiting_summary_confirmation=bool(confirmation),
         title=session.title, interaction=result.get("interaction"),
-        article_citations=result.get("article_citations") or [], version=answer_version)
+        article_citations=result.get("article_citations") or [], version=answer_version,
+        answer_id=answer_id, answer_kind=answer_kind)                                   # v79.19.22
 
 
 async def _interactive_follow_up(session_id: str, message: str, uid: Optional[str], db: Session) -> Optional["ChatResponse"]:
@@ -2530,7 +2648,11 @@ async def _keepalive_body(task: "asyncio.Future", request: ChatRequest):
 async def _chat_impl(request: ChatRequest, current_user: Optional[dict], db: Session) -> ChatResponse:
     """v79.19.18: the answer (_chat_answer), then its summary line -- one per answer, prefixed [sid=<session>]
     (answer_log.log_summary: a case-first answer's from its state, the others' fields «-»). Logging only."""
-    response = await _chat_answer(request, current_user, db)
+    response = None
+    try:
+        response = await _chat_answer(request, current_user, db)
+    finally:                    # v79.19.22: the progress' «done», on every way out (logging and display only)
+        progress.finish(getattr(response, "session_id", None) or answer_log.SID.get() or request.session_id)
     try:
         answer_log.log_summary(getattr(response, "session_id", None) or request.session_id, request.message)
     except Exception:           # noqa: BLE001 -- a log line never fails an answer
@@ -2555,6 +2677,7 @@ async def _chat_answer(request: ChatRequest, current_user: Optional[dict], db: S
         session = chatbot.create_session(user_id=_uid, tenant_id=_tid)
         session_id = session.session_id
     answer_log.bind(session_id)         # v79.19.18: every log line of this answer prefixed [sid=<session>]
+    progress.start(session_id, _uid)    # v79.19.22: the answer's progress, read by GET /api/chat/progress/{session_id}
 
     _req_start = time.time()
     vlog("request_start", {"session_id": session_id, "message_length": len(request.message)})
