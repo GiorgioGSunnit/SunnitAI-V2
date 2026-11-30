@@ -149,10 +149,10 @@ def test_the_special_law_table_family():
     # the TU edilizia keeps its own signal (private building works) and takes the family's too
     assert special_laws.signals("lavori di ristrutturazione dell'appartamento")["testo_unico_edilizia"]
     assert special_laws.signals("il ricorso al TAR")["testo_unico_edilizia"]
-    ok, family, by = family_gate.admitted("Legge sul Procedimento Amministrativo 2026", "",
-                                          {**family_gate.context(CONTRACT), "signals": special_laws.signals(SCIA),
-                                           "words": SCIA})
-    assert ok and family == "amministrativo" and by.startswith("segnale «")
+    # v79.19.21 (item 2): the signal is advisory -- it admits nothing; the refusal says what it would have admitted
+    d = family_gate.decide("Legge sul Procedimento Amministrativo 2026", "",
+                           {**family_gate.context(CONTRACT), "signals": special_laws.signals(SCIA), "words": SCIA})
+    assert not d["ok"] and d["family"] == "amministrativo" and d["signal_only"]
 
 
 # --- A5: the override doors -----------------------------------------------------------------------------------------------

@@ -4,7 +4,9 @@ only by its family:
 
   the codes (c.c., c.p., c.p.c., c.p.p., c.p.a., the Constitution, the preleggi and disposizioni di attuazione)  always
   the defaults (strada, stupefacenti, mediazione; consumo with a professional counterparty, Block B3)            always
-  a law of the special-law table (data/special_laws.json) with its family's signal in the case's words           yes
+  a law of the special-law table (data/special_laws.json) with its family's signal in the case's words           no*
+  a table law of the frame's verified matter, of a family a first-read institution maps to in the register
+  (data/institution_laws.json, the module it names), a law the rulings map points to                              yes*
   an active institution module's laws (data/institution_modules.json «laws», data/corpus_expected.json)          yes
   a law the user names (its number / year or its name in the case), an article the user names                   yes
   anything else -- a banking, finance, antiriciclaggio, data-protection, insurance, DORA, Banca d'Italia, schools,
@@ -18,6 +20,13 @@ only by its family:
                              outside the codes -- each {doc, family, by})
 
 No case-specific logic: the tables hold the laws, their families and signals.
+
+* v79.19.21 (item 2): a table law's rows pass only by the frame's verified matter (the rito's families), a first-read
+institution the register maps to its family, or the rulings map pointing to it (a confirmed map row of the law, _map)
+-- never on a domain signal word alone: the signals are advisory (they rank -- first_read_documents' order, the case's
+families -- they don't admit). A row refused with its signal alone is logged (family_gate «refused_signal_only»), each
+admission once (family_gate «admitted_by»: matter | institution | rulings); the special-law gate's door takes the same
+institution and rulings admissions (registered_by), and the answer stage's candidates carry them (carried_admission).
 
 v79.10 (A5): the safety valve -- a document the family rules would drop is admitted all the same through one of four
 override doors, each logged (the gate's overrides list: {doc, article, door, signal, source}; interactive_flow logs
@@ -273,8 +282,37 @@ def institution_texts(items: Sequence[Any]) -> List[str]:
     return out
 
 
+def institution_families(institutions: Sequence[Any]) -> Dict[str, str]:
+    """v79.19.21 (item 2): {family: the institution} -- each first-read institution's law in the register (lawyer_method.
+    governing_law by data/institution_laws.json, «tabella», or the institution module it names, «modulo»; never a
+    record's rubrica or a law its own words cite) and that law's family; a code's never."""
+    from . import lawyer_method
+    out: Dict[str, str] = {}
+    for inst in institutions or []:
+        law, where = lawyer_method.governing_law(inst, {})
+        if not law or where not in ("tabella", "modulo"):
+            continue
+        family = classify(law, "")[0]
+        if family and family not in (CODE, OTHER) and family not in out:
+            name = (inst.get("name") or inst.get("rubricated")) if isinstance(inst, dict) else inst
+            out[family] = " ".join(str(name or "").split())
+    return out
+
+
+def mapped_laws(rows: Sequence[Dict[str, Any]]) -> List[str]:
+    """v79.19.21 (item 2): the table laws the rulings map points to -- a row the map confirmed (_map), its law's id."""
+    out: List[str] = []
+    for r in rows or []:
+        ref = r.get("_article") if r.get("_map") else None
+        if ref and len(ref) == 2:
+            law = classify(ref[1], str((r.get("d") or {}).get("name") or ""))[1]
+            if law and law not in out:
+                out.append(law)
+    return sorted(out)
+
+
 def context(case: str, words: str = "", institutions: Sequence[Any] = (), frame_matter: str = "",
-            case_families: Sequence[str] = ()) -> Dict[str, Any]:
+            case_families: Sequence[str] = (), mapped: Sequence[str] = ()) -> Dict[str, Any]:
     """The case's family context: the words the signals are read in (the first read's, else the case's), the active
     modules' laws, the professional counterparty (B3), the case's own text (a law the user names). v79.10 (A5): the
     first read's institutions as words («institutions»: the «istituto» override door; a read_institutions dict is read
@@ -283,7 +321,10 @@ def context(case: str, words: str = "", institutions: Sequence[Any] = (), frame_
     as the answer stage's; «modules_active» each with the signal that switched it on. v79.19.12 (item 3): a rito that
     takes the case's families (special_laws.takes_case_families: civile) admits case_families too -- the case's
     registered families (interactive_flow.first_read_documents' «families»: the frame's matter and the first read's);
-    «frame_sources» {family: «rito» | «caso»}."""
+    «frame_sources» {family: «rito» | «caso»}. v79.19.21 (item 2): a table law is admitted by the frame's verified
+    matter («frame_families»: the rito's families only -- the case's «caso» families come from the signals and admit
+    nothing, kept in «case_families»), by a first-read institution the register maps to its family
+    («institution_families»), by the rulings map («mapped_laws»: mapped) -- never by its signal («signals»: advisory)."""
     from . import lawyer_method, special_laws
     insts = institution_texts(institutions)
     mctx = lawyer_method.module_input(case, institutions)     # v79.12.1: the answer stage's input, institutions whole
@@ -303,9 +344,13 @@ def context(case: str, words: str = "", institutions: Sequence[Any] = (), frame_
             # v79.14.1 (item 3): the administrative act against the client (its words), the modules it refused
             "admin_act": bool(mctx.get("admin_act_words")), "admin_act_words": list(mctx.get("admin_act_words") or []),
             "modules_refused_no_act": list(mctx.get("modules_refused_no_act") or []),
-            # v79.19.11 (item 3): the case frame's verified matter and the register's families for it
-            "frame_matter": frame_matter or "", "frame_families": list(sources),
-            "frame_sources": sources}                                           # v79.19.12 (item 3)
+            # v79.19.11 (item 3): the case frame's verified matter and the register's families for it -- v79.19.21
+            # (item 2): the rito's only; the case's (the signals') advisory
+            "frame_matter": frame_matter or "", "frame_families": [f for f, x in sources.items() if x == "rito"],
+            "frame_sources": sources,                                           # v79.19.12 (item 3)
+            "case_families": [f for f, x in sources.items() if x == "caso"],
+            "institution_families": institution_families(institutions),        # v79.19.21 (item 2)
+            "mapped_laws": sorted(set(mapped or ()))}
 
 
 def frame_family(row: Dict[str, Any], ctx: Dict[str, Any]) -> str:
@@ -319,6 +364,22 @@ def frame_family(row: Dict[str, Any], ctx: Dict[str, Any]) -> str:
     family, law = classify(ref[1], str(((row or {}).get("d") or {}).get("name") or ""))
     is_table = bool(law) and law not in corpus_expected_laws()
     return family if is_table and family in fams else ""
+
+
+def registered_by(row: Dict[str, Any], ctx: Dict[str, Any]) -> str:
+    """v79.19.21 (item 2): a table law's row an institution (the register: «istituto nel registro: «…»») or the rulings
+    map («mappa delle sentenze») admits -- its by, else "" (the special-law gate's door: its signal aside)."""
+    ref = (row or {}).get("_article")
+    if not ref or len(ref) != 2:
+        return ""
+    family, law = classify(ref[1], str(((row or {}).get("d") or {}).get("name") or ""))
+    is_table = bool(law) and law not in corpus_expected_laws()
+    if not is_table:
+        return ""
+    inst = (ctx.get("institution_families") or {}).get(family)
+    if inst:
+        return f"{INSTITUTION_RULE}: «{inst}»"
+    return RULINGS_RULE if law in (ctx.get("mapped_laws") or ()) else ""
 
 
 def _signal_hit(law_id: str, words: str) -> str:
@@ -451,7 +512,10 @@ def decide(code: Any, doc: Any, ctx: Dict[str, Any], row: Optional[Dict[str, Any
             return {**out, "by": OVERRIDE + signal, "door": DOOR_WHOLE_NAME, "signal": signal}
     if not scope and act_refused(family, law, ctx):     # v79.14.1 (item 3): the family's signal without the act
         scope = NO_ACT_WHY
-    return {**out, "ok": False, "by": "", **({"why": scope} if scope else {})}
+    signal = signal_only(law, is_table, ctx)            # v79.19.21 (item 2): what the signal alone would have admitted
+    if signal and not scope:
+        scope = SIGNAL_ONLY_WHY
+    return {**out, "ok": False, "by": "", **({"why": scope} if scope else {}), **({"signal_only": signal} if signal else {})}
 
 
 _CPA_NAMED_RE = re.compile(r"\bc\.\s*p\.\s*a\.|\bcodice\s+del\s+processo\s+amministrativo\b", re.IGNORECASE)
@@ -482,25 +546,46 @@ def _consumer_scope(family: str, number: str, ctx: Dict[str, Any]) -> str:
 
 
 FRAME_RULE = "materia del quadro"         # v79.19.11 (item 3): the family rule's «by» for the frame's families
+INSTITUTION_RULE = "istituto nel registro"  # v79.19.21 (item 2): a first-read institution the register maps there
+RULINGS_RULE = "mappa delle sentenze"       # v79.19.21 (item 2): the rulings map points to the law
+SIGNAL_ONLY_WHY = "solo il segnale del dominio: né la materia del quadro, né un istituto, né la mappa delle sentenze"
+ADMITTED_BY = ((FRAME_RULE, "matter"), (INSTITUTION_RULE, "institution"), (RULINGS_RULE, "rulings"))
+
+
+def admitted_by(by: Any) -> str:
+    """v79.19.21 (item 2): «matter» | «institution» | «rulings» for a table law's by, "" for any other."""
+    return next((tag for rule, tag in ADMITTED_BY if str(by or "").startswith(rule)), "")
 
 
 def _family_rule(family: str, law: str, is_table: bool, ctx: Dict[str, Any], number: str = "") -> str:
     """The family rule admitting the document (its by), "" when none: a default family (consumo with a professional
-    counterparty; v79.12.5 item 10: the sale block only for a sale), an active module's law, a table law's signal or its
-    number/year among the module's laws."""
+    counterparty; v79.12.5 item 10: the sale block only for a sale), an active module's law, a table law's number/year
+    among the module's laws. v79.19.21 (item 2): a table law by the frame's verified matter, a first-read institution
+    the register maps to its family, the rulings map -- never by its domain signal alone (advisory: signal_only)."""
     if family in DEFAULT_FAMILIES:
         if family == "consumo" and (not ctx.get("professional") or _consumer_scope(family, number, ctx)):
             return ""
         return "default"
     if not is_table and law and law in (ctx.get("module_laws") or []):
         return "modulo " + ", ".join(ctx.get("modules") or [])
-    if is_table and (ctx.get("signals") or {}).get(law):
-        return "segnale " + (_signal_hit(law, ctx.get("words") or "") or "nei fatti")
     if is_table and law_module(law, ctx):
         return "modulo " + ", ".join(ctx.get("modules") or [])
     if is_table and family in (ctx.get("frame_families") or ()):      # v79.19.11 (item 3): the frame's matter
         return f"{FRAME_RULE}: {ctx.get('frame_matter') or ''}"
+    inst = (ctx.get("institution_families") or {}).get(family) if is_table else None
+    if inst:                                                         # v79.19.21 (item 2)
+        return f"{INSTITUTION_RULE}: «{inst}»"
+    if is_table and law in (ctx.get("mapped_laws") or ()):
+        return RULINGS_RULE
     return ""
+
+
+def signal_only(law: str, is_table: bool, ctx: Dict[str, Any]) -> str:
+    """v79.19.21 (item 2): the words of the case holding a refused table law's domain signal -- what admitted it before
+    («segnale …»), "" when it has none."""
+    if not is_table or not (ctx.get("signals") or {}).get(law):
+        return ""
+    return _signal_hit(law, ctx.get("words") or "") or "nei fatti"
 
 
 def corpus_expected_laws() -> List[str]:
@@ -543,10 +628,12 @@ def gate(rows: Sequence[Dict[str, Any]], ctx: Dict[str, Any], named: set, source
                 overrides.append(item)
         if not ok:
             dropped.append({"article": _label(ref), "doc": doc or str(ref[1]), "family": family, "source": source,
-                            **({"why": d["why"]} if d.get("why") else {})})      # v79.12.5 (item 10)
+                            **({"why": d["why"]} if d.get("why") else {}),       # v79.12.5 (item 10)
+                            **({"signal_only": d["signal_only"]} if d.get("signal_only") else {})})   # v79.19.21
             continue
         if family != CODE:
-            item = {"doc": doc or str(ref[1]), "family": family, "by": by}
+            item = {"doc": doc or str(ref[1]), "family": family, "by": by,
+                    **({"admitted_by": admitted_by(by)} if admitted_by(by) else {})}        # v79.19.21 (item 2)
             if item not in outside:
                 outside.append(item)
         if frame_kept is not None and str(by or "").startswith(FRAME_RULE):
@@ -585,7 +672,37 @@ def label_admitted(label: str, ctx: Dict[str, Any], named: Sequence[str] = ()) -
         carried = carried_override(number, code, ctx)
         if carried:
             return True, got[1], carried
+        carried = carried_admission(code, ctx)                      # v79.19.21 (item 2)
+        if carried:
+            return True, got[1], carried
     return got
+
+
+def carried_admission(code: str, ctx: Dict[str, Any]) -> str:
+    """v79.19.21 (item 2): the retrieval gate's admission of the label's document by the matter, an institution or the
+    rulings map (ctx["admitted_by"]: state["family_gate"]["admitted_by"], carried by lawyer_method.family_context) --
+    its by, "" when none. Matched by the document's code (its name for a table law's row)."""
+    from .topic_step import _code
+    want, law = _code(code), classify(code, "")[1]
+    for a in ctx.get("admitted_by") or []:
+        if want and isinstance(a, dict) and (_code(str(a.get("doc") or "")) == want or (law and a.get("law") == law)):
+            return str(a.get("by") or "")
+    return ""
+
+
+def admissions(admitted_docs: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """v79.19.21 (item 2): the family_gate log's «admitted_by» -- each table law the gate admitted by the matter, an
+    institution or the rulings map, once: {law, doc, family, admitted_by, by}."""
+    out: List[Dict[str, Any]] = []
+    for x in admitted_docs or []:
+        tag = x.get("admitted_by") if isinstance(x, dict) else ""
+        if not tag:
+            continue
+        item = {"law": classify(x.get("doc") or "", x.get("doc") or "")[1], "doc": x.get("doc") or "",
+                "family": x.get("family") or "", "admitted_by": tag, "by": x.get("by") or ""}
+        if not any(o["doc"] == item["doc"] for o in out):
+            out.append(item)
+    return out
 
 
 def carried_override(number: str, code: str, ctx: Dict[str, Any]) -> str:

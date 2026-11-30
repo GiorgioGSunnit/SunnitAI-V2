@@ -2677,6 +2677,8 @@ def family_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
         ctx["family_ctx"] = family_gate.context(ctx.get("case") or "", ctx.get("family_words") or "",
                                                 ctx.get("institutions") or [])
         ctx["family_ctx"]["overrides"] = list(ctx.get("family_overrides") or [])     # v79.10 (A5, review)
+        # v79.19.21 (item 2): the retrieval's admissions by the matter, an institution, the rulings map
+        ctx["family_ctx"]["admitted_by"] = list(ctx.get("family_admitted") or [])
     return ctx["family_ctx"]
 
 
@@ -7946,6 +7948,7 @@ def prepare(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequence[Dict[
            "records_view": view_log,                                          # v79.7: the ranked trace reads it
            "institutions": read_institutions(state.get("read") or {}),        # v79.8 (B2)
            "family_overrides": list((state.get("family_gate") or {}).get("overrides") or []),   # v79.10 (A5, review)
+           "family_admitted": list((state.get("family_gate") or {}).get("admitted_by") or []),  # v79.19.21 (item 2)
            # v79.9 (B1): the stage's sources -- the certain facts and the events the terms read
            "certain_text": certain,
            "events": fact_events(state),

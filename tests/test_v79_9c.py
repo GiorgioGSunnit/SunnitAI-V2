@@ -69,11 +69,16 @@ def test_a_civil_contract_case_admits_the_codes_and_mediazione_only():
     ("Il docente impugna la sanzione disciplinare del dirigente scolastico.",
      _row("1", "D.lgs. 297/1994", "Decreto legislativo 16 aprile 1994, n. 297"), "istruzione"),
 ])
-def test_a_family_signal_admits_its_documents(case, doc, family):
+def test_a_family_signal_alone_admits_nothing_the_rulings_map_does(case, doc, family):
+    # v79.19.21 (item 2): the signal is advisory -- refused, the signal recorded; the rulings map pointing to the law
+    # (a confirmed map row of it) admits it
     from src.rag import family_gate
     kept, dropped, outside = family_gate.gate([doc], family_gate.context(case), set())
+    assert kept == [] and dropped[0]["family"] == family and dropped[0]["signal_only"]
+    mapped = family_gate.mapped_laws([{**doc, "_map": True}])
+    kept, dropped, outside = family_gate.gate([doc], family_gate.context(case, mapped=mapped), set())
     assert kept == [doc] and not dropped
-    assert outside[0]["family"] == family and outside[0]["by"].startswith("segnale «")
+    assert outside[0]["family"] == family and outside[0]["admitted_by"] == "rulings"
 
 
 def test_the_user_naming_the_law_admits_it():

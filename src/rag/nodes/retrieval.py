@@ -484,7 +484,7 @@ def decompose_query(state: Dict[str, Any], driver=None, database: str = "neo4j")
 # ---------------------------------------------------------------------------
 
 # Same test _dynamic_law_hint uses for "the query names an article".
-_NAMES_AN_ARTICLE = re.compile(r'\bart\.?\s*\d+|articolo\s+\d+|comma\s+\d+|art\s+\d+', re.IGNORECASE)
+_NAMES_AN_ARTICLE = re.compile(r'\bart\.?\s*\d+(?!\d)|articolo\s+\d+(?!\d)|comma\s+\d+(?!\d)|art\s+\d+(?!\d)', re.IGNORECASE)
 
 
 def _law_hint_fallback(query: str, driver, database: str) -> str:
@@ -598,7 +598,7 @@ def article_router(state: Dict[str, Any], driver, database: str) -> Dict[str, An
                 for entry in _multi_results[:3]:
                     _num = str(entry.get("num", "")).strip()
                     _codice = entry.get("codice", "").strip().lower()
-                    if not re.match(r'^\d+(?:-(?:bis|ter|quater|quinquies))?$', _num):
+                    if not re.match(r'^\d+(?!\d)(?:-(?:bis|ter|quater|quinquies))?$', _num):
                         continue
                     _doc_name = _codice_to_doc.get(_codice, "")
                     # Corpus validation: only use article if it actually
@@ -886,7 +886,9 @@ def article_router(state: Dict[str, Any], driver, database: str) -> Dict[str, An
 # character, not a truncated one, is checked), so the run correctly stops at
 # "589" and "59" is never offered to the extractor at all.
 _CROSS_REF_SUFFIX = SUFFIX   # every spelling, longest first (article_suffix.py)
-_CROSS_REF_NUMBER = rf'(?<!\w)\d+(?:[\s-]*{_CROSS_REF_SUFFIX})?(?!\w)'
+# v79.19.21 (item 3): every \d+ of this module is \d+(?!\d) -- a number is never retried shorter; nothing after one
+# starts with a digit, so every match, span and group is the same (checked old against new on random strings)
+_CROSS_REF_NUMBER =rf'(?<!\w)\d+(?!\d)(?:[\s-]*{_CROSS_REF_SUFFIX})?(?!\w)'
 _CROSS_REF_RUN = re.compile(
     rf'(?:artt?\.?|articol[oi])\s*{_CROSS_REF_NUMBER}'
     rf'(?:\s*(?:,|e|ed|&)\s*{_CROSS_REF_NUMBER})*',
@@ -896,7 +898,7 @@ _CROSS_REF_RUN = re.compile(
 # suffix — same (?<!\w)/(?!\w) boundaries, kept here too since this regex is
 # applied to run_match.group(0) independently and must not regress on its own.
 _CROSS_REF_NUM = re.compile(
-    rf'(?<!\w)(\d+)(?:[\s-]*({_CROSS_REF_SUFFIX}))?(?!\w)',
+    rf'(?<!\w)(\d+(?!\d))(?:[\s-]*({_CROSS_REF_SUFFIX}))?(?!\w)',
     re.IGNORECASE,
 )
 # A run followed by another act points outside the matched article's code:
@@ -1584,14 +1586,14 @@ def context_retrieval(state: Dict[str, Any], driver, database: str) -> Dict[str,
 
     # Article-number targeted lookup: "articolo 100" / "art. 100" → match Section.name directly
     _art_rows: List[Dict[str, Any]] = []
-    _art_match = re.search(r'\b(?:articolo|art\.?)\s*(\d+)', original_query, re.IGNORECASE)
+    _art_match = re.search(r'\b(?:articolo|art\.?)\s*(\d+(?!\d))', original_query, re.IGNORECASE)
     if _art_match:
         art_num = _art_match.group(1)
         _doc_hint_pat = re.search(
             r'\b(codice\s+civile|codice\s+penale|codice\s+del\s+\w+|'
             r'codice\s+dei\s+contratti|contratti\s+pubblici|codice\s+appalti|'
-            r'd\.lgs\.?\s*\d+|decreto\s+legislativo\s+\d+|regolamento|'
-            r'legge\s+n\.?\s*\d+)\b',
+            r'd\.lgs\.?\s*\d+(?!\d)|decreto\s+legislativo\s+\d+(?!\d)|regolamento|'
+            r'legge\s+n\.?\s*\d+(?!\d))\b',
             original_query, re.IGNORECASE,
         )
         doc_hint = _doc_hint_pat.group(1).strip() if _doc_hint_pat else None

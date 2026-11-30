@@ -33,6 +33,7 @@ The verification (verify -- pure code, no model). Every quote is matched as the 
 (applicability.passage_at: word by word, each content word by its stem, short words, numbers and «non» exactly, never
 just after a negation of the text):
   - a perché / frase: its quoted passages («…», “…”, "…") each in the text -- or, with no quote marks, the whole of it;
+    v79.19.21 (item 1): a passage shortened with «…» (or «...», «[…]») is found when every part of it is;
   - a name (a party's, the client's): exactly, never by stem (name_found: «Mario Rossi» is not «Maria Rossi»; titles
     aside, the company forms written one way: «Orsa Srl» is «Orsa S.r.l.»);
   - parti: each party's name in the text and its lato in the vocabulary, else the party dropped (an off-schema lato
@@ -197,9 +198,27 @@ def quote_check(text: str, said: Any) -> Tuple[bool, List[str], str]:
         return False, [], "senza citazione"
     quoted = _ap().quotes(s) or [s.strip(" «»“”\"'")]
     for q in quoted:
-        if found_at(text, q) is None:
+        if found_at(text, q) is None and not _shortened_found(text, q):
             return False, quoted, f"citazione non nel testo: «{q[:160]}»"
     return True, quoted, ""
+
+
+# v79.19.21 (item 1): the marks a quote is shortened with -- «…», «...», «[…]», «(…)»
+_ELLIPSIS_RE = re.compile(r"\s*(?:\[\s*(?:…|\.{3})\s*\]|\(\s*(?:…|\.{3})\s*\)|…|\.{3})\s*")
+
+
+def shortened_parts(quote: str) -> List[str]:
+    """v79.19.21 (item 1): the parts of a quote shortened with «…» (its marks out, each part trimmed); [] when it has no
+    such mark."""
+    if not _ELLIPSIS_RE.search(quote or ""):
+        return []
+    return [p for p in (x.strip(" «»“”\"'.,;:") for x in _ELLIPSIS_RE.split(quote)) if p]
+
+
+def _shortened_found(text: str, quote: str) -> bool:
+    """v79.19.21 (item 1): a quote shortened with «…» is found when every part of it is (found_at, each on its own)."""
+    parts = shortened_parts(quote)
+    return bool(parts) and all(found_at(text, p) is not None for p in parts)
 
 
 def ungrounded(words: Any, text: str) -> List[str]:
@@ -853,28 +872,37 @@ def _correct(rep: _Report, field: str, old: Any, new: Any, why: str, step: str) 
     _log(CORRECTION_EVENT, entry)
 
 
+ISTITUTO_EVENT = "frame_istituto"           # v79.19.21 (item 1): {istituto, outcome: kept | dropped, reason}
+
+
 def _verify_istituto(rep: _Report, raw: Any) -> None:
+    """The institution the model proposes: kept when its frase's quote is in the text (quote_check). v79.19.21 (item
+    1): its name is not read against the text -- the quoted sentence is the grounding, a legal name is not in the facts
+    by nature. Logged frame_istituto."""
     if _blank(raw):
         rep.empty.append("istituto")
         return
     if isinstance(raw, str):
         raw = {"testo": raw}
+
+    def dropped(reason: str, value: Any, testo: str = "") -> None:
+        rep.fail("istituto", reason, value)
+        _log(ISTITUTO_EVENT, {"istituto": testo[:200], "outcome": "dropped", "reason": reason})
     if not isinstance(raw, dict):
-        rep.fail("istituto", "non è un oggetto", raw)
+        dropped("non è un oggetto", raw)
         return
     testo, frase = _flat(_get(raw, "testo", "text", "nome")), _get(raw, "frase", "perche", "perché")
     if not testo:
-        rep.fail("istituto", "istituto senza testo", raw)
+        dropped("istituto senza testo", raw)
         return
     ok, quoted, reason = quote_check(rep.text, frase)
     if not ok:
-        rep.fail("istituto", reason, raw)
+        dropped(reason, raw, testo)
         return
-    missing = ungrounded(testo, rep.text)
-    if missing:
-        rep.fail("istituto", f"non con le parole del testo: {', '.join(missing[:6])}", raw)
-        return
+    short = [q for q in quoted if found_at(rep.text, q) is None]       # found only part by part («…»)
     rep.frame["istituto"] = {"testo": testo, "frase": _flat(frase), "citazione": quoted}
+    _log(ISTITUTO_EVENT, {"istituto": testo[:200], "outcome": "kept",
+                          "reason": "citazione abbreviata nel testo" if short else "citazione nel testo"})
 
 
 def question_units(text: str) -> List[str]:

@@ -143,21 +143,27 @@ def _row(number, doc):
     return {"_article": (number, doc), "d": {"name": doc}}
 
 
-def test_a_new_document_passes_by_its_signal_and_is_dropped_without_it():
+def test_a_new_document_passes_by_its_institution_or_matter_never_by_its_signal_alone():
+    # v79.19.21 (item 2): the new documents' signals are advisory -- an institution the register maps to the family,
+    # or the frame's matter, admits them
     gelli = "Legge Gelli-Bianco Responsabilità Sanitaria 2026"
     rows = [_row("7", gelli)]
-    ctx = family_gate.context("Un errore chirurgico in ospedale ha causato un danno al paziente.")
+    surgery = "Un errore chirurgico in ospedale ha causato un danno al paziente."
+    kept, dropped, outside = family_gate.gate(rows, family_gate.context(surgery), set())
+    assert kept == [] and dropped[0]["family"] == "sanitario" and dropped[0]["signal_only"]
+    ctx = family_gate.context(surgery, "", [{"name": "responsabilità sanitaria", "rubricated": ""}])
     kept, dropped, outside = family_gate.gate(rows, ctx, set())
     assert [r["_article"][1] for r in kept] == [gelli] and outside[0]["family"] == "sanitario"
-    assert outside[0]["by"].startswith("segnale")
+    assert outside[0]["by"] == "modulo responsabilita_sanitaria"      # the institution's module: its law
     loan = family_gate.context("Tizio ha prestato un libro a Caio, che non lo restituisce.")
     kept, dropped, _ = family_gate.gate(rows, loan, set())
     assert kept == [] and dropped[0]["family"] == "sanitario"
     named = family_gate.context("Tizio chiede un parere sulla legge Gelli.")
     assert family_gate.decide("", gelli, named)["by"] == "nominata dall'utente"
     rosso = _row("1", "Codice Rosso 2026")
-    stalk = family_gate.context("La ex compagna di Tizio lo accusa di maltrattamenti e di stalking.")
-    assert family_gate.gate([rosso], stalk, set())[0] == [rosso]
+    stalking = "La ex compagna di Tizio lo accusa di maltrattamenti e di stalking."
+    assert family_gate.gate([rosso], family_gate.context(stalking), set())[0] == []
+    assert family_gate.gate([rosso], family_gate.context(stalking, frame_matter="penale"), set())[0] == [rosso]
     assert family_gate.gate([rosso], loan, set())[0] == []
     # the mediation act is a default family: admitted in every civil case
     mediazione = _row("5", "Mediazione Civile e Commerciale 2026")

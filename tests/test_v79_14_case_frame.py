@@ -282,10 +282,13 @@ def test_the_questions_verbatim_in_the_texts_order_once_each_an_invented_one_dro
     assert res["counters"]["frame_unverified.quesiti"] == 1
 
 
-def test_the_institution_in_the_lawyers_words_only():
+def test_the_institution_grounded_by_its_quote_not_by_its_name():
+    # v79.19.21 (item 1): the quoted sentence is the grounding -- a legal name is not in the facts by nature
     res = _read(DEBTOR, _debtor_reply(istituto={"testo": "appalto di servizi",
                                                 "frase": "«un contratto di fornitura di componenti»"}))
-    assert res["frame"]["istituto"] is None and "non con le parole del testo" in res["unverified"]["istituto"][0]
+    assert res["frame"]["istituto"]["testo"] == "appalto di servizi" and "istituto" not in res["unverified"]
+    res = _read(DEBTOR, _debtor_reply(istituto={"testo": "appalto di servizi", "frase": "«un appalto di servizi»"}))
+    assert res["frame"]["istituto"] is None and "citazione non nel testo" in res["unverified"]["istituto"][0]
 
 
 def test_a_charge_description_in_words_not_in_the_text_is_blanked_the_charge_kept():

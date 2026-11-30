@@ -1535,12 +1535,17 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
         # laws (a row special_laws.gate drops stays when a door admits it), its dropped rows reach the alarm
         from . import family_gate
         fams_case = _isolated("case_families", lambda: case_families(first_read, frame_matter), []) or []
+        # v79.19.21 (item 2): the laws the rulings map points to -- one of the three ways a table law is admitted
+        mapped = _isolated("mapped_laws", lambda: family_gate.mapped_laws(
+            list(article_rows) + list(regime_rows) + list(outside)), []) or []
         fam_ctx = family_gate.context(case, words, read_institutions(first_read) if first_read else [],
                                       frame_matter=frame_matter,            # v79.19.11 (item 3): the frame's families
-                                      case_families=fams_case)              # v79.19.12 (item 3): civile's
+                                      case_families=fams_case,              # v79.19.12 (item 3): civile's
+                                      mapped=mapped)                        # v79.19.21 (item 2)
         special_overrides: List[Dict[str, Any]] = []
         frame_kept: List[str] = []
         frame_by: Dict[str, Dict[str, str]] = {}
+        registered_kept: Dict[str, str] = {}
 
         def special_door(row: Dict[str, Any]) -> bool:
             if _isolated("family_override", lambda: family_gate.rescued(row, fam_ctx, named_keys, "special_law_gate",
@@ -1556,7 +1561,11 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                     frame_by[label] = {"family": family,            # v79.19.12 (item 3): by the rito or the case's
                                        "from": (fam_ctx.get("frame_sources") or {}).get(family, "rito")}
                 return True
-            return False
+            # v79.19.21 (item 2): a row of a law an institution or the rulings map admits, its signal aside
+            by = _isolated("registered_family", lambda: family_gate.registered_by(row, fam_ctx), "")
+            if by and row.get("_article"):
+                registered_kept.setdefault(_label(_key(row["_article"])), by)
+            return bool(by)
         special_before = list(article_rows)
         article_rows, special_out = special_laws.gate(article_rows, words, named_keys, special_door)
         regime_rows, special_regime = special_laws.gate(regime_rows, words, named_keys, special_door)
@@ -1588,6 +1597,9 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                                              "case_families": [f for f, x in (fam_ctx.get("frame_sources") or {}).items()
                                                                if x == "caso"]}
             _log("special_law_gate_frame", out["special_law_gate_frame"])
+        if registered_kept:             # v79.19.21 (item 2): what an institution or the rulings map kept there
+            out["special_law_gate_registered"] = registered_kept
+            _log("special_law_gate_registered", registered_kept)
         family_frame_kept: List[Dict[str, Any]] = []        # v79.19.12 (item 3): what the frame's families admit there
         # v79.10 (A5): the retrieval's rows the gate dropped (shadow) -- (review) the special-law gate's too
         fam_dropped_rows: List[Dict[str, Any]] = list(special_dropped_rows)
@@ -1621,6 +1633,13 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             gone = {_key(_parse_label(x["article"])) for x in fam["dropped"]}
             anchor_keep = [a for a in anchor_keep if _key(_parse_label(a)) not in gone]
             must = [a for a in must if _key(_parse_label(a)) not in gone]
+        # v79.19.21 (item 2): each table law admitted by the matter, an institution or the rulings map; the rows refused
+        # with their signal alone (what admitted them before)
+        fam["admitted_by"] = family_gate.admissions(fam["admitted"])
+        fam["refused_signal_only"] = [{k: x[k] for k in ("article", "doc", "family", "signal_only", "source")}
+                                      for x in fam["dropped"] if x.get("signal_only")]
+        fam["institution_families"] = dict(fam_ctx.get("institution_families") or {})
+        fam["mapped_laws"] = list(fam_ctx.get("mapped_laws") or [])
         out["family_gate"] = fam
         _log("family_gate", fam)
         if family_frame_kept:           # v79.19.12 (item 3): the rows the frame's families admitted at the family gate

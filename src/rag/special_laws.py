@@ -15,6 +15,10 @@ strada; a professional seller and a consumer for the codice del consumo; …
 
 No case-specific logic: the table holds the codes and their domains; every rule reads the first read's own words.
 
+v79.19.21 (item 2): the domain signals are advisory -- a row with its signal passes this gate but admits nothing at the
+family gate (family_gate: the frame's matter, a registered institution, the rulings map); they still order the first
+read's documents.
+
 v79.10 (A4): a family's own signal (the table's «families»: strong expressions, one suffices, or weak ones, «weak_min»
 different ones needed) -- a law without a signal of its own takes its family's, «signal_families» adds one to a law's own:
 

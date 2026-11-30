@@ -141,8 +141,9 @@ def test_rito_civile_keeps_a_procedura_civile_row_at_both_gates_and_logs_why():
     assert special_laws.rito_families("civile") == ["procedura civile"] and special_laws.takes_case_families("civile")
     assert not special_laws.takes_case_families("penale") and not special_laws.takes_case_families("")
     framed = family_gate.context(case, words, [], frame_matter="civile", case_families=["locazioni"])
-    assert framed["frame_families"] == ["procedura civile", "locazioni"]
+    assert framed["frame_families"] == ["procedura civile"]           # v79.19.21 (item 2): the rito's only
     assert framed["frame_sources"] == {"procedura civile": "rito", "locazioni": "caso"}
+    assert framed["case_families"] == ["locazioni"]
     rows = [_row("6", RITI), _row("13", SPESE)]
     kept, dropped = special_laws.gate(rows, words, set())
     assert kept == [] and dropped                                   # the first read's words alone: dropped (79.19.11)
@@ -155,10 +156,14 @@ def test_rito_civile_keeps_a_procedura_civile_row_at_both_gates_and_logs_why():
     assert [(x["doc"], x["family"], x["from"], x["source"]) for x in logged] == [
         (RITI, "procedura civile", "rito", "retrieval"), (SPESE, "procedura civile", "rito", "retrieval")]
     assert all(x["article"] for x in logged)
-    # a case family (the first read's): a locazioni row kept by it, logged «caso»
+    # v79.19.21 (item 2): a case family (the first read's signals) admits nothing -- a locazioni row needs an
+    # institution the register maps to «locazioni» (or the rulings map)
     logged = []
-    assert family_gate.gate([_row("5", LOC)], framed, set(), "retrieval", None, logged)[0]
-    assert [(x["family"], x["from"]) for x in logged] == [("locazioni", "caso")]
+    assert family_gate.gate([_row("5", LOC)], framed, set(), "retrieval", None, logged)[0] == [] and logged == []
+    leased = family_gate.context(case, words, [{"name": "locazione ad uso abitativo", "rubricated": "Locazione"}],
+                                 frame_matter="civile", case_families=["locazioni"])
+    kept, _, admitted = family_gate.gate([_row("5", LOC)], leased, set(), "retrieval")
+    assert kept and family_gate.admissions(admitted)[0]["admitted_by"] == "institution"
     # another rito takes no case families: a penal frame admits its own family only
     penal = family_gate.context(case, words, [], frame_matter="penale", case_families=["locazioni"])
     assert penal["frame_families"] == ["penale"] and family_gate.frame_family(_row("5", LOC), penal) == ""
