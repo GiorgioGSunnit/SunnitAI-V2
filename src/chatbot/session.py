@@ -86,7 +86,7 @@ class Message:
                         "awaiting_clarification", "pending_sections",
                         "pending_calculation", "calculation_conversions",
                         "awaiting_summary_confirmation", "pending_summary",
-                        "type"):
+                        "type", "answer_id", "answer_kind"):         # v79.19.22: the export's answer
                 if key in self.metadata:
                     d[key] = self.metadata[key]
         return d
@@ -330,7 +330,7 @@ class ChatSession:
                               "awaiting_clarification", "pending_sections",
                               "pending_calculation", "calculation_conversions",
                               "awaiting_summary_confirmation", "pending_summary",
-                              "type")
+                              "type", "answer_id", "answer_kind")    # v79.19.22
                     if k in m
                 } or None,
             )

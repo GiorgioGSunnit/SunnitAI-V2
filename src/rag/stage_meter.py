@@ -26,12 +26,19 @@ import contextlib
 import contextvars
 import threading
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 _ACTIVE: "contextvars.ContextVar[Optional[Meter]]" = contextvars.ContextVar("stage_meter", default=None)
 _LAST: List[Optional["Meter"]] = [None]
 _LOCK = threading.Lock()
 _INSTALLED = [False]
+_LISTENERS: List[Callable[[str], None]] = []     # v79.19.22: told each mark's name (progress.on_mark)
+
+
+def add_listener(fn: Callable[[str], None]) -> None:
+    """v79.19.22: fn(name) on every mark of every meter, after it is recorded; a listener's failure is ignored."""
+    if fn not in _LISTENERS:
+        _LISTENERS.append(fn)
 
 
 class Meter:
@@ -56,6 +63,11 @@ class Meter:
                 self._bucket(self.current)["s"] += now - self.t
             self.current, self.t = name, now
             self._bucket(name)
+        for fn in list(_LISTENERS):         # v79.19.22: the answer's progress (src/rag/progress.py)
+            try:
+                fn(name)
+            except Exception:               # noqa: BLE001 -- a listener never fails a mark
+                pass
 
     def count(self, kind: str, n: int = 1) -> None:
         with _LOCK:

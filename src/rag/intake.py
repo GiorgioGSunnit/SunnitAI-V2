@@ -2000,6 +2000,8 @@ def request_intake(message: str, upload: str = "", history: Sequence[Dict[str, A
     safe_detect on the message, the upload's text, the last HISTORY_TURNS messages, whether the message is about the
     upload and the upload's role; the [VERBOSE:intake] line logged here, timed."""
     import time
+    from . import progress
+    progress.emit("frame")      # v79.19.22: the answer's progress -- «Leggo il caso» (a no-op with no answer bound)
     t0 = time.time()
     frame = read_frame(message, upload or "", refers_to_upload)    # v79.14.0 (CASE_FRAME): the frame, before the rules
     extra = {"frame": frame} if frame is not None else {}
