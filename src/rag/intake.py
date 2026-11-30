@@ -1871,6 +1871,8 @@ def detect(message: str, upload: str = "", history: Sequence[Dict[str, Any]] = (
         "named_articles": named_articles(message, client["name"]),        # v65: with their verb and use
         "questions": (list(view["questions"]) if view and view.get("questions") else
                       questions(message)),                                # v79.6 (item 1): every explicit question
+        # v79.19.16 (item 1): a frame quesito the model gave in pieces -- {question: [pieces]}, the answers section's
+        "sub_questions": dict(view.get("sub_questions") or {}) if view and view.get("questions") else {},
         "role_reading": "",                                               # v79.6 (item 5): resolve's reading
         "resisting": (client.get("resisting") or "") if view is None or values["role"] == "convenuto" else "",
         "rito": values["rito"], "role": values["role"], "stage": values["stage"],

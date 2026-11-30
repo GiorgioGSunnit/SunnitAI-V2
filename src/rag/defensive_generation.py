@@ -4705,15 +4705,18 @@ def _filter_applicable_articles(facts: str, request: str, article_rows: List[Dic
     def grade_these(chosen: Dict[str, str], groups: Optional[Sequence[Sequence[str]]] = None) -> tuple:
         if feature_flags.enabled(GRADER_EVIDENCE_FLAG):
             issues = _graded_issues(analysis)
-            return _graded_verdicts(
-                _graded_case(facts, request, analysis, issues),
-                _graded_texts(chosen, to_check, _evidence_context(facts, request, analysis),
-                              _graded_focus(to_check, facts, request, analysis)),
+            graded_texts = _graded_texts(chosen, to_check, _evidence_context(facts, request, analysis),
+                                         _graded_focus(to_check, facts, request, analysis))
+            got = _graded_verdicts(
+                _graded_case(facts, request, analysis, issues), graded_texts,
                 _graded_system(evidence=True, issues=bool(issues), examples=feature_flags.enabled(GRADER_EXAMPLES_FLAG)),
                 issues, groups=groups)
-        return _graded_verdicts(_graded_case(facts, request, analysis), _graded_texts(chosen, to_check, None,
-                                                                                      _graded_focus(to_check, facts, request, analysis)),
-                                groups=groups)
+        else:
+            graded_texts = _graded_texts(chosen, to_check, None, _graded_focus(to_check, facts, request, analysis))
+            got = _graded_verdicts(_graded_case(facts, request, analysis), graded_texts, groups=groups)
+        if got and got[0]:              # v79.19.16 (item 2): the 3s with their case sentence, else 2
+            _cited_threes(facts, request, got[0], graded_texts)
+        return got
     ungraded: List[str] = []
     if graded and limits.get("grade_kept") and texts:     # v60o: every kept candidate graded, the caller's first
         limit = "kept"
@@ -4822,6 +4825,7 @@ def _filter_applicable_articles(facts: str, request: str, article_rows: List[Dic
         log["ungraded"] = ungraded
         log["grades"] = {f"{a[0]} {a[1]}": g for a, (g, _) in grades.items()}
         log["issues"] = {f"{a[0]} {a[1]}": issue for a, (_, issue) in grades.items() if issue}
+        limits["grades_all"] = dict(log["grades"])      # v79.19.16 (item 2): every grade, for the flip rate
     else:
         for article in to_check:
             verdict = verdicts.get(_applicability_key(f"{article[0]} {article[1]}"))
@@ -5075,17 +5079,18 @@ def _graded_max_checked() -> int:
         value = 0
     return value if value > 0 else _GRADED_MAX_CHECKED
 # v79.19.1 (item 5): the graded reply's keys in full («voto», «questione», «perche»; «a» the id echoed back) and one
-# sentence on the grade's type -- a 32B model wrote «g» as a word or a float; _graded_reply reads the old keys too
+# sentence on the grade's type -- a 32B model wrote «g» as a word or a float; _graded_reply reads the old keys too.
+# v79.19.16 (item 2): the scale -- 3 «decide una questione posta dal caso o è l'addebito/la pretesa stessa», 2 «serve ad
+# argomentare una linea», 1 «contesto» (0 as before); the grade-3 set asked once more with its case sentence
+# (_cited_threes)
 _GRADED_VOTO_SENTENCE = ' "voto" è un numero intero da 0 a 3.'
 _GRADED_SYSTEM = (
     "Sei un giurista. Ricevi i fatti di un caso, i suoi quesiti e le sue questioni, e alcuni articoli di legge "
     "candidati, ciascuno con un identificativo tra parentesi quadre ([A1], [A2], ...), la sua rubrica e "
     "l'inizio del testo. Per ogni articolo dai un voto di pertinenza al caso:\n"
-    "- 3: disciplina la questione centrale, quella da cui dipende l'esito;\n"
-    "- 2: disciplina un'altra questione del caso, o serve direttamente alla difesa o alla pretesa della parte "
-    "assistita sui fatti dati;\n"
-    "- 1: tocca il caso solo di lato (una regola generale che qui non decide nulla, un aspetto che i fatti non "
-    "pongono);\n"
+    "- 3: decide una questione posta dal caso o è l'addebito/la pretesa stessa;\n"
+    "- 2: serve ad argomentare una linea;\n"
+    "- 1: contesto (una regola generale che qui non decide nulla, un aspetto che i fatti non pongono);\n"
     "- 0: non riguarda questi fatti, o è di un'altra materia o di un'altra fase (un articolo civile in un caso "
     "solo penale, il termine di un giudizio che non c'è).\n"
     "Giudica da ciò che l'articolo dispone, non dal numero e non da una parola in comune con i fatti. Nel dubbio "
@@ -5264,6 +5269,115 @@ def _graded_verdicts(case: str, texts: Dict[str, str], system: str = _GRADED_SYS
         limits.setdefault("grading_calls", []).append(stats)
     vlog("case_analysis_applicability", log, duration_ms=(time.time() - t0) * 1000)
     return {_applicability_key(label): v for label, v in got.items()}, ungraded
+
+
+# v79.19.16 (item 2): the grade-3 set asked once more, each article with the case sentence it decides, cited by S-id
+# (the case's sentences numbered as issue_records numbers them); a 3 citing none of them becomes 2. A failed call, or
+# an article a cut reply never reached, keeps its 3 (logged). GRADE3_CITED (default on) turns it off.
+GRADE3_CITED_FLAG = "GRADE3_CITED"
+_GRADE3_TOKENS = (200, 60)
+_GRADE3_SYSTEM = (
+    "Sei un giurista. Ricevi le frasi di un caso, ciascuna con un identificativo (S1, S2, ...), e alcuni articoli di "
+    "legge, ciascuno con un identificativo tra parentesi quadre ([A1], [A2], ...), a cui è stato dato il voto 3: "
+    "decide una questione posta dal caso o è l'addebito/la pretesa stessa. Per ogni articolo indica la frase del caso "
+    "che pone la questione che l'articolo decide, o che contiene l'addebito o la pretesa che l'articolo è, con il suo "
+    "identificativo. Se nessuna frase del caso la pone, scrivi null: non scegliere una frase che parla d'altro.\n"
+    "Rispondi SOLO con un array JSON compatto, esattamente un oggetto per ogni identificativo ricevuto, nell'ordine "
+    'dato: [{"a": "A1", "frase": "S3", "questione": "<la questione che decide, in poche parole>"}]'
+)
+
+
+def grade3_cited_enabled() -> bool:
+    return feature_flags.enabled(GRADE3_CITED_FLAG, default=True)
+
+
+def case_sentences(facts: str, request: str = "") -> List[Tuple[str, str]]:
+    """v79.19.16 (item 2): [(S-id, sentence)] of the case as the grader reads it (_case_text), split and numbered as
+    issue_records numbers a case (SENTENCES_MAX at most, each SENTENCE_CHARS)."""
+    from . import issue_records
+    out: List[Tuple[str, str]] = []
+    for sentence in issue_records._split(_case_text(facts, request)):
+        if len(out) >= issue_records.SENTENCES_MAX:
+            break
+        if all(sentence != x for _, x in out):
+            out.append((f"S{len(out) + 1}", sentence))
+    return out
+
+
+def _cited_reply(raw: str, ids: Dict[str, str], known: set) -> Dict[str, Dict[str, Any]]:
+    """{label: {"cited": [S-ids of the case named], "issue"}} for each article the reply answers (the first object per
+    article); an S-id the case does not hold is no citation."""
+    read: Dict[str, Dict[str, Any]] = {}
+    for item in _json_objects(raw):
+        ref = str(item.get("a") or item.get("article") or item.get("id") or "").strip()
+        short = re.match(r"\[?\s*(A\d+)\b", ref, re.IGNORECASE)
+        label = ids.get(short.group(1).upper()) if short else None
+        if not label or label in read:
+            continue
+        said = _first_key(item, "frase", "frasi", "s", "sentence")
+        said = " ".join(str(x) for x in said) if isinstance(said, list) else str(said or "")
+        cited = [x for x in dict.fromkeys(m.upper() for m in re.findall(r"\b[Ss]\d+\b", said)) if x in known]
+        read[label] = {"cited": cited, "issue": _first_key(item, "questione", "issue") or ""}
+    return read
+
+
+def _cited_threes(facts: str, request: str, verdicts: Dict[str, Dict[str, Any]], texts: Dict[str, str]
+                  ) -> Dict[str, Any]:
+    """v79.19.16 (item 2): the graded verdicts' 3s asked once more (_GRADE3_SYSTEM, the case's sentences by S-id,
+    _APPLICABILITY_BATCH per call, graded_workers() at once): a 3 the reply cites a case sentence for keeps it
+    (verdict «frase»: the S-ids), one it cites none for becomes 2 (verdict «grade3_uncited»); a failed call or an
+    article a cut reply never reached keeps its 3. Edits verdicts in place; returns the log (also «grade3_cited» in
+    the grading limits)."""
+    from concurrent.futures import ThreadPoolExecutor
+    t0 = time.time()
+    threes = [v["article"] for v in verdicts.values() if isinstance(v, dict) and _grade(v) == 3 and v.get("article")
+              and v["article"] in texts]
+    log: Dict[str, Any] = {"asked": len(threes), "kept": [], "to_2": [], "unanswered": [], "errors": [], "calls": 0}
+    if not threes or not grade3_cited_enabled():
+        return log
+    sentences = case_sentences(facts, request)
+    known = {sid for sid, _ in sentences}
+    by_label = {v["article"]: v for v in verdicts.values() if isinstance(v, dict) and v.get("article")}
+    batches = [threes[i:i + _APPLICABILITY_BATCH] for i in range(0, len(threes), _APPLICABILITY_BATCH)]
+    case = "\n".join(f"{sid} {text}" for sid, text in sentences)
+
+    def ask(labels: List[str]) -> tuple:
+        ids = {f"A{i}": label for i, label in enumerate(labels, 1)}
+        human = (f"Frasi del caso:\n{case}\n\nArticoli con voto 3, {len(ids)}: un oggetto per ciascuno degli "
+                 f"identificativi {', '.join(ids)}.\n\n"
+                 + "\n\n".join(f"[{key}] {label}\n{texts[label]}" for key, label in ids.items()))
+        try:
+            raw = _chat([SystemMessage(content=_GRADE3_SYSTEM), HumanMessage(content=human)],
+                        max_tokens=_GRADE3_TOKENS[0] + _GRADE3_TOKENS[1] * len(ids), temperature=0)
+        except Exception as exc:            # noqa: BLE001 -- the 3s stay
+            return labels, None, f"{type(exc).__name__}: {exc}"[:200], False
+        cut = not re.sub(r"`+\s*$", "", (raw or "").strip()).rstrip().endswith("]")
+        return labels, _cited_reply(raw, ids, known), "", cut
+    with ThreadPoolExecutor(max_workers=max(1, min(graded_workers(), len(batches)))) as pool:
+        results = list(pool.map(ask, batches))
+    for labels, read, error, cut in results:
+        log["calls"] += 1
+        if read is None:
+            log["errors"].append(error)
+            log["unanswered"] += labels
+            continue
+        for label in labels:
+            v = by_label[label]
+            got = read.get(label)
+            if got is None and cut:
+                log["unanswered"].append(label)
+            elif got and got["cited"]:
+                v["frase"] = got["cited"]
+                log["kept"].append(label)
+            else:
+                v["grade"], v["grade3_uncited"] = 2, True
+                log["to_2"].append(label)
+    log["s"] = round(time.time() - t0, 2)
+    limits = _GRADING_LIMITS.get()
+    if limits is not None:
+        limits.setdefault("grade3_cited", []).append(dict(log))
+    vlog("grade3_cited", log, duration_ms=(time.time() - t0) * 1000)
+    return log
 
 
 # GRADER_VOTE (v46: grades move between runs of the same prompt -- scripts/grader_bench.py's v0 against the saved ones):

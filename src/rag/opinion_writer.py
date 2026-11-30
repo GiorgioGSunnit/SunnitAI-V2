@@ -374,8 +374,29 @@ def reserve_rows(state: Dict[str, Any]) -> List[Dict[str, Any]]:
     return _restored_rows(list(state.get("reserve") or []) + list(state.get("general_part_rows") or []))
 
 
-def human_message(case: str, texts: Sequence[Dict[str, Any]], rendered: str) -> str:
-    parts = [f"{CASE_HEADING}:\n{(case or '').strip()}"]
+QUESTIONS_LEAD = "Domande poste"       # v79.19.16: the line under the case text when a quesito came in pieces
+
+
+def questions_line(state: Dict[str, Any]) -> str:
+    """v79.19.16 (item 1): «Domande poste: <quesito> (a) <piece> (b) <piece> …» -- the request's questions (intake's,
+    the frame's first) each followed by the sub-questions the frame read for it (intake «sub_questions»); "" when no
+    quesito came in pieces (the message as 79.19.15's)."""
+    got = (state or {}).get("intake") or {}
+    subs = {str(q): [str(x) for x in v if str(x).strip()] for q, v in (got.get("sub_questions") or {}).items() if v}
+    if not subs:
+        return ""
+    fold = lambda t: " ".join(str(t or "").split()).lower()         # noqa: E731
+    by_fold = {fold(q): v for q, v in subs.items()}
+    questions = [str(q) for q in got.get("questions") or [] if str(q).strip()] or list(subs)
+    parts = [q + "".join(f" ({chr(ord('a') + i)}) {x}" for i, x in enumerate(by_fold.get(fold(q), [])))
+             for q in questions]
+    return f"{QUESTIONS_LEAD}: " + " ".join(parts)
+
+
+def human_message(case: str, texts: Sequence[Dict[str, Any]], rendered: str, questions: str = "") -> str:
+    """The writer's message: the case (v79.19.16: with questions_line's line under it, when given), the article texts,
+    the procedural profiles."""
+    parts = [f"{CASE_HEADING}:\n{(case or '').strip()}" + (f"\n{questions.strip()}" if (questions or "").strip() else "")]
     given = [t for t in texts if t.get("text")]
     if given:
         blocks = [f"ARTICOLO: {t['label']}" + (f" — {t['rubrica']}" if t.get("rubrica") else "") + f"\n{t['text']}"
@@ -566,7 +587,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     texts = article_texts(labels, list(rows or []) + extra, records)
     given = [t["label"] for t in texts if t.get("text")]
     rendered = writer_rendered(rendered, labels, records)      # 29 Nov review (row 119)
-    human = human_message(case, texts, rendered)
+    human = human_message(case, texts, rendered, questions_line(state))      # v79.19.16: «Domande poste: …»
     messages = [SystemMessage(content=SYSTEM), HumanMessage(content=human)]
     raw, error = "", ""
     material_chars = sum(int(t.get("chars") or 0) for t in texts)

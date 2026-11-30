@@ -388,6 +388,7 @@ GRADED_ANALYSIS = {"questioni": [{"titolo": "Usucapione del fondo"}, {"titolo": 
 
 def test_graded_check_keeps_by_grade_and_removes_grade_zero(monkeypatch, logged):
     monkeypatch.setenv("CHECK_GRADED_ENABLED", "true")
+    monkeypatch.setenv("GRADE3_CITED", "false")      # v79.19.16: the graded check alone (the 3s' re-ask: test_v79_19_16)
     model = Grades({"1158 c.c.": 3, "1140 c.c.": 1, "1163 c.c.": 0})
     monkeypatch.setattr(dg, "_call_chat", model)
     pool = _pool()
@@ -416,6 +417,7 @@ def test_graded_check_keeps_by_grade_and_removes_grade_zero(monkeypatch, logged)
 
 def test_a_cut_reply_keeps_its_grades_and_the_rest_are_retried_in_a_smaller_batch(monkeypatch, logged):
     monkeypatch.setenv("CHECK_GRADED_ENABLED", "true")
+    monkeypatch.setenv("GRADE3_CITED", "false")      # v79.19.16: the graded check alone (the 3s' re-ask: test_v79_19_16)
     monkeypatch.setattr(dg, "_GRADED_RETRY_BATCH", 2)
     model = Grades({"1158 c.c.": 3}, cut_after=2)
     monkeypatch.setattr(dg, "_call_chat", model)
@@ -450,6 +452,7 @@ def test_an_id_still_missing_after_the_retry_stays_ungraded(monkeypatch, logged)
 
 def test_a_failed_graded_call_is_retried(monkeypatch, logged):
     monkeypatch.setenv("CHECK_GRADED_ENABLED", "true")
+    monkeypatch.setenv("GRADE3_CITED", "false")      # v79.19.16: the graded check alone (the 3s' re-ask: test_v79_19_16)
     monkeypatch.setenv("CHECK_PRIORITY_ENABLED", "true")
     model = Grades({"1158 c.c.": 3}, fail=1)
     monkeypatch.setattr(dg, "_call_chat", model)
@@ -784,6 +787,7 @@ def test_the_examples_teach_no_held_out_article():
 
 def test_with_evidence_the_check_grades_per_issue_without_examples(monkeypatch, logged):
     monkeypatch.setenv("CHECK_GRADED_ENABLED", "true")
+    monkeypatch.setenv("GRADE3_CITED", "false")      # v79.19.16: the graded check alone (the 3s' re-ask: test_v79_19_16)
     monkeypatch.setenv("GRADER_EVIDENCE_ENABLED", "true")
     model = Grades({})
     monkeypatch.setattr(dg, "_call_chat", model)

@@ -158,6 +158,21 @@ def _log(event: str, data: Any, duration_ms: Optional[float] = None) -> None:
         logger.debug("interactive: %s not logged", event, exc_info=True)
 
 
+def grade3_cited_log(logs: Any) -> Dict[str, Any]:
+    """v79.19.16 (item 2): round 1's grade-3 re-asks (defensive_generation._cited_threes, one per grading call) as one
+    log -- {asked, kept, to_2, unanswered, errors, calls, s}."""
+    out: Dict[str, Any] = {"asked": 0, "kept": [], "to_2": [], "unanswered": [], "errors": [], "calls": 0, "s": 0.0}
+    for log in logs or []:
+        if not isinstance(log, dict):
+            continue
+        out["asked"] += int(log.get("asked") or 0)
+        out["calls"] += int(log.get("calls") or 0)
+        out["s"] = round(out["s"] + float(log.get("s") or 0), 2)
+        for k in ("kept", "to_2", "unanswered", "errors"):
+            out[k] += list(log.get(k) or [])
+    return out
+
+
 def _isolated(step: str, run: Callable[[], Any], default: Any = None) -> Any:
     """run(), or default on any exception -- logged with its full traceback (interactive_step_failed)."""
     try:
@@ -1537,6 +1552,9 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                                            calls=(limits.get("calls") or {}).get("calls"))
                 _log("grade_funnel_cost", {k: out["grade_funnel"].get(k) for k in ("cap", "hits", "graded", "graded_n",
                                                                                      "calls", "grading_s")})
+            out["grading"]["grades"] = dict(limits.get("grades_all") or {})      # v79.19.16 (item 2): the flip rate's
+            out["grade3_cited"] = grade3_cited_log(limits.get("grade3_cited"))    # the re-ask on the 3s
+            _log("grade3_cited_round1", out["grade3_cited"])
             out["grading"]["breadth"] = grading_breadth(article_rows, limits)
             out["grading"]["invariant"] = grading_invariant(limits)                     # v60o: graded == kept
             out["grading"]["calls"] = limits.get("calls") or {}         # v60p: calls, wall time, the longest call
@@ -2169,6 +2187,8 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
         "grade_funnel": _jsonable(found.get("grade_funnel") or {}),
         "rito_procedure": _jsonable(found.get("rito_procedure") or {}),           # v79.19.14 (d)
         "frame_query": _jsonable(found.get("frame_query") or {}),                 # v79.19.15 (item 5)
+        "round1_graded": dict((found.get("grading") or {}).get("grades") or {}),  # v79.19.16 (item 2)
+        "grade3_cited": _jsonable(found.get("grade3_cited") or {}),               # v79.19.16 (item 2)
         "topic_own_family": _jsonable(found.get("topic_own_family") or {}),       # v79.19.15 (item 1)
         "general_part_gate": _jsonable(found.get("general_part_gate") or {}),     # v79.19.14 (c)
         "gate_demoted_by": dict(found.get("gate_demoted_by") or {}),              # v79.19.1 (item 6a, GATES_DEMOTE)
@@ -8114,6 +8134,7 @@ def method_inputs(state: Dict[str, Any], posture: Dict[str, Any], plan: Dict[str
         ctx["verified_analysis"] = verified
     from . import intake as intake_mod
     ctx["asked"] = list((state.get("intake") or {}).get("questions") or []) or intake_mod.questions(case)   # v79.6 (1)
+    ctx["sub_questions"] = dict((state.get("intake") or {}).get("sub_questions") or {})    # v79.19.16 (item 1)
     route = lawyer_method.penal_route(state.get("sentences") or [], posture)      # v79.8 (E3): one line, §1 and §9
     if route:
         ctx["penal_route"] = _isolated("penal_route", lambda: penal_route_text(route, rows), {}) or {}

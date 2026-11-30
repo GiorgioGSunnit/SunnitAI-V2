@@ -496,7 +496,9 @@ def round1_view(state: Dict[str, Any]) -> Dict[str, Any]:
             "stages_s": dict(stages), "analysis_s": (state.get("timings") or {}).get("analysis_s"),
             "topic_own_family": dict(state.get("topic_own_family") or {}),
             # v79.19.15 (item 5): the frame's own queries -- their refs, the candidates they tagged and added
-            "frame_query": dict(state.get("frame_query") or {})}
+            "frame_query": dict(state.get("frame_query") or {}),
+            # v79.19.16 (item 2): every grade of round 1's grading (the flip rate's), the re-ask on the 3s
+            "graded": dict(state.get("round1_graded") or {}), "grade3_cited": dict(state.get("grade3_cited") or {})}
 
 
 _GIVEN_RE = re.compile(r"^ARTICOLO: (.+?)(?: — .*)?$", re.MULTILINE)
@@ -654,7 +656,8 @@ def run_case(case: Dict[str, Any], backend: Any, round1: bool = True, writer: bo
                              # v79.19.14: the rito's articles, an accused's general part, round 1's seconds
                              **{k: r1.get(k) for k in ("rito_procedure", "general_part_gate", "retrieval_s",
                                                        "graded_round1", "stages_s", "analysis_s",
-                                                       "topic_own_family", "frame_query") if k in r1}}
+                                                       "topic_own_family", "frame_query", "graded",
+                                                       "grade3_cited") if k in r1}}
             if r1.get("writer") is not None:        # v79.19.12 (item 6): at the writer
                 out["round1"]["writer"] = at_writer(r1["writer"], want)
                 if r1["writer"].get("fit_inputs"):  # v79.19.15 (Part B): main() writes them to --fit-inputs

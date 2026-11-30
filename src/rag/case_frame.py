@@ -53,7 +53,12 @@ just after a negation of the text):
     takes the code the text cites it with, else the article is dropped (frame_unverified.addebito_o_domanda.articolo);
   - istituto: its frase found and its testo in the lawyer's words (every content word in the text);
   - quesiti: each a whole question of the text (question_units), else dropped; the kept ones in the text's order,
-    once each.
+    once each. v79.19.16 (item 1): a quesito that is a piece of one compound question of the text («Entro quale
+    termine?» of «Posso impugnare la delibera, entro quale termine e davanti a chi?») is verified as that whole
+    question: the text's question kept, the pieces its sub-questions (frame «sottoquesiti» {question: [pieces]}, the
+    answers section's; counter frame_quesiti_from_pieces); a piece found in two different questions is dropped as
+    before. read: with no model quesito verified, the rules' quesiti (fallback), verified the same way (from_rules,
+    frame_quesiti_from_rules) -- never mixed with a verified model quesito.
 A field that fails is dropped and logged (log «case_frame_unverified»; counter frame_unverified.<field>).
 
   read(text, call=None, rito_hint="", fallback=None)
@@ -66,7 +71,8 @@ A field that fails is dropped and logged (log «case_frame_unverified»; counter
   fallback_fields(result)               the fields the rules fill (empty or unverified; all when the call failed)
   count_fallback(counters, field)       build B: a rule filled the field -- frame_fallback.<field> += 1
   intake_view(result)                   the verified frame in intake's words: {client, role, rito, stage, charge,
-                                         institution, questions, role_unknown} (None where the rules decide)
+                                         institution, questions, sub_questions, role_unknown} (None where the
+                                         rules decide)
   role_unknown(result)                  a verified «sconosciuto» role: the honesty line, neither side's wording
   fit_context(result)                   the verified frame as the 79.13 applicability judgment's context ("" none)
 
@@ -119,7 +125,9 @@ COUNTERS = ("frame_fields_verified",) + tuple(f"frame_unverified.{f}" for f in F
     tuple(f"frame_fallback.{f}" for f in FIELDS) + ("charge_rito_dropped", "frame_failed", "frame_seconds") + \
     ("frame_corrections_applied", "frame_pretese_count", "frame_article_disputed", "frame_role_deduced") + \
     ("frame_hypothesis_confirmed", "frame_hypothesis_dropped", "frame_article_uncited") + \
-    ("frame_retried", "frame_timeout")       # v79.19.0; .1 (1); .2 (2); v79.19.15 (release): the read's one retry
+    ("frame_retried", "frame_timeout") + \
+    ("frame_quesiti_from_pieces", "frame_quesiti_from_rules")  # v79.19.0; .1 (1); .2 (2); v79.19.15 (release): the
+#   read's one retry; v79.19.16 (item 1): a quesito verified as the whole question its pieces are, the rules' quesiti
 OK, FAILED, MALFORMED, TIMEOUT, NO_TEXT = "ok", "failed", "malformed", "timeout", "no_text"
 # v79.19.0 (item 3): the frame may read several charges / claims (addebito_o_domanda a list of 1..MAX_PRETESE); the
 # first is the charge the principale line is built on (frame «addebito_o_domanda»), every verified one is in frame
@@ -894,6 +902,43 @@ def question_units(text: str) -> List[str]:
     return list(dict.fromkeys(x for x in out if x.strip()))
 
 
+# v79.19.16 (item 1): where a compound question parts -- a comma or a semicolon, or «e» / «o» before a part that asks
+# (an interrogative within its first three words: «e davanti a chi», «e come si stabilisce»)
+_ASKING_WORD = r"(?:chi|che|cosa|quale|quali|quanto|quanti|quanta|quante|come|quando|dove|perch[eé]|se|entro)"
+_PART_RE = re.compile(rf"\s*[,;]\s*(?:(?:e|ed|o|oppure)\s+)?|\s+(?:e|ed|o|oppure)\s+(?=(?:\S+\s+){{0,2}}{_ASKING_WORD}\b)",
+                      re.IGNORECASE)
+
+
+def question_parts(unit: str) -> List[str]:
+    """v79.19.16 (item 1): a question's parts, each run of consecutive ones too (the text between, as written): «A, B
+    e C?» -> A, B, C, «A, B», «B e C», ...; [unit] for a question of one part."""
+    body = str(unit or "").strip().rstrip("?").strip()
+    cuts = [m for m in _PART_RE.finditer(body) if m.start() > 0 and m.end() < len(body)]
+    if not cuts:
+        return [body] if body else []
+    spans = [(0, cuts[0].start())] + [(a.end(), b.start()) for a, b in zip(cuts, cuts[1:])] + [(cuts[-1].end(),
+                                                                                                 len(body))]
+    return [body[spans[i][0]:spans[j][1]] for i in range(len(spans)) for j in range(i, len(spans))
+            if not (i == 0 and j == len(spans) - 1)]
+
+
+def compound_of(piece: str, units: Sequence[str]) -> Optional[str]:
+    """v79.19.16 (item 1): the one compound question of the text (a unit of question_units) that piece is a part of
+    -- word for word one of its parts or a run of them (question_parts), never a question cut short («Quali reati …
+    a carico di Rossi» of «… se il pagamento è avvenuto dopo la diffida?»: one part); the shortest such unit, when
+    every other unit holding it holds that one too (the same question with, and without, its lead-in); None when no
+    unit has it as a part, or two different questions do."""
+    def part_of(unit: str) -> bool:
+        return any(found_at(part, piece) is not None and found_at(piece, part) is not None
+                   for part in question_parts(unit) if part != unit.strip().rstrip("?").strip())
+    holders = sorted((u for u in units if found_at(u, piece) is not None and found_at(piece, u) is None
+                      and part_of(u)), key=len)
+    if not holders:
+        return None
+    first = holders[0]
+    return first if all(found_at(u, first) is not None for u in holders[1:]) else None
+
+
 def _verify_quesiti(rep: _Report, raw: Any) -> None:
     if _blank(raw):
         rep.empty.append("quesiti")
@@ -904,6 +949,7 @@ def _verify_quesiti(rep: _Report, raw: Any) -> None:
         rep.fail("quesiti", "non è una lista", raw)
         return
     kept: List[Tuple[int, int, str]] = []
+    pieces: Dict[str, List[str]] = {}
     units = question_units(rep.text)
     for n, item in enumerate(raw):
         q = _flat(_get(item, "testo", "quesito", "text") if isinstance(item, dict) else item)
@@ -914,13 +960,52 @@ def _verify_quesiti(rep: _Report, raw: Any) -> None:
             rep.fail("quesiti", f"domanda non nel testo: «{q[:160]}»", item)
             continue
         if not any(found_at(unit, q) is not None and found_at(q, unit) is not None for unit in units):
-            rep.fail("quesiti", f"non è una domanda intera del testo: «{q[:160]}»", item)
-            continue
+            whole = compound_of(q, units)       # v79.19.16 (item 1): a piece of one compound question -- that question
+            if whole is None:
+                rep.fail("quesiti", f"non è una domanda intera del testo: «{q[:160]}»", item)
+                continue
+            if q not in pieces.setdefault(whole, []):
+                pieces[whole].append(q)
+            rep.counters["frame_quesiti_from_pieces"] = int(rep.counters.get("frame_quesiti_from_pieces") or 0) + 1
+            q, at = whole, found_at(rep.text, whole) if found_at(rep.text, whole) is not None else at
         if not any(q == k[2] for k in kept):
             kept.append((at, n, q))
     rep.frame["quesiti"] = [q for _, _, q in sorted(kept)]
+    if pieces:
+        rep.frame["sottoquesiti"] = {q: list(pieces[q]) for q in rep.frame["quesiti"] if q in pieces}
     if not kept and "quesiti" not in rep.unverified:
         rep.empty.append("quesiti")
+
+
+def sub_questions(result: Optional[Dict[str, Any]]) -> Dict[str, List[str]]:
+    """v79.19.16 (item 1): {question: [its pieces]} of the verified frame -- a quesito the model gave in pieces; {}
+    otherwise."""
+    got = _frame(result).get("sottoquesiti")
+    return {str(q): [str(x) for x in v] for q, v in got.items() if v} if isinstance(got, dict) else {}
+
+
+def rules_quesiti(result: Dict[str, Any], text: str, rules: Any) -> bool:
+    """v79.19.16 (item 1): a verified frame with no model quesito verified takes the rules' quesiti (fallback's),
+    verified as the model's are -- the frame's quesiti, «quesiti» verified and no longer to the fallback; the model's
+    failures stay logged under unverified. False (nothing changed) when a model quesito was verified or none of the
+    rules' is."""
+    frame = result.get("frame")
+    if not isinstance(frame, dict) or frame.get("quesiti") or _blank(rules):
+        return False
+    rep = _Report(str(text or ""))
+    _verify_quesiti(rep, rules)
+    if not rep.frame["quesiti"]:
+        return False
+    frame["quesiti"] = list(rep.frame["quesiti"])
+    if rep.frame.get("sottoquesiti"):
+        frame["sottoquesiti"] = dict(rep.frame["sottoquesiti"])
+    result["verified"] = [f for f in FIELDS if f in result.get("verified", []) or f == "quesiti"]
+    result["fallback"] = [f for f in result.get("fallback", []) if f != "quesiti"]
+    result["empty"] = [f for f in result.get("empty", []) if f != "quesiti"]
+    counters = result.setdefault("counters", {})
+    counters["frame_quesiti_from_rules"] = 1
+    counters["frame_fields_verified"] = len(result["verified"])
+    return True
 
 
 def verify(raw: Any, text: str, rito_hint: str = "") -> Dict[str, Any]:
@@ -1029,7 +1114,8 @@ def read(text: str, call: Optional[Callable[[List[Any], Dict[str, Any]], str]] =
     """The step: the call (within «deadline_s»; v79.19.15: one retry, «deadline_total_s» in all), then verify. A failed
     call, a reply that is no JSON object: every field empty and to the fallback (frame_failed), logged; a call not back
     in time: frame_timeout, the fallback field by field (RULE_FIELDS from fallback, verified on the text: from_rules);
-    never raises."""
+    v79.19.16 (item 1): a reply with no quesito verified takes the fallback's (rules_quesiti: from_rules); never
+    raises."""
     t0 = time.time()
     status, error, raw, attempts = OK, "", None, 0
     counters_extra = {"frame_retried": 0, "frame_timeout": 0}
@@ -1070,6 +1156,8 @@ def read(text: str, call: Optional[Callable[[List[Any], Dict[str, Any]], str]] =
     from_rules: List[str] = []
     if status == OK:
         result = verify(raw, text, rito_hint)
+        if rules_quesiti(result, text, (fallback or {}).get("quesiti")):      # v79.19.16 (item 1): no model quesito
+            from_rules = ["quesiti"]                                            # verified -- the rules'
     else:
         rules = {f: (fallback or {}).get(f) for f in RULE_FIELDS if (fallback or {}).get(f)} if status == TIMEOUT \
             else {}
@@ -1126,12 +1214,14 @@ def role_unknown(result: Optional[Dict[str, Any]]) -> bool:
 
 def intake_view(result: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """The verified frame in intake's words -- {client, role, rito, stage, charge: {articolo, numero, codice,
-    descrizione, frase}, institution, questions, role_unknown}; None (questions: []) where the rules decide."""
+    descrizione, frase}, institution, questions, sub_questions, role_unknown}; None (questions: []) where the rules
+    decide. v79.19.16 (item 1): sub_questions {question: [pieces]}."""
     f = _frame(result)
     pick = lambda k: (f.get(k) or {}).get("intake")
     return {"client": (f.get("cliente") or {}).get("nome"), "role": pick("ruolo"), "rito": pick("rito"),
             "stage": pick("stadio"), "charge": dict(f["addebito_o_domanda"]) if f.get("addebito_o_domanda") else None,
             "institution": (f.get("istituto") or {}).get("testo"), "questions": list(f.get("quesiti") or []),
+            "sub_questions": sub_questions(result),          # v79.19.16 (item 1): a quesito's pieces
             "role_unknown": role_unknown(result)}
 
 

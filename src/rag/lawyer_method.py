@@ -6958,6 +6958,26 @@ def procedural_answer(question: str, procedure: str) -> List[str]:
     return hits[:ANSWER_SENTENCES[1]]
 
 
+def pieces_of(question: str, sub_questions: Optional[Dict[str, Sequence[str]]]) -> List[str]:
+    """v79.19.16 (item 1): the sub-questions the frame read for this question (case_frame.sub_questions, intake's
+    «sub_questions»: the pieces of one compound question of the text); [] for any other."""
+    for whole, pieces in (sub_questions or {}).items():
+        if pieces and (same_line(whole, question) or _plain(whole) == _plain(question)):
+            return [str(x) for x in pieces if str(x).strip()]
+    return []
+
+
+def piece_answers(pieces: Sequence[str], procedure: str, strategy: Sequence[str]) -> List[str]:
+    """v79.19.16 (item 1): one answer for a compound question, piece by piece in its order -- a procedural piece
+    («Entro quale termine?», «Davanti a chi?») from §8's sentences (procedural_answer), any other from the selection
+    (the strategy sentences, once); each sentence once."""
+    out: List[str] = []
+    for piece in pieces:
+        got = procedural_answer(piece, procedure) if _PROCEDURAL_Q_RE.search(piece) else list(strategy)
+        out += [x for x in got if x not in out]
+    return out
+
+
 SEE_SUMMARY_ANSWER = "v. §1."       # v79.19.8 (item 3, row 98): the answer that would only repeat §1's main line
 
 
@@ -6991,6 +7011,8 @@ def answers_block(ctx: Dict[str, Any], quesiti: Sequence[Tuple[str, str]], proce
     extracted (ctx["asked"]), in order, two to four sentences: the writer's own section on that question (checked as
     any written prose: Block B's grounding), a procedural question from §8, any other from the selection (the main line
     and the forecast, code-written); nothing grounded -> NO_SOURCE_ANSWER. Never a guess, never an offer to go on.
+    v79.19.16 (item 1): a question with sub-questions (ctx["sub_questions"]) and no section of the writer's answered
+    piece by piece (piece_answers: «sotto-quesiti»).
     v79.15.0 (build B, verified: analysis_step.view): the strategy sentence is the verified leading line (no forecast);
     a prose sentence stating what a norm provides with no verified affermazione_di_diritto is removed
     (analysis_step.qa_filter: ctx["qa_sentences_dropped"], log «qa_dropped»); the verified affermazioni printed after
@@ -7034,6 +7056,9 @@ def answers_block(ctx: Dict[str, Any], quesiti: Sequence[Tuple[str, str]], proce
             got, kind = [x for j, x in enumerate(done) if j not in gone][:ANSWER_SENTENCES[1]], "writer"
         elif written:
             got, kind = _first_sentences(checked(written), ANSWER_SENTENCES[1]), "writer"
+        elif pieces_of(q, ctx.get("sub_questions")):
+            # v79.19.16 (item 1): a question the frame read in pieces -- each piece answered as a question of its own
+            got, kind = piece_answers(pieces_of(q, ctx.get("sub_questions")), procedure, strategy), "sotto-quesiti"
         elif _PROCEDURAL_Q_RE.search(q):
             # v79.19.8 (item 3, row 98): whole sentences of §8 or nothing -- never padded with §1's line
             got, kind = procedural_answer(q, procedure), "procedura"
