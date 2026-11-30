@@ -117,7 +117,7 @@ def test_the_service_gets_at_most_two_requests_and_the_scores_come_back_in_order
     calls = []
     lock = threading.Lock()
 
-    def fake(query, docs, timeout):
+    def fake(query, docs, timeout, instruction=None):
         with lock:
             calls.append(list(docs))
         return [{"index": i, "relevance_score": float(d)} for i, d in reversed(list(enumerate(docs)))]
@@ -130,7 +130,7 @@ def test_the_service_gets_at_most_two_requests_and_the_scores_come_back_in_order
 
 
 def test_the_service_late_raises_within_the_timeout(monkeypatch):
-    def slow(query, docs, timeout):
+    def slow(query, docs, timeout, instruction=None):
         time.sleep(1.0)
         return []
     monkeypatch.setattr(reranker, "_request", slow)

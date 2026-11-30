@@ -1,4 +1,11 @@
-"""Cross-encoder reranking of retrieved rows."""
+"""Cross-encoder reranking of retrieved rows.
+
+v79.19.27: every request in Qwen3-Reranker's own prompt format (qwen3_query, qwen3_document: the model card's template
+for vLLM's /v1/rerank -- the system line asking for «yes» / «no», <Instruct>, <Query>, each <Document>, the empty think
+block): the legacy chat path (rerank_results, INSTRUCTION_CHAT) and the candidate pool (score, INSTRUCTION_CASE). Sent as
+before («Instruct: ...\nQuery: ...» and the bare documents) the scores came back flat -- on an invented theft case the
+theft article 0.40, two unrelated ones 0.11 and 0.10; in the format 0.99, 0.0002, 0.0001.
+"""
 
 import logging
 import os
@@ -100,14 +107,28 @@ def dedup_rows(rows: list) -> list:
     return kept
 
 
-_INSTRUCT = "Instruct: Given a legal query in Italian, retrieve the most relevant legal document sections\nQuery: "
+# v79.19.27: Qwen3-Reranker's prompt format (its model card's prefix and suffix) and the two instructions
+QWEN3_PREFIX = ('<|im_start|>system\nJudge whether the Document meets the requirements based on the Query and the '
+                'Instruct provided. Note that the answer can only be "yes" or "no".<|im_end|>\n<|im_start|>user\n')
+QWEN3_SUFFIX = "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+INSTRUCTION_CHAT = "Given a legal query in Italian, retrieve the most relevant legal document sections"
+INSTRUCTION_CASE = "Given a legal case in Italian, judge whether the article of law governs the facts of the case"
 
 
-def _request(query: str, documents: list, timeout: float):
-    """One request to the reranker service (RERANKER_URL, RERANKER_MODEL, the LLM key): its results, [{index,
-    relevance_score}]; raises on an HTTP error."""
+def qwen3_query(query: str, instruction: str) -> str:
+    return f"{QWEN3_PREFIX}<Instruct>: {instruction}\n<Query>: {query}\n"
+
+
+def qwen3_document(document: str) -> str:
+    return f"<Document>: {document}{QWEN3_SUFFIX}"
+
+
+def _request(query: str, documents: list, timeout: float, instruction: str = INSTRUCTION_CHAT):
+    """One request to the reranker service (RERANKER_URL, RERANKER_MODEL, the LLM key), the query and the documents in
+    Qwen3-Reranker's format (v79.19.27): its results, [{index, relevance_score}]; raises on an HTTP error."""
     import requests
-    payload = {"model": os.getenv("RERANKER_MODEL", "reranker"), "query": f"{_INSTRUCT}{query}", "documents": documents}
+    payload = {"model": os.getenv("RERANKER_MODEL", "reranker"), "query": qwen3_query(query, instruction),
+               "documents": [qwen3_document(d) for d in documents]}
     resp = requests.post(
         _RERANKER_URL,
         headers={"Authorization": f"Bearer {os.getenv('LLM_API_KEY', '')}", "Content-Type": "application/json"},
@@ -118,11 +139,13 @@ def _request(query: str, documents: list, timeout: float):
     return resp.json().get("results", [])
 
 
-def score(query: str, documents: list, timeout: float = 5.0, requests_max: int = 2) -> list:
+def score(query: str, documents: list, timeout: float = 5.0, requests_max: int = 2,
+          instruction: str = INSTRUCTION_CASE) -> list:
     """v79.19.25: each document's relevance score against the query, in the documents' order -- rerank_results' request
-    (_request: the same service, model, key and instruction), the documents in at most requests_max requests sent at
-    once, every one back within timeout seconds in all. Raises on an error, a missing score or the timeout (the caller
-    keeps its own order); RERANKER_ENABLED is not read (the caller has its own flag)."""
+    (_request: the same service, model and key; v79.19.27: the case's instruction, INSTRUCTION_CASE), the documents in
+    at most requests_max requests sent at once, every one back within timeout seconds in all. Raises on an error, a
+    missing score or the timeout (the caller keeps its own order); RERANKER_ENABLED is not read (the caller has its own
+    flag)."""
     from concurrent.futures import ThreadPoolExecutor, wait
     if not documents:
         return []
@@ -131,7 +154,7 @@ def score(query: str, documents: list, timeout: float = 5.0, requests_max: int =
     parts = [(i, documents[i:i + size]) for i in range(0, len(documents), size)]
     pool = ThreadPoolExecutor(max_workers=len(parts))
     try:
-        futures = {pool.submit(_request, query, docs, timeout): start for start, docs in parts}
+        futures = {pool.submit(_request, query, docs, timeout, instruction): start for start, docs in parts}
         done, pending = wait(futures, timeout=timeout)
         if pending:
             raise TimeoutError(f"reranker: {len(pending)} of {len(parts)} requests not back in {timeout:g} s")
@@ -163,7 +186,7 @@ def rerank_results(query: str, rows: list, top_k: int = 12) -> list:
     import time as _time
     t0 = _time.time()
     try:
-        scored = _request(query, [_format_for_reranker(row) for row in rows], timeout=10)
+        scored = _request(query, [_format_for_reranker(row) for row in rows], timeout=10, instruction=INSTRUCTION_CHAT)
         if not scored:
             return rows
         for result in scored:
