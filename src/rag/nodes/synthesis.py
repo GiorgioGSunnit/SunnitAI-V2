@@ -9,7 +9,7 @@ from typing import Any, Dict, List
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from ..ai_chat import _call_chat
-from .. import plain_grounding, protected_sources
+from .. import abrogated_answer, plain_grounding, protected_sources
 from ..article_codes import complete_codes
 from ..article_suffix import SUFFIX, normalize_number
 from ..answer_processing import (
@@ -135,6 +135,9 @@ def _synthesis_data_chars() -> int:
 # ---------------------------------------------------------------------------
 
 def synthesize_answer(state: Dict[str, Any]) -> Dict[str, Any]:
+    abrogated = abrogated_answer.guard(state)      # v79.19.30: an abrogated article -- the note, nothing else
+    if abrogated is not None:
+        return abrogated
     lang = _session_lang(state)
     error = state.get("execution_error") or state.get("cypher_generation_error")
     _raw_result = state.get("raw_result") or []

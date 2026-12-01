@@ -128,6 +128,7 @@ class AgentState(TypedDict, total=False):
     off_topic: Optional[bool]
     query_variants: List[str]
     article_router_fired: Optional[bool]
+    abrogated_articles: Optional[List[Dict[str, Any]]]   # v79.19.30: the router's repeal notes (abrogated_answer)
     article_refs_found: List[str]
     keyword_article_refs: List[tuple]
     bm25_doc_ids: List[str]
@@ -414,6 +415,7 @@ def run(query: str, session_language: str = "it",
         "comparison_doc_ids": [],
         "off_topic": False,
         "article_router_fired": False,
+        "abrogated_articles": [],
         "neo4j_executed": False,
         "retrieval_quality_ok": False,
         "cypher_query": None,

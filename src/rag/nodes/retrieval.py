@@ -16,6 +16,7 @@ from ...preprocessing.schema.schema import (
 )
 from ..ai_chat import _call_chat, structured_entities_model
 from ..article_suffix import SUFFIX, canonical_suffix
+from .. import abrogated_answer
 from ..article_text import canonical_only, fetch_article, fill_from_rows
 from ..answer_processing import _visibility_filter
 from .cypher import CROSSREF_SOURCE
@@ -680,6 +681,7 @@ def article_router(state: Dict[str, Any], driver, database: str) -> Dict[str, An
 
     _multi_doc_names = state.get("_multi_article_doc_names") or {}
     all_data: List[Dict[str, Any]] = []
+    abrogated: List[Dict[str, Any]] = []        # v79.19.30: the repeal notes, before fill_from_rows reduces them
     for article_number, article_ref in article_refs:
         # Use per-article document scoping when multi-article lookup provided
         # specific code names (e.g. 624->penale, 2043->civile)
@@ -748,6 +750,7 @@ def article_router(state: Dict[str, Any], driver, database: str) -> Dict[str, An
                 for row in data:
                     row["_source"] = "bm25"
                 # The article's whole text by the rule every path shares, on one row per document.
+                abrogated += abrogated_answer.repeals(article_number, data)
                 fill_from_rows(article_number, data)
                 data = canonical_only(article_number, data)
 
@@ -851,6 +854,7 @@ def article_router(state: Dict[str, Any], driver, database: str) -> Dict[str, An
             "neo4j_executed": True,
             "cypher_attempt": "article_router",
             "bm25_from_article_lookup": True,
+            "abrogated_articles": abrogated,
             "law_hint_doc_id": state.get("law_hint_doc_id") or law_hint,
         }
 
