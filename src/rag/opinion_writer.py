@@ -78,6 +78,12 @@ GRADES = (3,)            # v79.19.12 (item 2): grade 3 only (79.19.9: 2 or 3)
 # identified offence. Replayed on 79.19.12's writer material (12 recall cases): key articles at the writer 23 -> 28
 # (every grade 2: 32), noise 26 -> 33 (every grade 2: 102), at most 5 a case.
 GRADE2_NEAR = 5
+# v79.19.32 (2): «legge di una linea» capped -- per line of a special law, the three highest-graded articles of that
+# law (grade 3 first: the law's grade-3 records at the writer fill the line's places before any grade-2 record; among
+# grade 2, the nearest to the line by number, then the records' order); the rest by that road withheld (law_road_capped:
+# {label: the line}), a «sì» of the fit still hands one over. The .32 measure: contratti_consumatore 26 noise, 18 of
+# them of the Codice del consumo by its two lines
+LAW_ROAD_CAP = 3
 CODES = ("c.c.", "c.p.", "c.p.c.", "c.p.p.", "c.p.a.")      # family_gate._ORDINARY_CODES
 GRADE2_ROADS = {"law": "legge di una linea", "near": "vicino a una linea", "offence": "reato identificato",
                 "rito": "procedura del rito",          # v79.19.15 (item 2): an article of the case's rito
@@ -216,7 +222,8 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
     giudizio di applicabilità»); logged "fit_rejected", "fit_confirmed", "fit_protected_kept". v79.19.15 (item 1):
     the guards of applicability.counts_for_no -- grade 3 never out, so the general part neither; a grade-2 record judged
     only when a road would hand it over. v79.19.15 (release): a verified «no» only, never a procedure article
-    (procedure_article), which no «sì» hands over either."""
+    (procedure_article), which no «sì» hands over either. v79.19.32 (2): «legge di una linea» capped at LAW_ROAD_CAP
+    articles of the law per line, grade 3 first (law_road_cap; the rest logged "law_road_capped")."""
     records = state.get("records") or {}
     keys_of = {_key(label): label for label in records}
     out: Dict[str, Any] = {"lines": [], "general_part": [], "grade3": [], "grade2": [], "grade2_why": {},
@@ -261,6 +268,7 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
                 out["grade3"].append(label)
     anchors = [_key(x) for x in out["lines"] + out["general_part"]]
     charged = charged_keys(state)
+    roads: Dict[str, str] = {}
     for label, rec in records.items():
         if not isinstance(rec, dict) or rec.get("dropped") or label in given or rec.get("grade") != 2:
             continue
@@ -270,6 +278,12 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
         if road and judge.rejects(label, 2, road, rec):
             given.append(label)
             continue
+        roads[label] = road
+    capped = law_road_cap(roads, records, out["lines"], out["grade3"])      # v79.19.32 (2)
+    for label, road in roads.items():
+        rec = records[label]
+        if label in capped:
+            road = ""
         road = road or (GRADE2_ROADS["fit"] if judge.confirms(label, rec) else "")
         if road:
             out["grade2"].append(label)
@@ -279,6 +293,8 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
             out["grade2_withheld"].append(label)
     if gp_withheld:                     # v79.19.15 (Part A): present when it holds one
         out["general_part_withheld"] = gp_withheld
+    if capped:                          # v79.19.32 (2): present when it holds one
+        out["law_road_capped"] = capped
     for label in out["lines"]:          # v79.19.15 (Part B): a line is the step's -- the fit never takes it out
         judge.confirms(label)
     out.update(judge.log())
@@ -426,6 +442,38 @@ def procedure_article(label: str, rec: Optional[Dict[str, Any]] = None) -> bool:
         return True
     from . import special_laws
     return (special_laws.law_of(key[1]) or {}).get("id") in PROCEDURE_LAWS
+
+
+def law_road_cap(roads: Dict[str, str], records: Dict[str, Any], lines: Sequence[str], grade3: Sequence[str],
+                 cap: int = LAW_ROAD_CAP) -> Dict[str, str]:
+    """v79.19.32 (2): the grade-2 records «legge di una linea» would hand over that the cap leaves out, {label: the
+    line of their law} -- line by line (a line of a special law, never a code's), the cap's places go to the law's
+    articles by grade, 3 first (its grade-3 records at the writer: grade3, never taken out), then the road's grade-2
+    records nearest the line by number, then by the records' order; an article placed by one line is not placed again."""
+    law = GRADE2_ROADS["law"]
+    road_ = [x for x, r in roads.items() if r == law]
+    if not road_:
+        return {}
+    order = {x: i for i, x in enumerate(records)}
+    placed: set = set()
+    line_of: Dict[str, str] = {}
+    for line in lines:
+        lk = _key(line)
+        if lk[1] in CODES:
+            continue
+        m = _number(lk)
+
+        def rank(x: str) -> tuple:
+            n = _number(_key(x))
+            return (-(_grade_of(records.get(x)) or 0), abs(n - m) if n is not None and m is not None else 10 ** 6,
+                    order.get(x, 10 ** 6))
+        pool = [x for x in list(grade3) + road_ if _key(x)[1] == lk[1] and x not in placed and _key(x) != lk]
+        for x in sorted(dict.fromkeys(pool), key=rank)[:cap]:
+            placed.add(x)
+        for x in road_:
+            if _key(x)[1] == lk[1]:
+                line_of.setdefault(x, line)
+    return {x: line_of.get(x, "") for x in road_ if x not in placed}
 
 
 def grade2_road(label: str, rec: Dict[str, Any], anchors: Sequence[Tuple[str, str]],

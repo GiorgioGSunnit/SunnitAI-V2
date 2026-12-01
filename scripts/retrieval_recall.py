@@ -555,7 +555,10 @@ def round1_view(state: Dict[str, Any]) -> Dict[str, Any]:
             # v79.19.17: the stages that found each article (scripts/answer_trace.py reads it)
             "retrieved_by": dict(state.get("retrieved_by") or {}),
             # v79.19.20 (item 4): the frame's charge's co-cited anchors -- the set, the gates passed, the grades
-            "co_cited_anchors": dict(state.get("co_cited_anchors") or {})}
+            "co_cited_anchors": dict(state.get("co_cited_anchors") or {}),
+            # v79.19.32 (3): the matter map's grade floor -- the matters, each raised row with the grader's grade (and
+            # the distinctive link's demotion beside it), the rows it held
+            "map_floor": dict(state.get("map_floor") or {})}
 
 
 _GIVEN_RE = re.compile(r"^ARTICOLO: (.+?)(?: — .*)?$", re.MULTILINE)
@@ -779,7 +782,8 @@ def run_case(case: Dict[str, Any], backend: Any, round1: bool = True, writer: bo
                              **{k: r1.get(k) for k in ("rito_procedure", "general_part_gate", "retrieval_s",
                                                        "graded_round1", "stages_s", "analysis_s",
                                                        "topic_own_family", "frame_query", "graded",
-                                                       "grade3_cited", "retrieved_by", "co_cited_anchors")
+                                                       "grade3_cited", "retrieved_by", "co_cited_anchors",
+                                                       "map_floor")
                                 if k in r1}}
             if r1.get("writer") is not None:        # v79.19.12 (item 6): at the writer
                 out["round1"]["writer"] = at_writer(r1["writer"], want)

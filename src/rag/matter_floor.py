@@ -59,7 +59,9 @@ def floor_for(text: str) -> Dict[Tuple[str, str], Dict[str, Any]]:
 def apply(rows: Sequence[Dict[str, Any]], text: str) -> Dict[str, Any]:
     """Each graded row (an int «_grade») below FLOOR_GRADE whose article the case's matters floor: «_grade» FLOOR_GRADE,
     the grader's in «_grade_grader». {"matters", "raised" [{article, grader_grade, rulings, matter}], "held" [labels
-    the floor names that were graded 2 or more already]}."""
+    the floor names that were graded 2 or more already]}. Run after the distinctive-link demotion
+    (issue_records.demote_contradicted): a row it demoted is raised too, its grader's grade the one before the demotion
+    («_grade_before») and the demotion beside it in the entry («demoted»: the row's «_grade_issue»)."""
     from .interactive_flow import _key, _label
     floor = floor_for(text)
     log: Dict[str, Any] = {"matters": matters_of(text), "raised": [], "held": []}
@@ -72,9 +74,14 @@ def apply(rows: Sequence[Dict[str, Any]], text: str) -> Dict[str, Any]:
         if not hit:
             continue
         if r["_grade"] < FLOOR_GRADE:
-            log["raised"].append({"article": _label(_key(r["_article"])), "grader_grade": r["_grade"],
-                                  "rulings": hit["rulings"], "matter": hit["matter"]})
-            r["_grade_grader"] = r["_grade"]
+            demoted = r.get("_demoted") is True and isinstance(r.get("_grade_before"), int)
+            grader = r["_grade_before"] if demoted else r["_grade"]
+            entry = {"article": _label(_key(r["_article"])), "grader_grade": grader, "rulings": hit["rulings"],
+                     "matter": hit["matter"]}
+            if demoted:
+                entry["demoted"] = str(r.get("_grade_issue") or "")
+            log["raised"].append(entry)
+            r["_grade_grader"] = grader
             r["_grade"] = FLOOR_GRADE
         else:
             log["held"].append(_label(_key(r["_article"])))

@@ -1937,14 +1937,6 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                 have = {tuple(g["_article"]) for g in graded if g.get("_article") and isinstance(g.get("_grade"), int)}
                 ungraded = [r for r in graded if r.get("_article") and tuple(r["_article"]) in kept - have]
                 article_rows = graded
-                # v79.19.32: the matter map's grade floor -- an approved entry article with 3 or more co-citing rulings
-                # for a matter the case names is graded 2 at least (the grader's grade kept beside it); a record, never
-                # a road to the writer of its own
-                from . import matter_floor
-                floor_log = _isolated("map_floor", lambda: matter_floor.apply(article_rows, case), None)
-                if floor_log and (floor_log.get("raised") or floor_log.get("held")):
-                    out["map_floor"] = floor_log
-                    _log("map_floor", floor_log)
                 track_gates("grading", article_rows)
             else:
                 ungraded = []
@@ -2005,6 +1997,16 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                 article_rows, case, analysis, keep=named), {}) or {}
             out["grading"]["distinctive"] = dict(out["distinctive"])     # v60m: each demotion with why, for the sim
             _log("distinctive_link", out["distinctive"], out["distinctive"].get("ms"))
+        if graded is not None:
+            # v79.19.32: the matter map's grade floor -- an approved entry article with 3 or more co-citing rulings for a
+            # matter the case names is graded 2 at least (the grader's grade kept beside it); a record, never a road to
+            # the writer of its own. After the distinctive-link demotion (the .32 measure: 5 floored rows demoted back
+            # to 1 and cut), the demotion logged beside the grader's grade
+            from . import matter_floor
+            floor_log = _isolated("map_floor", lambda: matter_floor.apply(article_rows, case), None)
+            if floor_log and (floor_log.get("raised") or floor_log.get("held")):
+                out["map_floor"] = floor_log
+                _log("map_floor", floor_log)
         out.update(article_rows=article_rows, regime_rows=regime_rows)
         if case_first:          # v60e: a rubrica not its text's, confirmed by a neighbour, is never a topic's
             stage_meter.mark("misaligned")
@@ -2617,6 +2619,7 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
         "grade3_cited": _jsonable(found.get("grade3_cited") or {}),               # v79.19.16 (item 2)
         "topic_own_family": _jsonable(found.get("topic_own_family") or {}),       # v79.19.15 (item 1)
         "general_part_gate": _jsonable(found.get("general_part_gate") or {}),     # v79.19.14 (c)
+        "map_floor": _jsonable(found.get("map_floor") or {}),                     # v79.19.32 (3)
         "gate_demoted_by": dict(found.get("gate_demoted_by") or {}),              # v79.19.1 (item 6a, GATES_DEMOTE)
         "gate_demoted": _jsonable(found.get("gate_demoted") or {})}
     if pending is not None:     # v60: the first read, the hypotheses no topic anchors, the rows for the answer step
