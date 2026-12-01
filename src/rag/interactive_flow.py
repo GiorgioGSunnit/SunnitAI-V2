@@ -642,6 +642,13 @@ def first_read_documents(documents: Sequence[Dict[str, Any]], analysis: Dict[str
             "rest": len(rest), "matter": frame_matter}
 
 
+def frame_party_names(frame: Optional[Dict[str, Any]]) -> List[str]:
+    """v79.19.29 (E): the names of the verified frame's parties («parti»: the client's among them), in order; [] with no
+    frame."""
+    f = (frame or {}).get("frame") if isinstance((frame or {}).get("frame"), dict) else {}
+    return [str(p.get("nome")) for p in f.get("parti") or [] if isinstance(p, dict) and str(p.get("nome") or "").strip()]
+
+
 def case_families(read: Optional[Dict[str, Any]], frame_matter: str = "") -> List[str]:
     """v79.19.11 (item 2): the case's registered families -- the frame's verified matter's (special_laws.rito_families)
     and those whose law's signal the first read's words carry (special_laws.signals on read_text), sorted. v79.19.12
@@ -653,6 +660,9 @@ def case_families(read: Optional[Dict[str, Any]], frame_matter: str = "") -> Lis
         families |= {special_laws.family_of(law_id) for law_id, hit in on.items() if hit}
     families.discard("")
     return sorted(families)
+
+
+LAW_SEARCH_WORKERS = 6          # v79.19.29 (C1): the leggi speciali's per-law rubrica searches at once
 
 
 def first_read_search(driver, database: str, documents: List[Dict[str, Any]], institutions: Sequence[Any],
@@ -678,7 +688,9 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
     after the codes: each institution's rubricated name, name and nouns against each document's rubriche (resolve,
     «solo_rubrica»: the heading and text indexes per document are the codes' channels), then one text channel over the
     documents no rubrica found (text_many: fact_resolver.text_channel_docs); rows tagged as the codes' (_first_read_code
-    the document's name); log "laws": [names], "laws_hits": {institution: [labels]}."""
+    the document's name); log "laws": [names], "laws_hits": {institution: [labels]}. v79.19.29 (C1): with a driver, the
+    leggi speciali's per-law rubrica searches LAW_SEARCH_WORKERS (6) at a time beside the codes' jobs (light_parallel),
+    then each institution's text channel -- the rows, tries and order light_job gives one law after another."""
     from . import cenni, defensive_generation as dg, fact_resolver, topic_groups
     resolve = resolve or fact_resolver.resolve
     text_search = text_search or fact_resolver.text_channel
@@ -779,7 +791,74 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
     # search 21.0 -> 26.2 s a case on the 12 recall cases), undone
     pairs = [(item, code) for item in searches for code in codes]
     jobs = [job_for(item, code) for item, code in pairs] + ([light_job(item) for item in searches] if light else [])
-    results = dg.graph_parallel(driver, database, jobs) if driver is not None else []
+
+    def doc_job(item, doc):             # v79.19.29 (C1): one law's rubrica pass for one institution, as light_job's
+        def job(own):
+            for query, how in attempts(item):
+                got = resolve(own, [doc], {"nome": query, "codice": doc["name"], "documento": doc, "solo_rubrica": True,
+                                           **({"testo_utente": user_text} if user_text is not None else {})})
+                found = (got[0] if isinstance(got, tuple) else got) or []
+                if found:
+                    return [query, how, doc["name"], len(found)], [{**r, "_first_read_channel": "rubrica"} for r in found]
+            return None, []
+        return job
+
+    def text_job(item, missed):         # light_job's text channel over the laws no rubrica found
+        def job(own):
+            query = item.get("rubricated") or item["name"]
+            try:
+                got = text_many(own, missed, query, claim_nouns(item.get("claim")))
+            except Exception as exc:        # noqa: BLE001 -- a channel failing is a channel missing
+                logger.info("first read search: the leggi speciali's text channel failed: %s", exc)
+                got = []
+            return query, (got[0] if isinstance(got, tuple) else got) or []
+        return job
+
+    def light_parallel() -> List[Any]:
+        """v79.19.29 (C1): light_job's results, its per-law rubrica searches LAW_SEARCH_WORKERS at a time (one job per
+        institution and law, each on its own session), then each institution's text channel over the laws it missed --
+        the same rows, tries and order as light_job's; an institution with a failed search gets that exception."""
+        per = [(i, doc) for i in range(len(searches)) for doc in light]
+        got = dg.graph_parallel(driver, database, [doc_job(searches[i], doc) for i, doc in per],
+                                workers=LAW_SEARCH_WORKERS)
+        out: List[Any] = []
+        texts_for: List[Tuple[int, List[Dict[str, Any]]]] = []
+        for i in range(len(searches)):
+            mine = [(doc, r) for (j, doc), r in zip(per, got) if j == i]
+            failed = next((r for _, r in mine if isinstance(r, Exception)), None)
+            if failed is not None:
+                out.append(failed)
+                continue
+            found_all = [(doc["name"], r[1]) for doc, r in mine if r[1]]
+            tried = [r[0] for _, r in mine if r[1]]
+            missed = [doc for doc, r in mine if not r[1]]
+            out.append((found_all, tried))
+            if missed:
+                texts_for.append((i, missed))
+        texts = dg.graph_parallel(driver, database, [text_job(searches[i], missed) for i, missed in texts_for])
+        for (i, missed), r in zip(texts_for, texts):
+            if isinstance(r, Exception):
+                out[i] = r
+                continue
+            query, rows_t = r
+            found_all, tried = out[i]
+            tried.append([query, "testo", "leggi speciali", len(rows_t)])
+            by_doc: Dict[str, List[Dict[str, Any]]] = {}
+            for row in rows_t:
+                if row.get("_article"):
+                    by_doc.setdefault(str(row["_article"][1]), []).append({**row, "_first_read_channel": "testo"})
+            found_all += [(name, by_doc[name]) for name in [d["name"] for d in missed] if name in by_doc]
+        return out
+    results = []
+    if driver is not None and light and callable(getattr(driver, "session", None)):
+        # v79.19.29 (C1): the codes' searches as before, the leggi speciali's beside them (light_parallel)
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="first_read") as both:
+            codes_f = both.submit(dg.graph_parallel, driver, database, jobs[:len(pairs)])
+            light_f = both.submit(light_parallel)
+            results = list(codes_f.result()) + list(light_f.result())
+    elif driver is not None:
+        results = dg.graph_parallel(driver, database, jobs)
     if not results and session is not None:
         results = []
         for job in jobs:
@@ -1378,8 +1457,8 @@ def grading_breadth(rows: Sequence[Dict[str, Any]], limits: Dict[str, Any]) -> D
 
 
 def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pending=None, frame_matter: str = "",
-              accused: bool = False, frame_queries: Sequence[Tuple[str, str]] = (), co_cited_lead: str = ""
-              ) -> Dict[str, Any]:
+              accused: bool = False, frame_queries: Sequence[Tuple[str, str]] = (), co_cited_lead: str = "",
+              frame_parties: Sequence[str] = ()) -> Dict[str, Any]:
     """Retrieval as _case_analysis_pipeline runs it, up to its pool texts, then the topics and their articles' texts:
     {"article_rows", "regime_rows", "topics", "topic_rows"}. v79.19.11: frame_matter -- the case frame's verified rito
     (verified_matter): the first read's search orders the leggi speciali by its families, the special-law and family
@@ -1617,13 +1696,21 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
         fam_ctx = family_gate.context(case, words, read_institutions(first_read) if first_read else [],
                                       frame_matter=frame_matter,            # v79.19.11 (item 3): the frame's families
                                       case_families=fams_case,              # v79.19.12 (item 3): civile's
-                                      mapped=mapped)                        # v79.19.21 (item 2)
+                                      mapped=mapped,                        # v79.19.21 (item 2)
+                                      frame_parties=frame_parties)          # v79.19.29 (E): a public party
         special_overrides: List[Dict[str, Any]] = []
         frame_kept: List[str] = []
         frame_by: Dict[str, Dict[str, str]] = {}
         registered_kept: Dict[str, str] = {}
 
         def special_door(row: Dict[str, Any]) -> bool:
+            # v79.19.29 (E): a law the register admits only on its own conditions (the Codice degli Appalti: a tender,
+            # the code named, a public party in the frame) -- no other door for it
+            only = _isolated("restricted_law", lambda: family_gate.restricted(row, fam_ctx), None)
+            if only is not None:
+                if only and row.get("_article"):
+                    registered_kept.setdefault(_label(_key(row["_article"])), only)
+                return bool(only)
             if _isolated("family_override", lambda: family_gate.rescued(row, fam_ctx, named_keys, "special_law_gate",
                                                                          special_overrides), False):
                 return True
@@ -2309,7 +2396,8 @@ def rules_in_area(analysis: Dict[str, Any]) -> List[str]:
 
 def _analysed_and_retrieved(text: str, request: str, lang: str, analysis: Dict[str, Any], t0: float, meter,
                             pending=None, frame_matter: str = "", accused: bool = False,
-                            frame_queries: Sequence[Tuple[str, str]] = (), co_cited_lead: str = "") -> Dict[str, Any]:
+                            frame_queries: Sequence[Tuple[str, str]] = (), co_cited_lead: str = "",
+                            frame_parties: Sequence[str] = ()) -> Dict[str, Any]:
     """The analysis' last steps and retrieval, under the request's stage meter; the times as "_t1", "_t2"."""
     from . import defensive_generation as dg
     meter.mark("unstated_rules")
@@ -2323,7 +2411,8 @@ def _analysed_and_retrieved(text: str, request: str, lang: str, analysis: Dict[s
                                                      **({"frame_matter": frame_matter} if frame_matter else {}),
                                                      **({"accused": True} if accused else {}),
                                                      **({"frame_queries": frame_queries} if frame_queries else {}),
-                                                     **({"co_cited_lead": co_cited_lead} if co_cited_lead else {})),
+                                                     **({"co_cited_lead": co_cited_lead} if co_cited_lead else {}),
+                                                     **({"frame_parties": frame_parties} if frame_parties else {})),
                       {"article_rows": [], "regime_rows": [], "topics": [], "others": [], "topic_rows": []})
     meter.stop()
     return {**found, "_t1": t1, "_t2": time.time()}
@@ -2362,11 +2451,13 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
         defence = _isolated("round_defence", lambda: round_defence(frame), {}) or {}     # v79.19.12 (item 4)
         queries = _isolated("frame_queries", lambda: frame_queries(frame), []) or []    # v79.19.15 (item 5)
         lead = _isolated("co_cited_lead", lambda: co_cited_lead_of(frame), "") or ""      # v79.19.20 (item 4)
+        parties = _isolated("frame_parties", lambda: frame_party_names(frame), []) or []     # v79.19.29 (E)
         found = _analysed_and_retrieved(text, request, lang, analysis, t0, meter, pending,
                                         frame_matter=verified_matter(frame),     # v79.19.11 (items 2, 3)
                                         **({"accused": True} if defence.get("accused") else {}),
                                         **({"frame_queries": queries} if queries else {}),
-                                        **({"co_cited_lead": lead} if lead else {}))
+                                        **({"co_cited_lead": lead} if lead else {}),
+                                        **({"frame_parties": parties} if parties else {}))       # v79.19.29 (E)
     t1, t2 = found.pop("_t1"), found.pop("_t2")
     round1_stages = meter.as_log()
     _log("retrieval", round1_stages)
@@ -7280,28 +7371,46 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     case = case_text(state)
     articles = dg._source_block(rows, dg._ARTICLE_CHARS)
     mark("plan")
-    issues = plan_inputs(state, analysis, topics, refs)        # v60f (c, M8): the chosen topics, their records, the angle
-    plan = _isolated("plan", lambda: ptw.make_plan(case, "", analysis, articles, "", "", rows + tool_rows, {}), None)
-    planned = plan is not None
-    if plan is None:
-        plan = _fallback_plan(state, analysis, topics, _rule_refs(rows, refs))
-    if issues:                  # v60f (c): the plan argues the chosen topics, it never selects the issues
-        from . import issue_records
-        fix_log: List[Dict[str, Any]] = []
-        plan = issue_records.fix_plan(plan, issues, fix_log)
-        _log("plan_fixed", {"issues": [i["titolo"] for i in issues], "log": fix_log})
-    for key in (ptw.PLAN_ISSUES_KEY, ptw.PLAN_ANGLE_KEY):
-        analysis.pop(key, None)
-    plan, analysis_p = ptw.for_the_plan(plan, analysis)
-    plan = plan_party(state, plan, client)      # v60 (D), v79.14.1 (item 1), v79.14.0 (CASE_FRAME)
-    if posture.get("entry"):    # v62: the main line's act and goal from the posture (the default cell: today's plan)
-        plan = posture_mod.apply_plan(plan, posture, rites)     # v79.10.3 (C1): the riti the charge admits
-        _log("plan_posture", {"atto": plan.get("atto"), "obiettivo": plan.get("obiettivo")})
-    blocks = (state.get("intake") or {}).get("requested_blocks") or []
-    if blocks:                  # v61: the explicit asks the intake read, passed through (not consumed yet)
-        plan = {**plan, "requested_blocks": blocks}
-    if "obiezioni_norme" not in plan:
-        plan = _isolated("move_gated", lambda: render_computed.move_gated(plan, analysis_p)[0], plan)
+
+    def page_plan() -> Tuple[Dict[str, Any], Dict[str, Any], bool]:
+        """(the page's plan, the analysis as the sections read it, whether the model made it): ptw.make_plan (its
+        fallback), the chosen topics fixed into it, ptw.for_the_plan, the party, the posture's act, the asks, the gated
+        objections."""
+        issues = plan_inputs(state, analysis, topics, refs)    # v60f (c, M8): the chosen topics, their records, the angle
+        plan_ = _isolated("plan", lambda: ptw.make_plan(case, "", analysis, articles, "", "", rows + tool_rows, {}),
+                          None)
+        planned_ = plan_ is not None
+        if plan_ is None:
+            plan_ = _fallback_plan(state, analysis, topics, _rule_refs(rows, refs))
+        if issues:              # v60f (c): the plan argues the chosen topics, it never selects the issues
+            from . import issue_records
+            fix_log: List[Dict[str, Any]] = []
+            plan_ = issue_records.fix_plan(plan_, issues, fix_log)
+            _log("plan_fixed", {"issues": [i["titolo"] for i in issues], "log": fix_log})
+        for key in (ptw.PLAN_ISSUES_KEY, ptw.PLAN_ANGLE_KEY):
+            analysis.pop(key, None)
+        plan_, analysis_p_ = ptw.for_the_plan(plan_, analysis)
+        plan_ = plan_party(state, plan_, client)        # v60 (D), v79.14.1 (item 1), v79.14.0 (CASE_FRAME)
+        if posture.get("entry"):    # v62: the main line's act and goal from the posture (the default cell: today's)
+            plan_ = posture_mod.apply_plan(plan_, posture, rites)     # v79.10.3 (C1): the riti the charge admits
+            _log("plan_posture", {"atto": plan_.get("atto"), "obiettivo": plan_.get("obiettivo")})
+        blocks = (state.get("intake") or {}).get("requested_blocks") or []
+        if blocks:              # v61: the explicit asks the intake read, passed through (not consumed yet)
+            plan_ = {**plan_, "requested_blocks": blocks}
+        if "obiezioni_norme" not in plan_:
+            plan_ = _isolated("move_gated", lambda: render_computed.move_gated(plan_, analysis_p_)[0], plan_)
+        return plan_, analysis_p_, planned_
+    # v79.19.29 (F): with the opinion writer, the page's plan is made only when the opinion path reads it
+    # (page_plan_skip) -- else after a failed opinion, for the page (below)
+    plan_skipped = _isolated("page_plan_skip", lambda: page_plan_skip(analysis, asked_blocks), "") or ""
+    if plan_skipped:
+        _log("page_plan_skipped", {"why": plan_skipped})
+        state.setdefault("block_counters", {})["page_plan_skipped"] = 1
+        plan = plan_party(state, {"questioni": []}, client)       # the client fields, without the model's plan
+        plan, analysis_p = ptw.for_the_plan(plan, analysis)
+        planned = False
+    else:
+        plan, analysis_p, planned = page_plan()
     who = f"{plan.get('parte_assistita') or ''} {plan.get('posizione') or ''}".strip() or party(analysis)
     from . import procedural_facts
     offences = _offences(topics, rows)
@@ -7393,6 +7502,8 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
                                                                   documents, case, rendered or "", t0), None)
             if done is not None:
                 return done
+    if plan_skipped:            # v79.19.29 (F): the opinion failed -- the page's plan after all, as without the skip
+        plan, _, planned = page_plan()
     method_ctx: Optional[Dict[str, Any]] = None
     method_plan: Dict[str, Any] = {}
     method_clients = None
@@ -8434,8 +8545,10 @@ def rulings_record(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], call=Non
     from .main import NEO4J_DATABASE, driver
     records = ctx.get("records") or {}
     marks, sources = landmark_rulings.for_records(list(records), rows)
+    # v79.19.29 (C2): the records' rulings fetched rulings.FETCH_WORKERS at once, then the record built as before
+    prefetched = _isolated("rulings_prefetch", lambda: rulings.prefetch(ctx, rows, driver, NEO4J_DATABASE), {}) or {}
     with driver.session(database=NEO4J_DATABASE, default_access_mode=neo4j.READ_ACCESS) as session:
-        record = rulings.build(ctx, rows, session, call=call, landmarks=marks)
+        record = rulings.build(ctx, rows, session, call=call, landmarks=marks, prefetched=prefetched)
     charge = str((ctx.get("assessment") or {}).get("article") or "")
     record.update(charge=charge, charge_cc_fattispecie=charge.endswith(" c.c.") and charge in records,
                   landmark_sources=sources)
@@ -8683,6 +8796,31 @@ def step_aside_own(state: Dict[str, Any], case: str = "") -> List[str]:
 
 # v79.19.15 (release): the writer's actual size and call time, in both «opinion_writer» events
 WRITER_SIZE_KEYS = ("prompt_chars", "material_chars", "omitted", "call_s", "seconds")
+
+
+PAGE_PLAN_SKIP_WHY = "il parere non legge il piano: nessun termine imprescrittibile, nessun blocco danni, nessuna alternativa"
+
+
+def page_plan_skip(analysis: Dict[str, Any], asked_blocks: Sequence[Dict[str, Any]] = ()) -> str:
+    """v79.19.29 (F): why the page's plan (ptw.make_plan and its checks) is not made before the opinion -- "" when it
+    is. With OPINION_WRITER on, the opinion path reads the plan only (a) through the procedural section the writer is
+    given (render_computed.render): the no-prescription terms ptw.for_the_plan keeps (those whose action the plan
+    names) and the party (the plan's parte_assistita and posizione), which only the damages block reads
+    (client_damaged, the side); (b) through the alternatives written early (a requested «alternative» block). None in
+    play -- no no-prescription term, no damages signal, no alternative asked -- the plan feeds the page alone: skipped,
+    and made after all when the opinion fails and the page is written. OPINION_WRITER off: never skipped."""
+    from . import fact_signals
+    if not opinion_flag():
+        return ""
+    if any(isinstance(b, dict) and b.get("kind") == "alternative" for b in asked_blocks or []):
+        return ""
+    signals = _signals(analysis)
+    if any(isinstance(t, dict) and t.get("status") == fact_signals.NO_PRESCRIPTION_STATUS
+           for t in signals.get("terms") or []):
+        return ""
+    if signals.get("damages"):
+        return ""
+    return PAGE_PLAN_SKIP_WHY
 
 
 def opinion_flag() -> bool:

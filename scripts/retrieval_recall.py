@@ -415,6 +415,8 @@ class GraphBackend:
 
         def write(state, verified, *a, **k):
             held.update(state=state, verified=verified)
+            if WRITER_AB["on"]:         # v79.19.29 (D): the real call, thinking on and off, before the stop
+                held["ab"] = writer_ab(real_write, real_call, state, verified, a, k)
             return real_write(state, verified, *a, **k)
 
         def call(messages, max_tokens):
@@ -529,6 +531,37 @@ def round1_view(state: Dict[str, Any]) -> Dict[str, Any]:
 _GIVEN_RE = re.compile(r"^ARTICOLO: (.+?)(?: — .*)?$", re.MULTILINE)
 
 
+WRITER_AB: Dict[str, Any] = {"on": False, "n": 0}         # v79.19.29 (D): --writer-ab
+
+
+def writer_ab(real_write: Callable, real_call: Callable, state: Dict[str, Any], verified: Any, a: tuple,
+              k: Dict[str, Any]) -> Dict[str, Any]:
+    """v79.19.29 (D): the writer's real call on the same material twice -- WRITER_THINKING on and off, the order
+    alternating case by case -- {"order", "on", "off"}: each its seconds (the call's, the whole write's), the checks'
+    counts, the opinion's characters (after the checks, and raw), its error."""
+    from src.rag import opinion_writer as O
+    order = ("true", "false") if WRITER_AB["n"] % 2 == 0 else ("false", "true")
+    WRITER_AB["n"] += 1
+    before, stub = os.environ.get(O.WRITER_THINKING_FLAG), O._default_call
+    out: Dict[str, Any] = {"order": ["on" if x == "true" else "off" for x in order]}
+    try:
+        O._default_call = real_call
+        for setting in order:
+            os.environ[O.WRITER_THINKING_FLAG] = setting
+            r = real_write(state, verified, *a, **k)
+            out["on" if setting == "true" else "off"] = {
+                "s": r.get("seconds"), "call_s": r.get("call_s"), "chars": len(r.get("text") or ""),
+                "raw_chars": len(r.get("raw") or ""), "error": r.get("error") or "",
+                "checks": {name: len(v) for name, v in (r.get("checks") or {}).items() if isinstance(v, list)}}
+    finally:
+        O._default_call = stub
+        if before is None:
+            os.environ.pop(O.WRITER_THINKING_FLAG, None)
+        else:
+            os.environ[O.WRITER_THINKING_FLAG] = before
+    return out
+
+
 def writer_view(held: Dict[str, Any], reached: bool, O: Any) -> Dict[str, Any]:
     """What the writer is handed: {"reached", "given" (the message's articles, in order), "lines" (the step's verified
     lines), "records" {label: grade} (the live records), "material" (79.19.12: opinion_writer.material), "s"}.
@@ -546,6 +579,8 @@ def writer_view(held: Dict[str, Any], reached: bool, O: Any) -> Dict[str, Any]:
                                        if isinstance(v, (int, float, dict)) and not isinstance(v, bool)}}
     if state and hasattr(O, "material"):
         out["material"] = O.material(state, verified)
+    if held.get("ab"):                  # v79.19.29 (D): the writer's A/B
+        out["ab"] = held["ab"]
     if state:                           # v79.19.15 (Part A): the frame's charges, each record's kept reasons
         try:
             from src.rag import case_frame
@@ -1031,10 +1066,15 @@ def main(argv: Optional[Sequence[str]] = None, backend: Any = None) -> Dict[str,
     ap.add_argument("--no-round1", action="store_true", help="the stages only, not round 1 as a whole")
     ap.add_argument("--writer", action="store_true", help="v79.19.12: on to the writer's material (single_shot, the "
                     "writer's call not made)")
+    ap.add_argument("--writer-ab", action="store_true", help="v79.19.29 (D): with --writer, the writer's real call "
+                    "made twice on the same material -- WRITER_THINKING on and off -- its seconds and checks kept")
     ap.add_argument("--head", default="", help="a line for the report's title")
     ap.add_argument("--fit-inputs", help="v79.19.15: the fit's inputs per case (the flip check reads them)")
     ap.add_argument("--from-json", help="render the report of an earlier --out file (no graph, no model)")
     args = ap.parse_args(argv)
+    if args.writer_ab:                  # v79.19.29 (D): the A/B is made at the writer
+        args.writer = True
+        WRITER_AB.update(on=True, n=0)
     if args.from_json:
         with open(args.from_json, encoding="utf-8") as fh:
             results = json.load(fh)["results"]

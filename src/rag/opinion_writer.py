@@ -67,6 +67,7 @@ from . import deterministic_calls, feature_flags
 logger = logging.getLogger(__name__)
 
 FLAG = "OPINION_WRITER"
+WRITER_THINKING_FLAG = "WRITER_THINKING"     # v79.19.29 (D): default true -- the writer thinks, as before; false: not
 MAX_TOKENS = 3000
 PER_ARTICLE_CHARS = 9000
 TOTAL_CHARS = 45000
@@ -140,12 +141,19 @@ def enabled() -> bool:
     return feature_flags.enabled(FLAG)
 
 
+def writer_thinking() -> bool:
+    """v79.19.29 (D): WRITER_THINKING, default true (the writer's call asks for thinking, as before)."""
+    return feature_flags.enabled(WRITER_THINKING_FLAG, default=True)
+
+
 def _default_call(messages: List[Any], max_tokens: int) -> str:
     """The chat call: defensive_generation._call_chat with thinking asked where the installed _call_chat takes it.
-    v79.19.24: under DETERMINISTIC_CALLS at temperature 0 and the seed (deterministic_calls.sampling)."""
+    v79.19.24: under DETERMINISTIC_CALLS at temperature 0 and the seed (deterministic_calls.sampling). v79.19.29 (D):
+    WRITER_THINKING false -- thinking not asked (LLM_THINKING=per_call's body: off)."""
     from . import defensive_generation as dg
     from .lawyer_method import thinking_supported
-    return dg._call_chat(messages, max_tokens=max_tokens, **({"thinking": True} if thinking_supported() else {}),
+    think = thinking_supported() and writer_thinking()
+    return dg._call_chat(messages, max_tokens=max_tokens, **({"thinking": True} if think else {}),
                          **deterministic_calls.sampling())
 
 

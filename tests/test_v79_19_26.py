@@ -49,6 +49,7 @@ def judges(monkeypatch):
     """The flag and the pools as their defaults give them (the all-flags run sets GRADER_VOTE, here off)."""
     for name in (FLAG, dg.GRADED_WORKERS_ENV, dg.GRADER_VOTE_FLAG):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv(dg.GRADED_BATCH_ENV, "12")           # v79.19.29 (B1): the batches of 79.19.28
     return monkeypatch
 
 

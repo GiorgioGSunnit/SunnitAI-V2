@@ -5130,6 +5130,13 @@ _GRADED_MAX_CHECKED = 0          # no limit: v37 lost 2043 (l3) and 1256 (h2) pa
 # _APPLICABILITY_WORKERS batches, about 7 seconds.
 GRADED_MAX_CHECKED_ENV = "GRADED_MAX_CHECKED"
 _GRADED_RETRY_BATCH = 6         # the ids still without a grade go once more, this many per call
+# v79.19.29 (B1): the graded check's first pass sized to the window (graded_batches: 80 candidates in 3 calls of 27, not
+# 7 of 12) behind GRADED_BATCH=window -- measured, the batches' composition moved 15-28 grades of 80 a case against 3-8
+# between two sends of the same batches: the default stays _APPLICABILITY_BATCH (12); a positive number fixes another
+GRADED_BATCH_ENV = "GRADED_BATCH"
+GRADED_BATCH_WINDOW = "window"
+GRADED_BATCH_MAX = 27           # the brief's: 80 candidates in 3 calls -- a call's reply kept short; the window the bound
+_CHARS_PER_TOKEN = 3            # a dense estimate (context_budget's history and document budgets use it too)
 
 
 def _graded_max_checked() -> int:
@@ -5259,10 +5266,40 @@ def _label_key(label: str) -> tuple:
     return evidence_tiers.ref_key((number, code))
 
 
+def graded_batch_room(case: str, system: str, texts: Dict[str, str]) -> int:
+    """v79.19.29 (B1): how many articles one graded call holds -- the budget (context_budget.budget()) less the system
+    text, the case and the reply's fixed tokens, over an article's share: its prompt at the longest text of the call
+    (label, id and text, _CHARS_PER_TOKEN characters a token) and its reply (_GRADED_TOKENS[1]); at least 1."""
+    if not texts:
+        return 1
+    per = max(len(label) + len(text) + 24 for label, text in texts.items()) / _CHARS_PER_TOKEN + _GRADED_TOKENS[1]
+    room = context_budget.budget() - (len(system) + len(case) + 400) / _CHARS_PER_TOKEN - _GRADED_TOKENS[0]
+    return max(1, int(room // per))
+
+
+def graded_batches(order: Sequence[Sequence[str]], texts: Dict[str, str], case: str, system: str
+                   ) -> List[Dict[str, str]]:
+    """v79.19.29 (B1): the first pass's batches, each group (order: label lists, batched apart, in their order) in
+    _APPLICABILITY_BATCH (12) a call, as in 79.19.28 -- GRADED_BATCH a positive number: that many; GRADED_BATCH=window:
+    as few calls as hold at most GRADED_BATCH_MAX articles and what the window holds (graded_batch_room), the calls even
+    (80 labels: 3 calls of 27, 27, 26). The labels in their order."""
+    raw = (os.getenv(GRADED_BATCH_ENV) or "").strip().lower()
+    size = 0 if raw == GRADED_BATCH_WINDOW else (int(raw) if raw.isdigit() and int(raw) > 0 else _APPLICABILITY_BATCH)
+    room = min(GRADED_BATCH_MAX, graded_batch_room(case, system, texts)) if size <= 0 else size
+    out: List[Dict[str, str]] = []
+    for g in order:
+        g = [label for label in g if label in texts]
+        if not g:
+            continue
+        step = size if size > 0 else -(-len(g) // -(-len(g) // room))
+        out += [{label: texts[label] for label in g[i:i + step]} for i in range(0, len(g), step)]
+    return out
+
+
 def _graded_verdicts(case: str, texts: Dict[str, str], system: str = _GRADED_SYSTEM,
                      issues: Optional[List[str]] = None, groups: Optional[Sequence[Sequence[str]]] = None) -> tuple:
-    """({label key: verdict}, [labels left without a grade]) for the graded check: _APPLICABILITY_BATCH
-    articles per call; then the articles still without a grade -- skipped by the model, cut off, or in a failed call --
+    """({label key: verdict}, [labels left without a grade]) for the graded check: graded_batches' articles per call
+    (v79.19.29: as many as the window holds, the calls even; 79.19.28: _APPLICABILITY_BATCH); then the articles still without a grade -- skipped by the model, cut off, or in a failed call --
     once more, _GRADED_RETRY_BATCH per call. Never fails as a whole: an article that still has no grade is returned
     among the ungraded. v60p: every call in one pool of graded_workers() (v79.19.15: 6; _APPLICABILITY_WORKERS, 3,
     before) -- the groups' batches (groups: label
@@ -5279,9 +5316,7 @@ def _graded_verdicts(case: str, texts: Dict[str, str], system: str = _GRADED_SYS
     order = [list(g) for g in (groups or [list(texts)]) if g]
     order = [sorted(g, key=_label_key) if fixed else g for g in order]
     labels = [label for g in order for label in g if label in texts]
-    batches = [{label: texts[label] for label in g[i:i + _APPLICABILITY_BATCH] if label in texts}
-               for g in order for i in range(0, len(g), _APPLICABILITY_BATCH)]
-    batches = [b for b in batches if b]
+    batches = graded_batches(order, texts, case, system)          # v79.19.29 (B1): sized to the window
     got: Dict[str, Dict[str, Any]] = {}
     first: List[tuple] = []
     second: List[tuple] = []

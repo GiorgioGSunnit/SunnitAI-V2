@@ -77,6 +77,14 @@
       ]
     },
     {
+      "name": "appalto (contratto d'appalto privato: c.c. artt. 1655-1677)",
+      "law": "c.c.",
+      "patterns": [
+        "\\b(?:sub)?appalt\\w*",
+        "\\bcontratt\\w*\\s+d['’]\\s*appalt"
+      ]
+    },
+    {
       "name": "responsabilità degli enti",
       "law": "d.lgs. 231/2001",
       "penal": true,

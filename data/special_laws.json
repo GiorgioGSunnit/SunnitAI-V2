@@ -273,7 +273,34 @@
    "archive_names": [
     "Codice degli Appalti 2026"
    ],
-   "match": "name_or_expression"
+   "match": "name_or_expression",
+   "admitted_only_by": [
+    "signal",
+    "named",
+    "public_party"
+   ],
+   "public_party": [
+    "\\bcomun[ei]\\s+di\\b",
+    "\\bil\\s+comune\\b",
+    "\\bregion[ei]\\b",
+    "\\bprovinc\\w*\\s+(?:di|autonoma)\\b",
+    "\\bcitt[aà]\\s+metropolitan",
+    "\\bministero\\b",
+    "\\bpresidenza\\s+del\\s+consiglio\\b",
+    "\\bprefettur",
+    "\\baziend\\w*\\s+(?:sanitari|ospedalier)",
+    "\\b(?:A\\.?S\\.?L|A\\.?S\\.?P|A\\.?S\\.?S\\.?T|A\\.?O\\.?U)\\b",
+    "\\bpubblic\\w*\\s+amministrazion",
+    "\\bente\\s+pubblico\\b",
+    "\\bstazion\\w*\\s+appaltant",
+    "\\buniversit[aà]\\s+(?:degli\\s+studi|statale)",
+    "\\bagenzi\\w*\\s+(?:del\\s+demanio|delle\\s+entrate|regionale|nazionale)",
+    "\\bautorit[aà]\\s+(?:portuale|di\\s+sistema|di\\s+bacino)",
+    "\\bconsorzio\\s+di\\s+bonifica\\b",
+    "\\bANAS\\b",
+    "\\bRFI\\b"
+   ],
+   "_admitted_only_by": "v79.19.29 (E): the Codice degli Appalti only when the case is a public one -- a tender in the words (its «signal»), the case naming the code («named»), a party of the verified frame that is a public entity («public_party»: these patterns on the frame's party names); every door and rule of the gates aside (family_gate.restricted). A private «contratto di appalto» is the c.c.'s (data/institution_laws.json)."
   },
   {
    "id": "bdi_circolari",

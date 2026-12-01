@@ -338,6 +338,7 @@ def _batches(monkeypatch, labels):
 
 def test_the_batches_do_not_depend_on_the_retrieval_order(monkeypatch, events):
     monkeypatch.setenv("GRADER_FIXED_ORDER", "true")
+    monkeypatch.setenv("GRADED_BATCH", "3")                 # v79.19.29 (B1): _batches' size of 3, by the setting
     labels = ["2043 c.c.", "614-bis c.p.c.", "1218 c.c.", "614 c.p.c.", "21-nonies L241", "3 L241", "1176 c.c."]
     first, second = _batches(monkeypatch, labels), _batches(monkeypatch, list(reversed(labels)))
     assert first == second

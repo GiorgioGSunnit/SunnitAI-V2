@@ -320,7 +320,8 @@ def mapped_laws(rows: Sequence[Dict[str, Any]]) -> List[str]:
 
 
 def context(case: str, words: str = "", institutions: Sequence[Any] = (), frame_matter: str = "",
-            case_families: Sequence[str] = (), mapped: Sequence[str] = ()) -> Dict[str, Any]:
+            case_families: Sequence[str] = (), mapped: Sequence[str] = (), frame_parties: Sequence[str] = ()
+            ) -> Dict[str, Any]:
     """The case's family context: the words the signals are read in (the first read's, else the case's), the active
     modules' laws, the professional counterparty (B3), the case's own text (a law the user names). v79.10 (A5): the
     first read's institutions as words («institutions»: the «istituto» override door; a read_institutions dict is read
@@ -359,7 +360,8 @@ def context(case: str, words: str = "", institutions: Sequence[Any] = (), frame_
             "frame_sources": sources,                                           # v79.19.12 (item 3)
             "case_families": [f for f, x in sources.items() if x == "caso"],
             "institution_laws": institution_laws(institutions),                # v79.19.22 (item 0)
-            "mapped_laws": sorted(set(mapped or ()))}
+            "mapped_laws": sorted(set(mapped or ())),
+            "frame_parties": [str(x) for x in frame_parties or () if str(x or "").strip()]}     # v79.19.29 (E)
 
 
 def frame_family(row: Dict[str, Any], ctx: Dict[str, Any]) -> str:
@@ -502,8 +504,14 @@ def decide(code: Any, doc: Any, ctx: Dict[str, Any], row: Optional[Dict[str, Any
         return out
     is_table = bool(law) and law not in (corpus_expected_laws())
     law_id, exp_law, text = (law if is_table else ""), ("" if is_table else law), _text(code, doc)
-    rule = _family_rule(family, law, is_table, ctx, number)
     said = naming(ctx.get("case") or "", law_id, exp_law, text)
+    only = special_laws_admitted_only(law_id)
+    if only:                # v79.19.29 (E): this law only on its own conditions -- every rule and door aside
+        if said and "named" in only:
+            return {**out, "by": "nominata dall'utente", "door": DOOR_USER, "signal": said}
+        by = restricted_by(law_id, only, ctx)
+        return {**out, "by": by} if by else {**out, "ok": False, "by": "", "why": RESTRICTED_WHY}
+    rule = _family_rule(family, law, is_table, ctx, number)
     if said:
         return {**out, "by": "nominata dall'utente", "door": "" if rule else DOOR_USER, "signal": "" if rule else said}
     if rule:
@@ -558,7 +566,41 @@ FRAME_RULE = "materia del quadro"         # v79.19.11 (item 3): the family rule'
 INSTITUTION_RULE = "istituto nel registro"  # v79.19.21 (item 2): a first-read institution the register maps to the law
 RULINGS_RULE = "mappa delle sentenze"       # v79.19.21 (item 2): the rulings map points to the law
 SIGNAL_ONLY_WHY = "solo il segnale del dominio: né la materia del quadro, né un istituto, né la mappa delle sentenze"
-ADMITTED_BY = ((FRAME_RULE, "matter"), (INSTITUTION_RULE, "institution"), (RULINGS_RULE, "rulings"))
+TENDER_RULE = "gara nel testo"              # v79.19.29 (E): a restricted law's signal (the Codice degli Appalti's: a tender)
+PUBLIC_RULE = "parte pubblica nel quadro"   # v79.19.29 (E): a public entity among the verified frame's parties
+RESTRICTED_WHY = "ammessa solo con una gara, una parte pubblica nel quadro o il codice nominato"     # v79.19.29 (E)
+ADMITTED_BY = ((FRAME_RULE, "matter"), (INSTITUTION_RULE, "institution"), (RULINGS_RULE, "rulings"),
+               (TENDER_RULE, "tender"), (PUBLIC_RULE, "public_party"))
+
+
+def special_laws_admitted_only(law_id: str) -> List[str]:
+    from . import special_laws
+    return special_laws.admitted_only_by(law_id) if law_id else []
+
+
+def restricted_by(law_id: str, only: Sequence[str], ctx: Dict[str, Any]) -> str:
+    """v79.19.29 (E): the by of a restricted table law (special_laws «admitted_only_by») -- its signal in the words
+    (TENDER_RULE), a public entity among the frame's parties (PUBLIC_RULE) -- "" when neither holds (the case naming it
+    is decide's)."""
+    from . import special_laws
+    if "signal" in only and (ctx.get("signals") or {}).get(law_id):
+        return f"{TENDER_RULE}: {_signal_hit(law_id, ctx.get('words') or '')}".rstrip(": ")
+    party = special_laws.public_party(law_id, ctx.get("frame_parties") or ()) if "public_party" in only else ""
+    return f"{PUBLIC_RULE}: «{party}»" if party else ""
+
+
+def restricted(row: Dict[str, Any], ctx: Dict[str, Any]) -> Optional[str]:
+    """v79.19.29 (E): for the special-law gate's door -- None when the row's law is no restricted one (the doors as
+    before); else its by under decide's restriction ("" refused: no door admits it)."""
+    ref = (row or {}).get("_article")
+    if not ref or len(ref) != 2:
+        return None
+    _, law = classify(ref[1], str(((row or {}).get("d") or {}).get("name") or ""))
+    is_table = bool(law) and law not in corpus_expected_laws()
+    if not is_table or not special_laws_admitted_only(law):
+        return None
+    d = decide(ref[1], str(((row or {}).get("d") or {}).get("name") or ""), ctx, row, number=str(ref[0]))
+    return str(d.get("by") or "") if d.get("ok") else ""
 
 
 def admitted_by(by: Any) -> str:

@@ -86,12 +86,28 @@ def laws() -> List[Dict[str, Any]]:
                     fams.append(law["family"])
                 out.append({**law, "_code": re.compile(expression(law), re.IGNORECASE),
                             "_signals": [re.compile(x, re.IGNORECASE) for x in signals],
+                            "_public": [re.compile(x, re.IGNORECASE) for x in law.get("public_party") or []],
                             "_families": [x for x in fams if x in _LAWS["families"]],
                             "_archive": _archive(law)})
             except (KeyError, re.error) as exc:
                 logger.warning("special_laws: %r skipped: %s", law.get("id"), exc)
         _LAWS["list"] = out
     return _LAWS["list"]
+
+
+def admitted_only_by(law_id: str) -> List[str]:
+    """v79.19.29 (E): the only ways a table law is admitted («admitted_only_by»: «signal» -- its signal in the words,
+    «named» -- the case naming it, «public_party» -- a public entity among the frame's parties); [] for a law the gates
+    admit as before."""
+    law = next((x for x in laws() if x["id"] == law_id), None) if law_id else None
+    return [str(x) for x in (law or {}).get("admitted_only_by") or []]
+
+
+def public_party(law_id: str, parties: Sequence[str]) -> str:
+    """v79.19.29 (E): the first of the parties' names a public entity by the law's «public_party» patterns; ""."""
+    law = next((x for x in laws() if x["id"] == law_id), None) if law_id else None
+    pats = (law or {}).get("_public") or []
+    return next((str(p) for p in parties or [] if any(r.search(str(p)) for r in pats)), "")
 
 
 _NEVER = r"(?!x)x"

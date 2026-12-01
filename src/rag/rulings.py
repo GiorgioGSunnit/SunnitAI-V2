@@ -1236,10 +1236,43 @@ def controverted(ctx: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [{**r, "article": label} for label, rec in records.items() for r in _live(rec) if r["id"] in wanted]
 
 
+FETCH_WORKERS = 6           # v79.19.29 (C2): the records' rulings fetched at once (prefetch)
+
+
+def record_units(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]]) -> List[Tuple[str, Tuple[str, str]]]:
+    """v79.19.29 (C2): [(label, (doc id, number))] of each record a row holds -- the units build fetches, in its order."""
+    from .topic_groups import unit_key
+    from .topic_step import _code
+    _key = lambda ref: (str(ref[0]), _code(ref[1]))
+    by_label_rows = {}
+    for row in rows or []:
+        if row.get("_article") and all(unit_key(row)):
+            by_label_rows.setdefault(_key(row["_article"]), row)
+    out = []
+    for label in (ctx.get("records") or {}):
+        row = by_label_rows.get(_key(tuple(str(label).partition(" ")[::2])))
+        if row is not None:
+            out.append((label, tuple(unit_key(row))))
+    return out
+
+
+def prefetch(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], driver, database: str,
+             workers: int = FETCH_WORKERS) -> Dict[Tuple[str, str], Dict[str, Dict[str, Any]]]:
+    """v79.19.29 (C2): {(doc id, number): fetch's result} for every record's unit, the fetches `workers` at once
+    (defensive_generation.graph_parallel, each on its own read session); a fetch that fails is left out (build fetches
+    it itself). Empty with no driver."""
+    from . import defensive_generation as dg
+    units = list(dict.fromkeys(unit for _, unit in record_units(ctx, rows)))
+    got = dg.graph_parallel(driver, database, [lambda own, u=u: fetch(own, *u) for u in units], workers=workers)
+    return {u: g for u, g in zip(units, got) if not isinstance(g, Exception)}
+
+
 def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Optional[Callable] = None,
-          landmarks: Optional[Dict[str, List[Dict[str, str]]]] = None) -> Dict[str, Any]:
+          landmarks: Optional[Dict[str, List[Dict[str, str]]]] = None,
+          prefetched: Optional[Dict[Tuple[str, str], Dict[str, Dict[str, Any]]]] = None) -> Dict[str, Any]:
     """The answer's rulings record: {"kept": [...], "orientations": [...], "landmarks": {...}, "log": {...}}, logged as
-    rulings_for_record. rows: the answer's article rows (each record's (doc id, number) is read from them)."""
+    rulings_for_record. rows: the answer's article rows (each record's (doc id, number) is read from them). v79.19.29
+    (C2): prefetched -- prefetch's results, read in place of each unit's fetch (one it lacks fetched here)."""
     from .topic_groups import unit_key
     from .topic_step import _code
     _key = lambda ref: (str(ref[0]), _code(ref[1]))               # interactive_flow._key, without its imports
@@ -1265,7 +1298,7 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
             art_log["unread"] = True
             continue
         doc, num = unit_key(row)
-        found = fetch(session, doc, num)
+        found = prefetched[(doc, num)] if (doc, num) in (prefetched or {}) else fetch(session, doc, num)
         art_log["found"] = len(found)
         elements = [{**r, "article": label} for r in _live(rec)]
         mine = [e for e in disputed if e["article"] == label] or elements

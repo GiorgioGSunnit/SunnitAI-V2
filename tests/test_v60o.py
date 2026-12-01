@@ -41,6 +41,7 @@ def grader(monkeypatch):
     monkeypatch.setattr(dg, "_APPLICABILITY_WORKERS", 1)
     monkeypatch.setattr(dg, "_GRADED_WORKERS", 1)           # v79.19.15 (item 4): the graded check's own pool
     monkeypatch.delenv(dg.GRADED_WORKERS_ENV, raising=False)
+    monkeypatch.setenv(dg.GRADED_BATCH_ENV, "12")           # v79.19.29 (B1): the batches of 79.19.28
     monkeypatch.setattr(dg, "_prefiltered", lambda texts, case, top, *a: (dict(list(texts.items())[:top]),
                                                                           list(texts)[top:]))
 
