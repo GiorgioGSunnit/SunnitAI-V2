@@ -2,7 +2,8 @@
 a wrong term or a wrong number fails --; at most 30 claims in kind order, call 1's tokens sized to them; no holes (what
 no kept claim covers is named to call 2, which says it in one «Sulle fonti disponibili non è possibile affermare …»
 sentence, counted); the loop guard (a retry without thinking, then the single call); a «[da verificare]» stays with its
-sentence; the case's reference date to the writer, a date neither the case nor the block has counted as date_invented.
+sentence; the case's reference date to the writer, a date neither the case nor the block has removed (v79.19.31:
+date_removed). v79.19.31 (two judges): (a) the source and its kind, (b) its legal terms and numbers, (c) a batched judge.
 Synthetic case, articles and replies only; the model stubbed.
 """
 
@@ -139,26 +140,30 @@ def _state():
 
 def test_a_loop_is_asked_again_without_thinking_then_the_single_call_writes(monkeypatch):
     monkeypatch.setenv(CF.FLAG, "true")
-    for second in ("Parere senza ripetizioni.", "ostativa " * 30):
+    for second in ("Parere senza ripetizioni.", "ostativa " * 30, ""):
         seen = []
 
         def call(messages, max_tokens, second=second):
             seen.append(O.writer_thinking())
-            if len(seen) == 1:
+            n = len(seen)
+            if n == 1:
                 return json.dumps(CLAIMS)
-            if len(seen) == 2:
+            if n == 2:
+                return json.dumps({"C1": "sì"})             # (c): the judge
+            if n == 3:
                 return "ostativa " * 30
-            return second if len(seen) == 3 else "Parere della chiamata unica."
+            return second if n == 4 else "Parere della chiamata unica."
         out = O.write(_state(), {}, ROWS, CASE, "", call=call)
-        assert seen[1] is True and seen[2] is False          # the retry without thinking
+        assert seen[2] is True and seen[3] is False          # the retry without thinking
         if second.startswith("Parere"):
-            assert len(seen) == 3 and out["text"] == "Parere senza ripetizioni."
+            assert len(seen) == 4 and out["text"] == "Parere senza ripetizioni."
             assert out["claims"]["loop_guard"]["outcome"] == "retry without thinking kept"
-        else:
-            assert len(seen) == 4 and out["text"] == "Parere della chiamata unica." and "claims" not in out
+        else:                                                # a loop again, or an empty reply: the single call
+            assert len(seen) == 5 and out["text"] == "Parere della chiamata unica." and "claims" not in out
             assert out["claims_fallback"]["fallback"] == "loop"
             assert out["claims_fallback"]["loop_guard"]["outcome"] == "single call"
         assert O.writer_thinking() is True
+    assert CF.loop("") == "empty" and CF.loop("  \n ") == "empty"
 
 
 # --- the dates ----------------------------------------------------------------------------------------------------------
@@ -174,18 +179,31 @@ def test_the_reference_date_is_the_case_s_present_else_the_request_day(monkeypat
     assert f"{O.REFERENCE_LEAD}: 1 dicembre 2026" in human and O.DATES_RULE in O.SYSTEM
 
 
-def test_a_date_neither_the_case_nor_the_block_has_is_flagged_and_counted():
+def test_a_date_neither_the_case_nor_the_block_has_is_removed_and_counted():
     case = "Messo davanti ai documenti, il 4 novembre ha ammesso tutto. L'ho scoperto a fine ottobre."
     block = "Querela: entro tre mesi dalla notizia del fatto (art. 124 c.p.)."
     dated = f"{case}\n{block}\n1 dicembre 2026 (la data della richiesta)"
     prose = ("Il termine decorre dal 4 novembre 2023 e scade il 4 febbraio 2024.\n"
+             "La querela, se presentata, dovrà essere depositata entro il 4 febbraio 2027.\n"
              "Il 4 novembre 2026 Luca ha ammesso i fatti.\nIl 4 novembre ha ammesso i fatti.\n"
-             "I fatti risalgono a ottobre 2023.\nI fatti risalgono a ottobre 2026.")
+             "I fatti risalgono a ottobre 2023, come risulta dall'inventario.\nI fatti risalgono a ottobre 2026.")
     text, log = O.checks(prose, [], block, None, known=case, dated=dated)
-    invented = [d for x in log["date_invented"] for d in x["dates"]]
-    assert invented == ["4 novembre 2023", "4 febbraio 2024", "ottobre 2023"]
-    assert text.count(O.VERIFY_MARK) == 2
-    assert "scade il 4 febbraio 2024. [da verificare]" in text and "a ottobre 2023. [da verificare]" in text
+    removed = [d for x in log["date_removed"] for d in x["dates"]]
+    assert removed == ["4 novembre 2023", "4 febbraio 2024", "4 febbraio 2027", "ottobre 2023"]
+    assert "2023" not in text and "2024" not in text and "2027" not in text and O.VERIFY_MARK not in text
+    assert "La querela, se presentata, dovrà essere depositata." in text           # rewritten without it
+    assert "Il termine decorre" not in text                                         # nothing left to say: dropped
+    assert "I fatti risalgono, come risulta dall'inventario." in text
+    assert "Il 4 novembre 2026 Luca ha ammesso i fatti." in text and "a ottobre 2026." in text
+
+
+def test_without_dates_keeps_a_sentence_or_drops_it():
+    assert O.without_dates("L'assistito deve procedere con la querela entro il 4 febbraio 2027 e valutare il resto.",
+                           ["4 febbraio 2027"]) == "L'assistito deve procedere con la querela e valutare il resto."
+    assert O.without_dates("Il ricorso va notificato entro il 24 dicembre 2026, a pena di decadenza.",
+                           ["24 dicembre 2026"]) == "Il ricorso va notificato, a pena di decadenza."
+    assert O.without_dates("Pertanto, il termine scade il ottobre 2029.", ["ottobre 2029"]) == ""
+    assert O.without_dates("Scade il **4 febbraio 2024**.", ["4 febbraio 2024"]) == ""
 
 
 # --- the 1 Dec smoke (pen_dipendente_vendita, claims on) ---------------------------------------------------------------
@@ -197,21 +215,78 @@ FACTS = [{"id": "S1", "text": "Il responsabile del punto vendita, Luca Neri, neg
           "source": "messaggio"}]
 
 
-def test_the_facts_words_in_a_legal_claim_are_the_case_s_not_the_article_s():
+def test_a_and_b_on_the_smoke_s_claims():
     srcs = CF.sources([{"label": "624 c.p.", "rubrica": "Furto", "text": ART_624}], "", FACTS)
-    claims = [{"id": "C1", "kind": "qualificazione", "source": "A1",
+    claims = [{"id": "C1", "kind": "qualificazione", "natura": "diritto", "source": "A1",
                "text": "L'atto di sottrarre merce dal magazzino e rivenderla con un nome falso rientra nel reato di furto "
                        "ai sensi dell'art. 624 c.p."},
-              {"id": "C2", "kind": "risposta", "source": "A1",
+              {"id": "C2", "kind": "risposta", "natura": "diritto", "source": "A1",
                "text": "Il furto di merce per 85.000 euro si prescrive in sei anni."},       # prescription: not 624's
-              {"id": "C3", "kind": "risposta", "source": "A1", "text": "Luca Neri ha rivenduto la merce."}]
+              {"id": "C3", "kind": "risposta", "natura": "fatto", "source": "A1",
+               "text": "Luca Neri ha rivenduto la merce."},                                  # a fact cited to an article
+              {"id": "C4", "kind": "risposta", "natura": "diritto", "source": "S1",
+               "text": "Il furto è punibile a querela della persona offesa."},               # law cited to a fact
+              {"id": "C5", "kind": "qualificazione", "natura": "fatto", "source": "S1",
+               "text": "Luca Neri ha rivenduto la merce su un sito con un nome falso."},
+              {"id": "C6", "kind": "risposta", "natura": "diritto", "source": "A1",
+               "text": "Il furto è punito con la reclusione da sei mesi a cinque anni."}]   # a number 624 lacks
     got = CF.check(claims, srcs)
-    assert [c["id"] for c in got["kept"]] == ["C1"]
+    assert [c["id"] for c in got["kept"]] == ["C1", "C5"]
     why = {c["id"]: c for c in got["struck"]}
     assert why["C2"]["reason"] == "term_not_found" and why["C2"]["missing_terms"] == ["prescriv"]
-    assert why["C3"]["reason"] == "content_not_found" and why["C3"]["share"] == 0.0     # nothing of its own
-    # a fact sentence cited for a fact is read against itself, whole
-    assert CF.supports("Luca Neri ha rivenduto la merce su un sito con un nome falso.", FACTS[0]["text"])[0]
+    assert why["C3"]["reason"] == "wrong_source_kind" and why["C4"]["reason"] == "wrong_source_kind"
+    assert why["C6"]["reason"] == "number_not_found" and why["C6"]["missing_numbers"] == ["5"]
+    assert why["C3"]["verdicts"] == {"a": False, "b": None, "c": None}
+
+
+def test_the_source_as_the_model_wrote_it_is_read_as_the_material_holds_it():
+    srcs = CF.sources([{"label": "1453 c.c.", "text": "a"}, {"label": "1455 c.c.", "text": "b"},
+                       {"label": "6-bis Statuto dei Diritti del Contribuente 2025", "text": "c"}], "riga\naltra", FACTS)
+    assert [CF.normalise_source(x, srcs) for x in ("A1455", "[A2]", "a1453", "A6-bis", "A6BIS", "P3", "S1", "A9")] == [
+        "A2", "A2", "A1", "A3", "A3", "P1", "S1", "A9"]
+    twice = [{"text": "Il contratto è risolto.", "source": "A1"}, {"text": "il contratto e' risolto", "source": "[a1]"},
+             {"text": "Il contratto è risolto.", "source": "A2"}]
+    assert len(CF.dedupe(twice)) == 2
+
+
+def test_the_judge_s_verdicts_by_id_and_what_it_does_not_answer():
+    assert CF.read_judgement('{"C1": "sì", "C2": "No", "C3": "si"}') == {"C1": True, "C2": False, "C3": True}
+    assert CF.read_judgement("```json\n{\"C1\": \"no\"}\n```") == {"C1": False}
+    assert CF.read_judgement("C1: sì, C2: no") == {"C1": True, "C2": False}
+    assert CF.read_judgement("non saprei") == {}
+    checked = {"total": 3, "struck": [], "kept": [{"id": i, "text": i, "verdicts": {"a": True, "b": True, "c": None}}
+                                                  for i in ("C1", "C2", "C3")]}
+    got = CF.apply_judgement(checked, {"C1": True, "C2": False})
+    assert [c["id"] for c in got["kept"]] == ["C1"]
+    assert {c["id"]: c["reason"] for c in got["struck"]} == {"C2": "judge_no", "C3": "judge_missing"}
+
+
+def test_a_judge_that_gives_no_verdict_hands_the_answer_to_the_single_call(monkeypatch):
+    monkeypatch.setenv(CF.FLAG, "true")
+    for judge in ("nessun JSON", None):
+        seen = []
+
+        def call(messages, max_tokens, judge=judge):
+            seen.append(messages)
+            if len(seen) == 1:
+                return json.dumps(CLAIMS)
+            if len(seen) == 2:
+                if judge is None:
+                    raise RuntimeError("judge down")
+                return judge
+            return "Parere della chiamata unica."
+        out = O.write(_state(), {}, ROWS, CASE, "", call=call)
+        assert len(seen) == 3 and out["text"] == "Parere della chiamata unica." and "claims" not in out
+        assert out["claims_fallback"]["fallback"] == "judge: no verdict"
+
+
+def test_a_prose_sentence_pairs_with_a_claim_by_rule_b():
+    claim = {"text": "L'opposizione al decreto ingiuntivo va proposta entro quaranta giorni.", "source": "A1"}
+    source = "Il giudice ingiunge di pagare entro il termine di quaranta giorni, nel quale può essere fatta opposizione."
+    assert CF.pairs("Contro il decreto si può fare opposizione nel termine di 40 giorni dalla notifica.", claim, source)
+    assert not CF.pairs("Contro il decreto si può fare opposizione nel termine di 60 giorni.", claim, source)
+    assert not CF.pairs("Contro il decreto si può proporre appello alla Corte.", claim, source)     # a term
+    assert not CF.pairs("La responsabilità del vettore è contrattuale.", claim, source)           # another subject
 
 
 def test_headings_questions_the_asked_sentence_act_dates_and_d_lgs_as_the_smoke_found_them():
@@ -227,17 +302,17 @@ def test_headings_questions_the_asked_sentence_act_dates_and_d_lgs_as_the_smoke_
     assert O.invented_dates("La querela va depositata entro il 4 maggio 2027.", ctx) == ["4 maggio 2027"]
 
 
-def test_the_case_s_questions_are_its_words_too_a_legal_term_still_its_source_s():
+def test_the_case_s_numbers_are_its_own_a_legal_term_is_still_its_source_s():
     art_1223 = ("Il risarcimento del danno per l'inadempimento o per il ritardo deve comprendere così la perdita subita "
                 "dal creditore come il mancato guadagno, in quanto ne siano conseguenza immediata e diretta.")
     srcs = CF.sources([{"label": "1223 c.c.", "rubrica": "Risarcimento del danno", "text": art_1223}], "",
-                      [{"id": "S1", "text": "Sono il committente dei lavori di ristrutturazione.", "source": "messaggio"}])
-    asked = ["Quali danni posso chiedere, compresi i costi per far finire i lavori a un'altra ditta e gli affitti persi?"]
-    claims = [{"id": "C1", "kind": "risposta", "source": "A1",
-               "text": "Il committente può chiedere il risarcimento del danno, incluso il costo per far completare i "
-                       "lavori a un'altra ditta e gli affitti persi."},
-              {"id": "C2", "kind": "risposta", "source": "A1",
+                      [{"id": "S1", "text": "Ho versato acconti per 24.000 euro.", "source": "messaggio"}])
+    asked = ["Quali danni posso chiedere, compresi gli affitti persi di 900 euro al mese?"]
+    claims = [{"id": "C1", "kind": "risposta", "natura": "diritto", "source": "A1",
+               "text": "Il committente può chiedere il risarcimento del danno, compresi gli affitti persi di 900 euro al "
+                       "mese e gli acconti di 24.000 euro."},
+              {"id": "C2", "kind": "risposta", "natura": "diritto", "source": "A1",
                "text": "Il risarcimento del danno si prescrive in dieci anni."}]
     got = CF.check(claims, srcs, asked)
     assert [c["id"] for c in got["kept"]] == ["C1"] and got["struck"][0]["reason"] == "term_not_found"
-    assert [c["id"] for c in CF.check(claims, srcs)["kept"]] == []         # without the questions: C1 struck
+    assert CF.check(claims, srcs)["struck"][0]["reason"] == "number_not_found"     # 900: the question's

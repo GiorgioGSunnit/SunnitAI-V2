@@ -595,7 +595,8 @@ def writer_ab(real_write: Callable, real_call: Callable, state: Dict[str, Any], 
                                  # v79.19.30: the cap, what no claim covered, the «Sulle fonti disponibili …»
                                  # sentences, the loop guard, the kept claims and the texts the claims cite
                                  **{k: claims.get(k) for k in ("read", "uncovered", "unsupported", "loop_guard",
-                                                               "sources_cited")},
+                                                               "sources_cited", "verdicts", "judge_s", "deduped",
+                                                               "prose_tokens")},          # v79.19.31: the judges
                                  "kept_claims": [{k: c.get(k) for k in ("id", "kind", "text", "source", "domanda",
                                                                          "share")} for c in claims.get("kept_claims") or []]}
             elif r.get("claims_fallback"):      # the claims call cut or failed: the single call wrote it

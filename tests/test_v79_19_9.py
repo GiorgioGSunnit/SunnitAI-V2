@@ -246,10 +246,12 @@ def test_the_checks_alone():
     text, log = O.checks("La prescrizione è di cinque anni. L'azione si propone entro sei mesi dal 12/03/2026.",
                          [], "", None)
     assert text.count("[da verificare]") == 2 and [t["terms"] for t in log["terms_flagged"]] == [
-        ["cinque anni"], ["entro sei mesi", "dal 12/03/2026"]]     # row 115 (28 Nov): the bare «prescrizione» is no term
+        ["cinque anni"], ["entro sei mesi"]]     # row 115 (28 Nov): the bare «prescrizione» is no term
+    # v79.19.31: the date nothing gives is taken out, not flagged
+    assert [x["dates"] for x in log["date_removed"]] == [["12/03/2026"]] and "12/03/2026" not in text
     assert O.checks("", [], "", None) == ("", {"articles_removed": [], "rulings_stripped": [], "terms_flagged": [],
                                               "terms_unmarked_by_known": [], "facts_contested": [],   # v79.19.10
-                                              "date_invented": [], "bare_marks": []})                 # v79.19.30
+                                              "date_removed": [], "bare_marks": []})                 # v79.19.31
     text, log = O.checks("Lo dice la sent. n. 44/2019 della Corte.", [], "", None)
     assert text == "Lo dice la della Corte." or text == "Lo dice la  della Corte." or "44/2019" not in text
     assert log["rulings_stripped"] == ["sent. n. 44/2019"]

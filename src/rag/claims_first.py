@@ -59,20 +59,35 @@ CLAIMS_CAP = 30                 # v79.19.30: at most 30 claims, in KINDS order (
 TOKENS_PER_CLAIM = 140
 CLAIMS_TOKENS = CLAIMS_CAP * TOKENS_PER_CLAIM + 300
 CONTENT_SHARE = 0.6             # v79.19.30: the claim's content words found in its source, at least
-STRUCK_REASONS = ("no_source", "source_not_given", "content_not_found", "term_not_found", "number_not_found")
+# v79.19.31 (two judges): the reasons a claim is struck -- (a) its source: none, not given, the wrong kind for what it
+# states; (b) a legal term or a number its source does not have; (c) the judge's «no» (or no verdict for it)
+STRUCK_REASONS = ("no_source", "source_not_given", "wrong_source_kind", "term_not_found", "number_not_found",
+                  "judge_no", "judge_missing")
+LEGAL_SOURCES = ("A", "P", "R")         # a legal statement cites an article, the procedural block, a ruling passage
+FACT_SOURCES = ("S",)                   # a factual one, a sentence of the case
+JUDGE_TOKENS_PER_CLAIM = 15
+JUDGE_SOURCE_CHARS = 6000               # each source as the judge reads it, at most
+PROSE_TOKENS = 6000                     # v79.19.31: call 2's max_tokens (3000 left one prose empty on 1 Dec)
+JUDGE_SYSTEM = (
+    "Sei un giurista che verifica. Per ciascuna affermazione numerata dici se la fonte indicata accanto la sostiene: "
+    "«sì» se la fonte dice ciò che l'affermazione dice, anche con altre parole, e l'affermazione non aggiunge nulla "
+    "che la fonte non dica; «no» se la fonte non lo dice, lo contraddice, riguarda altro, o se l'affermazione applica "
+    "la fonte a una situazione che la fonte non prevede.\n"
+    'Rispondi SOLO con un oggetto JSON, una voce per affermazione: {"C1": "sì", "C2": "no"}. Nessun altro testo.')
 CLAIMS_SYSTEM = (
     "Sei un avvocato italiano. Prima di scrivere il parere, elenca le affermazioni che intendi fare, ciascuna "
     "ancorata a una fonte del materiale che ricevi. Ogni fonte ha un identificativo tra parentesi quadre: A per il testo "
     "di un articolo, P1 per il blocco processuale calcolato, R per un passo di una sentenza, S per una frase del "
     "caso.\n"
     "Rispondi SOLO con un array JSON, nessun altro testo. Un oggetto per affermazione: "
-    '{"id": "C<numero>", "kind": "qualificazione | linea | risposta | rischio", "text": "<l\'affermazione, una '
-    'frase>", "source": "<un solo identificativo>", "domanda": <per una risposta: il numero della domanda a cui '
-    'risponde, altrimenti null>}.\n'
+    '{"id": "C<numero>", "kind": "qualificazione | linea | risposta | rischio", "natura": "diritto | fatto", '
+    '"text": "<l\'affermazione, una frase>", "source": "<un solo identificativo, come scritto tra parentesi quadre: '
+    'A3, P1, R2, S4>", "domanda": <per una risposta: il numero della domanda a cui risponde, altrimenti null>}.\n'
     f"Al massimo {CLAIMS_CAP} affermazioni, in quest'ordine: qualificazione, linea, risposte (domanda per domanda), "
     "rischi.\n"
-    "Regole: un'affermazione di diritto cita un articolo, una riga del blocco processuale o un passo di sentenza; "
-    "un'affermazione su ciò che è accaduto cita la frase del caso; l'affermazione dice ciò che la fonte indicata dice, "
+    "Regole: un'affermazione di diritto (natura «diritto») cita un articolo, il blocco processuale o un passo di "
+    "sentenza, mai una frase del caso; un'affermazione su ciò che è accaduto (natura «fatto») cita la frase del caso; "
+    "non ripetere la stessa affermazione; l'affermazione dice ciò che la fonte indicata dice, "
     "con le sue parole o parafrasandola, senza aggiungere contenuti; i numeri (giorni, mesi, anni, importi, articoli, "
     "commi) solo come la fonte li scrive; non calcolare scadenze né date: le dà solo il blocco processuale calcolato; "
     "non fare affermazioni che nessuna fonte del materiale sostiene. Dai almeno un'affermazione per la qualificazione, "
@@ -438,36 +453,152 @@ def cap(claims: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [c for _, c in ordered][:CLAIMS_CAP]
 
 
+def _article_number(label: str) -> str:
+    return (str(label or "").split() or [""])[0].lower()
+
+
+def normalise_source(raw: Any, srcs: Sequence[Dict[str, str]]) -> str:
+    """v79.19.31: the id a claim names, as the material holds it -- «[A3]» A3; «A1455» (the article's number, not its
+    id: 11 claims of the 1 Dec measure) the one given article numbered 1455; any «P<n>» P1 (the block is one source)."""
+    sid = re.sub(r"[\s\[\]]", "", str(raw or "")).upper()
+    ids = {x["id"].upper() for x in srcs}
+    if sid in ids or not sid:
+        return sid
+    m = re.fullmatch(r"(?:A|ART\.?)(\d+(?:-?[A-Z]+)?)", sid)
+    if m:
+        number = re.sub(r"(\d)([a-z])", r"\1-\2", m.group(1).lower())
+        hits = [x["id"] for x in srcs if x["kind"] == "A" and _article_number(x["label"]) == number]
+        if len(hits) == 1:
+            return hits[0]
+    if re.fullmatch(r"P\d+", sid) and "P1" in ids:
+        return "P1"
+    return sid
+
+
+def dedupe(claims: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """v79.19.31: each claim once -- the same words (words()) and source a repeat (1 Dec: one case's claims call gave two
+    claims ten times each)."""
+    seen, out = set(), []
+    for c in claims:
+        key = (" ".join(words(c.get("text"))), re.sub(r"[\s\[\]]", "", str(c.get("source") or "")).upper())
+        if key[0] and key not in seen:
+            seen.add(key)
+            out.append(c)
+    return out
+
+
+def is_legal(claim: Dict[str, Any]) -> bool:
+    """A statement of law, not of fact: it cites an article, or the claims call said «diritto»; with no «natura»
+    given, a legal word (_LEGAL_RE, KEY_TERMS) decides."""
+    from . import citations
+    text = str(claim.get("text") or "")
+    if citations.article_refs(text):
+        return True
+    natura = str(claim.get("natura") or "").strip().lower()
+    if natura.startswith("dirit") or natura in ("legale", "norma", "law"):
+        return True
+    if natura.startswith("fatt") or natura == "fact":
+        return False
+    return bool(_LEGAL_RE.search(text)) or any(w in _KEY_STEMS for w in content_words(text))
+
+
+def grounded(text: str, source: str, facts: str = "") -> Dict[str, List[str]]:
+    """(b): the legal terms (KEY_TERMS) and the numbers of the text that its source does not have -- {"missing_terms",
+    "missing_numbers"}; a number the case's own words hold (facts) is the case's."""
+    theirs = set(content_words(source))
+    terms = [w for w in content_words(text) if w in _KEY_STEMS and not _in(w, theirs)]
+    nums = sorted(numbers(text) - numbers(source) - (numbers(facts) if facts else set()))
+    return {"missing_terms": terms, "missing_numbers": nums}
+
+
 def check(claims: Sequence[Dict[str, Any]], srcs: Sequence[Dict[str, str]], asked: Sequence[str] = ()
           ) -> Dict[str, Any]:
-    """Each claim kept when its source is given and supports it by content (supports: its content words at
-    CONTENT_SHARE, its numbers as written); else struck with its reason. {"total", "kept", "struck"}; each item with its
-    "share" and, struck, the words and numbers its source lacks. v79.19.30: the case's own words -- its fact sentences
-    and the questions it asks (asked: «i costi per far finire i lavori a un'altra ditta e gli affitti persi») -- are the
-    case's in a claim on an article (supports' facts); a legal term of KEY_TERMS is checked all the same."""
-    by_id = {s["id"].upper(): s for s in srcs}
-    facts = "\n".join([s["text"] for s in srcs if s["kind"] == "S"] + [str(q) for q in asked or []])     # v79.19.30
+    """v79.19.31 (two judges): (a) and (b) on each claim -- its source (normalise_source) given and of the kind it needs
+    (a legal statement: LEGAL_SOURCES; a factual one: FACT_SOURCES), every legal term and number it states in that
+    source (grounded). {"total", "kept" (those that pass: the judge -- (c) -- reads them next), "struck" [{..., "reason",
+    "verdicts"}]}; each claim's "verdicts" {"a", "b", "c"}. The case's own numbers (its fact sentences, the questions it
+    asks) are the case's."""
+    by_id = {x["id"].upper(): x for x in srcs}
+    facts = "\n".join([x["text"] for x in srcs if x["kind"] == "S"] + [str(q) for q in asked or []])
     kept: List[Dict[str, Any]] = []
     struck: List[Dict[str, Any]] = []
     for n, c in enumerate(claims, 1):
+        legal = is_legal(c)
         item = {"id": str(c.get("id") or f"C{n}"), "kind": str(c.get("kind") or "").strip().lower(), "text": " ".join(
-            str(c.get("text") or "").split()), "source": str(c.get("source") or "").strip().strip("[]").upper(),
-                "domanda": _question_number(c.get("domanda"))}
+            str(c.get("text") or "").split()), "source": normalise_source(c.get("source"), srcs),
+                "source_as_written": str(c.get("source") or ""), "domanda": _question_number(c.get("domanda")),
+                "natura": "diritto" if legal else "fatto", "verdicts": {"a": None, "b": None, "c": None}}
         if not item["text"]:
             continue
         src = by_id.get(item["source"])
-        if not item["source"]:
-            struck.append({**item, "reason": "no_source"})
-            continue
         if src is None:
-            struck.append({**item, "reason": "source_not_given"})
+            item["verdicts"]["a"] = False
+            struck.append({**item, "reason": "no_source" if not item["source"] else "source_not_given"})
             continue
-        ok, reason, detail = supports(item["text"], source_text(src), facts if src["kind"] != "S" else "")
-        if ok:
-            kept.append({**item, "label": src["label"], "source_kind": src["kind"], "share": detail["share"]})
-        else:
-            struck.append({**item, "reason": reason, **detail})
+        if src["kind"] not in (LEGAL_SOURCES if legal else FACT_SOURCES):
+            item["verdicts"]["a"] = False
+            struck.append({**item, "reason": "wrong_source_kind"})
+            continue
+        item["verdicts"]["a"] = True
+        miss = grounded(item["text"], source_text(src), facts if src["kind"] != "S" else "")
+        item["verdicts"]["b"] = not (miss["missing_terms"] or miss["missing_numbers"])
+        if not item["verdicts"]["b"]:
+            struck.append({**item, "reason": "term_not_found" if miss["missing_terms"] else "number_not_found", **miss})
+            continue
+        kept.append({**item, "label": src["label"], "source_kind": src["kind"]})
     return {"total": len(kept) + len(struck), "kept": kept, "struck": struck}
+
+
+def judge_messages(claims: Sequence[Dict[str, Any]], srcs: Sequence[Dict[str, str]]) -> List[Any]:
+    """(c): one batched call -- each source the claims cite once (JUDGE_SOURCE_CHARS at most), then the claims by id
+    with their source's id."""
+    from langchain_core.messages import HumanMessage, SystemMessage
+    by_id = {x["id"].upper(): x for x in srcs}
+    cited = list(dict.fromkeys(c["source"] for c in claims))
+    blocks = [f"[{sid}] {source_text(by_id[sid])[:JUDGE_SOURCE_CHARS]}" for sid in cited if sid in by_id]
+    lines = [f"{c['id']} (fonte {c['source']}): {c['text']}" for c in claims]
+    human = "FONTI:\n\n" + "\n\n".join(blocks) + "\n\nAFFERMAZIONI:\n" + "\n".join(lines)
+    return [SystemMessage(content=JUDGE_SYSTEM), HumanMessage(content=human)]
+
+
+def judge_tokens(n: int) -> int:
+    return max(200, n * JUDGE_TOKENS_PER_CLAIM + 100)
+
+
+def read_judgement(raw: str) -> Dict[str, Optional[bool]]:
+    """The judge's verdicts by claim id: True «sì», False «no»; {} when the reply holds none."""
+    text = re.sub(r"^```(?:json)?|```$", "", (raw or "").strip(), flags=re.MULTILINE).strip()
+    got: Dict[str, Any] = {}
+    try:
+        parsed = json.loads(text)
+        if isinstance(parsed, dict):
+            got = parsed
+        elif isinstance(parsed, list):
+            got = {str(x.get("id")): x.get("verdetto") or x.get("verdict") or x.get("risposta")
+                   for x in parsed if isinstance(x, dict)}
+    except ValueError:
+        got = dict(re.findall(r"\"?(C\d+)\"?\s*[:=]\s*\"?(s[iì]|no|yes|true|false)\b", text, re.IGNORECASE))
+    out: Dict[str, Optional[bool]] = {}
+    for k, v in got.items():
+        word = str(v).strip().lower()
+        if word in ("sì", "si", "yes", "true", "vero"):
+            out[str(k).strip().upper()] = True
+        elif word in ("no", "false", "falso"):
+            out[str(k).strip().upper()] = False
+    return out
+
+
+def apply_judgement(checked: Dict[str, Any], verdicts: Dict[str, Optional[bool]]) -> Dict[str, Any]:
+    """(c) on the claims (a) and (b) kept: «sì» kept, «no» struck (judge_no), no verdict struck (judge_missing)."""
+    kept, struck = [], list(checked["struck"])
+    for c in checked["kept"]:
+        v = verdicts.get(c["id"].upper())
+        c = {**c, "verdicts": {**c["verdicts"], "c": {True: "sì", False: "no"}.get(v)}}
+        if v is True:
+            kept.append(c)
+        else:
+            struck.append({**c, "reason": "judge_no" if v is False else "judge_missing"})
+    return {"total": checked["total"], "kept": kept, "struck": struck}
 
 
 def uncovered(asked: Sequence[str], kept: Sequence[Dict[str, Any]]) -> List[str]:
@@ -502,20 +633,30 @@ def prose_messages(case: str, questions: str, kept: Sequence[Dict[str, Any]], sy
     return [SystemMessage(content=system), HumanMessage(content=human)]
 
 
-def _stems(text: str) -> set:
-    return {w[:6] for w in words(text) if len(w) > 3 and w not in _STOP}
+def pairs(sentence: str, claim: Dict[str, Any], source: str = "") -> bool:
+    """v79.19.31: a prose sentence restates a kept claim by rule (b) -- every legal term and number of the sentence in the
+    claim or its source, one of them (or, with none, two content words) in the claim itself."""
+    ground = f"{claim.get('text') or ''} {source}"
+    miss = grounded(sentence, ground)
+    if miss["missing_terms"] or miss["missing_numbers"]:
+        return False
+    mine = content_words(sentence)
+    theirs = set(content_words(claim.get("text") or ""))
+    marked = [w for w in mine if w in _KEY_STEMS] + sorted(numbers(sentence))
+    if marked:
+        return any((_in(w, theirs) if not w[0].isdigit() else w in numbers(claim.get("text") or "")) for w in marked) \
+            or sum(1 for w in mine if _in(w, theirs)) >= 2
+    return sum(1 for w in mine if _in(w, theirs)) >= 2
 
 
-def matches(sentence: str, claim: Dict[str, Any]) -> bool:
-    """A prose sentence restates a kept claim: they share at least min(4, half the claim's content stems, at least 2)."""
-    mine, theirs = _stems(sentence), _stems(claim.get("text") or "")
-    return bool(theirs) and len(mine & theirs) >= min(4, max(2, len(theirs) // 2))
-
-
-def unmatched(text: str, kept: Sequence[Dict[str, Any]]) -> Tuple[str, List[str]]:
-    """(the prose with each legal sentence -- _LEGAL_RE -- that matches no kept claim marked VERIFY_MARK, those
-    sentences). A sentence already marked is left as it is; headings and short lines are not statements."""
+def unmatched(text: str, kept: Sequence[Dict[str, Any]], srcs: Sequence[Dict[str, str]] = ()
+              ) -> Tuple[str, List[str]]:
+    """(the prose with each legal sentence -- _LEGAL_RE -- that no kept claim pairs with (pairs, v79.19.31) marked
+    VERIFY_MARK, those sentences). A sentence already marked is left as it is; headings, questions and short lines are
+    not statements."""
     from .opinion_writer import _sentences
+    by_id = {x["id"].upper(): x for x in srcs or []}
+    grounds = [(c, source_text(by_id[c["source"]]) if c.get("source") in by_id else "") for c in kept]
     flagged: List[str] = []
     out: List[str] = []
     for paragraph in (text or "").split("\n"):
@@ -528,7 +669,7 @@ def unmatched(text: str, kept: Sequence[Dict[str, Any]]) -> Tuple[str, List[str]
             s = sentence.strip()
             if s and _LEGAL_RE.search(s) and not s.endswith(VERIFY_MARK) and not _UNSUPPORTED_RE.search(s) \
                     and not s.rstrip("* ").endswith("?") \
-                    and not any(matches(s, c) for c in kept):
+                    and not any(pairs(s, c, src) for c, src in grounds):
                 flagged.append(s[:200])
                 s = f"{s} {VERIFY_MARK}"
             kept_sentences.append(s)
@@ -550,6 +691,8 @@ def loop(text: str) -> str:
     """v79.19.30: why the prose is a loop -- "" when it is not: more than LOOP_CHARS characters, or a word 4-gram
     repeated more than LOOP_REPEATS times, each repeat within LOOP_SPAN words of the one before (a run); the
     UNSUPPORTED_LEAD the prose is asked to repeat left out (the 1 Dec smoke: «non è possibile affermare» six times)."""
+    if not (text or "").strip():
+        return "empty"              # v79.19.31: an empty reply (1 Dec: cond_delibera's prose, 74 s, nothing written)
     if len(text or "") > LOOP_CHARS:
         return f"length {len(text)} > {LOOP_CHARS}"
     toks = words(_UNSUPPORTED_RE.sub(" ", text or ""))     # the sentence asked for each point not covered: no loop

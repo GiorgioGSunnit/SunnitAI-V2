@@ -88,9 +88,10 @@ def test_an_article_given_nowhere_is_still_removed():
     assert "2043" not in text and "1490 c.c." in text and log["articles_removed"][0]["articles"] == ["2043 c.c."]
 
 
-def test_without_known_text_a_case_date_is_marked_as_before():
-    text, _ = _run("Il contratto è stato concluso il 10 gennaio 2023.", known="")
-    assert text.endswith(ow.VERIFY_MARK)
+def test_without_known_text_a_date_is_taken_out():
+    # v79.19.31: a date neither the case nor the block holds is removed (was: marked)
+    text, log = _run("Il contratto è stato concluso il 10 gennaio 2023.", known="")
+    assert text == "Il contratto è stato concluso." and log["date_removed"][0]["dates"] == ["10 gennaio 2023"]
 
 
 def test_write_hands_the_case_and_the_given_texts_to_the_checks():
