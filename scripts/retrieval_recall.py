@@ -809,7 +809,10 @@ def at_writer(w: Dict[str, Any], want: Dict[Tuple[str, str], str]) -> Dict[str, 
             **{k: w[k] for k in ("charged", "charged_keys", "kept") if k in w},   # v79.19.15 (Part A)
             **{k: w[k] for k in ("human_chars", "timings") if k in w},           # v79.19.15 (release)
             **{k: w[k] for k in ("given", "frame", "charge") if k in w},         # v79.19.17 (answer_trace)
-            **{k: w[k] for k in ("rulings_check", "writer_passages", "co_cited_lines") if k in w}}  # v79.19.20
+            **{k: w[k] for k in ("rulings_check", "writer_passages", "co_cited_lines") if k in w},  # v79.19.20
+            # v79.19.30: the writer's A/B (--writer-ab) -- left out of this list in 79.19.29, so both nights' A/B
+            # results (79.19.29 D, 79.19.30's claims) were made and dropped
+            **{k: w[k] for k in ("ab",) if k in w}}
 
 
 def co_cited_view(lead_log: Dict[str, Any], line_logs: Sequence[Dict[str, Any]], expected: Sequence[str],
