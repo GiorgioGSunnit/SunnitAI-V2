@@ -62,7 +62,7 @@ import re
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from . import deterministic_calls, feature_flags
+from . import claims_first, deterministic_calls, feature_flags
 
 logger = logging.getLogger(__name__)
 
@@ -802,19 +802,91 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                 len(given), material_chars, TOTAL_CHARS, len(SYSTEM) + len(human),
                 f"; left out by the total: {', '.join(omitted)}" if omitted else "")
     t_call = time.time()
-    try:
-        raw = str((call or _default_call)(messages, MAX_TOKENS) or "")
-    except Exception as exc:        # noqa: BLE001 -- no opinion: the page stands
-        error = f"{type(exc).__name__}: {exc}"[:300]
-        logger.warning("opinion_writer: the call failed: %s", error)
+    claims = claims_path(state, case, texts, rendered, call) if claims_first.enabled() else None     # v79.19.30
+    if claims is not None:
+        raw, error = claims.pop("raw"), claims.pop("error")
+    else:
+        try:
+            raw = str((call or _default_call)(messages, MAX_TOKENS) or "")
+        except Exception as exc:        # noqa: BLE001 -- no opinion: the page stands
+            error = f"{type(exc).__name__}: {exc}"[:300]
+            logger.warning("opinion_writer: the call failed: %s", error)
     call_s = round(time.time() - t_call, 1)
+    flagged: List[str] = []
+    if claims is not None and raw.strip():      # v79.19.30: a legal statement no kept claim holds, marked
+        raw, flagged = claims_first.unmatched(raw, claims["kept_claims"])
     known = case + "\n" + "\n".join(str(t.get("text") or "") for t in texts)
     text, log = checks(raw, given, rendered, verified, known=known) if raw.strip() else ("", empty_log())
-    return {"text": text, "raw": raw, "articles": given, "lines": line_labels(verified), "material": given_material,
-            "texts": [{k: v for k, v in t.items() if k not in ("text", "elements", "passages")} for t in texts],
-            "checks": log,
-            "seconds": round(time.time() - t0, 1), "error": error, "prompt_chars": len(SYSTEM) + len(human),
-            "max_tokens": MAX_TOKENS, "material_chars": material_chars, "omitted": omitted, "call_s": call_s}
+    out = {"text": text, "raw": raw, "articles": given, "lines": line_labels(verified), "material": given_material,
+           "texts": [{k: v for k, v in t.items() if k not in ("text", "elements", "passages")} for t in texts],
+           "checks": log,
+           "seconds": round(time.time() - t0, 1), "error": error, "prompt_chars": len(SYSTEM) + len(human),
+           "max_tokens": MAX_TOKENS, "material_chars": material_chars, "omitted": omitted, "call_s": call_s}
+    if claims is not None:              # v79.19.30: the claims, their check, the sentences no kept claim holds
+        claims["unmatched"] = flagged
+        out["claims"] = claims
+        _log_claims(claims)
+    return out
+
+
+def _claims_call(messages: List[Any], max_tokens: int) -> str:
+    """v79.19.30: call 1 -- thinking not asked (a JSON list of claims), temperature 0 and the seed."""
+    from . import defensive_generation as dg
+    return dg._call_chat(messages, max_tokens=max_tokens, **deterministic_calls.sampling())
+
+
+def claims_path(state: Dict[str, Any], case: str, texts: Sequence[Dict[str, Any]], rendered: str,
+                call: Optional[Callable[[List[Any], int], str]] = None) -> Optional[Dict[str, Any]]:
+    """v79.19.30 (CLAIMS_FIRST): call 1 -- the claims on the writer's material, each source by its id
+    (claims_first.sources: the article texts, the checked passages, the procedural block's lines, the case's
+    sentences) --, the code check, call 2 -- the prose from the kept claims and the case only (the writer's four parts,
+    claims_first.PROSE_RULE). {"raw" (call 2's prose), "error", "total", "kept", "struck" [{text, reason, source,
+    quote}], "kept_claims", "sources" (by kind), "claims_call_s", "prose_call_s"}; None when call 1 fails or its reply
+    holds no claim (the writer's single call then, as before; logged opinion_claims_fallback). call: both calls' stand-in
+    (tests), else _claims_call and _default_call."""
+    sents = [x for x in state.get("sentences") or [] if isinstance(x, dict) and x.get("source") != "sistema"]
+    srcs = claims_first.sources(texts, rendered, sents)
+    questions = questions_line(state)
+    t1 = time.time()
+    try:
+        raw1 = str((call or _claims_call)(claims_first.claims_messages(case, questions, srcs),
+                                          claims_first.CLAIMS_TOKENS) or "")
+    except Exception as exc:            # noqa: BLE001 -- the writer's single call instead
+        logger.warning("opinion_writer: the claims call failed: %s", exc)
+        _log_claims({"fallback": f"{type(exc).__name__}: {exc}"[:200]})
+        return None
+    found = claims_first.read_claims(raw1)
+    if not found:
+        _log_claims({"fallback": "no claim in the reply", "reply_chars": len(raw1)})
+        return None
+    checked = claims_first.check(found, srcs)
+    claims_s = round(time.time() - t1, 1)
+    t2, raw, error = time.time(), "", ""
+    try:
+        raw = str((call or _default_call)(claims_first.prose_messages(case, questions, checked["kept"],
+                                                                      SYSTEM_ROW_112), MAX_TOKENS) or "")
+    except Exception as exc:            # noqa: BLE001 -- no opinion: the page stands
+        error = f"{type(exc).__name__}: {exc}"[:300]
+        logger.warning("opinion_writer: the prose call failed: %s", error)
+    kinds: Dict[str, int] = {}
+    for x in srcs:
+        kinds[x["kind"]] = kinds.get(x["kind"], 0) + 1
+    return {"raw": raw, "error": error, "total": checked["total"], "kept": len(checked["kept"]),
+            "struck": [{k: x.get(k) for k in ("text", "reason", "source", "quote", "kind")} for x in checked["struck"]],
+            "kept_claims": checked["kept"], "sources": kinds, "claims_call_s": claims_s,
+            "prose_call_s": round(time.time() - t2, 1)}
+
+
+def _log_claims(claims: Dict[str, Any]) -> None:
+    """v79.19.30: «opinion_claims» {total, kept, struck [{text, reason}], unmatched} (or the fallback's reason)."""
+    from .verbose_logger import vlog
+    if "fallback" in claims:
+        vlog("opinion_claims_fallback", claims)
+        return
+    vlog("opinion_claims", {"total": claims.get("total"), "kept": claims.get("kept"),
+                            "struck": [{"text": x.get("text"), "reason": x.get("reason")} for x in claims.get("struck") or []],
+                            "unmatched": len(claims.get("unmatched") or []), "claims_call_s": claims.get("claims_call_s"),
+                            "prose_call_s": claims.get("prose_call_s")})
 
 
 def final_text(opinion: str, rendered: str) -> str:

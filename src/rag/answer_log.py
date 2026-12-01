@@ -206,9 +206,13 @@ def summary_line(message: Any, state: Optional[Dict[str, Any]]) -> str:
     handed, held = at_writer(state) if state else ([], [])
     r1, writer = seconds(state) if state else (None, None)
     retrieved = len(state["retrieved"]) if isinstance(state.get("retrieved"), list) else None
+    claims = ((state.get("opinion_writer") or {}).get("claims") or {}) if state else {}
+    said = (f" | claims: kept {claims.get('kept')} of {claims.get('total')}, struck {len(claims.get('struck') or [])}, "
+            f"unmatched {len(claims.get('unmatched') or [])}") if claims else ""      # v79.19.30 (CLAIMS_FIRST)
     return (f"Query: {query_text(message)} | retrieved: {_n(retrieved)} | graded 2+: {_n(graded_2plus(state))} | "
             f"at the writer: {', '.join(handed) or '-'} | withheld: {', '.join(held) or '-'} | "
-            f"writer checks: {writer_checks(state) if state else '-'} | seconds: round1 {_n(r1)}, writer {_n(writer)}.")
+            f"writer checks: {writer_checks(state) if state else '-'}{said} | "
+            f"seconds: round1 {_n(r1)}, writer {_n(writer)}.")
 
 
 def log_summary(session_id: Any, message: Any, state: Optional[Dict[str, Any]] = None) -> str:

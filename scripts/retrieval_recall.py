@@ -531,34 +531,43 @@ def round1_view(state: Dict[str, Any]) -> Dict[str, Any]:
 _GIVEN_RE = re.compile(r"^ARTICOLO: (.+?)(?: — .*)?$", re.MULTILINE)
 
 
-WRITER_AB: Dict[str, Any] = {"on": False, "n": 0}         # v79.19.29 (D): --writer-ab
+WRITER_AB: Dict[str, Any] = {"on": False, "n": 0, "flag": "WRITER_THINKING"}    # v79.19.29 (D): --writer-ab
 
 
 def writer_ab(real_write: Callable, real_call: Callable, state: Dict[str, Any], verified: Any, a: tuple,
               k: Dict[str, Any]) -> Dict[str, Any]:
-    """v79.19.29 (D): the writer's real call on the same material twice -- WRITER_THINKING on and off, the order
-    alternating case by case -- {"order", "on", "off"}: each its seconds (the call's, the whole write's), the checks'
-    counts, the opinion's characters (after the checks, and raw), its error."""
+    """v79.19.29 (D): the writer's real call on the same material twice -- the flag (WRITER_AB["flag"]: --ab-flag,
+    WRITER_THINKING by default) on and off, the order alternating case by case -- {"flag", "order", "on", "off"}: each
+    its seconds (the call's, the whole write's), the checks' counts, the opinion's characters (after the checks, and
+    raw), its error. v79.19.30: with the claims path, its counts, struck claims and unmatched sentences."""
     from src.rag import opinion_writer as O
+    flag = WRITER_AB.get("flag") or O.WRITER_THINKING_FLAG
     order = ("true", "false") if WRITER_AB["n"] % 2 == 0 else ("false", "true")
     WRITER_AB["n"] += 1
-    before, stub = os.environ.get(O.WRITER_THINKING_FLAG), O._default_call
-    out: Dict[str, Any] = {"order": ["on" if x == "true" else "off" for x in order]}
+    before, stub = os.environ.get(flag), O._default_call
+    out: Dict[str, Any] = {"flag": flag, "order": ["on" if x == "true" else "off" for x in order]}
     try:
         O._default_call = real_call
         for setting in order:
-            os.environ[O.WRITER_THINKING_FLAG] = setting
+            os.environ[flag] = setting
             r = real_write(state, verified, *a, **k)
-            out["on" if setting == "true" else "off"] = {
-                "s": r.get("seconds"), "call_s": r.get("call_s"), "chars": len(r.get("text") or ""),
-                "raw_chars": len(r.get("raw") or ""), "error": r.get("error") or "",
-                "checks": {name: len(v) for name, v in (r.get("checks") or {}).items() if isinstance(v, list)}}
+            got = {"s": r.get("seconds"), "call_s": r.get("call_s"), "chars": len(r.get("text") or ""),
+                   "raw_chars": len(r.get("raw") or ""), "error": r.get("error") or "",
+                   "checks": {name: len(v) for name, v in (r.get("checks") or {}).items() if isinstance(v, list)}}
+            claims = r.get("claims")
+            if claims:                  # v79.19.30
+                got["claims"] = {"total": claims.get("total"), "kept": claims.get("kept"),
+                                 "struck": claims.get("struck") or [], "unmatched": claims.get("unmatched") or [],
+                                 "claims_call_s": claims.get("claims_call_s"), "prose_call_s": claims.get("prose_call_s"),
+                                 "sources": claims.get("sources")}
+                got["text"] = r.get("text") or ""
+            out["on" if setting == "true" else "off"] = got
     finally:
         O._default_call = stub
         if before is None:
-            os.environ.pop(O.WRITER_THINKING_FLAG, None)
+            os.environ.pop(flag, None)
         else:
-            os.environ[O.WRITER_THINKING_FLAG] = before
+            os.environ[flag] = before
     return out
 
 
@@ -1068,13 +1077,15 @@ def main(argv: Optional[Sequence[str]] = None, backend: Any = None) -> Dict[str,
                     "writer's call not made)")
     ap.add_argument("--writer-ab", action="store_true", help="v79.19.29 (D): with --writer, the writer's real call "
                     "made twice on the same material -- WRITER_THINKING on and off -- its seconds and checks kept")
+    ap.add_argument("--ab-flag", default="WRITER_THINKING", help="v79.19.30: the flag --writer-ab turns on and off "
+                    "(CLAIMS_FIRST: the claims path)")
     ap.add_argument("--head", default="", help="a line for the report's title")
     ap.add_argument("--fit-inputs", help="v79.19.15: the fit's inputs per case (the flip check reads them)")
     ap.add_argument("--from-json", help="render the report of an earlier --out file (no graph, no model)")
     args = ap.parse_args(argv)
     if args.writer_ab:                  # v79.19.29 (D): the A/B is made at the writer
         args.writer = True
-        WRITER_AB.update(on=True, n=0)
+        WRITER_AB.update(on=True, n=0, flag=args.ab_flag)
     if args.from_json:
         with open(args.from_json, encoding="utf-8") as fh:
             results = json.load(fh)["results"]

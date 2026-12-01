@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The interactive flow for a hand test (the PO drives h3): uvicorn from this checkout (/root/v38) on a spare port, with
-# the server's .env.v45 plus INTERACTIVE_FLOW, TOPIC_STEP, TOPIC_TABLES and INTERACTIVE_CASE_FIRST (v60) on. The chatbot
+# the server's .env.v45 plus INTERACTIVE_FLOW, TOPIC_STEP, TOPIC_TABLES and INTERACTIVE_CASE_FIRST (v60) on, and
+# CLAIMS_FIRST (v79.19.30) unless .env.v45 sets it. The chatbot
 # service is not touched, no LLM setting is overridden (the model is .env.v45's). v77: its case-first answers go to the
 # held-out set, /opt/chatbot/heldout (source «test»), and it reads the runtime state of /opt/chatbot/state (sessions,
 # logos, templates) as it always read them from /opt/chatbot/data -- STATE_DIR=... in .env.v45 for a separate one.
@@ -72,9 +73,11 @@ while IFS= read -r line || [ -n "$line" ]; do
     export "$key=$value"
 done < "$ENV_FILE"
 export INTERACTIVE_FLOW=true TOPIC_STEP=true TOPIC_TABLES=true INTERACTIVE_CASE_FIRST=true
+# v79.19.30: the writer's claims first on the test copy (.env.v45 may say otherwise)
+export CLAIMS_FIRST="${CLAIMS_FIRST:-true}"
 
 echo "== serve_test $(date), code $(git rev-parse --short HEAD 2>/dev/null || echo '?'), $ENV_FILE + INTERACTIVE_FLOW," \
-     "TOPIC_STEP, TOPIC_TABLES, INTERACTIVE_CASE_FIRST, port $PORT" > "$LOG"
+     "TOPIC_STEP, TOPIC_TABLES, INTERACTIVE_CASE_FIRST, CLAIMS_FIRST=$CLAIMS_FIRST, port $PORT" > "$LOG"
 nohup "$PY" -m uvicorn src.chatbot.api:app --host "$HOST" --port "$PORT" >> "$LOG" 2>&1 &
 echo "$! $PORT" > "$PIDFILE"
 
