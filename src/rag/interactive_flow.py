@@ -12197,6 +12197,10 @@ def follow_up(message: str, state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     phase = state.get("state")
     if is_new_case(message):
         return None
+    from . import intake
+    if intake.direct_article_question(message):     # v79.19.30: «parlami dell'art. 100 c.p.p.» is no reply to the case
+        _log("reply", {"phase": phase, "how": "a direct article question: the plain article path"})
+        return None
     parsed = parse_reply(message, state)
     parsed = reply_stated(message, state, parsed)         # v60d: the client and a relative date, from the words
     intents = parsed.get("intents") or []

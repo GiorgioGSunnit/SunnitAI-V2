@@ -193,6 +193,50 @@ _QUESITO_RE = re.compile(
 
 _ARTICLE_NAMED_RE = re.compile(r"\bart(?:icol[oi])?\.?\s*\d+", re.IGNORECASE)
 
+# v79.19.30 (1 Dec): a direct question on an article, no facts -- «Parlami dell'articolo 100 del Codice Procedura
+# Penale», «cosa dice l'art. 2043 c.c.?», «spiegami l'articolo 1453 del codice civile», «articolo 100 codice penale»:
+# the plain article path, decided before the facts are read (the code's own words, «Codice Procedura Penale», read as
+# names made a narrative of it; nine words or more fell through to the model or the parere default: case-first)
+DIRECT_ARTICLE = "una domanda diretta su un articolo, senza fatti"
+DIRECT_ARTICLE_MAX_WORDS = 20
+DIRECT_ARTICLE_BARE_WORDS = 3       # what is left once the article is out: «articolo 100 codice penale» leaves nothing
+_ARTICLE_ASK_RE = re.compile(
+    r"\b(?:parla(?:mi|ci)|mi\s+parli|cosa\s+(?:dice|prevede|stabilisce|contiene|dispone|recita|significa)|"
+    r"che\s+(?:cosa\s+)?(?:dice|prevede|stabilisce|dispone)|di\s+(?:cosa|che)\s+(?:parla|tratta)|"
+    r"spiega(?:mi|ci)?|mi\s+spieghi|illustra(?:mi|ci)?|descrivi(?:mi)?|commenta(?:mi)?|riassumi(?:mi)?|"
+    r"dimmi\s+(?:cosa|che)|cos['’]\s*è|che\s+cos['’]\s*è|in\s+cosa\s+consiste|testo\s+(?:dell['’]|del))\b",
+    re.IGNORECASE)
+# the user's own facts, without «mi» («mi spieghi l'art. 2043?» asks, it narrates nothing)
+_OWN_FACTS_DIRECT_RE = re.compile(r"\b(?:io|ho|abbiamo|siamo|mio|mia|miei|mie|nostro|nostra|nostri|nostre)\b",
+                                  re.IGNORECASE)
+
+
+def _article_citation_re() -> "re.Pattern":
+    from .article_suffix import SUFFIX
+    law = r"(?:l\.|legge|d\.\s*lgs\.|d\.\s*l\.|d\.\s*p\.\s*r\.)\s*(?:n\.\s*)?\d+\s*/\s*\d+"
+    code = (r"(?:(?:nuovo\s+)?(?:codice|cod\.)(?:\s+(?:di\s+|della\s+|del\s+)?(?:procedura\s+|proc\.\s*)?"
+            r"(?:civile|penale|della\s+strada|del\s+consumo|del\s+processo\s+amministrativo))?|costituzione|"
+            r"c\.\s*p\.\s*c\.|c\.\s*p\.\s*p\.|c\.\s*p\.\s*a\.|c\.\s*d\.\s*s\.|c\.\s*c\.|c\.\s*p\.|cost\.|" + law + ")")
+    return re.compile(
+        rf"\b(?:l['’]\s*)?art(?:icol[oi]|t)?\.?\s*\d+(?:\s*-?\s*{SUFFIX}(?![a-z]))?(?:\s*,?\s*(?:comma|co\.)\s*\d+)?"
+        rf"(?:\s*,?\s*(?:del|della|dello|dell['’]|dei|di)?\s*{code})?", re.IGNORECASE)
+
+
+def direct_article_question(message: str) -> bool:
+    """The message asks about an article and narrates nothing (DIRECT_ARTICLE): it names one (art./articolo N), it asks
+    what it says («parlami», «cosa dice», «spiegami» …: _ARTICLE_ASK_RE) or holds nothing but the article, it is short
+    (DIRECT_ARTICLE_MAX_WORDS, two sentences at most), the user tells no facts of their own, and once the article and
+    its code are out (the code's words are no parties) the router reads no event."""
+    text = " ".join((message or "").split())
+    if not _ARTICLE_NAMED_RE.search(text) or len(text.split()) > DIRECT_ARTICLE_MAX_WORDS or len(sentences(text)) > 2:
+        return False
+    if _OWN_FACTS_DIRECT_RE.search(text) or _OWN_EVENT_RE.search(text) or _LAWYER_RE.search(text):
+        return False
+    rest = " ".join(_article_citation_re().sub(" ", text).split())
+    if not (_ARTICLE_ASK_RE.search(rest) or len(re.findall(r"\w+", rest)) <= DIRECT_ARTICLE_BARE_WORDS):
+        return False
+    return not _signals(rest).get("events")
+
 
 def caselaw_asked(text: str) -> bool:
     return bool(_CASELAW_RE.search(text or ""))
@@ -334,6 +378,8 @@ def deliverable_rule(message: str, upload: str = "", refers_to_upload: bool = Fa
     act = act_requested(message)
     if act:
         return "atto", f"l'atto chiesto: «{act[:60]}»"
+    if not upload and direct_article_question(message):     # v79.19.30: before the facts are read
+        return "cenni", DIRECT_ARTICLE
     single = point_of_law_question(message, sig)
     if single:              # v65: a narrative closed by one question of law; v68: an article named or not
         return "quesito", f"una sola domanda di diritto: «{single[:60]}»"
@@ -1800,7 +1846,8 @@ def detect(message: str, upload: str = "", history: Sequence[Dict[str, Any]] = (
     message = message or ""
     upload = upload or ""
     sig = _signals(message)
-    facts = narrates_facts(message, sig) or bool(upload and narrates_facts(upload))
+    facts = (narrates_facts(message, sig) and not (not upload and direct_article_question(message))) or bool(
+        upload and narrates_facts(upload))
     values: Dict[str, str] = {}
     confidence: Dict[str, str] = {}
     why: Dict[str, str] = {}
@@ -1937,7 +1984,9 @@ def _frame_wanted(message: str, upload: str = "", refers_to_upload: bool = False
     atto) and the text narrates no facts: no case pipeline reads a frame there."""
     try:
         sig = _signals(message or "")
-        deliverable, _ = deliverable_rule(message or "", upload or "", refers_to_upload, sig)
+        deliverable, why = deliverable_rule(message or "", upload or "", refers_to_upload, sig)
+        if why == DIRECT_ARTICLE:               # v79.19.30: the code's words are no facts -- no frame call
+            return False
         facts = narrates_facts(message or "", sig) or bool(upload and narrates_facts(upload))
     except Exception:                           # noqa: BLE001 -- unsure: the frame is read
         return True
