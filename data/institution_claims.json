@@ -1,0 +1,10 @@
+{
+  "_about": "v79.19.32 (institution_claim): the claim article of a civil, labour or administrative frame's verified institution (case_frame's «istituto», kept only when its quoted sentence is in the text) -- the first entry whose «patterns» (regular expressions, case-insensitive) match the institution's «testo» names its «articles», in order; those of them among the fitted norms and outside the remedy / general-part set (data/remedy_articles.json) are the line candidates ahead of any other, the way posture.choose_charge sets the charge in a penal case (src/rag/analysis_step.py: institution_claim, claim_lines). Never for a penal frame, never when the frame's own text names its addebito / domanda article (that article governs, as before). The entries the brief of 1 Dec named; the rest of its list («…») did not reach the session.",
+  "institutions": [
+    {"name": "destinazione del padre di famiglia", "patterns": ["\\bdestinazion\\w*\\s+del\\s+padre\\s+di\\s+famiglia"],
+     "articles": ["1062 c.c."]},
+    {"name": "usucapione di servitù", "patterns": ["\\busucap\\w*\\b[^.;]{0,60}\\bservit", "\\bservit\\w*\\b[^.;]{0,60}\\busucap"],
+     "articles": ["1061 c.c.", "1158 c.c."]},
+    {"name": "azione confessoria", "patterns": ["\\b(?:azione\\s+)?confessori\\w*"], "articles": ["1079 c.c."]}
+  ]
+}

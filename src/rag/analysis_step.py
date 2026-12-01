@@ -178,6 +178,7 @@ FLAG = "ANALYSIS_STEP"
 _DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data")
 DATA_FILE = os.path.join(_DATA, "analysis_step.json")
 REMEDY_FILE = os.path.join(_DATA, "remedy_articles.json")
+INSTITUTION_CLAIMS_FILE = os.path.join(_DATA, "institution_claims.json")      # v79.19.32 (institution_claim)
 COUNTERS = ("analysis_calls", "analysis_reasked", "analysis_failed", "analysis_timeouts", "analysis_line_rejected",
             "analysis_line_undetermined", "analysis_frame_charge_missing", "analysis_bad_sid", "analysis_bad_aid",
             "analysis_bad_eid", "analysis_element_missing", "analysis_esito_invalid",
@@ -210,6 +211,10 @@ ESITI_ALL = (PROVATO, CONTESTATO, DA_PROVARE, ESCLUSO)
 COUNTERS = COUNTERS + ("analysis_frame_charge_overridden", "analysis_block_reduced")
 # v79.19.8 (item 5, row 101): a malformed first reply asked again once, the same input, inside the remaining budget
 COUNTERS = COUNTERS + ("analysis_retried",)
+# v79.19.32 (institution_claim): a civil / labour / administrative frame's verified institution names its claim article
+# (data/institution_claims.json) -- it leads, the way choose_charge's charge does in a penal case
+COUNTERS = COUNTERS + ("analysis_institution_claim",)
+INSTITUTION_CLAIM_RULE = "institution_claim"
 OK, FAILED, MALFORMED, TIMEOUT, NO_INPUT, OFF = "ok", "failed", "malformed", "timeout", "no_input", "off"
 LINE_KINDS = ("linea_principale", "linea_subordinata")
 VERIFIED, FRAME_LINE, UNDETERMINED = "verificata", "addebito_del_quadro", "da_determinare"     # a line's «stato»
@@ -249,6 +254,43 @@ def config() -> Dict[str, Any]:
 def remedy_config() -> Dict[str, Any]:
     with open(REMEDY_FILE, encoding="utf-8") as f:
         return json.load(f)
+
+
+@lru_cache(maxsize=1)
+def institution_claims() -> List[Dict[str, Any]]:
+    """v79.19.32: data/institution_claims.json «institutions» -- {name, patterns, articles}, in order."""
+    with open(INSTITUTION_CLAIMS_FILE, encoding="utf-8") as f:
+        return list(json.load(f).get("institutions") or [])
+
+
+def institution_claim(frame: Dict[str, Any], norms: Sequence[Dict[str, Any]], charge: str = "") -> Dict[str, Any]:
+    """v79.19.32 (institution_claim): the claim of a verified institution -- for a frame that is not penal
+    (penal_frame), its «istituto» (verified: case_frame keeps one only when its quoted sentence is in the text) matched
+    by the first register entry (institution_claims: a pattern on its «testo») -> {"istituto", "entry", "quote" (the
+    quoted sentence that verified it), "articles" (the entry's articles among the fitted norms, by the norms' labels,
+    never one never_line refuses), "not_fitted", "never_lead"}; {} when the frame is penal, holds no verified
+    institution or no entry names it."""
+    f = frame or {}
+    ist = f.get("istituto")
+    testo = _flat(ist.get("testo") if isinstance(ist, dict) else ist)
+    if not testo or penal_frame(f, charge):
+        return {}
+    entry = next((e for e in institution_claims() if any(re.search(p, testo, re.IGNORECASE)
+                                                         for p in e.get("patterns") or [])), None)
+    if entry is None:
+        return {}
+    quote = (ist.get("citazione") or ist.get("frase") or "") if isinstance(ist, dict) else ""
+    out: Dict[str, Any] = {"istituto": testo, "entry": entry["name"], "quote": quote, "articles": [],
+                           "not_fitted": [], "never_lead": []}
+    for art in entry.get("articles") or []:
+        n = next((x for x in norms if same_article(x["article"], art)), None)
+        if n is None:
+            out["not_fitted"].append(art)
+        elif never_line(n):
+            out["never_lead"].append(n["article"])
+        else:
+            out["articles"].append(n["article"])
+    return out
 
 
 def prompt_system() -> str:
@@ -729,7 +771,8 @@ def make_input(frame: Optional[Dict[str, Any]], norms: Sequence[Dict[str, Any]],
             "client": client, "client_roles": roles,
             "charge": charge, "charge_hypothesis": charge_hyp, "contractual": contractual,
             "claimant": side == SIDE_CLAIMANT,
-            "side": side, "side_why": side_why, "issues": named_issues(f, older_issues)}
+            "side": side, "side_why": side_why, "issues": named_issues(f, older_issues),
+            "institution_claim": institution_claim(f, out_norms, charge or charge_hyp)}     # v79.19.32
 
 
 def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
@@ -1431,6 +1474,11 @@ def verify(reply: Dict[str, Any], inp: Dict[str, Any]) -> Dict[str, Any]:
     if missing:
         reasons.append(f"l'addebito o la domanda del quadro (art. {charge}) deve essere la linea principale o la "
                        "subordinata")
+    claim = inp.get("institution_claim") or {}         # v79.19.32 (institution_claim): its article leads
+    if claim.get("articles") and not charge and not any(
+            same_article((lines.get("linea_principale") or {}).get("articolo"), a) for a in claim["articles"]):
+        reasons.append(f"l'istituto del quadro («{claim['istituto']}») poggia su "
+                       f"{', '.join('art. ' + a for a in claim['articles'])}: uno di questi è la linea principale")
     return {"lines": lines, "rejected": rejected, "reasons": reasons, "charge_missing": missing,
             "reply": reply if isinstance(reply, dict) else {}, "counters": counters, "raised": raised}
 
@@ -1815,6 +1863,7 @@ def finish(checked: Dict[str, Any], inp: Dict[str, Any]) -> Dict[str, Any]:
                 principale = undetermined_line()
     else:
         counters[SKIPPED_REASON] = SKIP_LINE_VERIFIED       # v79.15.2: a verified leading line, nothing to fall back on
+    principale, subordinata, claim_log = claim_lines(principale, subordinata, inp, counters)     # v79.19.32
     if subordinata is not None and principale.get("articolo") and same_article(subordinata["articolo"],
                                                                                principale["articolo"]) \
             and subordinata.get("elemento_in_gioco") == principale.get("elemento_in_gioco"):
@@ -1844,7 +1893,57 @@ def finish(checked: Dict[str, Any], inp: Dict[str, Any]) -> Dict[str, Any]:
             "claimant": bool(inp.get("claimant")), "side": inp.get("side") or SIDE_NEUTRAL, "obiezioni": objections,
             "eccezioni": [{"articolo": label, "eid": e.get("eid"), "fonte": e.get("eccezione_fonte")}
                           for label, els in elements.items() for e in els if e.get("eccezione")],
-            "rejected": checked.get("rejected") or [], "fallback_skipped_reason": counters.get(SKIPPED_REASON) or ""}
+            "rejected": checked.get("rejected") or [], "fallback_skipped_reason": counters.get(SKIPPED_REASON) or "",
+            **({INSTITUTION_CLAIM_RULE: claim_log} if claim_log else {})}
+
+
+def claim_lines(principale: Optional[Dict[str, Any]], subordinata: Optional[Dict[str, Any]], inp: Dict[str, Any],
+                counters: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]], Dict[str, Any]]:
+    """v79.19.32 (institution_claim): the verified institution's claim article (inp «institution_claim») leads --
+    already the leading line: as it is («already_leading»); the subordinate line: the two swapped («swapped»); else
+    its first article leads (stato FALLBACK_LINE, every element «da_provare», tesi FALLBACK_TESI on its rubrica,
+    «regola» institution_claim) and the leading line the step verified becomes the subordinate («led»). The frame's
+    own text-named addebito / domanda article governs as before («charge_named»: nothing moved). Logged
+    institution_claim {istituto, entry, article, quote, outcome, before, after, not_fitted, never_lead}; counted
+    analysis_institution_claim when a line moved. No claim: the lines unchanged, {}."""
+    claim = inp.get("institution_claim") or {}
+    arts = list(claim.get("articles") or [])
+    if not arts:
+        if claim:
+            _log(INSTITUTION_CLAIM_RULE, {**claim, "article": "", "outcome": "not_fitted"})
+            return principale, subordinata, {**claim, "article": "", "outcome": "not_fitted"}
+        return principale, subordinata, {}
+
+    def is_claim(x: Optional[Dict[str, Any]]) -> bool:
+        return bool(x and x.get("articolo") and x.get("stato") != UNDETERMINED
+                    and any(same_article(x["articolo"], a) for a in arts))
+
+    def labels() -> List[str]:
+        return [str(x["articolo"]) for x in (principale, subordinata) if x and x.get("articolo")
+                and x.get("stato") != UNDETERMINED]
+    log: Dict[str, Any] = {**claim, "before": labels()}
+    real = principale if principale and principale.get("stato") != UNDETERMINED else None
+    if inp.get("charge"):
+        log.update(outcome="charge_named", article="")
+    elif is_claim(principale):
+        log.update(outcome="already_leading", article=principale["articolo"])
+    elif is_claim(subordinata):
+        principale, subordinata = dict(subordinata), real
+        principale.pop("posizione", None)
+        log.update(outcome="swapped", article=principale["articolo"])
+    else:
+        n = next(x for x in inp.get("norms") or [] if same_article(x["article"], arts[0]))
+        tesi = FALLBACK_TESI["civile"].format(rubrica=_stop(n["rubrica"])) if n.get("rubrica") else ""
+        principale, subordinata = ({"articolo": n["article"], "elemento_in_gioco": None, "elemento_id": None,
+                                    "eid": None, "tesi": tesi, "cita_fatti": [], "cita_norma": [],
+                                    "stato": FALLBACK_LINE, "nome": claim["istituto"],
+                                    "regola": INSTITUTION_CLAIM_RULE}, real or subordinata)
+        log.update(outcome="led", article=n["article"])
+    if log["outcome"] in ("swapped", "led"):
+        counters["analysis_institution_claim"] = 1
+    log["after"] = labels()
+    _log(INSTITUTION_CLAIM_RULE, log)
+    return principale, subordinata, log
 
 
 def merge_replies(first: Dict[str, Any], again: Dict[str, Any], inp: Dict[str, Any]) -> Dict[str, Any]:

@@ -632,6 +632,9 @@ def writer_view(held: Dict[str, Any], reached: bool, O: Any) -> Dict[str, Any]:
                                        if isinstance(v, (int, float, dict)) and not isinstance(v, bool)}}
     if state and hasattr(O, "material"):
         out["material"] = O.material(state, verified)
+    claim = ((verified or {}).get("analysis") or {}).get("institution_claim") if isinstance(verified, dict) else None
+    if claim:                           # v79.19.32: the verified institution's claim article and what it moved
+        out["institution_claim"] = dict(claim)
     if held.get("ab"):                  # v79.19.29 (D): the writer's A/B
         out["ab"] = held["ab"]
     out["rendered"] = held.get("rendered") or ""        # v79.19.30: the procedural block the writer was given
@@ -832,7 +835,8 @@ def at_writer(w: Dict[str, Any], want: Dict[Tuple[str, str], str]) -> Dict[str, 
             # v79.19.30: the writer's A/B (--writer-ab) -- left out of this list in 79.19.29, so both nights' A/B
             # results (79.19.29 D, 79.19.30's claims) were made and dropped
             **{k: w[k] for k in ("ab",) if k in w},
-            **{k: w[k] for k in ("rendered", "procedibilita") if k in w}}     # v79.19.30: the block, its querela
+            **{k: w[k] for k in ("rendered", "procedibilita") if k in w},     # v79.19.30: the block, its querela
+            **{k: w[k] for k in ("institution_claim",) if k in w}}           # v79.19.32
 
 
 def co_cited_view(lead_log: Dict[str, Any], line_logs: Sequence[Dict[str, Any]], expected: Sequence[str],
