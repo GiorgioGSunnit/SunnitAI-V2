@@ -47,11 +47,16 @@ def test_a_paraphrase_passes_a_wrong_number_or_term_fails():
     ok, reason, d = CF.supports("L'opposizione al decreto va proposta entro sessanta giorni.", src)   # wrong number
     assert not ok and reason == "number_not_found" and d["missing_numbers"] == ["60"]
     ok, reason, d = CF.supports("Il decreto si impugna con appello alla Corte di cassazione per revocazione.", src)
+    assert not ok and reason == "term_not_found" and {"appell", "cassazion"} <= set(d["missing_terms"])
+    ok, reason, d = CF.supports("Il decreto si consegna al debitore con la firma del notaio.", src)
     assert not ok and reason == "content_not_found" and d["share"] < CF.CONTENT_SHARE
+    ok, reason, d = CF.supports("L'opposizione al decreto va proposta con reclamo entro quaranta giorni.", src)
+    assert not ok and reason == "term_not_found" and d["missing_terms"] == ["reclam"]     # 641 has no «reclamo»
     # the article's own number is in its label: «art. 1137» stated by the claim is found
     ok, _, _ = CF.supports("Ai sensi dell'art. 1137 c.c. il condomino assente impugna la deliberazione entro trenta "
-                           "giorni dalla comunicazione.", CF.source_text(_src("1137 c.c.", ART_1137)))
-    assert ok
+                           "giorni dalla comunicazione.", CF.source_text(_src(
+                               "1137 c.c.", ART_1137, "Impugnazione delle deliberazioni dell'assemblea")))
+    assert ok                                       # «impugna»: the rubrica's word (the text says «annullamento»)
 
 
 def test_numbers_and_stems_as_the_check_reads_them():
@@ -181,3 +186,58 @@ def test_a_date_neither_the_case_nor_the_block_has_is_flagged_and_counted():
     assert invented == ["4 novembre 2023", "4 febbraio 2024", "ottobre 2023"]
     assert text.count(O.VERIFY_MARK) == 2
     assert "scade il 4 febbraio 2024. [da verificare]" in text and "a ottobre 2023. [da verificare]" in text
+
+
+# --- the 1 Dec smoke (pen_dipendente_vendita, claims on) ---------------------------------------------------------------
+
+ART_624 = ("Chiunque s'impossessa della cosa mobile altrui, sottraendola a chi la detiene, al fine di trarne profitto per "
+           "sé o per altri, è punito con la reclusione da sei mesi a tre anni e con la multa da euro 154 a euro 516.")
+FACTS = [{"id": "S1", "text": "Il responsabile del punto vendita, Luca Neri, negli ultimi otto mesi ha preso dal magazzino "
+                              "merce per circa 85.000 euro e l'ha rivenduta su un sito di annunci con un nome falso.",
+          "source": "messaggio"}]
+
+
+def test_the_facts_words_in_a_legal_claim_are_the_case_s_not_the_article_s():
+    srcs = CF.sources([{"label": "624 c.p.", "rubrica": "Furto", "text": ART_624}], "", FACTS)
+    claims = [{"id": "C1", "kind": "qualificazione", "source": "A1",
+               "text": "L'atto di sottrarre merce dal magazzino e rivenderla con un nome falso rientra nel reato di furto "
+                       "ai sensi dell'art. 624 c.p."},
+              {"id": "C2", "kind": "risposta", "source": "A1",
+               "text": "Il furto di merce per 85.000 euro si prescrive in sei anni."},       # prescription: not 624's
+              {"id": "C3", "kind": "risposta", "source": "A1", "text": "Luca Neri ha rivenduto la merce."}]
+    got = CF.check(claims, srcs)
+    assert [c["id"] for c in got["kept"]] == ["C1"]
+    why = {c["id"]: c for c in got["struck"]}
+    assert why["C2"]["reason"] == "term_not_found" and why["C2"]["missing_terms"] == ["prescriv"]
+    assert why["C3"]["reason"] == "content_not_found" and why["C3"]["share"] == 0.0     # nothing of its own
+    # a fact sentence cited for a fact is read against itself, whole
+    assert CF.supports("Luca Neri ha rivenduto la merce su un sito con un nome falso.", FACTS[0]["text"])[0]
+
+
+def test_headings_questions_the_asked_sentence_act_dates_and_d_lgs_as_the_smoke_found_them():
+    text, flagged = CF.unmatched("**1) Che reato ha commesso il responsabile?**\nChe reato ha commesso il "
+                                 "responsabile del negozio?", [])
+    assert flagged == [] and CF.VERIFY_MARK not in text
+    prose = " ".join(f"Sulle fonti disponibili non è possibile affermare il punto {n}." for n in range(7))
+    assert CF.loop(prose) == ""
+    assert O._sentences("La giusta causa è disciplinata dal D.Lgs. 23/6/2015, n. 81. Il resto segue.") == [
+        "La giusta causa è disciplinata dal D.Lgs. 23/6/2015, n. 81.", "Il resto segue."]
+    ctx = O.date_context("Il 4 novembre ha ammesso.\n1 dicembre 2026 (la data della richiesta)")
+    assert O.invented_dates("Si applica il D.Lgs. 15/6/2015, n. 81 e la legge 15 luglio 1966, n. 604.", ctx) == []
+    assert O.invented_dates("La querela va depositata entro il 4 maggio 2027.", ctx) == ["4 maggio 2027"]
+
+
+def test_the_case_s_questions_are_its_words_too_a_legal_term_still_its_source_s():
+    art_1223 = ("Il risarcimento del danno per l'inadempimento o per il ritardo deve comprendere così la perdita subita "
+                "dal creditore come il mancato guadagno, in quanto ne siano conseguenza immediata e diretta.")
+    srcs = CF.sources([{"label": "1223 c.c.", "rubrica": "Risarcimento del danno", "text": art_1223}], "",
+                      [{"id": "S1", "text": "Sono il committente dei lavori di ristrutturazione.", "source": "messaggio"}])
+    asked = ["Quali danni posso chiedere, compresi i costi per far finire i lavori a un'altra ditta e gli affitti persi?"]
+    claims = [{"id": "C1", "kind": "risposta", "source": "A1",
+               "text": "Il committente può chiedere il risarcimento del danno, incluso il costo per far completare i "
+                       "lavori a un'altra ditta e gli affitti persi."},
+              {"id": "C2", "kind": "risposta", "source": "A1",
+               "text": "Il risarcimento del danno si prescrive in dieci anni."}]
+    got = CF.check(claims, srcs, asked)
+    assert [c["id"] for c in got["kept"]] == ["C1"] and got["struck"][0]["reason"] == "term_not_found"
+    assert [c["id"] for c in CF.check(claims, srcs)["kept"]] == []         # without the questions: C1 struck

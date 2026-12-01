@@ -82,8 +82,8 @@ def test_the_sources_carry_ids_in_the_message_order():
              {"label": "1453 c.c.", "rubrica": "", "text": ART_1453, "status": "grado 3"},
              {"label": "9 c.c.", "text": "", "omitted": "total"}]
     got = CF.sources(texts, RENDERED, SENTENCES[:2])
-    assert [s["id"] for s in got] == ["A1", "A2", "R1", "P1", "P2", "S1", "S2"]
-    assert got[2]["label"] == "1662 c.c." and got[3]["text"] == "**Termini**"
+    assert [s["id"] for s in got] == ["A1", "A2", "R1", "P1", "S1", "S2"]       # v79.19.30: the block one source
+    assert got[2]["label"] == "1662 c.c." and got[3]["text"].startswith("**Termini**\nPrescrizione")
 
 
 def test_the_check_keeps_a_claim_its_source_supports_and_strikes_with_the_reason():
@@ -91,10 +91,10 @@ def test_the_check_keeps_a_claim_its_source_supports_and_strikes_with_the_reason
                                                                         "text": ART_1453}]
     got = CF.check(CLAIMS, CF.sources(texts, RENDERED, SENTENCES))
     # v79.19.30 (content, not quote): C7's «risolto» paraphrases 1662's «risoluto» (one family); C6's «lucro
-    # cessante» is not in 1453
+    # cessante» is a term 1453 does not have
     assert [c["id"] for c in got["kept"]] == ["C1", "C2", "C3", "C7"] and got["total"] == 7
     reasons = {c["id"]: c["reason"] for c in got["struck"]}
-    assert reasons == {"C4": "no_source", "C5": "source_not_given", "C6": "content_not_found"}
+    assert reasons == {"C4": "no_source", "C5": "source_not_given", "C6": "term_not_found"}
     accents = CF.check([{"text": "Il COMMITTENTE puo' fissare un congruo, termine!", "source": "a1"}],
                        CF.sources(texts, "", []))
     assert len(accents["kept"]) == 1                                     # case, accents, punctuation normalised
@@ -117,7 +117,7 @@ def test_with_the_flag_two_calls_the_prose_from_the_kept_claims_only(monkeypatch
     assert ART_1662[:60] not in second                                   # the prose call sees claims, not texts
     claims = out["claims"]
     assert claims["total"] == 7 and claims["kept"] == 4 and len(claims["struck"]) == 3
-    assert {x["reason"] for x in claims["struck"]} == {"no_source", "source_not_given", "content_not_found"}
+    assert {x["reason"] for x in claims["struck"]} == {"no_source", "source_not_given", "term_not_found"}
     assert claims["unmatched"] == ["La restituzione degli acconti è sempre integrale, senza detrazioni per le opere "
                                    "eseguite."]
     assert "eseguite. [da verificare]" in out["text"] and "pattuite. [da verificare]" not in out["text"]

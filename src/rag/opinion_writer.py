@@ -650,7 +650,8 @@ _UNPROVEN_RE = re.compile(r"\bda\s+provare\b|\bnon\s+risulta\b|\ballegazion[ei]\
 # v79.19.30: never before a «[da verificare]» -- the mark is its sentence's; split from it, it outlived the sentence a
 # check removed (the 1 Dec claims-on prose: bare «[da verificare]» lines, two marks on one sentence)
 _SENT_SPLIT = re.compile(r"(?:(?<!\bn\.)(?<!\bart\.)(?<!\bartt\.)(?<!\bco\.)(?<!\bd\.lgs\.)(?<!\bd\.P\.R\.)(?<!\bd\.l\.)"
-                         r"(?<!\bL\.)(?<!\bCass\.)(?<!\bsent\.)(?<!\bord\.)(?<=[.!?;])\s+(?!\[da verificare\])"
+                         r"(?<!\bL\.)(?<!\bCass\.)(?<!\bsent\.)(?<!\bord\.)(?<!\bD\.Lgs\.)(?<!\bD\.lgs\.)(?<!\bD\.L\.)"
+                         r"(?<!\bD\.P\.R\.)(?<!\bd\.P\.R\.)(?<!\bD\.M\.)(?<!\bl\.)(?<=[.!?;])\s+(?!\[da verificare\])"
                          r"|(?<=\[da verificare\])\s+)(?=[A-ZÀ-ÖØ-Ý«\"“(\[*\d-])")
 
 
@@ -769,9 +770,22 @@ def date_known(day: Optional[int], month: int, year: Optional[int], ctx: Dict[st
     return year is None or year in same or (None in same and year in ctx["years"])
 
 
+_ACT_BEFORE_RE = re.compile(r"(?:\bd\.\s*lgs|\bd\.\s*l|\blegge|\bl|\bd\.\s*p\.\s*r|\bdpr|\bdecreto(?:\s+\w+)?|\bd\.\s*m|"
+                            r"\bregolamento|\bdirettiva)\.?\s*(?:n\.\s*\d+\s*)?(?:del\s+)?$", re.IGNORECASE)
+
+
 def invented_dates(sentence: str, ctx: Dict[str, Any]) -> List[str]:
-    """The dates of the sentence the context does not have (date_known), as written."""
-    return [w for d, m, y, w in _dates(sentence) if not date_known(d, m, y, ctx)]
+    """The dates of the sentence the context does not have (date_known), as written; an act's date in its citation
+    («D.Lgs. 15/6/2015, n. 81», «legge 15 luglio 1966, n. 604») is no date of the case."""
+    out = []
+    for d, m, y, w in _dates(sentence):
+        at = sentence.find(w)
+        after, before = sentence[at + len(w):at + len(w) + 8], sentence[max(0, at - 30):at]
+        if re.match(r"\s*,?\s*n\.\s*\d", after) or _ACT_BEFORE_RE.search(before):
+            continue
+        if not date_known(d, m, y, ctx):
+            out.append(w)
+    return out
 
 
 def reference_date(state: Dict[str, Any]) -> str:
@@ -1012,7 +1026,7 @@ def claims_path(state: Dict[str, Any], case: str, texts: Sequence[Dict[str, Any]
         if fell_back is not None:
             fell_back.update(why)
         return None
-    checked = claims_first.check(claims_first.cap(found), srcs)
+    checked = claims_first.check(claims_first.cap(found), srcs, asked)
     missing = claims_first.uncovered(asked, checked["kept"])
     claims_s = round(time.time() - t1, 1)
     messages = claims_first.prose_messages(case, questions, checked["kept"], SYSTEM_ROW_112, asked, reference, missing)
