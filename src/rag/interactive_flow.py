@@ -7432,9 +7432,16 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     if records:                 # v60h (1): each d'ufficio condition with its record status, the line's verdict
         offence_facts = {n: procedural_facts.with_statuses(f, (records.get(f"{n} c.p.") or {}).get("procedibilita") or [])
                          for n, f in offence_facts.items()}
+        # v79.19.30: a condition the case frame settles (an employee: art. 61 n. 11; a charged 625) «provato»
+        offence_facts = _isolated("procedibilita_frame", lambda: frame_settled_facts(state, offence_facts),
+                                  offence_facts) or offence_facts
         _log("procedibilita", {f"{n} c.p.": {"esito": f.get("ufficio_esito") or "", "condizioni": [
-            {"comma": c.get("comma"), "text": c.get("text", "")[:160], "status": c.get("status"), "why": c.get("why")}
+            {"comma": c.get("comma"), "text": c.get("text", "")[:160], "status": c.get("status"), "why": c.get("why"),
+             **({"by": c["by"]} if c.get("by") else {})}
             for c in f.get("ufficio_condizioni") or []]} for n, f in offence_facts.items() if f.get("querela")})
+    # v79.19.30: the offences' procedibilità as the block renders it, for the opinion's reconciliation
+    state["offence_procedure"] = {n: {"rubrica": r, "facts": offence_facts[n]} for n, r in offences
+                                  if n in offence_facts}
     analysis_p = {**analysis_p, "posture": posture,     # v62: §4 by the stage (render_computed.stage_blocks)
                   "rites": rites,                       # v79.10.3 (C1): §8's riti, the charge's
                   "own_analysis": own_analysis(state, topics),   # v60p: §4's terms by the parere's own
@@ -8827,6 +8834,29 @@ def opinion_flag() -> bool:
     """v79.19.9 (Part 2): OPINION_WRITER (opinion_writer.enabled)."""
     from . import opinion_writer
     return opinion_writer.enabled()
+
+
+def frame_settled_facts(state: Dict[str, Any], offence_facts: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """v79.19.30: each offence's d'ufficio conditions read against the case frame (procedural_facts.settled_by_frame:
+    an offender-side party employed by, or in office with, the offended -- art. 61 n. 11; a charged 625 c.p.), the
+    verdict again; logged «procedibilita_frame» {article: [{condition, why}]} when one is settled."""
+    from . import case_frame, procedural_facts
+    got = case_frame.held(state)
+    if got is None:
+        return offence_facts
+    frame = got["frame"]
+    charges = case_frame.charges(state)
+    words = " ".join(str(a.get("frase") or a.get("descrizione") or "") for a in case_frame._addebiti(frame))
+    out, settled = {}, {}
+    for n, f in offence_facts.items():
+        out[n] = procedural_facts.settled_by_frame(f, frame, charges, words)
+        new = [{"condition": c.get("text", "")[:160], "why": c.get("why")} for c in out[n].get("ufficio_condizioni") or []
+               if c.get("by") == "frame"]
+        if new:
+            settled[f"{n} c.p."] = new
+    if settled:
+        _log("procedibilita_frame", settled)
+    return out
 
 
 def opinion_answer(state: Dict[str, Any], page: str, rows: Sequence[Dict[str, Any]], case: str, rendered: str) -> str:

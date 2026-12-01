@@ -86,15 +86,16 @@ def test_the_sources_carry_ids_in_the_message_order():
     assert got[2]["label"] == "1662 c.c." and got[3]["text"] == "**Termini**"
 
 
-def test_the_check_keeps_a_quote_found_in_its_source_and_strikes_with_the_reason():
+def test_the_check_keeps_a_claim_its_source_supports_and_strikes_with_the_reason():
     texts = [{"label": "1662 c.c.", "rubrica": "", "text": ART_1662}, {"label": "1453 c.c.", "rubrica": "",
                                                                         "text": ART_1453}]
     got = CF.check(CLAIMS, CF.sources(texts, RENDERED, SENTENCES))
-    assert [c["id"] for c in got["kept"]] == ["C1", "C2", "C3"] and got["total"] == 7
+    # v79.19.30 (content, not quote): C7's «risolto» paraphrases 1662's «risoluto» (one family); C6's «lucro
+    # cessante» is not in 1453
+    assert [c["id"] for c in got["kept"]] == ["C1", "C2", "C3", "C7"] and got["total"] == 7
     reasons = {c["id"]: c["reason"] for c in got["struck"]}
-    assert reasons == {"C4": "no_source", "C5": "source_not_given", "C6": "quote_not_found",
-                       "C7": "quote_not_found"}                         # C7: four words, under QUOTE_WORDS
-    accents = CF.check([{"text": "x", "source": "a1", "quote": "Il COMMITTENTE puo' fissare un congruo, termine!"}],
+    assert reasons == {"C4": "no_source", "C5": "source_not_given", "C6": "content_not_found"}
+    accents = CF.check([{"text": "Il COMMITTENTE puo' fissare un congruo, termine!", "source": "a1"}],
                        CF.sources(texts, "", []))
     assert len(accents["kept"]) == 1                                     # case, accents, punctuation normalised
 
@@ -110,17 +111,18 @@ def test_with_the_flag_two_calls_the_prose_from_the_kept_claims_only(monkeypatch
     assert len(seen) == 2
     first, second = seen[0][1].content, seen[1][1].content
     assert "[A1] ARTICOLO: 1662 c.c." in first and "[S1] I lavori del tetto" in first and "[S3]" not in first
-    assert seen[1][0].content == O.SYSTEM_ROW_112 + "\n" + CF.PROSE_RULE
+    assert seen[1][0].content == (O.SYSTEM_ROW_112 + "\n" + CF.PROSE_RULE.format(heading=CF.UNCOVERED_HEADING) + "\n"
+                                  + CF.DATES_RULE)
     assert "[C1]" in second and "[C3]" in second and "C4" not in second and "lucro cessante" not in second
     assert ART_1662[:60] not in second                                   # the prose call sees claims, not texts
     claims = out["claims"]
-    assert claims["total"] == 7 and claims["kept"] == 3 and len(claims["struck"]) == 4
-    assert {x["reason"] for x in claims["struck"]} == set(CF.STRUCK_REASONS)
+    assert claims["total"] == 7 and claims["kept"] == 4 and len(claims["struck"]) == 3
+    assert {x["reason"] for x in claims["struck"]} == {"no_source", "source_not_given", "content_not_found"}
     assert claims["unmatched"] == ["La restituzione degli acconti è sempre integrale, senza detrazioni per le opere "
                                    "eseguite."]
     assert "eseguite. [da verificare]" in out["text"] and "pattuite. [da verificare]" not in out["text"]
     line = answer_log.summary_line(CASE, {"opinion_writer": out})
-    assert " | claims: kept 3 of 7, struck 4, unmatched 1 | seconds:" in line
+    assert " | claims: kept 4 of 7, struck 3, unmatched 1 | seconds:" in line
 
 
 def test_a_failed_or_empty_claims_call_falls_back_to_the_single_call(monkeypatch):
@@ -143,7 +145,7 @@ def test_a_failed_or_empty_claims_call_falls_back_to_the_single_call(monkeypatch
         assert fell["fallback"] == ("no claim in the reply" if first else "RuntimeError: claims call down")
 
 
-def test_the_claims_call_asks_for_6000_tokens_and_the_reply_length_is_kept(monkeypatch):
+def test_the_claims_call_asks_for_the_cap_s_tokens_and_the_reply_length_is_kept(monkeypatch):
     monkeypatch.setenv(CF.FLAG, "true")
     asked = []
 
@@ -151,14 +153,15 @@ def test_the_claims_call_asks_for_6000_tokens_and_the_reply_length_is_kept(monke
         asked.append(max_tokens)
         return json.dumps(CLAIMS) if len(asked) == 1 else PROSE
     out = O.write(_state(), VERIFIED, ROWS, CASE, RENDERED, call=call)
-    assert CF.CLAIMS_TOKENS == 6000 and asked[0] == 6000             # 3500 cut a reply on 1 Dec (11618 characters)
-    assert out["claims"]["reply_chars"] == len(json.dumps(CLAIMS)) and out["claims"]["max_tokens"] == 6000
+    # v79.19.30: sized to the cap -- 30 claims of 140 tokens and the array's frame (6000 before the cap)
+    assert CF.CLAIMS_TOKENS == 4500 and asked[0] == 4500
+    assert out["claims"]["reply_chars"] == len(json.dumps(CLAIMS)) and out["claims"]["max_tokens"] == 4500
     assert "claims_fallback" not in out
     cut = json.dumps(CLAIMS)[:30]               # a reply cut inside its first claim: none read, its length kept
     asked.clear()
     out = O.write(_state(), VERIFIED, ROWS, CASE, RENDERED,
                   call=lambda m, t: (asked.append(t), cut if len(asked) == 1 else "Parere inventato.")[1])
-    assert out["claims_fallback"] == {"fallback": "no claim in the reply", "reply_chars": len(cut), "max_tokens": 6000}
+    assert out["claims_fallback"] == {"fallback": "no claim in the reply", "reply_chars": len(cut), "max_tokens": 4500}
 
 
 def test_only_legal_sentences_with_no_kept_claim_are_marked():

@@ -4,13 +4,26 @@ opinion_writer.write as before, nothing here called).
 Call 1 (claims_messages): the material the writer is given today -- the article texts with their status lines, the
 computed procedural block, the checked ruling passages, the case's sentences, the questions -- each source by an id
 (sources): A<n> an article, P<n> a line of the procedural block, R<n> a ruling passage, S<n> a sentence of the case
-(the state's own S-ids). The reply: JSON only, a list of claims {id, kind, text, source, quote}; kind qualificazione /
-linea / risposta / rischio; source one id; quote at least QUOTE_WORDS consecutive words of that source.
+(the state's own S-ids). The reply: JSON only, a list of claims {id, kind, text, source, domanda}; kind
+qualificazione / linea / risposta / rischio; source one id (v79.19.30: no quote asked -- the check reads the content).
 
-The check (check -- code, no model): a claim is kept when its source is given and its quote, normalised (words only,
-lower case, accents folded), is found word by word in that source's text; else struck with its reason: «no_source»
-(none named), «source_not_given» (an id the material does not hold), «quote_not_found» (no quote, under QUOTE_WORDS
-words, or not in the source). A claim about the facts cites an S-id and is checked against that sentence the same way.
+The check (check -- code, no model; v79.19.30: by content, not by quote): a claim is kept when its source is given,
+its content words (content_words: accents folded, stop words and reference words out, each reduced by the Snowball
+Italian stemmer -- stem) are found in that source at CONTENT_SHARE (60%) or more, and every number it states (numbers:
+days, months, euro, article numbers, commi; number words read as digits) is in that source as written; else struck
+with its reason: «no_source» (none named), «source_not_given» (an id the material does not hold), «content_not_found»
+(under CONTENT_SHARE), «number_not_found» (a number the source does not have). A paraphrase passes; a wrong term or a
+wrong number fails. An A source is read with its label and rubrica (the article's own number), an R passage with its
+article's label. A claim about the facts cites an S-id and is checked against that sentence the same way.
+
+v79.19.30: at most CLAIMS_CAP (30) claims, ordered by kind (KINDS: qualificazione, linea, risposta, rischio) -- asked,
+and cut by code (cap) --, call 1's max_tokens sized to them (CLAIMS_TOKENS); each «risposta» names the question it
+answers («domanda», its number in the numbered list the call is given: question_list). Call 2 is told which questions
+and parts no kept claim covers (uncovered) and writes for each one sentence opening UNSUPPORTED_LEAD («Sulle fonti
+disponibili non è possibile affermare …»), counted (unsupported). Both calls carry the case's reference date
+(REFERENCE_LEAD) and the rule that only the computed block states deadlines (DATES_RULE). The prose is checked for a
+loop (loop: a word 4-gram repeated more than LOOP_REPEATS times, each within LOOP_SPAN words of the previous one, or
+more than LOOP_CHARS characters): opinion_writer retries once with thinking off, then falls back to the single call.
 
 Call 2 (prose_messages): the opinion written from the kept claims and the case only -- the system text the writer's four
 parts (opinion_writer.SYSTEM_ROW_112) and PROSE_RULE. Then (unmatched) a legal statement of the prose that matches no
@@ -20,8 +33,13 @@ kept claim is marked «[da verificare]» and counted; the writer's four checks r
   claims_messages(case, questions, srcs)      call 1's messages
   read_claims(raw)                            the reply's claim objects
   check(claims, srcs)                         {"kept": [...], "struck": [{..., "reason"}], "total"}
+  supports(text, source)                      (kept?, reason, {"share", "missing_words", "missing_numbers"})
+  cap(claims)                                 the claims in KINDS order, at most CLAIMS_CAP
+  uncovered(questions, kept)                  the questions (and parts) no kept claim covers
   prose_messages(case, questions, kept, srcs) call 2's messages
   unmatched(text, kept)                       (the prose with the unmatched legal sentences marked, their list)
+  unsupported(text)                           the UNSUPPORTED_LEAD sentences of the prose
+  loop(text)                                  why the prose is a loop ("" when it is not)
 """
 from __future__ import annotations
 
@@ -33,10 +51,14 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from . import feature_flags
 
 FLAG = "CLAIMS_FIRST"
-QUOTE_WORDS = 6
-CLAIMS_TOKENS = 6000            # 3500 cut one reply of the 1 Dec measure at 11618 characters (no claim read: fallback)
 KINDS = ("qualificazione", "linea", "risposta", "rischio")
-STRUCK_REASONS = ("no_source", "source_not_given", "quote_not_found")
+CLAIMS_CAP = 30                 # v79.19.30: at most 30 claims, in KINDS order (one case of the 1 Dec measure made 42)
+# v79.19.30: call 1's max_tokens sized to the cap -- 140 tokens a claim (the 1 Dec replies: 406 characters a claim on
+# average, 486 at most, with the quote no longer asked), plus the array's frame
+TOKENS_PER_CLAIM = 140
+CLAIMS_TOKENS = CLAIMS_CAP * TOKENS_PER_CLAIM + 300
+CONTENT_SHARE = 0.6             # v79.19.30: the claim's content words found in its source, at least
+STRUCK_REASONS = ("no_source", "source_not_given", "content_not_found", "number_not_found")
 CLAIMS_SYSTEM = (
     "Sei un avvocato italiano. Prima di scrivere il parere, elenca le affermazioni che intendi fare, ciascuna "
     "ancorata a una fonte del materiale che ricevi. Ogni fonte ha un identificativo tra parentesi quadre: A per il testo "
@@ -44,15 +66,36 @@ CLAIMS_SYSTEM = (
     "caso.\n"
     "Rispondi SOLO con un array JSON, nessun altro testo. Un oggetto per affermazione: "
     '{"id": "C<numero>", "kind": "qualificazione | linea | risposta | rischio", "text": "<l\'affermazione, una '
-    'frase>", "source": "<un solo identificativo>", "quote": "<almeno sei parole consecutive copiate esattamente dalla '
-    'fonte>"}.\n'
+    'frase>", "source": "<un solo identificativo>", "domanda": <per una risposta: il numero della domanda a cui '
+    'risponde, altrimenti null>}.\n'
+    f"Al massimo {CLAIMS_CAP} affermazioni, in quest'ordine: qualificazione, linea, risposte (domanda per domanda), "
+    "rischi.\n"
     "Regole: un'affermazione di diritto cita un articolo, una riga del blocco processuale o un passo di sentenza; "
-    "un'affermazione su ciò che è accaduto cita la frase del caso; la citazione è copiata parola per parola dalla fonte "
-    "indicata, mai riassunta; non fare affermazioni per cui nessuna fonte del materiale ha le parole che le sostengono. "
-    "Dai almeno un'affermazione per la qualificazione, la linea, ciascuna domanda posta e i rischi, se il materiale le "
-    "sostiene.")
+    "un'affermazione su ciò che è accaduto cita la frase del caso; l'affermazione dice ciò che la fonte indicata dice, "
+    "con le sue parole o parafrasandola, senza aggiungere contenuti; i numeri (giorni, mesi, anni, importi, articoli, "
+    "commi) solo come la fonte li scrive; non calcolare scadenze né date: le dà solo il blocco processuale calcolato; "
+    "non fare affermazioni che nessuna fonte del materiale sostiene. Dai almeno un'affermazione per la qualificazione, "
+    "la linea, ciascuna domanda posta e i rischi, se il materiale le sostiene.")
+UNSUPPORTED_LEAD = "Sulle fonti disponibili non è possibile affermare"
 PROSE_RULE = ("Ogni affermazione di diritto deve corrispondere a una delle affermazioni verificate elencate; non "
-              "aggiungerne altre. Dove le affermazioni verificate non bastano a rispondere a una domanda, dillo.")
+              "aggiungerne altre. Per ciascuna domanda o parte elencata sotto «{heading}» scrivi una sola frase che "
+              f"comincia con «{UNSUPPORTED_LEAD}» e dice che cosa non è possibile affermare, e nient'altro su quel punto.")
+# v79.19.30: the dates -- the case's reference date given; deadlines only from the computed block
+REFERENCE_LEAD = "DATA DI RIFERIMENTO"
+DATES_RULE = ("Non calcolare scadenze né date: termini e scadenze li indica solo il blocco processuale calcolato; non "
+              "scrivere date che non siano nel caso o in quel blocco; per l'anno usa la data di riferimento indicata.")
+UNCOVERED_HEADING = "DOMANDE E PARTI SENZA AFFERMAZIONI VERIFICATE"
+QUESTIONS_HEADING = "DOMANDE (numerate)"
+PART_NAMES = {"qualificazione": "la qualificazione giuridica dei fatti", "linea": "la linea principale",
+              "rischio": "i rischi"}
+# v79.19.30: the loop guard -- a word 4-gram repeated more than LOOP_REPEATS times, each within LOOP_SPAN words of the
+# previous one (on the 1 Dec prose: the loop 2061 times, a normal opinion 2 at most -- read across the whole text, a
+# citation or the case's subject reaches 8: «art 19 comma 2»), or more than LOOP_CHARS characters (twice the claims-off
+# mean of the 1 Dec measure, 4632)
+LOOP_GRAM = 4
+LOOP_REPEATS = 5
+LOOP_SPAN = 40
+LOOP_CHARS = 9264
 CLAIMS_HEADING = "AFFERMAZIONI VERIFICATE"
 FACTS_HEADING = "FATTI DEL CASO (frasi numerate)"
 PROCEDURE_HEADING = "BLOCCO PROCESSUALE CALCOLATO"
@@ -80,9 +123,190 @@ def words(text: Any) -> List[str]:
     return re.findall(r"[a-z0-9]+", flat)
 
 
-def _found(quote: Sequence[str], source: Sequence[str]) -> bool:
-    n = len(quote)
-    return any(list(source[i:i + n]) == list(quote) for i in range(len(source) - n + 1)) if n else False
+# --- the check by content (v79.19.30) ---------------------------------------------------------------------------------
+
+# Italian stop words (articles, prepositions, conjunctions, pronouns, auxiliaries and modals, common adverbs) and the
+# reference words a citation carries (its number is checked as a number)
+STOP_WORDS = frozenset("""
+a ad al allo alla ai agli alle all anche ancora avere aveva avevano avra avranno avrebbe ha hai hanno ho abbia abbiano
+c che chi ci cio come con col coi contro cui da dal dallo dalla dai dagli dalle dall de del dello della dei degli delle
+dell di dove e ed era erano essa esse essi esso essere fa fino fra gli i il in infatti inoltre invece io l la le lei li
+lo loro lui ma me mentre mi mia mie miei mio ne nei negli nel nello nella nelle nell neppure no noi non nostro nostra
+o od ogni oppure ovvero per perche piu poi puo possono potra potrebbe potrebbero pure qual quale quali qualsiasi quando
+quanto quella quelle quelli quello questa queste questi questo qui se sara saranno sarebbe sarebbero si sia siano
+sono stata state stati stato su sua sue sui sul sullo sulla sulle sull suo suoi ta tale tali tanto te ti tra tutta tutte
+tutti tutto un una uno va vi voi gia sempre solo soltanto stesso stessa deve devono dovra dovranno dovrebbe viene
+vengono venga essendo avendo cosi quindi dunque pertanto tuttavia caso cliente assistito assistita parte
+art artt articolo articoli comma commi lett lettera numero n sensi legge decreto lgs dpr codice
+""".split())
+_VOWELS = "aeiouy"
+
+
+def _region(w: str, start: int) -> int:
+    """R1 (start 0) or R2 (start R1): the region after the first non-vowel following a vowel at or after start."""
+    for i in range(start + 1, len(w)):
+        if w[i] not in _VOWELS and w[i - 1] in _VOWELS:
+            return i + 1
+    return len(w)
+
+
+def _rv(w: str) -> int:
+    if len(w) < 3:
+        return len(w)
+    if w[1] not in _VOWELS:
+        return next((i + 1 for i in range(2, len(w)) if w[i] in _VOWELS), len(w))
+    if w[0] in _VOWELS:
+        return next((i + 1 for i in range(2, len(w)) if w[i] not in _VOWELS), len(w))
+    return 3
+
+
+_PRONOUNS = sorted("ci gli la le li lo mi ne si ti vi sene gliela gliele glieli glielo gliene mela mele meli melo mene "
+                   "tela tele teli telo tene cela cele celi celo cene vela vele veli velo vene".split(), key=len,
+                   reverse=True)
+_STEP1 = {**{x: "del" for x in "anza anze ico ici ica ice iche ichi ismo ismi abile abili ibile ibili ista iste isti oso "
+                                "osi osa ose mente atrice atrici ante anti".split()},
+          **{x: "azione" for x in "azione azioni atore atori".split()},
+          **{x: "logia" for x in ("logia", "logie")}, **{x: "uzione" for x in "uzione uzioni usione usioni".split()},
+          **{x: "enza" for x in ("enza", "enze")}, **{x: "amento" for x in "amento amenti imento imenti".split()},
+          "amente": "amente", "ita": "ita", **{x: "ivo" for x in "ivo ivi iva ive".split()}}
+_STEP1_KEYS = sorted(_STEP1, key=len, reverse=True)
+_STEP2 = sorted(set("ammo ando ano are arono asse assero assi assimo ata ate ati ato ava avamo avano avate avi avo emmo "
+                    "enda ende endi endo era erai eranno ere erebbe erebbero erei eremmo eremo ereste eresti erete ero "
+                    "erono essero ete eva evamo evano evate evi evo iamo immo ira irai iranno ire irebbe irebbero irei "
+                    "iremmo iremo ireste iresti irete iro irono isca iscano isce isci isco iscono issero ita ite iti ito "
+                    "iva ivamo ivano ivate ivi ivo ono uta ute uti uto ar ir".split()), key=len, reverse=True)
+
+
+def stem(word: str) -> str:
+    """The Snowball Italian stemmer on a folded word (words(): lower case, no accents): the attached pronoun, the
+    standard suffix (else the verb suffix), the final vowel. Both the claim and its source are reduced the same way."""
+    w = re.sub(r"(?<=q)u", "U", word)
+    w = re.sub(r"(?<=[aeiou])([iu])(?=[aeiou])", lambda m: m.group(1).upper(), w)
+    rv, r1 = _rv(w), _region(w, 0)
+    r2 = _region(w, r1)
+    for p in _PRONOUNS:                                                         # step 0
+        if w.endswith(p) and len(w) - len(p) >= rv:
+            before = w[:-len(p)]
+            if before.endswith(("ando", "endo")):
+                w = before
+            elif before.endswith(("ar", "er", "ir")):
+                w = before + "e"
+            break
+    changed = False
+    suffix = next((x for x in _STEP1_KEYS if w.endswith(x)), "")              # step 1
+    if suffix:
+        rule, at = _STEP1[suffix], len(w) - len(suffix)
+        if rule == "amento" and at >= rv or rule in ("del", "azione", "ita", "ivo") and at >= r2:
+            w, changed = w[:at], True
+            if rule == "azione" and w.endswith("ic") and len(w) - 2 >= r2:
+                w = w[:-2]
+            elif rule == "ita":
+                for x in ("abil", "ic", "iv"):
+                    if w.endswith(x) and len(w) - len(x) >= r2:
+                        w = w[:-len(x)]
+                        break
+            elif rule == "ivo" and w.endswith("at") and len(w) - 2 >= r2:
+                w = w[:-2]
+                if w.endswith("ic") and len(w) - 2 >= r2:
+                    w = w[:-2]
+        elif rule == "logia" and at >= r2:
+            w, changed = w[:at] + "log", True
+        elif rule == "uzione" and at >= r2:
+            w, changed = w[:at] + "u", True
+        elif rule == "enza" and at >= r2:
+            w, changed = w[:at] + "ente", True
+        elif rule == "amente" and at >= r1:
+            w, changed = w[:at], True
+            if w.endswith("iv") and len(w) - 2 >= r2:
+                w = w[:-2]
+                if w.endswith("at") and len(w) - 2 >= r2:
+                    w = w[:-2]
+            else:
+                for x in ("os", "ic", "abil"):
+                    if w.endswith(x) and len(w) - len(x) >= r2:
+                        w = w[:-len(x)]
+                        break
+    if not changed:                                                             # step 2
+        verb = next((x for x in _STEP2 if w.endswith(x) and len(w) - len(x) >= rv), "")
+        if verb:
+            w = w[:-len(verb)]
+    if w and w[-1] in "aeio" and len(w) - 1 >= rv:                              # step 3a
+        w = w[:-1]
+        if w.endswith("i") and len(w) - 1 >= rv:
+            w = w[:-1]
+    if w.endswith(("ch", "gh")) and len(w) - 2 >= rv:                           # step 3b
+        w = w[:-1]
+    return w.lower()
+
+
+def content_words(text: Any) -> List[str]:
+    """The text's content words as the check reads them: words() less numbers, stop and reference words and words of
+    under three letters, each stemmed (stem), in order and without repeats."""
+    return list(dict.fromkeys(stem(w) for w in words(text) if len(w) > 2 and not w.isdigit() and w not in STOP_WORDS
+                              and w not in _NUMBER_WORDS))
+
+
+_NUMBER_WORDS = {"due": 2, "tre": 3, "quattro": 4, "cinque": 5, "sei": 6, "sette": 7, "otto": 8, "nove": 9, "dieci": 10,
+                 "undici": 11, "dodici": 12, "tredici": 13, "quattordici": 14, "quindici": 15, "sedici": 16,
+                 "diciassette": 17, "diciotto": 18, "diciannove": 19, "venti": 20, "ventiquattro": 24, "trenta": 30,
+                 "quaranta": 40, "quarantacinque": 45, "cinquanta": 50, "sessanta": 60, "settanta": 70, "ottanta": 80,
+                 "novanta": 90, "cento": 100, "centoventi": 120, "centottanta": 180, "duecento": 200, "mille": 1000}
+_LATIN = ("bis", "ter", "quater", "quinquies", "sexies", "septies", "octies", "novies", "nonies", "decies", "undecies",
+          "duodecies", "terdecies")
+
+
+def numbers(text: Any) -> set:
+    """The numbers a text states, as the check compares them: digits (thousands' dots and decimals dropped: «85.000» is
+    85000), a number word as its digits («quaranta» 40), an article's latin suffix kept with its number («168-bis»)."""
+    flat = re.sub(r"(?<=\d)\.(?=\d{3}\b)", "", str(text or ""))
+    flat = re.sub(r"(?<=\d),\d+", "", flat)
+    toks = words(flat)
+    out = set()
+    for i, w in enumerate(toks):
+        if w.isdigit():
+            n = str(int(w))
+            nxt = toks[i + 1] if i + 1 < len(toks) else ""
+            out.add(f"{n}-{nxt}" if nxt in _LATIN else n)
+        elif w in _NUMBER_WORDS:
+            out.add(str(_NUMBER_WORDS[w]))
+    return out
+
+
+FAMILY_PREFIX = 5      # a stem of at least 5 letters that begins the other: one word family («delib» / «deliber»)
+
+
+def _in(stem_: str, theirs: set) -> bool:
+    """The stem is among the source's -- the same, or (Snowball cutting a family two ways: «delibera» delib,
+    «deliberazione» deliber) the shorter of the two, FAMILY_PREFIX letters at least, beginning the other."""
+    if stem_ in theirs:
+        return True
+    return any((len(stem_) >= FAMILY_PREFIX and t.startswith(stem_)) or (len(t) >= FAMILY_PREFIX and stem_.startswith(t))
+               for t in theirs)
+
+
+def supports(text: str, source: str) -> Tuple[bool, str, Dict[str, Any]]:
+    """(kept?, reason, {"share", "missing_words", "missing_numbers"}): the claim's content words found in the source at
+    CONTENT_SHARE or more (content_not_found; a word found by its stem's family: _in), each of its numbers in the source
+    (number_not_found)."""
+    mine, theirs = content_words(text), set(content_words(source))
+    found = [w for w in mine if _in(w, theirs)]
+    share = round(len(found) / len(mine), 2) if mine else 0.0
+    missing_numbers = sorted(numbers(text) - numbers(source))
+    detail = {"share": share, "missing_words": [w for w in mine if w not in found], "missing_numbers": missing_numbers}
+    if share < CONTENT_SHARE:
+        return False, "content_not_found", detail
+    if missing_numbers:
+        return False, "number_not_found", detail
+    return True, "", detail
+
+
+def source_text(src: Dict[str, str]) -> str:
+    """What a claim is checked against: an article with its label and rubrica, a passage with its article's label."""
+    if src["kind"] == "A":
+        return f"{src['label']} {src.get('rubrica') or ''} {src['text']}"
+    if src["kind"] == "R":
+        return f"{src['label']} {src['text']}"
+    return src["text"]
 
 
 def sources(texts: Sequence[Dict[str, Any]], rendered: str, sentences: Sequence[Dict[str, Any]]
@@ -119,11 +343,27 @@ def _block(src: Dict[str, str]) -> str:
     return f"[{src['id']}] {src['text']}"
 
 
-def claims_messages(case: str, questions: str, srcs: Sequence[Dict[str, str]]) -> List[Any]:
-    """Call 1: the system text and the material, each source by its id."""
+def numbered(asked: Sequence[str]) -> str:
+    """v79.19.30: the questions as call 1 and call 2 read them, «1) … 2) …», one a line."""
+    return "\n".join(f"{n}) {q}" for n, q in enumerate(asked, 1))
+
+
+def _case_head(case: str, questions: str, asked: Sequence[str], reference: str) -> str:
+    out = f"CASO:\n{(case or '').strip()}" + (f"\n{questions.strip()}" if (questions or "").strip() else "")
+    if reference:
+        out += f"\n\n{REFERENCE_LEAD}: {reference}"
+    if asked:
+        out += f"\n\n{QUESTIONS_HEADING}:\n{numbered(asked)}"
+    return out
+
+
+def claims_messages(case: str, questions: str, srcs: Sequence[Dict[str, str]], asked: Sequence[str] = (),
+                    reference: str = "") -> List[Any]:
+    """Call 1: the system text and the material, each source by its id. v79.19.30: the numbered questions (asked) a
+    «risposta» names by number, the case's reference date."""
     from langchain_core.messages import HumanMessage, SystemMessage
     by_kind = lambda k: [s for s in srcs if s["kind"] == k]
-    parts = [f"CASO:\n{(case or '').strip()}" + (f"\n{questions.strip()}" if (questions or "").strip() else "")]
+    parts = [_case_head(case, questions, asked, reference)]
     if by_kind("S"):
         parts.append(f"{FACTS_HEADING}:\n" + "\n".join(_block(s) for s in by_kind("S")))
     if by_kind("A"):
@@ -155,46 +395,78 @@ def read_claims(raw: str) -> List[Dict[str, Any]]:
         return out
 
 
+def _question_number(value: Any) -> Optional[int]:
+    m = re.search(r"\d+", str(value if value is not None else ""))
+    return int(m.group(0)) if m else None
+
+
+def cap(claims: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """v79.19.30: the claims in KINDS order (a kind not among them last; each kind's own order kept), at most
+    CLAIMS_CAP."""
+    rank = {k: i for i, k in enumerate(KINDS)}
+    ordered = sorted(enumerate(claims), key=lambda x: (rank.get(str(x[1].get("kind") or "").strip().lower(),
+                                                                len(KINDS)), x[0]))
+    return [c for _, c in ordered][:CLAIMS_CAP]
+
+
 def check(claims: Sequence[Dict[str, Any]], srcs: Sequence[Dict[str, str]]) -> Dict[str, Any]:
-    """Each claim kept when its source is given and its quote (QUOTE_WORDS words at least) is in that source's text,
-    word for word after normalising (words()); else struck with its reason. {"total", "kept", "struck"}."""
+    """Each claim kept when its source is given and supports it by content (supports: its content words at
+    CONTENT_SHARE, its numbers as written); else struck with its reason. {"total", "kept", "struck"}; each item with its
+    "share" and, struck, the words and numbers its source lacks."""
     by_id = {s["id"].upper(): s for s in srcs}
     kept: List[Dict[str, Any]] = []
     struck: List[Dict[str, Any]] = []
     for n, c in enumerate(claims, 1):
-        item = {"id": str(c.get("id") or f"C{n}"), "kind": str(c.get("kind") or ""), "text": " ".join(
+        item = {"id": str(c.get("id") or f"C{n}"), "kind": str(c.get("kind") or "").strip().lower(), "text": " ".join(
             str(c.get("text") or "").split()), "source": str(c.get("source") or "").strip().strip("[]").upper(),
-                "quote": " ".join(str(c.get("quote") or "").split())}
+                "domanda": _question_number(c.get("domanda"))}
         if not item["text"]:
             continue
         src = by_id.get(item["source"])
-        quote = words(item["quote"])
         if not item["source"]:
-            reason = "no_source"
-        elif src is None:
-            reason = "source_not_given"
-        elif len(quote) < QUOTE_WORDS or not _found(quote, words(src["text"]) if src["kind"] != "A" else
-                                                    words(f"{src.get('rubrica') or ''} {src['text']}")):
-            reason = "quote_not_found"
-        else:
-            kept.append({**item, "label": src["label"], "source_kind": src["kind"]})
+            struck.append({**item, "reason": "no_source"})
             continue
-        struck.append({**item, "reason": reason})
+        if src is None:
+            struck.append({**item, "reason": "source_not_given"})
+            continue
+        ok, reason, detail = supports(item["text"], source_text(src))
+        if ok:
+            kept.append({**item, "label": src["label"], "source_kind": src["kind"], "share": detail["share"]})
+        else:
+            struck.append({**item, "reason": reason, **detail})
     return {"total": len(kept) + len(struck), "kept": kept, "struck": struck}
+
+
+def uncovered(asked: Sequence[str], kept: Sequence[Dict[str, Any]]) -> List[str]:
+    """v79.19.30: what no kept claim covers -- each part (PART_NAMES: qualificazione, linea, rischio) with no kept claim
+    of its kind, each question (its number) no kept «risposta» names; as call 2 reads them."""
+    kinds = {c.get("kind") for c in kept}
+    answered = {c.get("domanda") for c in kept if c.get("kind") == "risposta"}
+    out = [name for kind, name in PART_NAMES.items() if kind not in kinds]
+    out += [f"domanda {n}) {q}" for n, q in enumerate(asked, 1) if n not in answered]
+    return out
 
 
 def _claim_line(c: Dict[str, Any]) -> str:
     where = {"A": f"art. {c['label']}", "P": "blocco processuale", "R": f"giurisprudenza su art. {c['label']}",
              "S": f"fatto {c['source']}"}.get(c.get("source_kind"), c.get("label") or "")
-    return f"- [{c['id']}] ({c.get('kind') or '-'}; {where}) {c['text']}"
+    kind = c.get("kind") or "-"
+    if kind == "risposta" and c.get("domanda"):
+        kind = f"risposta alla domanda {c['domanda']}"
+    return f"- [{c['id']}] ({kind}; {where}) {c['text']}"
 
 
-def prose_messages(case: str, questions: str, kept: Sequence[Dict[str, Any]], system_parts: str) -> List[Any]:
-    """Call 2: the writer's four parts and PROSE_RULE; the case and the kept claims only."""
+def prose_messages(case: str, questions: str, kept: Sequence[Dict[str, Any]], system_parts: str,
+                   asked: Sequence[str] = (), reference: str = "", missing: Sequence[str] = ()) -> List[Any]:
+    """Call 2: the writer's four parts, PROSE_RULE and DATES_RULE; the case (with its reference date and the numbered
+    questions), the kept claims, and (v79.19.30) what no kept claim covers (uncovered) under UNCOVERED_HEADING."""
     from langchain_core.messages import HumanMessage, SystemMessage
-    human = (f"CASO:\n{(case or '').strip()}" + (f"\n{questions.strip()}" if (questions or "").strip() else "")
+    human = (_case_head(case, questions, asked, reference)
              + f"\n\n{CLAIMS_HEADING}:\n" + ("\n".join(_claim_line(c) for c in kept) or "- (nessuna)"))
-    return [SystemMessage(content=system_parts + "\n" + PROSE_RULE), HumanMessage(content=human)]
+    if missing:
+        human += f"\n\n{UNCOVERED_HEADING}:\n" + "\n".join(f"- {x}" for x in missing)
+    system = system_parts + "\n" + PROSE_RULE.format(heading=UNCOVERED_HEADING) + "\n" + DATES_RULE
+    return [SystemMessage(content=system), HumanMessage(content=human)]
 
 
 def _stems(text: str) -> set:
@@ -220,9 +492,37 @@ def unmatched(text: str, kept: Sequence[Dict[str, Any]]) -> Tuple[str, List[str]
         kept_sentences = []
         for sentence in _sentences(paragraph):
             s = sentence.strip()
-            if s and _LEGAL_RE.search(s) and not s.endswith(VERIFY_MARK) and not any(matches(s, c) for c in kept):
+            if s and _LEGAL_RE.search(s) and not s.endswith(VERIFY_MARK) and not _UNSUPPORTED_RE.search(s) \
+                    and not any(matches(s, c) for c in kept):
                 flagged.append(s[:200])
                 s = f"{s} {VERIFY_MARK}"
             kept_sentences.append(s)
         out.append(" ".join(kept_sentences))
     return "\n".join(out), flagged
+
+
+_UNSUPPORTED_RE = re.compile(r"\bsulle\s+fonti\s+disponibili\s+non\s+(?:[èeé]|e')\s+possibile\s+affermare\b",
+                             re.IGNORECASE)
+
+
+def unsupported(text: str) -> List[str]:
+    """v79.19.30: the prose's sentences saying a point cannot be stated on the sources (UNSUPPORTED_LEAD)."""
+    from .opinion_writer import _sentences
+    return [x.strip()[:200] for p in (text or "").split("\n") for x in _sentences(p) if _UNSUPPORTED_RE.search(x)]
+
+
+def loop(text: str) -> str:
+    """v79.19.30: why the prose is a loop -- "" when it is not: more than LOOP_CHARS characters, or a word 4-gram
+    repeated more than LOOP_REPEATS times, each repeat within LOOP_SPAN words of the one before (a run)."""
+    if len(text or "") > LOOP_CHARS:
+        return f"length {len(text)} > {LOOP_CHARS}"
+    toks = words(text)
+    last: Dict[Tuple[str, ...], Tuple[int, int]] = {}
+    for i in range(len(toks) - LOOP_GRAM + 1):
+        gram = tuple(toks[i:i + LOOP_GRAM])
+        at, run = last.get(gram, (-LOOP_SPAN - 1, 0))
+        run = run + 1 if i - at <= LOOP_SPAN else 1
+        last[gram] = (i, run)
+        if run > LOOP_REPEATS:
+            return f"«{' '.join(gram)}» repeated {run} times within {LOOP_SPAN} words each"
+    return ""

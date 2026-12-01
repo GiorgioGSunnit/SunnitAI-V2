@@ -419,6 +419,8 @@ class GraphBackend:
             got = intake.request_intake(text, "", ())
             if writer:
                 at_writer = self._to_the_writer(text, got, first)
+                # v79.19.30: each offence's d'ufficio conditions with their statuses, as the block was rendered
+                at_writer["procedibilita"] = [json.loads(d) for e, d in events if e == "interactive_procedibilita"]
             else:
                 first.update(round1_view(flow.analyse_case(text, "", "it", **flow.framed_args(got))))
         finally:
@@ -442,6 +444,7 @@ class GraphBackend:
 
         def write(state, verified, *a, **k):
             held.update(state=state, verified=verified)
+            held["rendered"] = str((a[2] if len(a) > 2 else k.get("rendered")) or "")      # v79.19.30
             if WRITER_AB["on"]:         # v79.19.29 (D): the real call, thinking on and off, before the stop
                 held["ab"] = writer_ab(real_write, real_call, state, verified, a, k)
             return real_write(state, verified, *a, **k)
@@ -588,9 +591,16 @@ def writer_ab(real_write: Callable, real_call: Callable, state: Dict[str, Any], 
                                  "struck": claims.get("struck") or [], "unmatched": claims.get("unmatched") or [],
                                  "claims_call_s": claims.get("claims_call_s"), "prose_call_s": claims.get("prose_call_s"),
                                  "sources": claims.get("sources"),
-                                 "reply_chars": claims.get("reply_chars"), "max_tokens": claims.get("max_tokens")}
+                                 "reply_chars": claims.get("reply_chars"), "max_tokens": claims.get("max_tokens"),
+                                 # v79.19.30: the cap, what no claim covered, the «Sulle fonti disponibili …»
+                                 # sentences, the loop guard, the kept claims and the texts the claims cite
+                                 **{k: claims.get(k) for k in ("read", "uncovered", "unsupported", "loop_guard",
+                                                               "sources_cited")},
+                                 "kept_claims": [{k: c.get(k) for k in ("id", "kind", "text", "source", "domanda",
+                                                                         "share")} for c in claims.get("kept_claims") or []]}
             elif r.get("claims_fallback"):      # the claims call cut or failed: the single call wrote it
                 got["claims_fallback"] = r["claims_fallback"]
+            got["reference_date"] = r.get("reference_date") or ""          # v79.19.30
             out["on" if setting == "true" else "off"] = got
     finally:
         O._default_call = stub
@@ -620,6 +630,7 @@ def writer_view(held: Dict[str, Any], reached: bool, O: Any) -> Dict[str, Any]:
         out["material"] = O.material(state, verified)
     if held.get("ab"):                  # v79.19.29 (D): the writer's A/B
         out["ab"] = held["ab"]
+    out["rendered"] = held.get("rendered") or ""        # v79.19.30: the procedural block the writer was given
     if state:                           # v79.19.15 (Part A): the frame's charges, each record's kept reasons
         try:
             from src.rag import case_frame
@@ -815,7 +826,8 @@ def at_writer(w: Dict[str, Any], want: Dict[Tuple[str, str], str]) -> Dict[str, 
             **{k: w[k] for k in ("rulings_check", "writer_passages", "co_cited_lines") if k in w},  # v79.19.20
             # v79.19.30: the writer's A/B (--writer-ab) -- left out of this list in 79.19.29, so both nights' A/B
             # results (79.19.29 D, 79.19.30's claims) were made and dropped
-            **{k: w[k] for k in ("ab",) if k in w}}
+            **{k: w[k] for k in ("ab",) if k in w},
+            **{k: w[k] for k in ("rendered", "procedibilita") if k in w}}     # v79.19.30: the block, its querela
 
 
 def co_cited_view(lead_log: Dict[str, Any], line_logs: Sequence[Dict[str, Any]], expected: Sequence[str],
