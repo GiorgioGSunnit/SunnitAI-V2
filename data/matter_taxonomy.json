@@ -1,5 +1,5 @@
 {
- "_about": "1 Dec 2026: Flav's matter list (82 matters in 11 areas), the input of scripts/matter_map.py. Per matter: «terms» -- the regular expressions (case-insensitive) read on the primary documents' names and article rubriche (the statutes, the rubrica entry articles, the procedure articles of the rite); «rulings» -- the Lucene query on section_fulltext that picks the rulings (interpretation documents) on the matter, whose CITES give the co-cited entry articles. Per area: the family a matter takes when no registered statute gives one («family»), and the codes never read for it («exclude_codes»: a penal matter never mines the c.c., a civil one never the c.p.). The terms are the code's draft from the matter's name, shown in the review table beside what they matched. G4 (Flav's review, 1 Dec): usura, riscossione, prelazione, disconoscimento, mobilità as whole words.",
+ "_about": "1 Dec 2026: Flav's matter list (82 matters in 11 areas), the input of scripts/matter_map.py. Per matter: «terms» -- the regular expressions (case-insensitive) read on the primary documents' names and article rubriche (the statutes, the rubrica entry articles, the procedure articles of the rite); «rulings» -- the Lucene query on section_fulltext that picks the rulings (interpretation documents) on the matter, whose CITES give the co-cited entry articles. Per area: the family a matter takes when no registered statute gives one («family»), and the codes never read for it («exclude_codes»: a penal matter never mines the c.c., a civil one never the c.p.). The terms are the code's draft from the matter's name, shown in the review table beside what they matched. G4 (Flav's review, 1 Dec): usura, riscossione, prelazione, disconoscimento, mobilità as whole words. «institutions» (2 Dec, Flav): an institution of a matter -- its own «terms» (the case's words that name it) and its «articles»; scripts/matter_floor.py floors them as a matter of its own, by the parent matter's co-citing rulings.",
  "areas": {
   "civ_obbligazioni": {
    "name": "Civile – obbligazioni e contratti",
@@ -1247,6 +1247,26 @@
     "\\bforo\\s+(?:generale|del\\s+consumatore|esclusivo)"
    ],
    "rulings": "\"regolamento di competenza\" OR \"rimessione in termini\" OR \"termine perentorio\""
+  }
+ ],
+ "institutions": [
+  {
+   "id": "destinazione_padre_famiglia",
+   "name": "destinazione del padre di famiglia",
+   "matter": "servitu",
+   "terms": [
+    "\\bunico\\s+proprietari",
+    "\\bappartenevano\\s+a\\b",
+    "\\bapparteneva\\s+a\\b",
+    "\\bdivisione\\s+del\\s+fondo",
+    "\\bfrazionament",
+    "\\bopere\\s+visibili\\s+e\\s+permanenti",
+    "\\bstato\\s+dei\\s+luoghi"
+   ],
+   "articles": [
+    "1062 c.c.",
+    "1061 c.c."
+   ]
   }
  ]
 }

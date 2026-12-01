@@ -263,33 +263,60 @@ def institution_claims() -> List[Dict[str, Any]]:
         return list(json.load(f).get("institutions") or [])
 
 
-def institution_claim(frame: Dict[str, Any], norms: Sequence[Dict[str, Any]], charge: str = "") -> Dict[str, Any]:
-    """v79.19.32 (institution_claim): the claim of a verified institution -- for a frame that is not penal
-    (penal_frame), its «istituto» (verified: case_frame keeps one only when its quoted sentence is in the text) matched
-    by the first register entry (institution_claims: a pattern on its «testo») -> {"istituto", "entry", "quote" (the
-    quoted sentence that verified it), "articles" (the entry's articles among the fitted norms, by the norms' labels,
-    never one never_line refuses), "not_fitted", "never_lead"}; {} when the frame is penal, holds no verified
-    institution or no entry names it."""
+def claim_entry(frame: Dict[str, Any], charge: str = "") -> Tuple[str, Optional[Dict[str, Any]]]:
+    """v79.19.32: (the verified institution's «testo», the register entry that names it) -- for a frame that is not
+    penal (penal_frame), its «istituto» (verified: case_frame keeps one only when its quoted sentence is in the text)
+    matched by the first entry of institution_claims whose pattern finds its «testo»; ("", None) else."""
     f = frame or {}
     ist = f.get("istituto")
     testo = _flat(ist.get("testo") if isinstance(ist, dict) else ist)
     if not testo or penal_frame(f, charge):
-        return {}
-    entry = next((e for e in institution_claims() if any(re.search(p, testo, re.IGNORECASE)
-                                                         for p in e.get("patterns") or [])), None)
+        return testo, None
+    return testo, next((e for e in institution_claims() if any(re.search(p, testo, re.IGNORECASE)
+                                                               for p in e.get("patterns") or [])), None)
+
+
+def claim_article(label: Any, wanted: Any) -> bool:
+    """v79.19.32: a norm's label is the register's article -- same_article, or the same number of the same special law
+    (special_laws.law_of: «18 L. 300/1970» and «18 Statuto dei Lavoratori 2026» are one article)."""
+    if same_article(label, wanted):
+        return True
+    na, nb = art_parts(label)[0], art_parts(wanted)[0]
+    la, lb = (str(x or "").strip().split(" ", 1) for x in (label, wanted))
+    if not na or na != nb or len(la) < 2 or len(lb) < 2:
+        return False
+    from . import special_laws
+    ia, ib = ((special_laws.law_of(x[1]) or {}).get("id") for x in (la, lb))
+    return bool(ia) and ia == ib
+
+
+def claims_entry_article(label: Any, entry: Optional[Dict[str, Any]]) -> bool:
+    """v79.19.32: the norm is one of the entry's articles."""
+    return bool(entry) and any(claim_article(label, a) for a in entry.get("articles") or [])
+
+
+def institution_claim(frame: Dict[str, Any], norms: Sequence[Dict[str, Any]], charge: str = "",
+                      contractual: bool = False) -> Dict[str, Any]:
+    """v79.19.32 (institution_claim): the claim of a verified institution -- the register entry claim_entry finds ->
+    {"istituto", "entry", "quote" (the quoted sentence that verified the institution), "articles" (the entry's articles
+    among the fitted norms, by the norms' labels, in the entry's order), "not_fitted", "via_rule" (those of them in the
+    never-lead list, data/remedy_articles.json: they lead only through this rule -- make_input lifts their «remedy» --,
+    never by grade)}; {} when the frame is penal, holds no verified institution or no entry names it."""
+    testo, entry = claim_entry(frame, charge)
     if entry is None:
         return {}
+    ist = (frame or {}).get("istituto")
     quote = (ist.get("citazione") or ist.get("frase") or "") if isinstance(ist, dict) else ""
     out: Dict[str, Any] = {"istituto": testo, "entry": entry["name"], "quote": quote, "articles": [],
-                           "not_fitted": [], "never_lead": []}
+                           "not_fitted": [], "via_rule": []}
     for art in entry.get("articles") or []:
-        n = next((x for x in norms if same_article(x["article"], art)), None)
+        n = next((x for x in norms if claim_article(x["article"], art)), None)
         if n is None:
             out["not_fitted"].append(art)
-        elif never_line(n):
-            out["never_lead"].append(n["article"])
-        else:
-            out["articles"].append(n["article"])
+            continue
+        out["articles"].append(n["article"])
+        if is_remedy(n["article"], contractual):
+            out["via_rule"].append(n["article"])
     return out
 
 
@@ -740,6 +767,7 @@ def make_input(frame: Optional[Dict[str, Any]], norms: Sequence[Dict[str, Any]],
     # v79.19.12 (item 4): an accused's general-part set (in_defence_set) are records now -- never a line; v79.19.14 (c):
     # every general-part article
     accused = side == SIDE_DEFENCE and penal_frame(f, charge or charge_hyp)
+    _, entry = claim_entry(f, charge or charge_hyp)     # v79.19.32: a never-lead article leads through its institution
     out_norms = []
     for n in norms or []:
         label = str(n.get("article") or "").strip()
@@ -760,7 +788,8 @@ def make_input(frame: Optional[Dict[str, Any]], norms: Sequence[Dict[str, Any]],
         out_norms.append({"article": label, "rubrica": _flat(n.get("rubrica")), "text": str(n.get("text") or ""),
                           "elements": elements, "periods": periods, "fit": str(n.get("fit") or ""),  # v79.19.0 (6)
                           "remedy": is_remedy(label, contractual) and not any(
-                              c and same_article(label, c) for c in (charge, charge_hyp)),
+                              c and same_article(label, c) for c in (charge, charge_hyp))
+                          and not claims_entry_article(label, entry),
                           **({DEFENCE_GENERAL: True} if accused and in_defence_set(label) else {})})
     sents = [{"id": str(s.get("id")), "text": _flat(s.get("text")), "certainty": s.get("certainty"),
               "source": s.get("source"), "alleged_by": str(s.get("alleged_by") or "")}
@@ -772,7 +801,7 @@ def make_input(frame: Optional[Dict[str, Any]], norms: Sequence[Dict[str, Any]],
             "charge": charge, "charge_hypothesis": charge_hyp, "contractual": contractual,
             "claimant": side == SIDE_CLAIMANT,
             "side": side, "side_why": side_why, "issues": named_issues(f, older_issues),
-            "institution_claim": institution_claim(f, out_norms, charge or charge_hyp)}     # v79.19.32
+            "institution_claim": institution_claim(f, out_norms, charge or charge_hyp, contractual)}     # v79.19.32
 
 
 def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
@@ -1904,7 +1933,7 @@ def claim_lines(principale: Optional[Dict[str, Any]], subordinata: Optional[Dict
     its first article leads (stato FALLBACK_LINE, every element «da_provare», tesi FALLBACK_TESI on its rubrica,
     «regola» institution_claim) and the leading line the step verified becomes the subordinate («led»). The frame's
     own text-named addebito / domanda article governs as before («charge_named»: nothing moved). Logged
-    institution_claim {istituto, entry, article, quote, outcome, before, after, not_fitted, never_lead}; counted
+    institution_claim {istituto, entry, article, quote, outcome, before, after, not_fitted, via_rule}; counted
     analysis_institution_claim when a line moved. No claim: the lines unchanged, {}."""
     claim = inp.get("institution_claim") or {}
     arts = list(claim.get("articles") or [])

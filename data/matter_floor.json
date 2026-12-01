@@ -291,7 +291,12 @@
     "1067 c.c.": 7,
     "1031 c.c.": 5,
     "1064 c.c.": 5,
-    "1079 c.c.": 5
+    "1079 c.c.": 5,
+    "1062 c.c.": 7,
+    "1158 c.c.": 14,
+    "1032 c.c.": 3,
+    "1053 c.c.": 5,
+    "1054 c.c.": 3
    }
   },
   "usucapione": {
@@ -1171,6 +1176,23 @@
    "articles": {
     "1182 c.c.": 7
    }
+  },
+  "destinazione_padre_famiglia": {
+   "name": "destinazione del padre di famiglia",
+   "terms": [
+    "\\bunico\\s+proprietari",
+    "\\bappartenevano\\s+a\\b",
+    "\\bapparteneva\\s+a\\b",
+    "\\bdivisione\\s+del\\s+fondo",
+    "\\bfrazionament",
+    "\\bopere\\s+visibili\\s+e\\s+permanenti",
+    "\\bstato\\s+dei\\s+luoghi"
+   ],
+   "articles": {
+    "1062 c.c.": 7,
+    "1061 c.c.": 10
+   },
+   "institution_of": "servitu"
   }
  }
 }

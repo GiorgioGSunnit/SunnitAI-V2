@@ -6387,6 +6387,51 @@
      "heading": "rubrica",
      "term": "\\bservit",
      "document": "Codice Civile 2026"
+    },
+    {
+     "label": "1062 c.c.",
+     "via": "review",
+     "rulings": 7,
+     "rubrica": "Destinazione del padre di famiglia.",
+     "heading": "rubrica",
+     "term": "",
+     "note": "Flav's row-17 addition (2 Dec); its co-citing rulings counted on the row's rulings query"
+    },
+    {
+     "label": "1158 c.c.",
+     "via": "review",
+     "rulings": 14,
+     "rubrica": "Usucapione dei beni immobili e dei diritti reali immobiliari.",
+     "heading": "rubrica",
+     "term": "",
+     "note": "Flav's row-17 addition (2 Dec); its co-citing rulings counted on the row's rulings query"
+    },
+    {
+     "label": "1032 c.c.",
+     "via": "review",
+     "rulings": 3,
+     "rubrica": "Modi di costituzione.",
+     "heading": "rubrica",
+     "term": "",
+     "note": "Flav's row-17 addition (2 Dec); its co-citing rulings counted on the row's rulings query"
+    },
+    {
+     "label": "1053 c.c.",
+     "via": "review",
+     "rulings": 5,
+     "rubrica": "Indennità.",
+     "heading": "rubrica",
+     "term": "",
+     "note": "Flav's row-17 addition (2 Dec); its co-citing rulings counted on the row's rulings query"
+    },
+    {
+     "label": "1054 c.c.",
+     "via": "review",
+     "rulings": 3,
+     "rubrica": "Interclusione per effetto di alienazione o di divisione.",
+     "heading": "rubrica",
+     "term": "",
+     "note": "Flav's row-17 addition (2 Dec); its co-citing rulings counted on the row's rulings query"
     }
    ],
    "rite": {
@@ -6416,7 +6461,7 @@
     "co_cited": 71
    },
    "review": "approved",
-   "review_note": "",
+   "review_note": "2 Dec: Flav adds 1062, 1061, 1158, 1031, 1032, 1053, 1054 c.c. as entry articles (1061 and 1031 were in already); co-citing rulings on the row's query: 1062 7, 1061 10, 1158 14, 1031 5, 1032 3, 1053 5, 1054 3.",
    "approved": {
     "entry_articles": [
      {
@@ -6487,6 +6532,41 @@
       "document": "Codice Civile 2026",
       "number": "1079",
       "rubrica": "Accertamento della servitù e altri provvedimenti di tutela.",
+      "heading": "rubrica"
+     },
+     {
+      "label": "1062 c.c.",
+      "document": "Codice Civile 2026",
+      "number": "1062",
+      "rubrica": "Destinazione del padre di famiglia.",
+      "heading": "rubrica"
+     },
+     {
+      "label": "1158 c.c.",
+      "document": "Codice Civile 2026",
+      "number": "1158",
+      "rubrica": "Usucapione dei beni immobili e dei diritti reali immobiliari.",
+      "heading": "rubrica"
+     },
+     {
+      "label": "1032 c.c.",
+      "document": "Codice Civile 2026",
+      "number": "1032",
+      "rubrica": "Modi di costituzione.",
+      "heading": "rubrica"
+     },
+     {
+      "label": "1053 c.c.",
+      "document": "Codice Civile 2026",
+      "number": "1053",
+      "rubrica": "Indennità.",
+      "heading": "rubrica"
+     },
+     {
+      "label": "1054 c.c.",
+      "document": "Codice Civile 2026",
+      "number": "1054",
+      "rubrica": "Interclusione per effetto di alienazione o di divisione.",
       "heading": "rubrica"
      }
     ],

@@ -13,6 +13,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import pytest  # noqa: E402
+
 import test_v79_15_0_analysis as T  # noqa: E402  (its autouse sealing fixture is re-exported below)
 from src.rag import analysis_step as A  # noqa: E402
 
@@ -69,9 +71,39 @@ ELS = [T._el("1051 c.c.", E1051[0], "da_provare"), T._el("1051 c.c.", E1051[1], 
 def test_the_verified_institution_names_its_claim_article():
     claim = _inp()["institution_claim"]
     assert claim == {"istituto": "destinazione del padre di famiglia", "entry": "destinazione del padre di famiglia",
-                     "quote": QUOTE, "articles": ["1062 c.c."], "not_fitted": [], "never_lead": []}
+                     "quote": QUOTE, "articles": ["1062 c.c."], "not_fitted": [], "via_rule": []}
     names = {e["name"]: e["articles"] for e in A.institution_claims()}
-    assert names["usucapione di servitù"] == ["1061 c.c.", "1158 c.c."] and names["azione confessoria"] == ["1079 c.c."]
+    assert len(names) == 68 and names["usucapione di servitù"] == ["1061 c.c.", "1158 c.c."]
+    assert names["licenziamento illegittimo"] == ["18 L. 300/1970", "3 d.lgs. 23/2015", "2 L. 604/1966"]
+
+
+@pytest.mark.parametrize("istituto, entry", [
+    ("usucapione della servitù di passaggio", "usucapione di servitù"),
+    ("usucapione del fondo", "usucapione"),
+    ("risoluzione del contratto per inadempimento mediante diffida ad adempiere", "diffida ad adempiere"),
+    ("risoluzione del contratto per inadempimento", "risoluzione per inadempimento"),
+    ("nullità della delibera condominiale", "impugnazione delibera condominiale"),
+    ("licenziamento per giusta causa", "licenziamento per giusta causa"),
+    ("licenziamento disciplinare illegittimo", "licenziamento illegittimo"),
+    ("opposizione all'ordinanza-ingiunzione", "opposizione a sanzione amministrativa"),
+    ("opposizione al decreto ingiuntivo", "opposizione a decreto ingiuntivo"),
+    ("annullamento d'ufficio del permesso", "annullamento d'ufficio"),
+    ("garanzia per i vizi dell'opera appaltata", "difformità e vizi (appalto)"),
+    ("garanzia per i vizi della cosa venduta", "garanzia per vizi (vendita)"),
+    ("disconoscimento di paternità", "disconoscimento"),
+    ("nullità del contratto", "nullità"),
+])
+def test_the_register_takes_the_more_specific_institution_first(istituto, entry):
+    frame = {**FRAME, "istituto": {"testo": istituto, "citazione": QUOTE}}
+    assert A.claim_entry(frame)[1]["name"] == entry
+
+
+def test_a_special_law_s_article_by_its_number_and_its_law():
+    assert A.claim_article("18 Statuto dei Lavoratori 2026", "18 L. 300/1970")
+    assert A.claim_article("34 Locazioni di Immobili Urbani 2026", "34 L. 392/1978")
+    assert A.claim_article("36 Costituzione", "36 Cost.") and A.claim_article("658 c.p.c.", "658 c.p.c.")
+    assert not A.claim_article("19 Statuto dei Lavoratori 2026", "18 L. 300/1970")
+    assert not A.claim_article("18 Locazioni di Immobili Urbani 2026", "18 L. 300/1970")
 
 
 def test_no_claim_for_a_penal_frame_no_institution_or_one_the_register_does_not_name():
@@ -84,12 +116,28 @@ def test_no_claim_for_a_penal_frame_no_institution_or_one_the_register_does_not_
     assert gone["articles"] == [] and gone["not_fitted"] == ["1062 c.c."]
 
 
-def test_a_remedy_article_the_register_names_never_leads(monkeypatch):
-    monkeypatch.setattr(A, "institution_claims", lambda: [{"name": "x", "patterns": ["padre"],
-                                                          "articles": ["1453 c.c.", "1062 c.c."]}])
+def test_a_never_lead_article_leads_only_through_its_institution():
     norms = NORMS + [T._norm("1453 c.c.", T.ART_1453, "Risolubilità del contratto per inadempimento", T.E1453, "T")]
-    claim = _inp(norms=norms)["institution_claim"]
-    assert claim["articles"] == ["1062 c.c."] and claim["never_lead"] == ["1453 c.c."]
+    plain = _inp(norms=norms)
+    assert next(n for n in plain["norms"] if n["article"] == "1453 c.c.")["remedy"]       # by grade: never
+    frame = {**FRAME, "istituto": {"testo": "risoluzione del contratto per inadempimento", "citazione": QUOTE}}
+    inp = _inp(frame=frame, norms=norms)
+    assert not next(n for n in inp["norms"] if n["article"] == "1453 c.c.")["remedy"]
+    assert inp["institution_claim"]["articles"] == ["1453 c.c."] and inp["institution_claim"]["via_rule"] == ["1453 c.c."]
+    line = T._line("1453 c.c.", T.E1453[0], "Il contratto si risolve.", ["S4"], ["A1453cc.1"])
+    a = A.analyse(inp, call=T._Model(T._reply(line)))["analysis"]
+    assert a["linea_principale"]["articolo"] == "1453 c.c." and a["linea_principale"]["stato"] == A.VERIFIED
+    assert a["institution_claim"]["outcome"] == "already_leading"
+
+
+def test_the_taxonomy_s_institution_is_floored_by_its_own_words():
+    from src.rag import matter_floor as MF
+    case = ("I due fondi appartenevano a un unico proprietario, che aveva lastricato il vialetto. Dopo il frazionamento "
+            "il nuovo vicino lo ha chiuso.")
+    assert "destinazione_padre_famiglia" in MF.matters_of(case)
+    rows = [{"_article": ("1062", "c.c."), "_grade": 1}]
+    log = MF.apply(rows, case)
+    assert rows[0]["_grade"] == 2 and log["raised"][0]["matter"] == "destinazione_padre_famiglia"
 
 
 # --- the lines --------------------------------------------------------------------------------------------------------

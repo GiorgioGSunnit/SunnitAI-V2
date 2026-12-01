@@ -35,7 +35,7 @@ def test_the_floor_data_holds_approved_rows_only_and_articles_of_three_rulings_o
         encoding="utf-8"))["matters"]}
     assert data["min_rulings"] == 3 and data["matters"]
     for mid, m in data["matters"].items():
-        assert review[mid] == "approved", mid
+        assert review[m.get("institution_of") or mid] == "approved", mid
         assert m["terms"] and all(n >= 3 for n in m["articles"].values()), mid
     for out in ("crisi_impresa_fallimento", "titoli_credito_recupero", "concorrenza_marchi", "impugnazioni_penali",
                 "contenzioso_tributario", "sanzioni_tributarie"):
