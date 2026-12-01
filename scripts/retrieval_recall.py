@@ -226,9 +226,36 @@ CASES: List[Dict[str, Any]] = [
              "acconti, visto che una parte dei lavori è stata fatta, e quali danni posso chiedere, compreso l'affitto "
              "di un'altra casa che pago da novembre?",
      "expected": {"1662 c.c.": [], "1655 c.c.": [COMMON_NAME], "1453 c.c.": [], "1458 c.c.": [], "1223 c.c.": []}},
+    # v79.19.30: two analogues written for the claims-first check (set SET_30) -- each invites known error classes: (a)
+    # the contract type named by a remedy article, the full restitution of what was paid on resolving a partly
+    # performed contract, danno emergente and lucro cessante swapped, a wrong limitation period; (b) «procedibile solo a
+    # querela» where 61 n. 11 with a damage of rilevante gravità makes it d'ufficio (649-bis c.p.), a wrong prescription
+    {"id": "civ_appalto_diffida", "area": "civile", "set": "v79.19.30",
+     "text": "A febbraio 2026 ho affidato con contratto di appalto all'impresa Costruzioni Delta srl il rifacimento della "
+             "cucina e del bagno del mio appartamento di Pesaro, per 40.000 euro. Ho versato acconti per 24.000 euro. "
+             "A metà dei lavori ho fatto verificare il cantiere da un ingegnere: l'impianto elettrico non è a norma e "
+             "le piastrelle del bagno sono posate fuori squadra. Il 10 settembre ho mandato all'impresa una diffida "
+             "scritta con quindici giorni per rimediare; è passato più di un mese e non è cambiato nulla, il cantiere "
+             "è fermo con circa metà delle opere eseguite. Avevo già un inquilino pronto a prendere l'appartamento in "
+             "affitto da ottobre a 900 euro al mese. Il contratto è risolto? Posso riavere i 24.000 euro versati? "
+             "Quali danni posso chiedere, compresi i costi per far finire i lavori a un'altra ditta e gli affitti "
+             "persi, ed entro quando devo agire?",
+     "expected": {"1655 c.c.": [COMMON_NAME], "1662 c.c.": [], "1454 c.c.": [COMMON_NAME], "1458 c.c.": [],
+                  "1223 c.c.": []}},
+    {"id": "pen_dipendente_vendita", "area": "penale", "set": "v79.19.30",
+     "text": "Sono il titolare di un negozio di elettronica a Modena. Il responsabile del punto vendita, Luca Neri, "
+             "che gestiva da solo il magazzino e gli ordini, negli ultimi otto mesi ha preso dal magazzino merce per "
+             "circa 85.000 euro e l'ha rivenduta su un sito di annunci con un nome falso. L'ho scoperto con "
+             "l'inventario di fine ottobre e confrontando gli annunci; messo davanti ai documenti, il 4 novembre ha "
+             "ammesso tutto per iscritto. Che reato ha commesso? Serve la mia querela ed entro quando devo "
+             "presentarla? Posso licenziarlo subito? Come recupero il danno, ed entro quanto tempo il reato si "
+             "prescrive?",
+     "expected": {"646 c.p.": [COMMON_NAME], "61 c.p.": [], "649-bis c.p.": [BIS], "124 c.p.": [],
+                  "2119 c.c.": []}},
 ]
 NEW_SET = "new6"            # v79.19.15 (item 3): the six cases reported apart from the twelve (the 51 key articles)
 SET_28 = "v79.19.28"        # v79.19.28: the appalto in execution, apart from the twelve and the six
+SET_30 = "v79.19.30"        # v79.19.30: the claims-first analogues (an appalto with a diffida, an employee's sales)
 
 
 # --- labels -----------------------------------------------------------------------------------------------------------
@@ -554,13 +581,13 @@ def writer_ab(real_write: Callable, real_call: Callable, state: Dict[str, Any], 
             got = {"s": r.get("seconds"), "call_s": r.get("call_s"), "chars": len(r.get("text") or ""),
                    "raw_chars": len(r.get("raw") or ""), "error": r.get("error") or "",
                    "checks": {name: len(v) for name, v in (r.get("checks") or {}).items() if isinstance(v, list)}}
+            got["text"] = r.get("text") or ""       # v79.19.30: the prose, either way (the error classes read it)
             claims = r.get("claims")
             if claims:                  # v79.19.30
                 got["claims"] = {"total": claims.get("total"), "kept": claims.get("kept"),
                                  "struck": claims.get("struck") or [], "unmatched": claims.get("unmatched") or [],
                                  "claims_call_s": claims.get("claims_call_s"), "prose_call_s": claims.get("prose_call_s"),
                                  "sources": claims.get("sources")}
-                got["text"] = r.get("text") or ""
             out["on" if setting == "true" else "off"] = got
     finally:
         O._default_call = stub
