@@ -1,0 +1,1437 @@
+{
+ "_about": "Proposed from data/matter_map.json by scripts/matter_register.py; read by nothing in src/. scripts/matter_register.py --apply writes into data/institution_laws.json and data/rito_procedure.json the entries of the matters whose «review» in the map is «approved», skipping those marked «_already» or «_unresolved».",
+ "institution_laws": [
+  {
+   "name": "locazione abitativa",
+   "law": "L. 431/1998",
+   "patterns": [
+    "\\blocazion\\w*\\s+(?:ad\\s+)?uso\\s+abitativ",
+    "\\blocazion\\w*\\s+abitativ",
+    "\\bimmobil\\w*\\s+(?:adibiti\\s+)?ad\\s+uso\\s+abitativ",
+    "\\bdurata\\s+della\\s+locazione",
+    "\\bcanone\\b",
+    "\\bmorosit"
+   ],
+   "_matter": "locazione_abitativa",
+   "_provenance": "Locazioni Abitative 2026: 5 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "locazione abitativa",
+   "law": "L. 392/1978",
+   "patterns": [
+    "\\blocazion\\w*\\s+(?:ad\\s+)?uso\\s+abitativ",
+    "\\blocazion\\w*\\s+abitativ",
+    "\\bimmobil\\w*\\s+(?:adibiti\\s+)?ad\\s+uso\\s+abitativ",
+    "\\bdurata\\s+della\\s+locazione",
+    "\\bcanone\\b",
+    "\\bmorosit"
+   ],
+   "_matter": "locazione_abitativa",
+   "_provenance": "Locazioni di Immobili Urbani 2026: 3 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "locazione commerciale",
+   "law": "L. 392/1978",
+   "patterns": [
+    "\\buso\\s+diverso\\s+da\\s+quello\\s+di\\s+abitazione",
+    "\\bavviamento",
+    "\\bindennit\\w*\\s+per\\s+la\\s+perdita",
+    "\\bprelazione\\b",
+    "\\briscatto"
+   ],
+   "_matter": "locazione_commerciale",
+   "_provenance": "Locazioni di Immobili Urbani 2026: 8 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "mutuo e finanziamento",
+   "law": "Testo Unico Bancario 2026",
+   "patterns": [
+    "\\bmutuatari",
+    "\\bcontratt\\w*\\s+di\\s+(?:mutuo|finanziamento)",
+    "\\bmutuo\\s+(?:fondiario|ipotecario|di\\s+scopo)",
+    "\\bestinzione\\s+anticipata",
+    "\\bcredito\\s+(?:ai\\s+consumatori|fondiario)",
+    "\\binteress\\w*\\s+(?:usurari|moratori|corrispettivi)"
+   ],
+   "_matter": "mutuo_finanziamento",
+   "_provenance": "Testo Unico Bancario 2026: 3 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "contratti del consumatore",
+   "law": "d.lgs. 206/2005",
+   "patterns": [
+    "\\bclausol\\w*\\s+vessatori",
+    "\\bpratic\\w*\\s+commercial\\w*\\s+scorrett",
+    "\\bdifetto\\s+di\\s+conformit",
+    "\\bdiritto\\s+di\\s+recesso",
+    "\\bcontratti\\s+(?:a\\s+distanza|negoziati\\s+fuori)",
+    "\\bconsumator"
+   ],
+   "_matter": "contratti_consumatore",
+   "_provenance": "Codice del Consumo 2026: 15 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "responsabilità medica",
+   "law": "L. 24/2017",
+   "patterns": [
+    "\\bresponsabilit\\w*\\s+(?:medic|sanitari|dell['’]\\s*esercente)",
+    "\\bprofession\\w*\\s+sanitari",
+    "\\bstruttur\\w*\\s+sanitari",
+    "\\bcolpa\\s+(?:grave|medica)",
+    "\\bconsenso\\s+informato",
+    "\\bprestazione\\s+d['’]\\s*opera\\s+intellettual"
+   ],
+   "_matter": "responsabilita_medica",
+   "_provenance": "Legge Gelli-Bianco Responsabilità Sanitaria 2026: 8 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "circolazione stradale e RC auto",
+   "law": "Codice delle Assicurazioni Private 2026",
+   "patterns": [
+    "\\bcircolazione\\s+(?:dei\\s+)?veicol",
+    "\\bassicurazione\\s+obbligatori",
+    "\\bresponsabilit\\w*\\s+civile\\s+(?:auto|verso\\s+terzi)",
+    "\\brisarcimento\\s+diretto",
+    "\\bsinistr",
+    "\\bfondo\\s+di\\s+garanzia\\s+per\\s+le\\s+vittime"
+   ],
+   "_matter": "circolazione_rc_auto",
+   "_provenance": "Codice delle Assicurazioni Private 2026: 7 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "urbanistica privata (abusi, permesso di costruire)",
+   "law": "d.P.R. 380/2001",
+   "patterns": [
+    "\\bpermess\\w*\\s+di\\s+costruire",
+    "\\babus\\w*\\s+edilizi",
+    "\\bdifformit\\w*\\s+(?:totale|parziale|dal\\s+permesso)",
+    "\\bsanatori",
+    "\\bnullit\\w*\\s+degli\\s+atti"
+   ],
+   "_matter": "urbanistica_privata",
+   "_provenance": "Testo unico in materia edilizia Edizione 2025: 11 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "separazione e divorzio",
+   "law": "L. 898/1970",
+   "patterns": [
+    "\\bseparazion\\w*\\s+(?:personale|dei\\s+coniugi|giudiziale|consensuale)",
+    "\\bscioglimento\\s+del\\s+matrimonio",
+    "\\bcessazione\\s+degli\\s+effetti\\s+civili",
+    "\\bdivorzi",
+    "\\bassegno\\s+(?:divorzile|di\\s+mantenimento)",
+    "\\baddebito"
+   ],
+   "_matter": "separazione_divorzio",
+   "_provenance": "Legge sul divorzio 2024: 9 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "unioni civili e convivenze",
+   "law": "L. 76/2016",
+   "patterns": [
+    "\\bunion\\w*\\s+civil",
+    "\\bconvivenz\\w*\\s+di\\s+fatto",
+    "\\bconviven"
+   ],
+   "_matter": "unioni_civili_convivenze",
+   "_provenance": "Unioni Civili e Convivenze 2026: 1 approved articles (review 1 Dec 2026)",
+   "_already": [
+    "unioni civili e convivenze"
+   ]
+  },
+  {
+   "name": "unioni civili e convivenze",
+   "law": "Legge sul diritto internazionale privato 2023",
+   "patterns": [
+    "\\bunion\\w*\\s+civil",
+    "\\bconvivenz\\w*\\s+di\\s+fatto",
+    "\\bconviven"
+   ],
+   "_matter": "unioni_civili_convivenze",
+   "_provenance": "Legge sul diritto internazionale privato 2023: 4 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "licenziamento individuale (giusta causa, giustificato motivo)",
+   "law": "L. 604/1966",
+   "patterns": [
+    "\\blicenziament\\w*(?!\\s+collettiv)",
+    "\\bgiusta\\s+causa",
+    "\\bgiustificato\\s+motivo",
+    "\\breintegrazion",
+    "\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)"
+   ],
+   "_matter": "licenziamento_individuale",
+   "_provenance": "Licenziamenti Individuali L. 604/1966 2026: 8 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "licenziamento individuale (giusta causa, giustificato motivo)",
+   "law": "L. 300/1970",
+   "patterns": [
+    "\\blicenziament\\w*(?!\\s+collettiv)",
+    "\\bgiusta\\s+causa",
+    "\\bgiustificato\\s+motivo",
+    "\\breintegrazion",
+    "\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)"
+   ],
+   "_matter": "licenziamento_individuale",
+   "_provenance": "Statuto dei Lavoratori 2026: 2 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "licenziamento individuale (giusta causa, giustificato motivo)",
+   "law": "d.lgs. 23/2015",
+   "patterns": [
+    "\\blicenziament\\w*(?!\\s+collettiv)",
+    "\\bgiusta\\s+causa",
+    "\\bgiustificato\\s+motivo",
+    "\\breintegrazion",
+    "\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)"
+   ],
+   "_matter": "licenziamento_individuale",
+   "_provenance": "Contratto a Tutele Crescenti 2026: 5 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "licenziamento individuale (giusta causa, giustificato motivo)",
+   "law": "L. 108/1990",
+   "patterns": [
+    "\\blicenziament\\w*(?!\\s+collettiv)",
+    "\\bgiusta\\s+causa",
+    "\\bgiustificato\\s+motivo",
+    "\\breintegrazion",
+    "\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)"
+   ],
+   "_matter": "licenziamento_individuale",
+   "_provenance": "Licenziamenti Individuali L. 108/1990 2026: 2 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "licenziamento individuale (giusta causa, giustificato motivo)",
+   "law": "L. 92/2012",
+   "patterns": [
+    "\\blicenziament\\w*(?!\\s+collettiv)",
+    "\\bgiusta\\s+causa",
+    "\\bgiustificato\\s+motivo",
+    "\\breintegrazion",
+    "\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)"
+   ],
+   "_matter": "licenziamento_individuale",
+   "_provenance": "Riforma del Lavoro Fornero 2026: 1 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "licenziamento individuale (giusta causa, giustificato motivo)",
+   "law": "Testo unico sulla maternità e paternità 2026",
+   "patterns": [
+    "\\blicenziament\\w*(?!\\s+collettiv)",
+    "\\bgiusta\\s+causa",
+    "\\bgiustificato\\s+motivo",
+    "\\breintegrazion",
+    "\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)"
+   ],
+   "_matter": "licenziamento_individuale",
+   "_provenance": "Testo unico sulla maternità e paternità 2026: 1 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "licenziamento collettivo",
+   "law": "L. 223/1991",
+   "patterns": [
+    "\\blicenziament\\w*\\s+collettiv",
+    "\\briduzione\\s+(?:di|del)\\s+personale",
+    "\\b(?:indennit[àa]|liste?|procedura|messa\\s+in)\\s+(?:di\\s+)?mobilit[àa]\\b",
+    "\\bcriteri\\s+di\\s+scelta",
+    "\\bcassa\\s+integrazione"
+   ],
+   "_matter": "licenziamento_collettivo",
+   "_provenance": "Licenziamenti Collettivi e Cassa Integrazione 2026: 5 approved articles (review 1 Dec 2026)",
+   "_already": [
+    "licenziamento collettivo"
+   ]
+  },
+  {
+   "name": "contratto a termine e somministrazione",
+   "law": "d.lgs. 81/2015",
+   "patterns": [
+    "\\bcontratt\\w*\\s+(?:di\\s+lavoro\\s+)?a\\s+(?:tempo\\s+)?(?:termine|determinato)",
+    "\\bapposizione\\s+del\\s+termine",
+    "\\bproroghe?\\s+e\\s+rinnov",
+    "\\bsomministrazion\\w*\\s+(?:di\\s+lavoro|irregolare|fraudolenta)",
+    "\\bcontratt\\w*\\s+di\\s+somministrazion"
+   ],
+   "_matter": "termine_somministrazione",
+   "_provenance": "Disciplina Organica dei Contratti di Lavoro 2026: 13 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "mansioni e demansionamento",
+   "law": "L. 300/1970",
+   "patterns": [
+    "\\bdemansionament",
+    "\\bmansion",
+    "\\bcategori\\w*\\s+(?:legali|dei\\s+prestatori)"
+   ],
+   "_matter": "mansioni_demansionamento",
+   "_provenance": "Statuto dei Lavoratori 2026: 1 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "mansioni e demansionamento",
+   "law": "d.lgs. 165/2001",
+   "patterns": [
+    "\\bdemansionament",
+    "\\bmansion",
+    "\\bcategori\\w*\\s+(?:legali|dei\\s+prestatori)"
+   ],
+   "_matter": "mansioni_demansionamento",
+   "_provenance": "Testo Unico Pubblico Impiego 2026: 1 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "trasferimento",
+   "law": "L. 300/1970",
+   "patterns": [
+    "\\btrasferiment\\w*\\s+(?:del\\s+lavoratore|ad\\s+altra\\s+unit|di\\s+sede)",
+    "\\btrasferiment\\w*\\s+d['’]\\s*azienda"
+   ],
+   "_matter": "trasferimento_lavoratore",
+   "_provenance": "Statuto dei Lavoratori 2026: 1 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "mobbing e sicurezza",
+   "law": "Testo Unico sulla Sicurezza del Lavoro 2026",
+   "patterns": [
+    "\\bmobbing",
+    "\\bmolesti",
+    "\\btutela\\s+delle\\s+condizioni\\s+di\\s+lavoro",
+    "\\bobblighi\\s+del\\s+datore\\s+di\\s+lavoro",
+    "\\bvalutazione\\s+dei\\s+rischi",
+    "\\binfortun",
+    "\\bsicurezza\\s+(?:sul|nei\\s+luoghi\\s+di)\\s+lavoro"
+   ],
+   "_matter": "mobbing_sicurezza",
+   "_provenance": "Testo Unico sulla Sicurezza del Lavoro 2026: 7 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "pubblico impiego",
+   "law": "d.lgs. 165/2001",
+   "patterns": [
+    "\\bpubblic\\w*\\s+impieg",
+    "\\bdipendent\\w*\\s+pubblic",
+    "\\blavoro\\s+(?:alle\\s+dipendenze\\s+delle\\s+)?pubblic",
+    "\\bresponsabilit\\w*\\s+disciplinar",
+    "\\bprocedimento\\s+disciplinare"
+   ],
+   "_matter": "pubblico_impiego",
+   "_provenance": "Testo Unico Pubblico Impiego 2026: 10 approved articles (review 1 Dec 2026)",
+   "_already": [
+    "pubblico impiego"
+   ]
+  },
+  {
+   "name": "TFR e previdenza",
+   "law": "Testo Unico della Previdenza Complementare 2026",
+   "patterns": [
+    "\\btrattamento\\s+di\\s+fine\\s+rapporto",
+    "\\bprevidenz",
+    "\\bcontribut\\w*\\s+(?:previdenziali|omessi)",
+    "\\bfondo\\s+di\\s+garanzia",
+    "\\bpension"
+   ],
+   "_matter": "tfr_previdenza",
+   "_provenance": "Testo Unico della Previdenza Complementare 2026: 3 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "crisi d'impresa e fallimento",
+   "law": "Legge fallimentare EDIZIONE 2023",
+   "patterns": [
+    "\\bliquidazione\\s+giudiziale",
+    "\\bstato\\s+passivo",
+    "\\bconcordat",
+    "\\bcrisi\\s+d['’]\\s*impresa",
+    "\\bfallim",
+    "\\binsolvenz"
+   ],
+   "_matter": "crisi_impresa_fallimento",
+   "_provenance": "Legge fallimentare EDIZIONE 2023: 83 rubriche matched, name matched"
+  },
+  {
+   "name": "crisi d'impresa e fallimento",
+   "law": "Codice della crisi d'impresa e dell'insolvenza 2026",
+   "patterns": [
+    "\\bliquidazione\\s+giudiziale",
+    "\\bstato\\s+passivo",
+    "\\bconcordat",
+    "\\bcrisi\\s+d['’]\\s*impresa",
+    "\\bfallim",
+    "\\binsolvenz"
+   ],
+   "_matter": "crisi_impresa_fallimento",
+   "_provenance": "Codice della crisi d'impresa e dell'insolvenza 2026: 87 rubriche matched, name matched"
+  },
+  {
+   "name": "crisi d'impresa e fallimento",
+   "law": "Codice del Turismo 2021",
+   "patterns": [
+    "\\bliquidazione\\s+giudiziale",
+    "\\bstato\\s+passivo",
+    "\\bconcordat",
+    "\\bcrisi\\s+d['’]\\s*impresa",
+    "\\bfallim",
+    "\\binsolvenz"
+   ],
+   "_matter": "crisi_impresa_fallimento",
+   "_provenance": "Codice del Turismo 2021: 2 rubriche matched"
+  },
+  {
+   "name": "crisi d'impresa e fallimento",
+   "law": "Codice antimafia",
+   "patterns": [
+    "\\bliquidazione\\s+giudiziale",
+    "\\bstato\\s+passivo",
+    "\\bconcordat",
+    "\\bcrisi\\s+d['’]\\s*impresa",
+    "\\bfallim",
+    "\\binsolvenz"
+   ],
+   "_matter": "crisi_impresa_fallimento",
+   "_provenance": "Codice antimafia: 2 rubriche matched"
+  },
+  {
+   "name": "crisi d'impresa e fallimento",
+   "law": "Testo Unico della Finanza 2026",
+   "patterns": [
+    "\\bliquidazione\\s+giudiziale",
+    "\\bstato\\s+passivo",
+    "\\bconcordat",
+    "\\bcrisi\\s+d['’]\\s*impresa",
+    "\\bfallim",
+    "\\binsolvenz"
+   ],
+   "_matter": "crisi_impresa_fallimento",
+   "_provenance": "Testo Unico della Finanza 2026: 4 rubriche matched"
+  },
+  {
+   "name": "crisi d'impresa e fallimento",
+   "law": "Codice delle Assicurazioni Private 2026",
+   "patterns": [
+    "\\bliquidazione\\s+giudiziale",
+    "\\bstato\\s+passivo",
+    "\\bconcordat",
+    "\\bcrisi\\s+d['’]\\s*impresa",
+    "\\bfallim",
+    "\\binsolvenz"
+   ],
+   "_matter": "crisi_impresa_fallimento",
+   "_provenance": "Codice delle Assicurazioni Private 2026: 4 rubriche matched"
+  },
+  {
+   "name": "contratti bancari e usura",
+   "law": "Testo Unico Bancario 2026",
+   "patterns": [
+    "\\bcontratti\\s+bancari",
+    "\\bconto\\s+corrente",
+    "\\busur(?:a|ari[oaie])\\b",
+    "\\banatocism",
+    "\\bcapitalizzazione\\s+degli\\s+interessi",
+    "\\btrasparenza\\s+(?:delle\\s+condizioni|bancaria)",
+    "\\bfideiussion"
+   ],
+   "_matter": "contratti_bancari_usura",
+   "_provenance": "Testo Unico Bancario 2026: 3 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "antiriciclaggio e 231",
+   "law": "Responsabilità Amministrativa di Società ed Enti 2026",
+   "patterns": [
+    "\\briciclaggi",
+    "\\bmodell\\w*\\s+di\\s+organizzazione",
+    "\\bresponsabilit\\w*\\s+amministrativa\\s+(?:dell|degli)",
+    "\\badeguata\\s+verifica",
+    "\\boperazioni\\s+sospette",
+    "\\bautoriciclaggi"
+   ],
+   "_matter": "antiriciclaggio_231",
+   "_provenance": "Responsabilità Amministrativa di Società ed Enti 2026: 7 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "stupefacenti",
+   "law": "d.P.R. 309/1990",
+   "patterns": [
+    "\\bproduzione,?\\s+traffico",
+    "\\btraffico\\s+illecito",
+    "\\bassociazione\\s+finalizzata",
+    "\\bdetenzione\\s+(?:illecita|ai\\s+fini)",
+    "\\blieve\\s+entit",
+    "\\bstupefacent",
+    "\\bsostanze\\s+psicotrop"
+   ],
+   "_matter": "stupefacenti",
+   "_provenance": "Testo Unico sugli Stupefacenti 2026: 9 approved articles (review 1 Dec 2026)",
+   "_already": [
+    "stupefacenti"
+   ]
+  },
+  {
+   "name": "reati tributari",
+   "law": "Legge sui Reati Tributari 2024",
+   "patterns": [
+    "\\bdichiarazione\\s+(?:fraudolenta|infedele)",
+    "\\bomess\\w*\\s+(?:dichiarazione|versamento)",
+    "\\boperazioni\\s+inesistenti",
+    "\\bsottrazione\\s+fraudolenta",
+    "\\bindebita\\s+compensazione",
+    "\\boccultamento\\s+o\\s+distruzione"
+   ],
+   "_matter": "reati_tributari",
+   "_provenance": "Legge sui Reati Tributari 2024: 13 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "armi",
+   "law": "L. 110/1975",
+   "patterns": [
+    "\\barm[ie]\\b",
+    "\\bmunizion",
+    "\\bporto\\s+(?:abusivo|d['’]\\s*armi|di\\s+armi)",
+    "\\besplosiv"
+   ],
+   "_matter": "armi",
+   "_provenance": "Disciplina delle Armi 2026: 12 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "misure cautelari",
+   "law": "d.P.R. 309/1990",
+   "patterns": [
+    "\\bmisur\\w*\\s+cautelar",
+    "\\bcustodia\\s+cautelare",
+    "\\barresti\\s+domiciliari",
+    "\\besigenze\\s+cautelari",
+    "\\bobbligo\\s+di\\s+dimora",
+    "\\bdivieto\\s+di\\s+avvicinamento",
+    "\\briesame"
+   ],
+   "_matter": "misure_cautelari",
+   "_provenance": "Testo Unico sugli Stupefacenti 2026: 1 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "giudice di pace penale",
+   "law": "d.lgs. 274/2000",
+   "patterns": [
+    "\\bgiudice\\s+di\\s+pace",
+    "\\bcitazione\\s+a\\s+giudizio\\s+(?:disposta|su\\s+ricorso)",
+    "\\bcondotte\\s+riparatorie",
+    "\\bparticolare\\s+tenuit"
+   ],
+   "_matter": "giudice_pace_penale",
+   "_provenance": "Competenza Penale del Giudice di Pace 2026: 13 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "impugnazioni",
+   "law": "d.lgs. 150/2011",
+   "patterns": [
+    "\\bimpugnazion",
+    "\\bappello\\b",
+    "\\bricorso\\s+per\\s+cassazione",
+    "\\brevisione"
+   ],
+   "_matter": "impugnazioni_penali",
+   "_provenance": "Riti Civili Semplificati 2026: 4 rubriche matched"
+  },
+  {
+   "name": "impugnazioni",
+   "law": "d.lgs. 274/2000",
+   "patterns": [
+    "\\bimpugnazion",
+    "\\bappello\\b",
+    "\\bricorso\\s+per\\s+cassazione",
+    "\\brevisione"
+   ],
+   "_matter": "impugnazioni_penali",
+   "_provenance": "Competenza Penale del Giudice di Pace 2026: 5 rubriche matched"
+  },
+  {
+   "name": "impugnazioni",
+   "law": "Responsabilità Amministrativa di Società ed Enti 2026",
+   "patterns": [
+    "\\bimpugnazion",
+    "\\bappello\\b",
+    "\\bricorso\\s+per\\s+cassazione",
+    "\\brevisione"
+   ],
+   "_matter": "impugnazioni_penali",
+   "_provenance": "Responsabilità Amministrativa di Società ed Enti 2026: 4 rubriche matched"
+  },
+  {
+   "name": "impugnazioni",
+   "law": "Testo Unico della Finanza 2026",
+   "patterns": [
+    "\\bimpugnazion",
+    "\\bappello\\b",
+    "\\bricorso\\s+per\\s+cassazione",
+    "\\brevisione"
+   ],
+   "_matter": "impugnazioni_penali",
+   "_provenance": "Testo Unico della Finanza 2026: 7 rubriche matched"
+  },
+  {
+   "name": "impugnazioni",
+   "law": "Codice del Terzo Settore 2025",
+   "patterns": [
+    "\\bimpugnazion",
+    "\\bappello\\b",
+    "\\bricorso\\s+per\\s+cassazione",
+    "\\brevisione"
+   ],
+   "_matter": "impugnazioni_penali",
+   "_provenance": "Codice del Terzo Settore 2025: 2 rubriche matched"
+  },
+  {
+   "name": "permesso di costruire e abusi edilizi",
+   "law": "d.P.R. 380/2001",
+   "patterns": [
+    "\\bpermess\\w*\\s+di\\s+costruire",
+    "\\binterventi\\s+eseguiti\\s+in\\s+(?:assenza|totale\\s+difformit|parziale\\s+difformit)",
+    "\\bdemolizion",
+    "\\baccertamento\\s+di\\s+conformit",
+    "\\bsegnalazione\\s+certificata",
+    "\\bvigilanza\\s+sull['’]\\s*attivit"
+   ],
+   "_matter": "permesso_costruire_abusi",
+   "_provenance": "Testo unico in materia edilizia Edizione 2025: 21 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "autotutela e annullamento",
+   "law": "L. 241/1990",
+   "patterns": [
+    "\\bautotutela",
+    "\\bannullamento\\s+d['’]\\s*ufficio",
+    "\\brevoca\\s+del\\s+provvedimento",
+    "\\bannullabilit\\w*\\s+del\\s+provvedimento",
+    "\\bnullit\\w*\\s+del\\s+provvedimento",
+    "\\bconvalida\\s+del\\s+provvedimento"
+   ],
+   "_matter": "autotutela_annullamento",
+   "_provenance": "Legge sul Procedimento Amministrativo 2026: 8 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "autotutela e annullamento",
+   "law": "Statuto dei Diritti del Contribuente 2025",
+   "patterns": [
+    "\\bautotutela",
+    "\\bannullamento\\s+d['’]\\s*ufficio",
+    "\\brevoca\\s+del\\s+provvedimento",
+    "\\bannullabilit\\w*\\s+del\\s+provvedimento",
+    "\\bnullit\\w*\\s+del\\s+provvedimento",
+    "\\bconvalida\\s+del\\s+provvedimento"
+   ],
+   "_matter": "autotutela_annullamento",
+   "_provenance": "Statuto dei Diritti del Contribuente 2025: 2 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "appalti pubblici",
+   "law": "Codice degli Appalti 2026",
+   "patterns": [
+    "\\bappalt",
+    "\\bgar[ae]\\b",
+    "\\baggiudicazion",
+    "\\bstazion\\w*\\s+appaltant",
+    "\\boffert\\w*\\s+anomal",
+    "\\besclusion\\w*\\s+(?:dalla\\s+gara|automatica|non\\s+automatica)",
+    "\\bsoccorso\\s+istruttorio",
+    "\\bcontratti\\s+pubblici"
+   ],
+   "_matter": "appalti_pubblici",
+   "_provenance": "Codice degli Appalti 2026: 30 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "sanzioni amministrative e opposizione",
+   "law": "L. 689/1981",
+   "patterns": [
+    "\\bsanzion\\w*\\s+amministrativ",
+    "\\bordinanza[\\s-]+ingiunzion",
+    "\\bopposizion\\w*\\s+(?:all['’]\\s*ordinanza|a\\s+sanzione|al\\s+verbale)",
+    "\\bcontestazione\\s+e\\s+notificazione",
+    "\\bpagamento\\s+in\\s+misura\\s+ridotta"
+   ],
+   "_matter": "sanzioni_amministrative",
+   "_provenance": "Depenalizzazione e Sanzioni Amministrative 2026: 22 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "sanzioni amministrative e opposizione",
+   "law": "d.lgs. 150/2011",
+   "patterns": [
+    "\\bsanzion\\w*\\s+amministrativ",
+    "\\bordinanza[\\s-]+ingiunzion",
+    "\\bopposizion\\w*\\s+(?:all['’]\\s*ordinanza|a\\s+sanzione|al\\s+verbale)",
+    "\\bcontestazione\\s+e\\s+notificazione",
+    "\\bpagamento\\s+in\\s+misura\\s+ridotta"
+   ],
+   "_matter": "sanzioni_amministrative",
+   "_provenance": "Riti Civili Semplificati 2026: 2 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "accesso agli atti",
+   "law": "L. 241/1990",
+   "patterns": [
+    "\\baccesso\\s+(?:ai\\s+documenti|agli\\s+atti|civico)",
+    "\\bdiritto\\s+di\\s+accesso",
+    "\\bdocumenti\\s+amministrativi"
+   ],
+   "_matter": "accesso_atti",
+   "_provenance": "Legge sul Procedimento Amministrativo 2026: 7 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "accesso agli atti",
+   "law": "Codice della Privacy 2026",
+   "patterns": [
+    "\\baccesso\\s+(?:ai\\s+documenti|agli\\s+atti|civico)",
+    "\\bdiritto\\s+di\\s+accesso",
+    "\\bdocumenti\\s+amministrativi"
+   ],
+   "_matter": "accesso_atti",
+   "_provenance": "Codice della Privacy 2026: 2 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "procedimento (L. 241)",
+   "law": "L. 241/1990",
+   "patterns": [
+    "\\bprocedimento\\s+amministrativ",
+    "\\bresponsabile\\s+del\\s+procedimento",
+    "\\bpartecipazione\\s+al\\s+procedimento",
+    "\\bcomunicazione\\s+(?:dei\\s+motivi\\s+ostativi|di\\s+avvio)",
+    "\\bsilenzio",
+    "\\bconferenza\\s+di\\s+servizi",
+    "\\bmotivazione\\s+del\\s+provvedimento",
+    "\\bconclusione\\s+del\\s+procedimento"
+   ],
+   "_matter": "procedimento_241",
+   "_provenance": "Legge sul Procedimento Amministrativo 2026: 21 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "accertamento",
+   "law": "Accertamento delle Imposte sui Redditi 2026",
+   "patterns": [
+    "\\baccertament\\w*\\s+(?:delle\\s+imposte|dei\\s+redditi|induttiv|sintetic|con\\s+adesione|parziale|d['’]\\s*ufficio|e\\s+controlli)",
+    "\\bavvis\\w*\\s+di\\s+accertamento",
+    "\\bpoteri\\s+degli\\s+uffici",
+    "\\bverifiche\\s+fiscali",
+    "\\bcontraddittorio\\s+(?:endoprocedimentale|preventivo|anticipato)",
+    "\\bprincipio\\s+del\\s+contraddittorio"
+   ],
+   "_matter": "accertamento_tributario",
+   "_provenance": "Accertamento delle Imposte sui Redditi 2026: 12 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "accertamento",
+   "law": "Statuto dei Diritti del Contribuente 2025",
+   "patterns": [
+    "\\baccertament\\w*\\s+(?:delle\\s+imposte|dei\\s+redditi|induttiv|sintetic|con\\s+adesione|parziale|d['’]\\s*ufficio|e\\s+controlli)",
+    "\\bavvis\\w*\\s+di\\s+accertamento",
+    "\\bpoteri\\s+degli\\s+uffici",
+    "\\bverifiche\\s+fiscali",
+    "\\bcontraddittorio\\s+(?:endoprocedimentale|preventivo|anticipato)",
+    "\\bprincipio\\s+del\\s+contraddittorio"
+   ],
+   "_matter": "accertamento_tributario",
+   "_provenance": "Statuto dei Diritti del Contribuente 2025: 5 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "contenzioso tributario",
+   "law": "Codice del Processo Tributario 2026",
+   "patterns": [
+    "\\bprocesso\\s+tributari",
+    "\\bgiustizia\\s+tributaria",
+    "\\bcort\\w*\\s+di\\s+giustizia\\s+tributaria",
+    "\\bcommission\\w*\\s+tributari",
+    "\\batti\\s+impugnabili",
+    "\\bproposizione\\s+del\\s+ricorso",
+    "\\breclamo\\s+e\\s+(?:la\\s+)?mediazione"
+   ],
+   "_matter": "contenzioso_tributario",
+   "_provenance": "Codice del Processo Tributario 2026: 3 rubriche matched, name matched"
+  },
+  {
+   "name": "riscossione",
+   "law": "d.lgs. 150/2011",
+   "patterns": [
+    "\\bcartell\\w*\\s+di\\s+pagamento",
+    "\\bagente\\s+della\\s+riscossione",
+    "\\biscrizion\\w*\\s+(?:a|nei)\\s+ruol",
+    "\\bintimazione\\s+ad\\s+adempiere",
+    "\\bfermo\\s+(?:amministrativo|di\\s+beni\\s+mobili)",
+    "\\briscossione\\s+(?:coattiva|esattoriale|delle\\s+imposte|dei\\s+tributi|a\\s+mezzo\\s+ruolo)\\b"
+   ],
+   "_matter": "riscossione",
+   "_provenance": "Riti Civili Semplificati 2026: 1 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "IVA e imposte sui redditi",
+   "law": "Testo unico delle imposte sui redditi 2026",
+   "patterns": [
+    "\\bimposta\\s+sul\\s+valore\\s+aggiunto",
+    "\\bdetrazion",
+    "\\breddit\\w*\\s+(?:d['’]\\s*impresa|di\\s+lavoro|fondiari|di\\s+capitale|diversi)",
+    "\\bdeducibilit",
+    "\\boperazioni\\s+imponibili",
+    "\\bfatturazion"
+   ],
+   "_matter": "iva_imposte_redditi",
+   "_provenance": "Testo unico delle imposte sui redditi 2026: 29 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "IVA e imposte sui redditi",
+   "law": "Testo Unico IVA 2026",
+   "patterns": [
+    "\\bimposta\\s+sul\\s+valore\\s+aggiunto",
+    "\\bdetrazion",
+    "\\breddit\\w*\\s+(?:d['’]\\s*impresa|di\\s+lavoro|fondiari|di\\s+capitale|diversi)",
+    "\\bdeducibilit",
+    "\\boperazioni\\s+imponibili",
+    "\\bfatturazion"
+   ],
+   "_matter": "iva_imposte_redditi",
+   "_provenance": "Testo Unico IVA 2026: 11 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "mediazione e negoziazione",
+   "law": "d.lgs. 28/2010",
+   "patterns": [
+    "\\bmediazion",
+    "\\bnegoziazione\\s+assistita",
+    "\\bconvenzione\\s+di\\s+negoziazione",
+    "\\bcondizione\\s+di\\s+procedibilit"
+   ],
+   "_matter": "mediazione_negoziazione",
+   "_provenance": "Mediazione Civile e Commerciale 2026: 12 approved articles (review 1 Dec 2026)"
+  },
+  {
+   "name": "mediazione e negoziazione",
+   "law": "d.l. 132/2014",
+   "patterns": [
+    "\\bmediazion",
+    "\\bnegoziazione\\s+assistita",
+    "\\bconvenzione\\s+di\\s+negoziazione",
+    "\\bcondizione\\s+di\\s+procedibilit"
+   ],
+   "_matter": "mediazione_negoziazione",
+   "_provenance": "Negoziazione Assistita 2026: 4 approved articles (review 1 Dec 2026)"
+  }
+ ],
+ "rito_procedure": [
+  {
+   "id": "locazione_abitativa",
+   "nome": "locazione abitativa",
+   "riti": [
+    "civile"
+   ],
+   "words": "\\blocazion\\w*\\s+(?:ad\\s+)?uso\\s+abitativ|\\blocazion\\w*\\s+abitativ|\\bimmobil\\w*\\s+(?:adibiti\\s+)?ad\\s+uso\\s+abitativ|\\bdurata\\s+della\\s+locazione|\\bcanone\\b|\\bmorosit",
+   "articles": [
+    "658 c.p.c.",
+    "447-bis c.p.c."
+   ],
+   "_matter": "locazione_abitativa",
+   "_provenance": "approved in Flav's review (1 Dec 2026)",
+   "_already": []
+  },
+  {
+   "id": "locazione_commerciale",
+   "nome": "locazione commerciale",
+   "riti": [
+    "civile"
+   ],
+   "words": "\\buso\\s+diverso\\s+da\\s+quello\\s+di\\s+abitazione|\\bavviamento|\\bindennit\\w*\\s+per\\s+la\\s+perdita|\\bprelazione\\b|\\briscatto",
+   "articles": [
+    "447-bis c.p.c."
+   ],
+   "_matter": "locazione_commerciale",
+   "_provenance": "approved in Flav's review (1 Dec 2026)",
+   "_already": []
+  },
+  {
+   "id": "comodato",
+   "nome": "comodato",
+   "riti": [
+    "civile"
+   ],
+   "words": "\\bcomodat",
+   "articles": [
+    "447-bis c.p.c."
+   ],
+   "_matter": "comodato",
+   "_provenance": "approved in Flav's review (1 Dec 2026)",
+   "_already": []
+  },
+  {
+   "id": "prescrizione_decadenza_civile",
+   "nome": "prescrizione e decadenza",
+   "riti": [
+    "civile"
+   ],
+   "words": "\\binterruzion\\w*\\s+della\\s+prescrizione|\\bsospensione\\s+della\\s+prescrizione|\\bprescrizion|\\bdecadenz",
+   "articles": [
+    "327 c.p.c.",
+    "346 c.p.c."
+   ],
+   "_matter": "prescrizione_decadenza_civile",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  },
+  {
+   "id": "condominio",
+   "nome": "condominio (delibere, spese, parti comuni)",
+   "riti": [
+    "civile"
+   ],
+   "words": "\\bcondomin|\\bparti\\s+comuni|\\bamministratore\\s+(?:del\\s+condominio|condominiale)|\\bripartizione\\s+delle\\s+spese|\\bimpugnazione\\s+delle\\s+deliberazioni\\s+dell['’]\\s*assemblea",
+   "articles": [
+    "23 c.p.c."
+   ],
+   "_matter": "condominio",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  },
+  {
+   "id": "separazione_divorzio",
+   "nome": "separazione e divorzio",
+   "riti": [
+    "famiglia"
+   ],
+   "words": "\\bseparazion\\w*\\s+(?:personale|dei\\s+coniugi|giudiziale|consensuale)|\\bscioglimento\\s+del\\s+matrimonio|\\bcessazione\\s+degli\\s+effetti\\s+civili|\\bdivorzi|\\bassegno\\s+(?:divorzile|di\\s+mantenimento)|\\baddebito",
+   "articles": [
+    "711 c.p.c.",
+    "473-bis c.p.c."
+   ],
+   "_matter": "separazione_divorzio",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  },
+  {
+   "id": "affidamento_mantenimento_figli",
+   "nome": "affidamento e mantenimento figli",
+   "riti": [
+    "famiglia"
+   ],
+   "words": "\\baffidament\\w*\\s+(?:condiviso|esclusivo|dei\\s+figli)|\\bmantenimento\\s+(?:dei\\s+)?figli|\\bresponsabilit\\w*\\s+genitorial|\\bfigli\\s+maggiorenni|\\bcasa\\s+familiare",
+   "articles": [
+    "473-bis c.p.c."
+   ],
+   "_matter": "affidamento_mantenimento_figli",
+   "_provenance": "approved in Flav's review (1 Dec 2026)",
+   "_already": []
+  },
+  {
+   "id": "interdizione_sostegno",
+   "nome": "interdizione, inabilitazione, amministrazione di sostegno",
+   "riti": [
+    "famiglia"
+   ],
+   "words": "\\bamministra\\w*\\s+di\\s+sostegno|\\binterdizion|\\binabilitazion|\\bincapac\\w*\\s+(?:naturale|di\\s+intendere|legale|d['’]\\s*agire)",
+   "articles": [
+    "712 c.p.c.",
+    "713 c.p.c.",
+    "714 c.p.c.",
+    "715 c.p.c.",
+    "716 c.p.c.",
+    "717 c.p.c.",
+    "718 c.p.c.",
+    "719 c.p.c.",
+    "720 c.p.c."
+   ],
+   "_matter": "interdizione_sostegno",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  },
+  {
+   "id": "accettazione_rinuncia_beneficio",
+   "nome": "accettazione, rinuncia, beneficio d'inventario",
+   "riti": [
+    "civile"
+   ],
+   "words": "\\baccettazion\\w*\\s+(?:dell['’]\\s*eredit|con\\s+beneficio|espressa|tacita)|\\bbeneficio\\s+d['’]\\s*inventario|\\brinunzi\\w*\\s+all['’]\\s*eredit|\\bchiamat\\w*\\s+all['’]\\s*eredit|\\bbeni\\s+ereditari",
+   "articles": [
+    "747 c.p.c.",
+    "783 c.p.c."
+   ],
+   "_matter": "accettazione_rinuncia_beneficio",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  },
+  {
+   "id": "divisione_ereditaria",
+   "nome": "divisione ereditaria",
+   "riti": [
+    "civile"
+   ],
+   "words": "\\bdivision\\w*\\s+(?:ereditari|dei\\s+beni|giudiziale|contrattuale|della\\s+comunione|fatta\\s+dal|del\\s+testatore)|\\b(?:domandare|domanda\\s+di)\\s+(?:la\\s+)?divisione|\\bcollazion|\\bcomunion\\w*\\s+ereditari|\\bscioglimento\\s+della\\s+comunione|\\bretratto\\s+successorio",
+   "articles": [
+    "785 c.p.c."
+   ],
+   "_matter": "divisione_ereditaria",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  },
+  {
+   "id": "licenziamento_individuale",
+   "nome": "licenziamento individuale (giusta causa, giustificato motivo)",
+   "riti": [
+    "lavoro"
+   ],
+   "words": "\\blicenziament\\w*(?!\\s+collettiv)|\\bgiusta\\s+causa|\\bgiustificato\\s+motivo|\\breintegrazion|\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)",
+   "articles": [
+    "414 c.p.c.",
+    "420 c.p.c.",
+    "421 c.p.c.",
+    "437 c.p.c."
+   ],
+   "_matter": "licenziamento_individuale",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  },
+  {
+   "id": "termine_somministrazione",
+   "nome": "contratto a termine e somministrazione",
+   "riti": [
+    "lavoro"
+   ],
+   "words": "\\bcontratt\\w*\\s+(?:di\\s+lavoro\\s+)?a\\s+(?:tempo\\s+)?(?:termine|determinato)|\\bapposizione\\s+del\\s+termine|\\bproroghe?\\s+e\\s+rinnov|\\bsomministrazion\\w*\\s+(?:di\\s+lavoro|irregolare|fraudolenta)|\\bcontratt\\w*\\s+di\\s+somministrazion",
+   "articles": [
+    "414 c.p.c.",
+    "416 c.p.c."
+   ],
+   "_matter": "termine_somministrazione",
+   "_provenance": "approved in Flav's review (1 Dec 2026)",
+   "_already": []
+  },
+  {
+   "id": "mansioni_demansionamento",
+   "nome": "mansioni e demansionamento",
+   "riti": [
+    "lavoro"
+   ],
+   "words": "\\bdemansionament|\\bmansion|\\bcategori\\w*\\s+(?:legali|dei\\s+prestatori)",
+   "articles": [
+    "414 c.p.c.",
+    "416 c.p.c.",
+    "421 c.p.c."
+   ],
+   "_matter": "mansioni_demansionamento",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  },
+  {
+   "id": "retribuzione_differenze",
+   "nome": "retribuzione e differenze",
+   "riti": [
+    "lavoro"
+   ],
+   "words": "\\bretribuzion|\\bdifferenz\\w*\\s+retributiv|\\blavoro\\s+straordinario|\\bminimi\\s+(?:retributivi|contrattuali)|\\bprospetto\\s+paga",
+   "articles": [
+    "414 c.p.c.",
+    "437 c.p.c.",
+    "416 c.p.c.",
+    "421 c.p.c.",
+    "429 c.p.c."
+   ],
+   "_matter": "retribuzione_differenze",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  },
+  {
+   "id": "tfr_previdenza",
+   "nome": "TFR e previdenza",
+   "riti": [
+    "lavoro"
+   ],
+   "words": "\\btrattamento\\s+di\\s+fine\\s+rapporto|\\bprevidenz|\\bcontribut\\w*\\s+(?:previdenziali|omessi)|\\bfondo\\s+di\\s+garanzia|\\bpension",
+   "articles": [
+    "442 c.p.c."
+   ],
+   "_matter": "tfr_previdenza",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  },
+  {
+   "id": "delitti_pa",
+   "nome": "contro la PA",
+   "riti": [
+    "penale"
+   ],
+   "words": "\\bpeculat|\\bcorruzion|\\bconcussion|\\babuso\\s+d['’]\\s*ufficio|\\bpubblic\\w*\\s+ufficial|\\bincaricat\\w*\\s+di\\s+(?:un\\s+)?pubblico\\s+servizio|\\binduzione\\s+indebita|\\btraffico\\s+di\\s+influenze",
+   "articles": [
+    "331 c.p.p."
+   ],
+   "_matter": "delitti_pa",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  },
+  {
+   "id": "concorso_persone",
+   "nome": "concorso",
+   "riti": [
+    "penale"
+   ],
+   "words": "\\bconcorso\\s+(?:di\\s+persone|nel\\s+reato|formale|di\\s+reati|anomalo)|\\breato\\s+continuato|\\bcooperazione\\s+nel\\s+delitto",
+   "articles": [
+    "671 c.p.p."
+   ],
+   "_matter": "concorso_persone",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  },
+  {
+   "id": "prescrizione_reato",
+   "nome": "prescrizione",
+   "riti": [
+    "penale"
+   ],
+   "words": "\\bprescrizion|\\bestinzione\\s+del\\s+reato|\\bimprocedibilit",
+   "articles": [
+    "344-bis c.p.p.",
+    "531 c.p.p.",
+    "578 c.p.p.",
+    "578-bis c.p.p."
+   ],
+   "_matter": "prescrizione_reato",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  },
+  {
+   "id": "procedibilita_querela",
+   "nome": "procedibilità e querela",
+   "riti": [
+    "penale"
+   ],
+   "words": "\\bquerel|\\bprocedibilit|\\bremission\\w*\\s+della\\s+querela|\\bistanza\\s+di\\s+procedimento",
+   "articles": [
+    "336 c.p.p.",
+    "337 c.p.p.",
+    "339 c.p.p.",
+    "340 c.p.p.",
+    "345 c.p.p."
+   ],
+   "_matter": "procedibilita_querela",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  },
+  {
+   "id": "riti_alternativi",
+   "nome": "riti alternativi",
+   "riti": [
+    "penale"
+   ],
+   "words": "\\bgiudizio\\s+abbreviato|\\bapplicazione\\s+della\\s+pena\\s+su\\s+richiesta|\\bpatteggiament|\\bmessa\\s+alla\\s+prova|\\bgiudizio\\s+(?:immediato|direttissimo)|\\bprocedimento\\s+per\\s+decreto|\\bdecreto\\s+penale",
+   "articles": [
+    "438 c.p.p.",
+    "439 c.p.p.",
+    "440 c.p.p.",
+    "441 c.p.p.",
+    "442 c.p.p.",
+    "443 c.p.p.",
+    "444 c.p.p.",
+    "445 c.p.p.",
+    "446 c.p.p.",
+    "447 c.p.p.",
+    "448 c.p.p.",
+    "453 c.p.p.",
+    "454 c.p.p.",
+    "455 c.p.p.",
+    "456 c.p.p.",
+    "457 c.p.p.",
+    "458 c.p.p.",
+    "459 c.p.p.",
+    "460 c.p.p.",
+    "461 c.p.p.",
+    "462 c.p.p.",
+    "463 c.p.p.",
+    "464 c.p.p.",
+    "464-bis c.p.p.",
+    "464-ter c.p.p.",
+    "464-quater c.p.p.",
+    "464-quinquies c.p.p.",
+    "464-sexies c.p.p.",
+    "464-septies c.p.p.",
+    "464-octies c.p.p.",
+    "464-nonies c.p.p."
+   ],
+   "_matter": "riti_alternativi",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  },
+  {
+   "id": "misure_cautelari",
+   "nome": "misure cautelari",
+   "riti": [
+    "penale"
+   ],
+   "words": "\\bmisur\\w*\\s+cautelar|\\bcustodia\\s+cautelare|\\barresti\\s+domiciliari|\\besigenze\\s+cautelari|\\bobbligo\\s+di\\s+dimora|\\bdivieto\\s+di\\s+avvicinamento|\\briesame",
+   "articles": [
+    "273 c.p.p.",
+    "274 c.p.p.",
+    "275 c.p.p.",
+    "280 c.p.p.",
+    "282-bis c.p.p.",
+    "282-ter c.p.p.",
+    "283 c.p.p.",
+    "284 c.p.p.",
+    "285 c.p.p.",
+    "291 c.p.p.",
+    "292 c.p.p.",
+    "299 c.p.p.",
+    "303 c.p.p.",
+    "304 c.p.p.",
+    "309 c.p.p.",
+    "310 c.p.p."
+   ],
+   "_matter": "misure_cautelari",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  },
+  {
+   "id": "giudice_pace_penale",
+   "nome": "giudice di pace penale",
+   "riti": [
+    "penale_gdp"
+   ],
+   "words": "\\bgiudice\\s+di\\s+pace|\\bcitazione\\s+a\\s+giudizio\\s+(?:disposta|su\\s+ricorso)|\\bcondotte\\s+riparatorie|\\bparticolare\\s+tenuit",
+   "articles": [
+    "4 Competenza Penale del Giudice di Pace 2026",
+    "20-bis Competenza Penale del Giudice di Pace 2026",
+    "21 Competenza Penale del Giudice di Pace 2026",
+    "29 Competenza Penale del Giudice di Pace 2026",
+    "32-bis Competenza Penale del Giudice di Pace 2026",
+    "33 Competenza Penale del Giudice di Pace 2026",
+    "34 Competenza Penale del Giudice di Pace 2026",
+    "35 Competenza Penale del Giudice di Pace 2026",
+    "52 Competenza Penale del Giudice di Pace 2026",
+    "53 Competenza Penale del Giudice di Pace 2026",
+    "54 Competenza Penale del Giudice di Pace 2026",
+    "55 Competenza Penale del Giudice di Pace 2026",
+    "58 Competenza Penale del Giudice di Pace 2026"
+   ],
+   "_matter": "giudice_pace_penale",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  },
+  {
+   "id": "impugnazioni_penali",
+   "nome": "impugnazioni",
+   "riti": [
+    "penale"
+   ],
+   "words": "\\bimpugnazion|\\bappello\\b|\\bricorso\\s+per\\s+cassazione|\\brevisione",
+   "articles": [
+    "581 c.p.p.",
+    "591 c.p.p.",
+    "599-bis c.p.p.",
+    "310 c.p.p."
+   ],
+   "_matter": "impugnazioni_penali",
+   "_provenance": "581 c.p.p.: rubrica, 23 rulings, «Forma dell'impugnazione (1)»; 591 c.p.p.: rubrica, 17 rulings, «Inammissibilità dell'impugnazione»; 599-bis c.p.p.: rubrica, 17 rulings, «Concordato anche con rinuncia ai motivi di appello (1)»; 310 c.p.p.: rubrica, 5 rulings, «Appello (1)»"
+  },
+  {
+   "id": "permesso_costruire_abusi",
+   "nome": "permesso di costruire e abusi edilizi",
+   "riti": [
+    "amministrativo"
+   ],
+   "words": "\\bpermess\\w*\\s+di\\s+costruire|\\binterventi\\s+eseguiti\\s+in\\s+(?:assenza|totale\\s+difformit|parziale\\s+difformit)|\\bdemolizion|\\baccertamento\\s+di\\s+conformit|\\bsegnalazione\\s+certificata|\\bvigilanza\\s+sull['’]\\s*attivit",
+   "articles": [
+    "29 c.p.a.",
+    "41 c.p.a."
+   ],
+   "_matter": "permesso_costruire_abusi",
+   "_provenance": "approved in Flav's review (1 Dec 2026)",
+   "_already": []
+  },
+  {
+   "id": "autotutela_annullamento",
+   "nome": "autotutela e annullamento",
+   "riti": [
+    "amministrativo"
+   ],
+   "words": "\\bautotutela|\\bannullamento\\s+d['’]\\s*ufficio|\\brevoca\\s+del\\s+provvedimento|\\bannullabilit\\w*\\s+del\\s+provvedimento|\\bnullit\\w*\\s+del\\s+provvedimento|\\bconvalida\\s+del\\s+provvedimento",
+   "articles": [
+    "29 c.p.a.",
+    "41 c.p.a.",
+    "119 c.p.a."
+   ],
+   "_matter": "autotutela_annullamento",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  },
+  {
+   "id": "appalti_pubblici",
+   "nome": "appalti pubblici",
+   "riti": [
+    "amministrativo"
+   ],
+   "words": "\\bappalt|\\bgar[ae]\\b|\\baggiudicazion|\\bstazion\\w*\\s+appaltant|\\boffert\\w*\\s+anomal|\\besclusion\\w*\\s+(?:dalla\\s+gara|automatica|non\\s+automatica)|\\bsoccorso\\s+istruttorio|\\bcontratti\\s+pubblici",
+   "articles": [
+    "119 c.p.a.",
+    "120 c.p.a."
+   ],
+   "_matter": "appalti_pubblici",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  },
+  {
+   "id": "sanzioni_amministrative",
+   "nome": "sanzioni amministrative e opposizione",
+   "riti": [
+    "civile"
+   ],
+   "words": "\\bsanzion\\w*\\s+amministrativ|\\bordinanza[\\s-]+ingiunzion|\\bopposizion\\w*\\s+(?:all['’]\\s*ordinanza|a\\s+sanzione|al\\s+verbale)|\\bcontestazione\\s+e\\s+notificazione|\\bpagamento\\s+in\\s+misura\\s+ridotta",
+   "articles": [
+    "6 Riti Civili Semplificati 2026",
+    "7 Riti Civili Semplificati 2026"
+   ],
+   "_matter": "sanzioni_amministrative",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  },
+  {
+   "id": "accesso_atti",
+   "nome": "accesso agli atti",
+   "riti": [
+    "amministrativo"
+   ],
+   "words": "\\baccesso\\s+(?:ai\\s+documenti|agli\\s+atti|civico)|\\bdiritto\\s+di\\s+accesso|\\bdocumenti\\s+amministrativi",
+   "articles": [
+    "116 c.p.a."
+   ],
+   "_matter": "accesso_atti",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  },
+  {
+   "id": "procedimento_241",
+   "nome": "procedimento (L. 241)",
+   "riti": [
+    "amministrativo"
+   ],
+   "words": "\\bprocedimento\\s+amministrativ|\\bresponsabile\\s+del\\s+procedimento|\\bpartecipazione\\s+al\\s+procedimento|\\bcomunicazione\\s+(?:dei\\s+motivi\\s+ostativi|di\\s+avvio)|\\bsilenzio|\\bconferenza\\s+di\\s+servizi|\\bmotivazione\\s+del\\s+provvedimento|\\bconclusione\\s+del\\s+procedimento",
+   "articles": [
+    "31 c.p.a.",
+    "117 c.p.a."
+   ],
+   "_matter": "procedimento_241",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  },
+  {
+   "id": "contenzioso_tributario",
+   "nome": "contenzioso tributario",
+   "riti": [
+    "tributario"
+   ],
+   "words": "\\bprocesso\\s+tributari|\\bgiustizia\\s+tributaria|\\bcort\\w*\\s+di\\s+giustizia\\s+tributaria|\\bcommission\\w*\\s+tributari|\\batti\\s+impugnabili|\\bproposizione\\s+del\\s+ricorso|\\breclamo\\s+e\\s+(?:la\\s+)?mediazione",
+   "articles": [
+    "10 Codice del Processo Tributario 2026",
+    "5 Codice del Processo Tributario 2026",
+    "9 Codice del Processo Tributario 2026"
+   ],
+   "_matter": "contenzioso_tributario",
+   "_provenance": "10 Codice del Processo Tributario 2026: rubrica, «Parti nel processo tributario»; 5 Codice del Processo Tributario 2026: rubrica, «Competenza delle Corti di Giustizia Tributaria»; 9 Codice del Processo Tributario 2026: rubrica, «Assistenza alle Corti di Giustizia Tributaria»"
+  },
+  {
+   "id": "riscossione",
+   "nome": "riscossione",
+   "riti": [
+    "civile"
+   ],
+   "words": "\\bcartell\\w*\\s+di\\s+pagamento|\\bagente\\s+della\\s+riscossione|\\biscrizion\\w*\\s+(?:a|nei)\\s+ruol|\\bintimazione\\s+ad\\s+adempiere|\\bfermo\\s+(?:amministrativo|di\\s+beni\\s+mobili)|\\briscossione\\s+(?:coattiva|esattoriale|delle\\s+imposte|dei\\s+tributi|a\\s+mezzo\\s+ruolo)\\b",
+   "articles": [
+    "32 Riti Civili Semplificati 2026"
+   ],
+   "_matter": "riscossione",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  },
+  {
+   "id": "decreto_ingiuntivo",
+   "nome": "decreto ingiuntivo e opposizione",
+   "riti": [
+    "civile"
+   ],
+   "words": "\\bdecreto\\s+ingiuntivo|\\bprocedimento\\s+d['’]\\s*ingiunzione|\\bingiunzione\\s+di\\s+pagamento|\\bopposizion\\w*\\s+al\\s+decreto\\s+(?:d['’]\\s*)?ingiunti|\\bopposizione\\s+tardiva|\\bprovvisoria\\s+esecuzione",
+   "articles": [
+    "633 c.p.c.",
+    "634 c.p.c.",
+    "640 c.p.c.",
+    "641 c.p.c.",
+    "642 c.p.c.",
+    "643 c.p.c.",
+    "644 c.p.c.",
+    "645 c.p.c.",
+    "647 c.p.c.",
+    "648 c.p.c.",
+    "649 c.p.c.",
+    "650 c.p.c.",
+    "652 c.p.c.",
+    "653 c.p.c.",
+    "654 c.p.c.",
+    "656 c.p.c."
+   ],
+   "_matter": "decreto_ingiuntivo",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  },
+  {
+   "id": "sommario_cautelare",
+   "nome": "procedimento sommario e cautelare (700, ATP)",
+   "riti": [
+    "civile"
+   ],
+   "words": "\\bprovvedimenti\\s+d['’]\\s*urgenza|\\bprocediment\\w*\\s+cautelar|\\bsequestro\\s+(?:giudiziario|conservativo)|\\bistruzione\\s+preventiva|\\baccertamento\\s+tecnico\\s+preventivo|\\bconsulenza\\s+tecnica\\s+preventiva|\\bprocedimento\\s+(?:sommario|semplificato)\\s+di\\s+cognizione|\\breclamo\\s+contro\\s+i\\s+provvedimenti\\s+cautelari",
+   "articles": [
+    "669-bis c.p.c.",
+    "669-ter c.p.c.",
+    "669-quater c.p.c.",
+    "669-quinquies c.p.c.",
+    "669-sexies c.p.c.",
+    "669-septies c.p.c.",
+    "669-octies c.p.c.",
+    "669-nonies c.p.c.",
+    "669-decies c.p.c.",
+    "669-undecies c.p.c.",
+    "669-duodecies c.p.c.",
+    "669-terdecies c.p.c.",
+    "669-quaterdecies c.p.c.",
+    "670 c.p.c.",
+    "671 c.p.c.",
+    "696 c.p.c.",
+    "696-bis c.p.c.",
+    "700 c.p.c.",
+    "445-bis c.p.c."
+   ],
+   "_matter": "sommario_cautelare",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  },
+  {
+   "id": "esecuzione_forzata",
+   "nome": "esecuzione forzata",
+   "riti": [
+    "esecuzione"
+   ],
+   "words": "\\besecuzion\\w*\\s+forzat|\\bpignorament|\\bprecetto|\\btitolo\\s+esecutivo|\\bopposizion\\w*\\s+(?:all['’]\\s*esecuzione|agli\\s+atti\\s+esecutivi|di\\s+terzi)|\\bespropriazion\\w*\\s+(?:forzata|mobiliare|immobiliare|presso\\s+terzi)|\\bvendita\\s+forzata",
+   "articles": [
+    "474 c.p.c.",
+    "479 c.p.c.",
+    "480 c.p.c.",
+    "491 c.p.c.",
+    "492 c.p.c.",
+    "495 c.p.c.",
+    "543 c.p.c.",
+    "555 c.p.c.",
+    "605 c.p.c.",
+    "612 c.p.c.",
+    "615 c.p.c.",
+    "617 c.p.c.",
+    "618 c.p.c.",
+    "619 c.p.c.",
+    "624 c.p.c."
+   ],
+   "_matter": "esecuzione_forzata",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  },
+  {
+   "id": "competenza_termini",
+   "nome": "competenza e termini",
+   "riti": [
+    "civile"
+   ],
+   "words": "\\bcompetenz\\w*\\s+(?:per\\s+(?:materia|valore|territorio)|del\\s+giudice\\s+di\\s+pace|del\\s+tribunale)|\\bincompetenz|\\bregolamento\\s+di\\s+competenza|\\btermini\\s+(?:processuali|perentori|ordinatori)|\\brimessione\\s+in\\s+termini|\\bsospensione\\s+(?:feriale|dei\\s+termini)|\\bforo\\s+(?:generale|del\\s+consumatore|esclusivo)",
+   "articles": [
+    "7 c.p.c.",
+    "9 c.p.c.",
+    "18 c.p.c.",
+    "19 c.p.c.",
+    "20 c.p.c.",
+    "21 c.p.c.",
+    "28 c.p.c.",
+    "38 c.p.c.",
+    "47 c.p.c.",
+    "152 c.p.c.",
+    "153 c.p.c.",
+    "154 c.p.c.",
+    "155 c.p.c.",
+    "163 c.p.c.",
+    "164 c.p.c.",
+    "166 c.p.c.",
+    "183 c.p.c.",
+    "325 c.p.c.",
+    "327 c.p.c."
+   ],
+   "_matter": "competenza_termini",
+   "_provenance": "approved in Flav's review (1 Dec 2026)"
+  }
+ ]
+}

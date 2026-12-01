@@ -1,0 +1,804 @@
+{
+ "_about": "Flav's review of docs/matter_map_review.md (1 Dec 2026), as data: the global rules, then per matter its decision (approved | rework | hold) and edits. An article list is «ALIAS n n-m n-bis..novies; ALIAS …» (ALIAS a key of «docs»). «set»: the approved entry articles exactly; else the mined ones after G1/G2, «drop» out, «add» in, «only_docs» the documents kept, «drop_docs» those removed; «rite»: the approved rite articles exactly, else the mined ones of «rito» (the area's when the mined one was flagged ⚠, G5) less «rite_drop»; «target»: a rework row's list, not applied. scripts/matter_review.py writes the result into data/matter_map.json («approved», «review»), every article checked on the graph (G3).",
+ "reviewed": "2026-12-01",
+ "global": {
+  "G1": "Drop every Cost. article from entry lists; the one exception is 36 Cost. in row 37 (retribuzione).",
+  "G2": "Drop any statute that entered only through a † (generated) rubrica and is outside the matter's family.",
+  "G2_documents": {
+   "REGOLAMENTO (UE) 2022/2554 DEL PARLAMENTO EUROPEO E DEL CONSIGLIO": [],
+   "Testo Unico delle Disposizioni Legislative Vigenti in Materia di Istruzione Relative alle Scuole di Ogni Ordine e Grado 2026": [],
+   "Codice del Turismo 2021": [],
+   "Codice dei beni culturali e del paesaggio 2026": [
+    "urbanistica_privata"
+   ],
+   "Testo Unico sulla Sicurezza del Lavoro 2026": [
+    "mansioni_demansionamento",
+    "mobbing_sicurezza"
+   ],
+   "Testo Unico Bancario 2026": [
+    "mutuo_finanziamento",
+    "contratti_bancari_usura"
+   ],
+   "Testo Unico della Finanza 2026": [
+    "mutuo_finanziamento",
+    "contratti_bancari_usura"
+   ],
+   "Responsabilità Amministrativa di Società ed Enti 2026": [
+    "antiriciclaggio_231"
+   ],
+   "Legge Professionale Forense 2026": [],
+   "Codice deontologico forense 2026": []
+  },
+  "G3": "† articles listed by number are approved by number only: the section must exist with text in the graph; the rubrica is the text's first line where the text carries it, otherwise left †.",
+  "G4": "Term-prefix false hits (usur- -> usurpazione, riscossione in c.c., prelazione, disconoscimento, mobilità) removed where named; taxonomy terms fixed to whole words.",
+  "G5": "Rite ⚠: decided per row; «the area's» is right unless the row says otherwise.",
+  "G6": "Duplicate documents to retire (older editions) -- flagged, not deleted (Flav's call).",
+  "retire": {
+   "Legge sulle locazioni abitative 2023": "Locazioni Abitative 2026",
+   "Mediazione civile (Decreto Legislativo n. 28/2010) Edizione 2025": "Mediazione Civile e Commerciale 2026",
+   "Codice del Processo Tributario 2026": "the re-ingested d.lgs. 546/1992, once in (a merged parse)"
+  },
+  "keep_cost": {
+   "retribuzione_differenze": [
+    "36"
+   ]
+  }
+ },
+ "docs": {
+  "c.c.": "Codice Civile 2026",
+  "c.p.": "Codice Penale 2026",
+  "c.p.c.": "Codice di procedura civile Edizione 2026",
+  "c.p.p.": "Codice di procedura penale 2026",
+  "c.p.a.": "Codice del processo amministrativo 2025",
+  "c.d.s.": "Codice della strada 2026",
+  "Cost.": "Costituzione della Repubblica Italiana 2025",
+  "L.431": "Locazioni Abitative 2026",
+  "L.392": "Locazioni di Immobili Urbani 2026",
+  "TUB": "Testo Unico Bancario 2026",
+  "consumo": "Codice del Consumo 2026",
+  "L.24": "Legge Gelli-Bianco Responsabilità Sanitaria 2026",
+  "CAP": "Codice delle Assicurazioni Private 2026",
+  "DPR380": "Testo unico in materia edilizia Edizione 2025",
+  "L.898": "Legge sul divorzio 2024",
+  "L.76": "Unioni Civili e Convivenze 2026",
+  "DIP": "Legge sul diritto internazionale privato 2023",
+  "L.604": "Licenziamenti Individuali L. 604/1966 2026",
+  "L.300": "Statuto dei Lavoratori 2026",
+  "D23": "Contratto a Tutele Crescenti 2026",
+  "L.108": "Licenziamenti Individuali L. 108/1990 2026",
+  "L.92": "Riforma del Lavoro Fornero 2026",
+  "D151": "Testo unico sulla maternità e paternità 2026",
+  "L.223": "Licenziamenti Collettivi e Cassa Integrazione 2026",
+  "D81": "Disciplina Organica dei Contratti di Lavoro 2026",
+  "D165": "Testo Unico Pubblico Impiego 2026",
+  "D81_08": "Testo Unico sulla Sicurezza del Lavoro 2026",
+  "D252": "Testo Unico della Previdenza Complementare 2026",
+  "CCII": "Codice della crisi d'impresa e dell'insolvenza 2026",
+  "LF": "Legge fallimentare EDIZIONE 2023",
+  "D231": "Responsabilità Amministrativa di Società ed Enti 2026",
+  "DPR309": "Testo Unico sugli Stupefacenti 2026",
+  "D74": "Legge sui Reati Tributari 2024",
+  "L.110": "Disciplina delle Armi 2026",
+  "D274": "Competenza Penale del Giudice di Pace 2026",
+  "APP": "Codice degli Appalti 2026",
+  "L.689": "Depenalizzazione e Sanzioni Amministrative 2026",
+  "D150": "Riti Civili Semplificati 2026",
+  "L.241": "Legge sul Procedimento Amministrativo 2026",
+  "PRIV": "Codice della Privacy 2026",
+  "DPR600": "Accertamento delle Imposte sui Redditi 2026",
+  "STAT": "Statuto dei Diritti del Contribuente 2025",
+  "TUIR": "Testo unico delle imposte sui redditi 2026",
+  "IVA": "Testo Unico IVA 2026",
+  "D28": "Mediazione Civile e Commerciale 2026",
+  "DL132": "Negoziazione Assistita 2026",
+  "TUF": "Testo Unico della Finanza 2026",
+  "TUEL": "Testo unico degli enti locali 2026"
+ },
+ "matters": {
+  "inadempimento_risoluzione": {
+   "decision": "approved",
+   "set": [
+    "c.c. 1453 1454 1455 1456 1457 1458 1460 1218 1385 2932"
+   ]
+  },
+  "vendita_vizi": {
+   "decision": "approved",
+   "set": [
+    "c.c. 1490 1492 1494 1495 1497 1453 1470 1476 1477 1489 1493 1496"
+   ]
+  },
+  "appalto_privato": {
+   "decision": "approved",
+   "set": [
+    "c.c. 1655 1662 1664 1665 1667 1668 1669 1671 1453 1454 2226"
+   ],
+   "note": "2226 c.c. subordinate"
+  },
+  "locazione_abitativa": {
+   "decision": "approved",
+   "set": [
+    "L.431 1 2 3 4 13",
+    "L.392 1 3 4",
+    "c.c. 1571 1575 1576 1587 1590 1591 1594"
+   ],
+   "rite": [
+    "c.p.c. 658 447-bis"
+   ],
+   "rito": "civile"
+  },
+  "locazione_commerciale": {
+   "decision": "approved",
+   "set": [
+    "L.392 27 28 29 34 35 38 40 69",
+    "c.c. 1591 1597"
+   ],
+   "rite": [
+    "c.p.c. 447-bis"
+   ],
+   "rito": "civile"
+  },
+  "comodato": {
+   "decision": "approved",
+   "set": [
+    "c.c. 1803 1804 1809 1810 1811 1812"
+   ]
+  },
+  "mutuo_finanziamento": {
+   "decision": "approved",
+   "set": [
+    "c.c. 1813 1815 1283 1284 1418",
+    "TUB 117 120 120-quinquies"
+   ],
+   "rito": "civile"
+  },
+  "mandato_agenzia": {
+   "decision": "approved",
+   "add": [
+    "c.c. 1703 1711 1742 1749 1750 1751-bis"
+   ]
+  },
+  "contratti_consumatore": {
+   "decision": "approved",
+   "set": [
+    "c.c. 1341 1342 1469-bis",
+    "consumo 33 34 36 37 37-bis 20 52 128-135"
+   ]
+  },
+  "responsabilita_extracontrattuale": {
+   "decision": "approved",
+   "set": [
+    "c.c. 2043 2049 2050 2051 2052 2054 2055 2056 2059 1223 1227 2947"
+   ]
+  },
+  "responsabilita_medica": {
+   "decision": "approved",
+   "set": [
+    "L.24 5 6 7 8 9 10 13 15",
+    "c.c. 1218 1223 2043 2056 2230 2236 2947"
+   ]
+  },
+  "circolazione_rc_auto": {
+   "decision": "approved",
+   "set": [
+    "c.d.s. 140 141 142 145 148 186 187 189 190 222",
+    "CAP 122 141 144 145 148 149 150",
+    "c.c. 2054"
+   ]
+  },
+  "preliminare_caparra": {
+   "decision": "approved",
+   "drop": [
+    "c.c. 1363 1366"
+   ]
+  },
+  "simulazione_nullita": {
+   "decision": "approved",
+   "drop": [
+    "c.c. 2901 123"
+   ]
+  },
+  "prescrizione_decadenza_civile": {
+   "decision": "approved",
+   "only_docs": [
+    "c.c."
+   ],
+   "rite": [
+    "c.p.c. 327 346"
+   ],
+   "rito": "civile"
+  },
+  "proprieta_azioni": {
+   "decision": "approved"
+  },
+  "servitu": {
+   "decision": "approved",
+   "drop": [
+    "c.c. 1117 1102"
+   ],
+   "rito": "civile",
+   "rite_drop": [
+    "c.p.c. 614-bis"
+   ]
+  },
+  "usucapione": {
+   "decision": "approved",
+   "drop": [
+    "c.c. 1095"
+   ]
+  },
+  "condominio": {
+   "decision": "approved",
+   "add": [
+    "c.c. 1129 1134 1139"
+   ],
+   "drop": [
+    "c.c. 2416"
+   ],
+   "rite": [
+    "c.p.c. 23"
+   ],
+   "rito": "civile"
+  },
+  "distanze_immissioni": {
+   "decision": "approved",
+   "rite_drop": [
+    "c.p.c. 612 725"
+   ]
+  },
+  "compravendita_immobiliare": {
+   "decision": "approved",
+   "set": [
+    "c.c. 2643 2644 2645 2645-bis 2652 2657 2668 2932 1351 1385 1453 1470 1476 1477 1489"
+   ],
+   "rite_drop": [
+    "c.p.c. 788 562"
+   ]
+  },
+  "urbanistica_privata": {
+   "decision": "approved",
+   "set": [
+    "DPR380 10 11 13 14 22 31 34 36 37 44 46",
+    "c.c. 1489"
+   ],
+   "rito": "civile",
+   "rite_drop": [
+    "c.p.c. 157"
+   ]
+  },
+  "separazione_divorzio": {
+   "decision": "approved",
+   "set": [
+    "L.898 1 2 3 4 5 6 8 9 10",
+    "c.c. 143 147 150 151 156 158 160 337-ter 337-sexies 337-septies"
+   ],
+   "rite": [
+    "c.p.c. 711 473-bis"
+   ],
+   "rito": "famiglia"
+  },
+  "affidamento_mantenimento_figli": {
+   "decision": "approved",
+   "set": [
+    "c.c. 315-bis 316 316-bis 330 333 337-bis 337-ter 337-quater 337-sexies 337-septies 147 148"
+   ],
+   "rite": [
+    "c.p.c. 473-bis"
+   ],
+   "rito": "famiglia",
+   "note": "155-quinquies c.c. dropped: abrogated"
+  },
+  "unioni_civili_convivenze": {
+   "decision": "approved",
+   "set": [
+    "L.76 1",
+    "c.c. 143 144",
+    "DIP 32-bis..quinquies"
+   ],
+   "note": "L. 76/2016 art. 1 with its commi"
+  },
+  "interdizione_sostegno": {
+   "decision": "approved",
+   "add": [
+    "c.c. 414 415 417 418 424"
+   ],
+   "rite": [
+    "c.p.c. 712-720"
+   ],
+   "rito": "famiglia",
+   "note": "rito camerale 712-720 c.p.c."
+  },
+  "filiazione": {
+   "decision": "approved",
+   "set": [
+    "c.c. 231 232 243-bis 244 250 251 269 270 315 315-bis"
+   ],
+   "rito": "famiglia",
+   "rite_drop": [
+    "c.p.c. 214"
+   ],
+   "family": "famiglia",
+   "note": "235 c.c. dropped: abrogated; 214 c.p.c. a term false hit (G4)"
+  },
+  "successione_legittima_testamentaria": {
+   "decision": "approved",
+   "add": [
+    "c.c. 457 565 566 581 587 601 602 603 606"
+   ],
+   "rite_drop": [
+    "c.p.c. 757"
+   ]
+  },
+  "legittima_riduzione": {
+   "decision": "approved",
+   "add": [
+    "c.c. 536 537 538 540 542 555 559"
+   ],
+   "drop": [
+    "c.c. 1417"
+   ]
+  },
+  "accettazione_rinuncia_beneficio": {
+   "decision": "approved",
+   "add": [
+    "c.c. 470 471 474 481 489 493"
+   ]
+  },
+  "divisione_ereditaria": {
+   "decision": "approved",
+   "add": [
+    "c.c. 718 722 726 729 1116"
+   ],
+   "rite_drop": [
+    "c.p.c. 746"
+   ]
+  },
+  "donazioni": {
+   "decision": "approved",
+   "add": [
+    "c.c. 771 775 800 803"
+   ],
+   "drop": [
+    "c.c. 1417"
+   ],
+   "note": "2901 c.c. kept as secondary"
+  },
+  "licenziamento_individuale": {
+   "decision": "approved",
+   "set": [
+    "L.604 1-8",
+    "L.300 7 18",
+    "D23 1 2 3 4 9",
+    "L.108 1 3",
+    "L.92 1",
+    "D151 54",
+    "c.c. 2104 2105 2106 2118 2119"
+   ],
+   "rite": [
+    "c.p.c. 414 420 421 437"
+   ],
+   "rito": "lavoro",
+   "note": "1175/1375 c.c. grade-only (not entry articles)"
+  },
+  "licenziamento_collettivo": {
+   "decision": "approved",
+   "set": [
+    "L.223 4 5 16 17 24"
+   ]
+  },
+  "termine_somministrazione": {
+   "decision": "approved",
+   "set": [
+    "D81 19 20 21 22 23 24 28 30 31 33 34 35 38",
+    "c.c. 2094 2126"
+   ]
+  },
+  "mansioni_demansionamento": {
+   "decision": "approved",
+   "set": [
+    "c.c. 2103 2095 2126 2087 1226",
+    "L.300 13",
+    "D165 52"
+   ]
+  },
+  "retribuzione_differenze": {
+   "decision": "approved",
+   "set": [
+    "Cost. 36",
+    "c.c. 2099 2108 2094 2126 2948 2751-bis 2120"
+   ],
+   "note": "36 Cost.: the G1 exception"
+  },
+  "trasferimento_lavoratore": {
+   "decision": "approved",
+   "set": [
+    "c.c. 2103 2112 2120",
+    "L.300 13"
+   ]
+  },
+  "mobbing_sicurezza": {
+   "decision": "approved",
+   "set": [
+    "c.c. 2087 2103 2043 2059",
+    "D81_08 2 15 17 18 20 28 29"
+   ],
+   "rito": "lavoro"
+  },
+  "pubblico_impiego": {
+   "decision": "approved",
+   "set": [
+    "D165 2 36 52 53 55 55-bis 55-ter 55-quater 55-sexies 63",
+    "c.c. 2103 2126"
+   ]
+  },
+  "tfr_previdenza": {
+   "decision": "approved",
+   "set": [
+    "c.c. 2114 2116 2120 2121 2948 2751-bis",
+    "D252 8 11 14"
+   ],
+   "rite": [
+    "c.p.c. 442"
+   ],
+   "rito": "lavoro"
+  },
+  "societa_amministratori": {
+   "decision": "approved",
+   "add": [
+    "c.c. 2380-bis 2392 2394 2395 2378 2379 2484 2485 2486"
+   ],
+   "drop": [
+    "c.c. 2033"
+   ]
+  },
+  "crisi_impresa_fallimento": {
+   "decision": "rework",
+   "target": [
+    "CCII 2 12 17-25 33 37 40 44 49 84-120 121 163-170",
+    "LF 5 6 15 51 52 67 93 96 160 161"
+   ],
+   "note": "rework after the rubriche fix: the «c.c.» 51, 40, 87, 2, 112, 4, 84, 121 are legge fallimentare articles mislabelled by CITES -- relabel; not applied until the rubriche are real"
+  },
+  "contratti_bancari_usura": {
+   "decision": "approved",
+   "set": [
+    "c.p. 644 644-ter",
+    "c.c. 1283 1284 1815 1823 1852 1854 1938 1939 1418",
+    "TUB 117 120 120-quater"
+   ],
+   "note": "L. 108/1996 not in corpus"
+  },
+  "titoli_credito_recupero": {
+   "decision": "rework",
+   "target": [
+    "c.c. 1992-2027 1182 1186 1219 1224 2704",
+    "c.p.c. 633-656"
+   ],
+   "note": "drop all c.p.; r.d. 1669/1933 (cambiale) and r.d. 1736/1933 (assegno) not in corpus"
+  },
+  "concorrenza_marchi": {
+   "decision": "rework",
+   "target": [
+    "c.c. 2563 2564 2568 2569-2574 2598 2599 2600 2601 2125 1751-bis"
+   ],
+   "note": "counterfeiting is penal, separate; d.lgs. 30/2005 (c.p.i.) not in corpus"
+  },
+  "antiriciclaggio_231": {
+   "decision": "approved",
+   "set": [
+    "c.p. 648 648-bis 648-ter 648-ter.1 648-quater",
+    "D231 5 6 7 9 12 13 25-octies"
+   ],
+   "rito": "penale",
+   "note": "d.lgs. 231/2007 not in corpus"
+  },
+  "delitti_persona": {
+   "decision": "approved",
+   "add": [
+    "c.p. 581 583 586 588"
+   ],
+   "drop": [
+    "c.p. 337 116"
+   ]
+  },
+  "delitti_patrimonio": {
+   "decision": "approved",
+   "set": [
+    "c.p. 624 624-bis 625 626 628 629 640 640-bis 640-ter 646 647 648 649 649-bis 61 124"
+   ],
+   "note": "61 c.p. for its n. 11"
+  },
+  "delitti_liberta": {
+   "decision": "approved",
+   "add": [
+    "c.p. 572 573 574 612-ter 613"
+   ],
+   "drop": [
+    "c.p. 660"
+   ]
+  },
+  "delitti_pa": {
+   "decision": "approved",
+   "add": [
+    "c.p. 323 328 336 337 340"
+   ],
+   "drop_docs": [
+    "TUF"
+   ]
+  },
+  "stupefacenti": {
+   "decision": "approved",
+   "set": [
+    "DPR309 73 74 75 75-bis 80 85 89 90 94",
+    "c.p. 93 95 240 240-bis"
+   ]
+  },
+  "reati_stradali": {
+   "decision": "approved",
+   "set": [
+    "c.p. 589-bis 589-ter 590-bis 590-ter 593",
+    "c.d.s. 141 142 143 145 186 186-bis 187 189 191 218 219 222"
+   ],
+   "rite_drop": [
+    "c.p.p. 356"
+   ]
+  },
+  "reati_informatici": {
+   "decision": "approved",
+   "set": [
+    "c.p. 615-ter 615-quater 615-quinquies 617-quater 617-quinquies 617-sexies 635-bis..quinquies 640-ter 640-quinquies 494 612-ter"
+   ],
+   "rite_drop": [
+    "c.p.p. 175-bis 415 410"
+   ]
+  },
+  "reati_tributari": {
+   "decision": "approved",
+   "set": [
+    "D74 2 3 4 5 8 10 10-bis 10-ter 10-quater 11 12 13 13-bis"
+   ]
+  },
+  "armi": {
+   "decision": "approved",
+   "set": [
+    "L.110 1 2 3 4 7 10 12 13 14 19 20 23",
+    "c.p. 585 695 697 698 699"
+   ]
+  },
+  "giustificazione_eccesso": {
+   "decision": "approved",
+   "set": [
+    "c.p. 50 51 52 53 54 55 59"
+   ]
+  },
+  "tentativo": {
+   "decision": "approved",
+   "set": [
+    "c.p. 56 49 115"
+   ],
+   "rite_drop": [
+    "c.p.p. 278"
+   ]
+  },
+  "concorso_persone": {
+   "decision": "approved",
+   "set": [
+    "c.p. 110-119 81 71-75"
+   ]
+  },
+  "circostanze": {
+   "decision": "approved",
+   "set": [
+    "c.p. 59-70 99 625 114"
+   ],
+   "rite_drop": [
+    "c.p.p. 517"
+   ]
+  },
+  "prescrizione_reato": {
+   "decision": "approved",
+   "set": [
+    "c.p. 157 158 159 160 161 161-bis"
+   ],
+   "rite": [
+    "c.p.p. 344-bis 531 578 578-bis"
+   ],
+   "rito": "penale"
+  },
+  "procedibilita_querela": {
+   "decision": "approved",
+   "set": [
+    "c.p. 120-131 152 155 649-bis 609-septies 61"
+   ],
+   "rite": [
+    "c.p.p. 336 337 339 340 345"
+   ],
+   "rito": "penale",
+   "note": "61 c.p. for its n. 11"
+  },
+  "riti_alternativi": {
+   "decision": "approved",
+   "set": [
+    "c.p. 168-bis 168-ter 168-quater"
+   ],
+   "rite": [
+    "c.p.p. 438-443 444-448 453-464 464-bis..novies"
+   ],
+   "rito": "penale"
+  },
+  "misure_cautelari": {
+   "decision": "approved",
+   "set": [
+    "DPR309 89"
+   ],
+   "rite": [
+    "c.p.p. 273 274 275 280 282-bis 282-ter 283 284 285 291 292 299 303 304 309 310"
+   ],
+   "rito": "penale"
+  },
+  "giudice_pace_penale": {
+   "decision": "approved",
+   "rite": [
+    "D274 4 20-bis 21 29 32-bis 33 34 35 52-55 58"
+   ],
+   "rito": "penale_gdp",
+   "rite_drop": [
+    "c.p.p. 420-bis 651-bis"
+   ],
+   "note": "the d.lgs. 274/2000 articles are its rite (a procedure law)"
+  },
+  "impugnazioni_penali": {
+   "decision": "rework",
+   "target": [
+    "c.p.p. 568 571 576 581 585 591 593 597 599-bis 600-605 606-628 629"
+   ],
+   "note": "only c.p.p.; drop everything else"
+  },
+  "permesso_costruire_abusi": {
+   "decision": "approved",
+   "set": [
+    "DPR380 6 10 11 12 13 14 15 16 20 22 27 30 31 32 33 34 36 37 38 44 46"
+   ],
+   "rite": [
+    "c.p.a. 29 41"
+   ],
+   "rito": "amministrativo"
+  },
+  "autotutela_annullamento": {
+   "decision": "approved",
+   "set": [
+    "L.241 1 3 7 10-bis 21-quinquies 21-septies 21-octies 21-nonies",
+    "STAT 10-quater 10-quinquies"
+   ],
+   "rite": [
+    "c.p.a. 29 41 119"
+   ],
+   "rito": "amministrativo"
+  },
+  "appalti_pubblici": {
+   "decision": "approved",
+   "set": [
+    "APP 1 2 3 10 17 18 41 44 48 49 50 56 58 71 94 95 96 98 99 100 101 108 109 110 115 120 121 122 124 125",
+    "c.c. 1664 2602"
+   ],
+   "rite": [
+    "c.p.a. 119 120"
+   ],
+   "rito": "amministrativo"
+  },
+  "sanzioni_amministrative": {
+   "decision": "approved",
+   "set": [
+    "L.689 1-11 13 14 16 17 18 20 21 22 22-bis 23 28",
+    "c.d.s. 200-206 218 222"
+   ],
+   "rite": [
+    "D150 6 7"
+   ],
+   "rito": "civile",
+   "family": "amministrativo",
+   "note": "rite ⚠ approved: civile"
+  },
+  "accesso_atti": {
+   "decision": "approved",
+   "set": [
+    "L.241 22-28",
+    "PRIV 7 59"
+   ],
+   "rite": [
+    "c.p.a. 116"
+   ],
+   "rito": "amministrativo"
+  },
+  "procedimento_241": {
+   "decision": "approved",
+   "set": [
+    "L.241 1 2 2-bis 3 6-bis 7 8 10 10-bis 11 14 16 17 21-bis..nonies"
+   ],
+   "rite": [
+    "c.p.a. 31 117"
+   ],
+   "rito": "amministrativo"
+  },
+  "accertamento_tributario": {
+   "decision": "approved",
+   "set": [
+    "DPR600 32 33 36-bis 36-ter 37 38 39 40 41 41-bis 42 43",
+    "STAT 6 6-bis 7 10 12",
+    "c.c. 2727 2728 2729"
+   ],
+   "rito": "tributario",
+   "note": "rite: d.lgs. 546/1992 18-23 once re-ingested"
+  },
+  "contenzioso_tributario": {
+   "decision": "rework",
+   "target": [
+    "d.lgs. 546/1992 2 4 7 10 12 18 19 20 21 22 23 24 47 49 52 62"
+   ],
+   "note": "rework after the d.lgs. 546/1992 re-ingest; retire the merged document (G6)"
+  },
+  "riscossione": {
+   "decision": "approved",
+   "set": [
+    "c.c. 2946 2948 2953"
+   ],
+   "rite": [
+    "D150 32"
+   ],
+   "rito": "civile",
+   "family": "tributario",
+   "note": "rite ⚠ approved: d.lgs. 150/2011 32 + d.lgs. 546; d.P.R. 602/1973 not in corpus"
+  },
+  "iva_imposte_redditi": {
+   "decision": "approved",
+   "set": [
+    "TUIR 1 2 3 6 8 9 10 12 13 15 16 23 49 50 51 54 55 67 73 81 83 85-89 109 110 115",
+    "IVA 1 2 3 4 6 7 17 19 21 54 55"
+   ]
+  },
+  "sanzioni_tributarie": {
+   "decision": "hold",
+   "note": "no statute: d.lgs. 471/1997 and 472/1997 not in corpus"
+  },
+  "mediazione_negoziazione": {
+   "decision": "approved",
+   "set": [
+    "D28 2 4 5 5-bis 5-ter 5-quater 5-sexies 8 11 12 12-bis 17",
+    "DL132 2 3 6 8"
+   ],
+   "note": "d.l. 132/2014 «once ingested» -- in the corpus as «Negoziazione Assistita 2026»; retire the 2025 duplicate (G6)"
+  },
+  "decreto_ingiuntivo": {
+   "decision": "approved",
+   "rite": [
+    "c.p.c. 633 634 640 641 642 643 644 645 647 648 649 650 652 653 654 656"
+   ],
+   "rito": "civile"
+  },
+  "sommario_cautelare": {
+   "decision": "approved",
+   "only_docs": [],
+   "rite": [
+    "c.p.c. 669-bis..quaterdecies 670 671 696 696-bis 700 281-decies..terdecies 445-bis"
+   ],
+   "rito": "civile",
+   "note": "the c.c. entries belong to their matters"
+  },
+  "esecuzione_forzata": {
+   "decision": "approved",
+   "rite": [
+    "c.p.c. 474 479 480 491 492 495 543 555 605 612 615 617 618 619 624"
+   ],
+   "rito": "esecuzione"
+  },
+  "competenza_termini": {
+   "decision": "approved",
+   "drop_docs": [
+    "LF"
+   ],
+   "rite": [
+    "c.p.c. 7 9 18 19 20 21 28 38 47 152 153 154 155 163 164 166 183 325 327"
+   ],
+   "rito": "civile"
+  }
+ }
+}
