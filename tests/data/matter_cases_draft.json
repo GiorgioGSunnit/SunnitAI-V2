@@ -1,0 +1,794 @@
+{
+ "cases": [
+  {
+   "matter": "inadempimento_risoluzione",
+   "text": "A marzo 2026 ho venduto alla ditta Ferri snc un macchinario per la stampa per 48.000 euro, da pagare in tre rate. Ferri ha pagato solo la prima rata e da luglio non risponde più. Il 1° settembre le ho mandato una diffida ad adempiere con quindici giorni di tempo, rimasta senza risposta. Il contratto è risolto? Posso riprendermi il macchinario e chiedere i danni?",
+   "candidates": [
+    "1453 c.c.",
+    "1454 c.c.",
+    "1455 c.c.",
+    "1458 c.c.",
+    "1218 c.c."
+   ]
+  },
+  {
+   "matter": "vendita_vizi",
+   "text": "Il 2 settembre 2026 ho comprato da un rivenditore un forno professionale per la mia pizzeria a 9.500 euro. Dopo tre settimane il forno ha smesso di scaldare in modo uniforme: il tecnico dice che la resistenza era difettosa fin dall'origine. Ho scritto al venditore dieci giorni dopo aver scoperto il difetto. Posso chiedere la risoluzione o la riduzione del prezzo, e i danni per i giorni di chiusura?",
+   "candidates": [
+    "1490 c.c.",
+    "1492 c.c.",
+    "1494 c.c.",
+    "1495 c.c."
+   ]
+  },
+  {
+   "matter": "appalto_privato",
+   "text": "Ho affidato all'impresa Rossi Costruzioni la realizzazione di un capannone agricolo per 120.000 euro. L'opera mi è stata consegnata a giugno 2026; a settembre sono comparse crepe nel pavimento e infiltrazioni dal tetto. Ho denunciato i difetti all'impresa con raccomandata venti giorni dopo averli scoperti. Che cosa posso chiedere all'impresa e in che tempi?",
+   "candidates": [
+    "1667 c.c.",
+    "1668 c.c.",
+    "1669 c.c.",
+    "1655 c.c."
+   ]
+  },
+  {
+   "matter": "locazione_abitativa",
+   "text": "Sono proprietario di un appartamento a Bologna affittato con un contratto 4+4 a canone libero. L'inquilino non paga il canone da quattro mesi e non risponde ai solleciti. Voglio riavere l'appartamento e i canoni arretrati. Come devo procedere e quanto tempo ci vuole?",
+   "candidates": [
+    "1587 c.c.",
+    "1453 c.c.",
+    "5 L. 392/1978",
+    "658 c.p.c.",
+    "657 c.p.c."
+   ]
+  },
+  {
+   "matter": "locazione_commerciale",
+   "text": "Da otto anni affitto un locale a Verona dove gestisco un bar, con un contratto di locazione commerciale 6+6. Il proprietario mi ha mandato disdetta alla prima scadenza dicendo che vuole vendere l'immobile. Ho diritto all'indennità per la perdita dell'avviamento? Posso comprare io il locale prima di altri?",
+   "candidates": [
+    "27 L. 392/1978",
+    "28 L. 392/1978",
+    "29 L. 392/1978",
+    "34 L. 392/1978",
+    "38 L. 392/1978"
+   ]
+  },
+  {
+   "matter": "comodato",
+   "text": "Nel 2019 ho dato in comodato gratuito a mia nipote un appartamento a Lecce, senza fissare una durata, perché ci andasse a vivere con la sua famiglia. Ora l'appartamento serve a mio figlio. Posso chiederne subito la restituzione? E se servono lavori di manutenzione straordinaria, chi li paga?",
+   "candidates": [
+    "1803 c.c.",
+    "1809 c.c.",
+    "1810 c.c.",
+    "1808 c.c."
+   ]
+  },
+  {
+   "matter": "mutuo_finanziamento",
+   "text": "Nel 2022 ho acceso un mutuo per la casa di 180.000 euro con la Banca Delta. Ho saltato le ultime sette rate dopo aver perso il lavoro e la banca mi ha comunicato la decadenza dal beneficio del termine, chiedendomi tutto il residuo. Gli interessi di mora applicati mi sembrano altissimi. La banca può farlo? Che cosa posso contestare?",
+   "candidates": [
+    "1813 c.c.",
+    "1815 c.c.",
+    "1819 c.c.",
+    "1186 c.c."
+   ]
+  },
+  {
+   "matter": "mandato_agenzia",
+   "text": "Per sei anni ho lavorato come agente di commercio monomandatario per la Beta spa, con zona esclusiva in Toscana. A ottobre 2026 la società ha receduto dal contratto con un mese di preavviso, senza dare motivi. Ho diritto a un preavviso più lungo e all'indennità di fine rapporto? Come si calcola?",
+   "candidates": [
+    "1742 c.c.",
+    "1750 c.c.",
+    "1751 c.c.",
+    "1748 c.c."
+   ]
+  },
+  {
+   "matter": "contratti_consumatore",
+   "text": "Ho comprato online da un sito di elettronica uno smartphone da 900 euro. Dopo due mesi lo schermo si è staccato senza alcun urto. Il venditore dice che devo rivolgermi al produttore, e le condizioni generali dicono che le controversie si discutono a Milano, mentre io vivo a Palermo. Che diritti ho e dove posso fare causa?",
+   "candidates": [
+    "128 d.lgs. 206/2005",
+    "130 d.lgs. 206/2005",
+    "33 d.lgs. 206/2005",
+    "66-bis d.lgs. 206/2005",
+    "1469-bis c.c."
+   ]
+  },
+  {
+   "matter": "responsabilita_extracontrattuale",
+   "text": "Camminando sul marciapiede davanti a un supermercato di Bari sono scivolata su una macchia d'olio lasciata da un furgone delle consegne del supermercato e mi sono rotta il polso: quaranta giorni di prognosi e un mese senza lavorare. A chi posso chiedere il risarcimento e quali danni?",
+   "candidates": [
+    "2043 c.c.",
+    "2051 c.c.",
+    "2049 c.c.",
+    "2059 c.c."
+   ]
+  },
+  {
+   "matter": "responsabilita_medica",
+   "text": "A febbraio 2026 sono stato operato al ginocchio in una clinica privata convenzionata. Dopo l'intervento ho contratto un'infezione e ho perso parte della mobilità; il consulente dice che la sterilizzazione non è stata fatta correttamente e nessuno mi aveva spiegato i rischi. Posso chiedere i danni alla clinica o al chirurgo, ed entro quanto tempo?",
+   "candidates": [
+    "7 L. 24/2017",
+    "1218 c.c.",
+    "1228 c.c.",
+    "2043 c.c."
+   ]
+  },
+  {
+   "matter": "circolazione_rc_auto",
+   "text": "Il 3 ottobre 2026 ero fermo al semaforo rosso a Torino quando un furgone mi ha tamponato. Ho riportato un colpo di frusta e l'auto ha danni per 4.000 euro. L'assicurazione del furgone non mi ha ancora fatto alcuna offerta. Come chiedo il risarcimento e a chi?",
+   "candidates": [
+    "2054 c.c.",
+    "2043 c.c.",
+    "2056 c.c.",
+    "149 Codice delle Assicurazioni Private 2026"
+   ]
+  },
+  {
+   "matter": "preliminare_caparra",
+   "text": "A maggio 2026 ho firmato un preliminare per comprare un appartamento a Padova per 230.000 euro, versando 20.000 euro di caparra confirmatoria. Il venditore ora si rifiuta di stipulare il rogito perché ha trovato chi paga di più. Posso ottenere il doppio della caparra, o farmi trasferire l'appartamento dal giudice?",
+   "candidates": [
+    "1351 c.c.",
+    "1385 c.c.",
+    "2932 c.c.",
+    "2645-bis c.c."
+   ]
+  },
+  {
+   "matter": "simulazione_nullita",
+   "text": "Mio padre, poco prima di morire, ha venduto per 10.000 euro a mio fratello una casa che ne vale 300.000; sappiamo che il prezzo non è mai stato pagato e che era una donazione mascherata. Posso far dichiarare che la vendita è simulata, e con quali prove?",
+   "candidates": [
+    "1414 c.c.",
+    "1415 c.c.",
+    "1417 c.c.",
+    "1418 c.c."
+   ]
+  },
+  {
+   "matter": "prescrizione_decadenza_civile",
+   "text": "Nel 2015 ho prestato 20.000 euro a un amico con una scrittura privata; doveva restituirli entro il 2016. Gli ho mandato una lettera di sollecito nel 2019 e poi più nulla. Ora, a dicembre 2026, posso ancora chiedergli i soldi o il credito è prescritto?",
+   "candidates": [
+    "2934 c.c.",
+    "2946 c.c.",
+    "2943 c.c.",
+    "2935 c.c."
+   ]
+  },
+  {
+   "matter": "proprieta_azioni",
+   "text": "Il mio vicino ha costruito una recinzione spostata di due metri dentro il mio terreno a Cuneo, sostenendo che quella striscia è sua. Io ho l'atto di provenienza e le mappe catastali. Come faccio a riavere la striscia di terreno e a far togliere la recinzione?",
+   "candidates": [
+    "948 c.c.",
+    "950 c.c.",
+    "949 c.c.",
+    "832 c.c."
+   ]
+  },
+  {
+   "matter": "servitu",
+   "text": "Il mio fondo agricolo vicino a Siena non ha accesso alla strada pubblica se non passando sul fondo del vicino, come facciamo da trent'anni. Il nuovo proprietario del fondo vicino ha messo un cancello chiuso a chiave. Posso continuare a passare? Posso chiedere al giudice di costituire una servitù di passaggio?",
+   "candidates": [
+    "1051 c.c.",
+    "1061 c.c.",
+    "1158 c.c.",
+    "1079 c.c."
+   ]
+  },
+  {
+   "matter": "usucapione",
+   "text": "Dal 1998 coltivo e tengo recintato un terreno confinante con il mio a Matera, intestato a un signore che non si è mai fatto vedere; pago io la pulizia e ci ho piantato un uliveto. Ora gli eredi del proprietario mi chiedono di andarmene. Posso diventare proprietario per usucapione?",
+   "candidates": [
+    "1158 c.c.",
+    "1140 c.c.",
+    "1141 c.c.",
+    "1165 c.c."
+   ]
+  },
+  {
+   "matter": "condominio",
+   "text": "Sono proprietario di un appartamento in un condominio di Roma. L'assemblea ha deliberato, con il voto di un terzo dei millesimi, il rifacimento della facciata per 200.000 euro, dividendo la spesa in parti uguali tra tutti i condomini e non per millesimi. Io ero assente. Posso impugnare la delibera, ed entro quando?",
+   "candidates": [
+    "1137 c.c.",
+    "1123 c.c.",
+    "1136 c.c.",
+    "1117 c.c."
+   ]
+  },
+  {
+   "matter": "distanze_immissioni",
+   "text": "Il mio vicino a Varese ha costruito un garage a un metro e mezzo dal confine con il mio giardino, mentre il regolamento edilizio comunale prevede cinque metri. Nel garage ha messo un compressore che fa rumore anche di notte. Posso farlo arretrare o demolire, e far cessare il rumore?",
+   "candidates": [
+    "873 c.c.",
+    "872 c.c.",
+    "844 c.c."
+   ]
+  },
+  {
+   "matter": "compravendita_immobiliare",
+   "text": "Con un rogito di giugno 2026 ho comprato un appartamento a Napoli. A ottobre ho scoperto che il venditore, prima di vendere a me, lo aveva già venduto a un'altra persona con un atto trascritto il mese prima del mio. Chi è il proprietario? Che cosa posso fare contro il venditore?",
+   "candidates": [
+    "2643 c.c.",
+    "2644 c.c.",
+    "1483 c.c.",
+    "1479 c.c."
+   ]
+  },
+  {
+   "matter": "urbanistica_privata",
+   "text": "Nel 2024 ho comprato una villetta a Latina. Facendo dei lavori ho scoperto che la veranda e una stanza al piano terra sono state costruite senza permesso di costruire, e nel rogito non si parla di sanatoria. Il Comune mi ha notificato un'ordinanza di demolizione. Posso chiedere l'annullamento del contratto o i danni al venditore?",
+   "candidates": [
+    "46 d.P.R. 380/2001",
+    "31 d.P.R. 380/2001",
+    "1489 c.c.",
+    "1497 c.c."
+   ]
+  },
+  {
+   "matter": "separazione_divorzio",
+   "text": "Sono sposata dal 2010 con un uomo che da un anno mi tradisce e ha lasciato la casa coniugale a Milano. Non abbiamo figli; io lavoro part-time e guadagno molto meno di lui. Voglio separarmi: posso chiedere l'addebito e un assegno di mantenimento?",
+   "candidates": [
+    "151 c.c.",
+    "156 c.c.",
+    "143 c.c.",
+    "473-bis c.p.c."
+   ]
+  },
+  {
+   "matter": "affidamento_mantenimento_figli",
+   "text": "Io e il mio ex compagno, che non eravamo sposati, abbiamo un figlio di sei anni che vive con me a Genova. Lui si è trasferito a Bari e non paga il mantenimento da cinque mesi. Voglio l'affidamento esclusivo e il pagamento degli arretrati. Che cosa posso chiedere al giudice?",
+   "candidates": [
+    "337-ter c.c.",
+    "337-quater c.c.",
+    "316-bis c.c.",
+    "473-bis c.p.c."
+   ]
+  },
+  {
+   "matter": "unioni_civili_convivenze",
+   "text": "Ho convissuto per dodici anni con la mia compagna in una casa di sua proprietà a Firenze, con la dichiarazione anagrafica di convivenza di fatto. Lei è morta all'improvviso a ottobre 2026 senza testamento e i suoi fratelli mi chiedono di lasciare la casa. Che diritti ho sulla casa e sull'eredità?",
+   "candidates": [
+    "1 L. 76/2016",
+    "565 c.c."
+   ]
+  },
+  {
+   "matter": "interdizione_sostegno",
+   "text": "Mia madre, 84 anni, vive da sola a Perugia e ha una demenza iniziale: firma contratti con venditori porta a porta e ha prestato soldi a sconosciuti. Non voglio toglierle ogni libertà, ma proteggerla. Che strumento posso chiedere al giudice e chi può essere nominato?",
+   "candidates": [
+    "404 c.c.",
+    "405 c.c.",
+    "408 c.c.",
+    "409 c.c."
+   ]
+  },
+  {
+   "matter": "filiazione",
+   "text": "Mio figlio è nato nel 2023 da una relazione con un uomo che non lo ha mai riconosciuto e nega di esserne il padre. Vorrei che il giudice accertasse la paternità e che lui contribuisse al mantenimento, anche per il passato. Come si fa?",
+   "candidates": [
+    "269 c.c.",
+    "270 c.c.",
+    "277 c.c.",
+    "316-bis c.c."
+   ]
+  },
+  {
+   "matter": "successione_legittima_testamentaria",
+   "text": "Mio zio, vedovo e senza figli, è morto a settembre 2026 a Trento lasciando un testamento scritto al computer e firmato a mano, con cui lascia tutto alla sua badante. Io e mia sorella siamo gli unici nipoti, figli del fratello morto prima di lui. Il testamento è valido? Se non lo è, chi eredita?",
+   "candidates": [
+    "602 c.c.",
+    "606 c.c.",
+    "572 c.c.",
+    "468 c.c."
+   ]
+  },
+  {
+   "matter": "legittima_riduzione",
+   "text": "Mio padre è morto a marzo 2026 lasciando un testamento con cui assegna tutto il patrimonio, circa 900.000 euro, alla seconda moglie. Io sono il suo unico figlio, nato dal primo matrimonio. Posso ottenere la mia parte? Con quale azione ed entro quanto tempo?",
+   "candidates": [
+    "536 c.c.",
+    "542 c.c.",
+    "554 c.c.",
+    "564 c.c."
+   ]
+  },
+  {
+   "matter": "accettazione_rinuncia_beneficio",
+   "text": "Mio fratello è morto a ottobre 2026 lasciando una casa a Rimini e debiti con alcune banche che non conosco nel dettaglio. Sono l'unico erede e vivo in un'altra città; non ho ancora fatto nulla e non ho le chiavi della casa. Come evito di rispondere dei debiti con i miei beni? Che tempi ho?",
+   "candidates": [
+    "470 c.c.",
+    "484 c.c.",
+    "487 c.c.",
+    "519 c.c."
+   ]
+  },
+  {
+   "matter": "divisione_ereditaria",
+   "text": "Io e i miei due fratelli abbiamo ereditato da nostra madre una casa a Pisa e un terreno. Uno dei fratelli vive nella casa senza pagare nulla e non vuole dividere. In vita la mamma gli aveva anche regalato 50.000 euro. Come chiedo la divisione, e si tiene conto di quella donazione?",
+   "candidates": [
+    "713 c.c.",
+    "718 c.c.",
+    "737 c.c.",
+    "746 c.c."
+   ]
+  },
+  {
+   "matter": "donazioni",
+   "text": "Due anni fa ho donato con atto notarile un appartamento a mio nipote. Ora lui mi ha aggredito e insultato in pubblico, e io sono rimasto senza mezzi. Posso revocare la donazione, ed entro quanto tempo?",
+   "candidates": [
+    "769 c.c.",
+    "800 c.c.",
+    "801 c.c.",
+    "802 c.c."
+   ]
+  },
+  {
+   "matter": "licenziamento_individuale",
+   "text": "Lavoro dal 2017 come magazziniere per Delta Logistica srl, 60 dipendenti, a Brescia. Il 5 novembre 2026 mi hanno licenziato per giustificato motivo oggettivo dicendo che il mio reparto è stato soppresso, ma la settimana dopo hanno assunto un altro magazziniere. Posso impugnare il licenziamento? Che cosa posso ottenere?",
+   "candidates": [
+    "3 L. 604/1966",
+    "6 L. 604/1966",
+    "5 L. 604/1966",
+    "3 d.lgs. 23/2015"
+   ]
+  },
+  {
+   "matter": "licenziamento_collettivo",
+   "text": "La Omega spa di Ancona, 300 dipendenti, ha licenziato 40 lavoratori a ottobre 2026 dopo una procedura di riduzione del personale. Io sono tra i licenziati, ma ho tre figli a carico e più anzianità di colleghi rimasti al lavoro. Posso contestare i criteri di scelta?",
+   "candidates": [
+    "4 L. 223/1991",
+    "5 L. 223/1991",
+    "24 L. 223/1991",
+    "10 d.lgs. 23/2015"
+   ]
+  },
+  {
+   "matter": "termine_somministrazione",
+   "text": "Lavoro come impiegato alla Sigma srl di Firenze con cinque contratti a termine consecutivi dal 2023; l'ultimo è stato prorogato fino a dicembre 2026 senza indicare alcuna causale. Ora mi dicono che non verrò confermato. Posso chiedere di essere assunto a tempo indeterminato?",
+   "candidates": [
+    "19 d.lgs. 81/2015",
+    "21 d.lgs. 81/2015",
+    "28 d.lgs. 81/2015"
+   ]
+  },
+  {
+   "matter": "mansioni_demansionamento",
+   "text": "Sono quadro in una banca di Torino. Da giugno 2026, al rientro dalla maternità, mi hanno assegnata a compiti di archivio e di sportello, tolto il gruppo che coordinavo e la firma. Lo stipendio è rimasto lo stesso. È legittimo? Posso chiedere di tornare alle mie mansioni e i danni?",
+   "candidates": [
+    "2103 c.c.",
+    "56 Testo unico sulla maternità e paternità 2026",
+    "2087 c.c."
+   ]
+  },
+  {
+   "matter": "retribuzione_differenze",
+   "text": "Per due anni ho lavorato come cameriere in un ristorante di Rimini con un contratto part-time di 20 ore, ma in realtà facevo 48 ore a settimana, straordinari compresi, pagati in parte in nero. Il rapporto è finito a settembre 2026. Posso chiedere le differenze retributive, ed entro quanto tempo?",
+   "candidates": [
+    "2099 c.c.",
+    "2108 c.c.",
+    "2948 c.c.",
+    "36 Cost."
+   ]
+  },
+  {
+   "matter": "trasferimento_lavoratore",
+   "text": "Lavoro da dieci anni nella sede di Napoli della Kappa spa. Il 1° dicembre 2026 mi hanno comunicato il trasferimento a Milano dal 15 dicembre, senza spiegare il motivo. Assisto mia madre disabile, che vive con me. Posso rifiutarmi o impugnare il trasferimento?",
+   "candidates": [
+    "2103 c.c.",
+    "1460 c.c."
+   ]
+  },
+  {
+   "matter": "mobbing_sicurezza",
+   "text": "Da un anno il capo reparto di un'azienda di Bergamo mi umilia davanti ai colleghi, mi esclude dalle riunioni e mi assegna compiti inutili; ho una diagnosi di disturbo d'ansia legato al lavoro. L'azienda non ha fatto nulla nonostante le mie segnalazioni. Posso chiedere i danni al datore di lavoro?",
+   "candidates": [
+    "2087 c.c.",
+    "2049 c.c.",
+    "2043 c.c.",
+    "2059 c.c."
+   ]
+  },
+  {
+   "matter": "pubblico_impiego",
+   "text": "Sono dipendente di ruolo del Comune di Salerno. Mi è stata contestata un'assenza ingiustificata di tre giorni e mi hanno sospeso dal servizio per dieci giorni, senza sentirmi prima. Il procedimento disciplinare è valido? A quale giudice mi rivolgo?",
+   "candidates": [
+    "55-bis d.lgs. 165/2001",
+    "55 d.lgs. 165/2001",
+    "63 d.lgs. 165/2001"
+   ]
+  },
+  {
+   "matter": "tfr_previdenza",
+   "text": "Ho lavorato per otto anni in un'azienda di Treviso dichiarata fallita a maggio 2026. Non mi hanno pagato il TFR né le ultime tre mensilità, e ho scoperto che per due anni non hanno versato i contributi. Come recupero il TFR e i contributi?",
+   "candidates": [
+    "2120 c.c.",
+    "2116 c.c.",
+    "2115 c.c."
+   ]
+  },
+  {
+   "matter": "societa_amministratori",
+   "text": "Sono socio al 30% di una srl di Parma. L'amministratore unico, che è anche socio di maggioranza, ha venduto a un prezzo bassissimo il capannone della società a una sua parente, causando una perdita di 400.000 euro. Posso agire contro l'amministratore? E impugnare la delibera che ha approvato il bilancio?",
+   "candidates": [
+    "2476 c.c.",
+    "2479-ter c.c.",
+    "2475-ter c.c.",
+    "2392 c.c."
+   ]
+  },
+  {
+   "matter": "crisi_impresa_fallimento",
+   "text": "La mia ditta di trasporti di Bari vanta 60.000 euro verso un cliente, la Lambda srl, aperta in liquidazione giudiziale a ottobre 2026. Sei mesi prima Lambda mi aveva pagato 20.000 euro di vecchie fatture. Come insinuo il mio credito? Il curatore può chiedermi indietro i 20.000 euro?",
+   "candidates": [
+    "166 Codice della crisi d'impresa e dell'insolvenza 2026",
+    "201 Codice della crisi d'impresa e dell'insolvenza 2026",
+    "121 Codice della crisi d'impresa e dell'insolvenza 2026"
+   ]
+  },
+  {
+   "matter": "contratti_bancari_usura",
+   "text": "Dal 2015 ho un conto corrente con affidamento presso la Banca Epsilon. Rileggendo gli estratti conto, il mio consulente ha trovato interessi passivi capitalizzati ogni trimestre e commissioni che portano il tasso oltre la soglia dell'usura. Posso chiedere indietro quanto ho pagato?",
+   "candidates": [
+    "1283 c.c.",
+    "1815 c.c.",
+    "2033 c.c.",
+    "2946 c.c."
+   ]
+  },
+  {
+   "matter": "titoli_credito_recupero",
+   "text": "Un cliente mi ha pagato una fornitura di 15.000 euro con un assegno bancario postdatato che, presentato all'incasso, è tornato protestato per mancanza di fondi. Come posso recuperare la somma il prima possibile?",
+   "candidates": [
+    "474 c.p.c.",
+    "633 c.p.c.",
+    "642 c.p.c.",
+    "1992 c.c."
+   ]
+  },
+  {
+   "matter": "concorrenza_marchi",
+   "text": "Un ex dipendente della mia azienda di cosmetici a Como ha aperto un'attività concorrente, usa un marchio quasi identico al nostro e contatta i nostri clienti con il listino prezzi che ha portato via. Che azioni posso fare per fermarlo?",
+   "candidates": [
+    "2598 c.c.",
+    "2599 c.c.",
+    "2600 c.c.",
+    "2105 c.c."
+   ]
+  },
+  {
+   "matter": "antiriciclaggio_231",
+   "text": "Sono il legale rappresentante di una srl di Brescia che commercia auto usate. Un nostro dipendente ha incassato in contanti, per conto della società, 80.000 euro che un cliente aveva ricavato da una frode fiscale, e li ha reinvestiti nell'acquisto di veicoli per l'azienda. Che reato rischia il dipendente? La società può esserne chiamata a rispondere?",
+   "candidates": [
+    "648-bis c.p.",
+    "648-ter c.p.",
+    "25-octies Responsabilità Amministrativa di Società ed Enti 2026"
+   ]
+  },
+  {
+   "matter": "delitti_persona",
+   "text": "Mio figlio, 22 anni, durante una lite fuori da un locale di Pescara ha dato un pugno a un ragazzo, che è caduto battendo la testa e ha avuto una prognosi di 45 giorni. Mio figlio è stato denunciato. Che reato rischia e con quale pena?",
+   "candidates": [
+    "582 c.p.",
+    "583 c.p.",
+    "585 c.p."
+   ]
+  },
+  {
+   "matter": "delitti_patrimonio",
+   "text": "Mia madre, 80 anni, ha consegnato 12.000 euro in contanti a un uomo che si è presentato come carabiniere e le ha detto che il figlio era stato arrestato e serviva una cauzione. L'uomo è stato identificato. Che reato è, e come possiamo costituirci parte civile?",
+   "candidates": [
+    "640 c.p.",
+    "61 c.p.",
+    "74 c.p.p."
+   ]
+  },
+  {
+   "matter": "delitti_liberta",
+   "text": "La mia ex fidanzata mi accusa di averla seguita, di averle mandato decine di messaggi al giorno e di essermi presentato sotto casa sua a Verona per tre mesi dopo che ci siamo lasciati; dice di aver cambiato abitudini per paura. Sono stato convocato dai carabinieri. Che cosa rischio?",
+   "candidates": [
+    "612-bis c.p.",
+    "282-ter c.p.p."
+   ]
+  },
+  {
+   "matter": "delitti_pa",
+   "text": "Sono un geometra libero professionista. Un funzionario dell'ufficio tecnico del Comune di Caserta mi ha fatto capire che, se non gli do 5.000 euro, la pratica edilizia del mio cliente resterà bloccata. Non ho pagato. Che reato commette lui? E io avrei rischiato qualcosa se avessi pagato?",
+   "candidates": [
+    "317 c.p.",
+    "319-quater c.p.",
+    "318 c.p.",
+    "322 c.p."
+   ]
+  },
+  {
+   "matter": "stupefacenti",
+   "text": "Mio fratello è stato fermato a Taranto con 30 grammi di cocaina divisi in dosi e 800 euro in contanti. È incensurato e dice che era per uso personale. È stato arrestato. Che reato gli contestano, e può evitare il carcere?",
+   "candidates": [
+    "73 d.P.R. 309/1990",
+    "75 d.P.R. 309/1990",
+    "444 c.p.p."
+   ]
+  },
+  {
+   "matter": "reati_stradali",
+   "text": "Il 12 novembre 2026 a Udine mi hanno fermato e l'alcoltest ha dato 1,7 grammi per litro; non c'è stato nessun incidente. Mi hanno ritirato la patente e sequestrato l'auto, che è mia. Che reato è, che pena rischio, e posso fare i lavori di pubblica utilità?",
+   "candidates": [
+    "186 c.d.s.",
+    "222 c.d.s."
+   ]
+  },
+  {
+   "matter": "reati_informatici",
+   "text": "Ho scoperto che un mio ex collaboratore, dopo essersi dimesso, è entrato più volte nel gestionale della mia azienda con la vecchia password e ha scaricato l'elenco dei clienti. Che reato ha commesso? Devo fare querela?",
+   "candidates": [
+    "615-ter c.p.",
+    "623 c.p."
+   ]
+  },
+  {
+   "matter": "reati_tributari",
+   "text": "Sono l'amministratore di una srl di Vicenza. Per l'anno d'imposta 2024 la società non ha presentato né la dichiarazione dei redditi né quella IVA, con un'imposta evasa di circa 90.000 euro. Ho ricevuto un avviso di garanzia. Che reato mi contestano e come posso evitare la condanna?",
+   "candidates": [
+    "5 Legge sui Reati Tributari 2024",
+    "13 Legge sui Reati Tributari 2024"
+   ]
+  },
+  {
+   "matter": "armi",
+   "text": "Mio padre, cacciatore in provincia di Grosseto, è stato fermato con il fucile da caccia carico in macchina, fuori dalla stagione venatoria e con la licenza scaduta da due mesi. Che reato rischia?",
+   "candidates": [
+    "4 L. 110/1975",
+    "699 c.p.",
+    "697 c.p."
+   ]
+  },
+  {
+   "matter": "giustificazione_eccesso",
+   "text": "Di notte un ladro è entrato nel mio negozio di Brindisi, dove dormivo nel retro. L'ho affrontato con una spranga e l'ho colpito alla testa mentre scappava: ha avuto un trauma cranico. Ora sono indagato per lesioni gravi. Posso invocare la legittima difesa?",
+   "candidates": [
+    "52 c.p.",
+    "55 c.p.",
+    "59 c.p.",
+    "583 c.p."
+   ]
+  },
+  {
+   "matter": "tentativo",
+   "text": "Mio figlio di 20 anni è stato arrestato a Lucca mentre forzava la portiera di un'auto parcheggiata; non è riuscito ad aprirla perché è arrivata la polizia. È accusato di tentato furto. Che pena rischia, e che differenza fa che il furto non sia riuscito?",
+   "candidates": [
+    "56 c.p.",
+    "624 c.p.",
+    "625 c.p."
+   ]
+  },
+  {
+   "matter": "concorso_persone",
+   "text": "Il mio assistito ha accompagnato in auto due amici davanti a una gioielleria di Monza, pensando che dovessero comprare un regalo; i due hanno fatto una rapina e lui li ha aspettati e riportati a casa. Ora è accusato di concorso in rapina. Come lo difendo?",
+   "candidates": [
+    "110 c.p.",
+    "116 c.p.",
+    "114 c.p.",
+    "628 c.p."
+   ]
+  },
+  {
+   "matter": "circostanze",
+   "text": "Il mio cliente, incensurato, è imputato a Cagliari per il furto di merce per 60 euro in un supermercato, con l'aggravante della violenza sulle cose perché ha rotto la placca antitaccheggio. Ha risarcito il danno prima del processo. Quali attenuanti può chiedere e come pesa l'aggravante?",
+   "candidates": [
+    "62-bis c.p.",
+    "62 c.p.",
+    "625 c.p.",
+    "69 c.p."
+   ]
+  },
+  {
+   "matter": "prescrizione_reato",
+   "text": "Nel 2017 sono stato denunciato a Parma per appropriazione indebita di 8.000 euro; il processo di primo grado è ancora in corso. Il reato è prescritto o sta per prescriversi?",
+   "candidates": [
+    "157 c.p.",
+    "160 c.p.",
+    "161 c.p.",
+    "646 c.p."
+   ]
+  },
+  {
+   "matter": "procedibilita_querela",
+   "text": "Il 1° agosto 2026 un vicino di Savona mi ha rigato l'auto con una chiave; ci sono le immagini delle telecamere. Voglio denunciarlo. Serve la querela, ed entro quando devo presentarla? Se poi ci accordiamo, posso ritirarla?",
+   "candidates": [
+    "635 c.p.",
+    "120 c.p.",
+    "124 c.p.",
+    "152 c.p."
+   ]
+  },
+  {
+   "matter": "riti_alternativi",
+   "text": "Il mio cliente è imputato a Ravenna per una truffa aggravata, con prove documentali schiaccianti. È incensurato e vorrebbe chiudere il processo in fretta con una pena bassa. Quali riti alternativi può chiedere, e con quali sconti di pena?",
+   "candidates": [
+    "438 c.p.p.",
+    "442 c.p.p.",
+    "444 c.p.p.",
+    "464-bis c.p.p."
+   ]
+  },
+  {
+   "matter": "misure_cautelari",
+   "text": "Mio marito è stato arrestato a Messina per estorsione e il gip ha disposto la custodia cautelare in carcere, motivandola con il pericolo di inquinamento delle prove. Lui è incensurato e lavora. Possiamo chiedere gli arresti domiciliari o impugnare l'ordinanza?",
+   "candidates": [
+    "274 c.p.p.",
+    "275 c.p.p.",
+    "284 c.p.p.",
+    "309 c.p.p."
+   ]
+  },
+  {
+   "matter": "giudice_pace_penale",
+   "text": "Un condomino mi ha querelato per lesioni lievi, con una prognosi di dieci giorni, dopo una lite sulle scale a Cremona; il processo è davanti al giudice di pace. Posso chiudere il procedimento risarcendo il danno? Che pene rischio?",
+   "candidates": [
+    "4 d.lgs. 274/2000",
+    "35 d.lgs. 274/2000",
+    "52 d.lgs. 274/2000",
+    "582 c.p.",
+    "162-ter c.p."
+   ]
+  },
+  {
+   "matter": "impugnazioni_penali",
+   "text": "Il mio cliente è stato condannato a Bergamo a due anni per bancarotta; la sentenza di primo grado è stata depositata il 20 novembre 2026. Vogliamo fare appello: entro quanto tempo e con quali motivi? Il pubblico ministero può fare appello per aumentare la pena?",
+   "candidates": [
+    "581 c.p.p.",
+    "585 c.p.p.",
+    "593 c.p.p.",
+    "597 c.p.p."
+   ]
+  },
+  {
+   "matter": "permesso_costruire_abusi",
+   "text": "Il Comune di Frosinone mi ha notificato un'ordinanza di demolizione per un ampliamento di 40 metri quadri della mia casa, realizzato nel 2019 senza permesso di costruire. Posso fare ricorso al TAR? Posso chiedere la sanatoria per accertamento di conformità?",
+   "candidates": [
+    "31 d.P.R. 380/2001",
+    "36 d.P.R. 380/2001",
+    "10 d.P.R. 380/2001",
+    "29 c.p.a."
+   ]
+  },
+  {
+   "matter": "autotutela_annullamento",
+   "text": "Nel 2023 il Comune di Arezzo mi ha rilasciato un permesso di costruire per una palazzina, che è già costruita per metà. A novembre 2026 il Comune lo ha annullato d'ufficio sostenendo che era illegittimo per un errore sulle distanze. Può farlo dopo tre anni? Come mi difendo?",
+   "candidates": [
+    "21-nonies L. 241/1990",
+    "21-octies L. 241/1990",
+    "29 c.p.a."
+   ]
+  },
+  {
+   "matter": "appalti_pubblici",
+   "text": "La nostra impresa ha partecipato a una gara della Regione Puglia per la manutenzione delle strade ed è arrivata seconda. L'aggiudicataria ha offerto un ribasso del 40%, che ci sembra anomalo, e la stazione appaltante non ha verificato l'offerta. Possiamo impugnare l'aggiudicazione, ed entro quando?",
+   "candidates": [
+    "110 Codice degli Appalti 2026",
+    "120 c.p.a.",
+    "119 c.p.a."
+   ]
+  },
+  {
+   "matter": "sanzioni_amministrative",
+   "text": "Ho ricevuto dall'ASL di Modena un'ordinanza-ingiunzione di 6.000 euro per violazioni igieniche nel mio bar, accertate in un'ispezione di un anno fa, ma il verbale non mi è mai stato notificato. Posso oppormi, e davanti a quale giudice?",
+   "candidates": [
+    "14 L. 689/1981",
+    "22 L. 689/1981",
+    "18 L. 689/1981",
+    "6 d.lgs. 150/2011"
+   ]
+  },
+  {
+   "matter": "accesso_atti",
+   "text": "Ho partecipato a un concorso pubblico per istruttore amministrativo del Comune di Pavia e sono stato escluso per il punteggio della prova scritta. Ho chiesto di vedere i compiti e i verbali della commissione, ma il Comune non risponde da 40 giorni. Che cosa posso fare?",
+   "candidates": [
+    "22 L. 241/1990",
+    "25 L. 241/1990",
+    "116 c.p.a."
+   ]
+  },
+  {
+   "matter": "procedimento_241",
+   "text": "A maggio 2026 ho chiesto al Comune di Trapani l'autorizzazione per un dehors del mio ristorante. Sono passati cinque mesi e il Comune non ha mai risposto né chiesto integrazioni. Che cosa posso fare per ottenere una risposta?",
+   "candidates": [
+    "31 c.p.a.",
+    "117 c.p.a.",
+    "2 L. 241/1990"
+   ]
+  },
+  {
+   "matter": "accertamento_tributario",
+   "text": "A novembre 2026 l'Agenzia delle entrate mi ha notificato un avviso di accertamento sui redditi 2021 della mia attività di idraulico, ricostruiti con gli indici di affidabilità, senza invitarmi prima a un contraddittorio. L'atto è valido?",
+   "candidates": [
+    "6-bis Statuto dei Diritti del Contribuente 2025",
+    "39 Accertamento delle Imposte sui Redditi 2026",
+    "42 Accertamento delle Imposte sui Redditi 2026"
+   ]
+  },
+  {
+   "matter": "contenzioso_tributario",
+   "text": "Ho ricevuto una cartella per l'IRPEF 2020 di 12.000 euro e voglio impugnarla. Ho 60 giorni? Devo fare prima un reclamo? Davanti a quale giudice e con quale atto?",
+   "candidates": [
+    "19 Codice del Processo Tributario 2026",
+    "21 Codice del Processo Tributario 2026",
+    "18 Codice del Processo Tributario 2026"
+   ]
+  },
+  {
+   "matter": "riscossione",
+   "text": "Ho ricevuto un'intimazione di pagamento dall'agente della riscossione per una cartella del 2014 che risulterebbe notificata nel 2015, ma io non l'ho mai ricevuta. Il credito è prescritto? Come mi oppongo?",
+   "candidates": [
+    "2946 c.c.",
+    "2948 c.c.",
+    "19 Codice del Processo Tributario 2026"
+   ]
+  },
+  {
+   "matter": "iva_imposte_redditi",
+   "text": "La mia srl ha detratto l'IVA su fatture di un fornitore che l'Agenzia delle entrate considera una società cartiera. Ci hanno contestato la detrazione e la deduzione dei costi, ma noi la merce l'abbiamo ricevuta davvero. Possiamo mantenere la detrazione e la deducibilità dei costi?",
+   "candidates": [
+    "19 Testo Unico IVA 2026",
+    "21 Testo Unico IVA 2026",
+    "109 Testo unico delle imposte sui redditi 2026"
+   ]
+  },
+  {
+   "matter": "sanzioni_tributarie",
+   "text": "Ho presentato con 120 giorni di ritardo la dichiarazione IVA della mia ditta individuale e non ho versato il saldo. Che sanzioni rischio? Posso ancora rimediare con il ravvedimento operoso?",
+   "candidates": [
+    "13 Statuto dei Diritti del Contribuente 2025"
+   ]
+  },
+  {
+   "matter": "mediazione_negoziazione",
+   "text": "Devo fare causa al mio ex socio di un'agenzia immobiliare di Lecco per la restituzione di un prestito di 30.000 euro e, separatamente, a un condominio per un danno da infiltrazioni. Devo fare prima la mediazione o la negoziazione assistita? Che cosa succede se non la faccio?",
+   "candidates": [
+    "5 d.lgs. 28/2010",
+    "3 d.l. 132/2014",
+    "2 d.l. 132/2014",
+    "5-ter d.lgs. 28/2010"
+   ]
+  },
+  {
+   "matter": "decreto_ingiuntivo",
+   "text": "Il 25 novembre 2026 mi è stato notificato un decreto ingiuntivo provvisoriamente esecutivo di 18.000 euro chiesto da un fornitore per merce che avevo contestato perché difettosa. Come mi oppongo, entro quanto tempo, e posso far sospendere l'esecuzione provvisoria?",
+   "candidates": [
+    "641 c.p.c.",
+    "645 c.p.c.",
+    "649 c.p.c.",
+    "642 c.p.c."
+   ]
+  },
+  {
+   "matter": "sommario_cautelare",
+   "text": "Il condominio confinante sta facendo lavori di scavo che provocano crepe nei muri del mio capannone a Prato. Voglio far accertare subito i danni prima che spariscano le prove e, se possibile, far bloccare i lavori. Che strumenti urgenti ho?",
+   "candidates": [
+    "696 c.p.c.",
+    "696-bis c.p.c.",
+    "700 c.p.c.",
+    "669-bis c.p.c."
+   ]
+  },
+  {
+   "matter": "esecuzione_forzata",
+   "text": "Una finanziaria mi ha notificato un atto di precetto per 25.000 euro sulla base di un decreto ingiuntivo che non ho mai ricevuto, e poi mi ha pignorato un quinto dello stipendio. Come posso oppormi?",
+   "candidates": [
+    "480 c.p.c.",
+    "615 c.p.c.",
+    "617 c.p.c.",
+    "545 c.p.c."
+   ]
+  },
+  {
+   "matter": "competenza_termini",
+   "text": "Ho fatto causa davanti al giudice di pace di Lodi a una ditta per un risarcimento di 12.000 euro per lavori mal eseguiti. Alla prima udienza la ditta ha eccepito l'incompetenza per valore. Ha ragione? Che cosa succede alla causa, e in quali termini devo riassumerla?",
+   "candidates": [
+    "7 c.p.c.",
+    "38 c.p.c.",
+    "50 c.p.c.",
+    "9 c.p.c."
+   ]
+  }
+ ]
+}

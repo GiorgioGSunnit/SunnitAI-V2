@@ -944,6 +944,18 @@ def _safe(fn, default):
 
 # --- the report ---------------------------------------------------------------------------------------------------------
 
+def load_cases(path: str) -> List[Dict[str, Any]]:
+    """1 Dec 2026: a case file's cases ({"cases": [{id, area, set, text, expected {label: [tags]}}]}), CASES' shape --
+    a case without its fields is refused."""
+    with open(path, encoding="utf-8") as fh:
+        cases = json.load(fh)["cases"]
+    for c in cases:
+        missing = [k for k in ("id", "area", "text", "expected") if not c.get(k)]
+        if missing:
+            raise ValueError(f"{c.get('id') or '?'}: no {', '.join(missing)}")
+    return cases
+
+
 def summary(results: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     total = sum(len(r["expected"]) for r in results)
     per_stage = {s: sum(len(r["stages"][s]["hits"]) for r in results) for s in STAGES}
@@ -1115,6 +1127,8 @@ def main(argv: Optional[Sequence[str]] = None, backend: Any = None) -> Dict[str,
     ap.add_argument("--head", default="", help="a line for the report's title")
     ap.add_argument("--fit-inputs", help="v79.19.15: the fit's inputs per case (the flip check reads them)")
     ap.add_argument("--from-json", help="render the report of an earlier --out file (no graph, no model)")
+    ap.add_argument("--case-file", help="1 Dec 2026: the cases of this json ({\"cases\": [...]}, CASES' fields) "
+                    "instead of CASES -- the matter map's synthetic cases, tests/data/matter_cases.json")
     args = ap.parse_args(argv)
     if args.writer_ab:                  # v79.19.29 (D): the A/B is made at the writer
         args.writer = True
@@ -1137,7 +1151,7 @@ def main(argv: Optional[Sequence[str]] = None, backend: Any = None) -> Dict[str,
         from dotenv import load_dotenv
         load_dotenv(args.env)
     wanted = [x.strip() for x in (args.cases or "").split(",") if x.strip()]
-    cases = [c for c in CASES if not wanted or c["id"] in wanted]
+    cases = [c for c in (load_cases(args.case_file) if args.case_file else CASES) if not wanted or c["id"] in wanted]
     backend = backend or GraphBackend()
     results = []
     fit_inputs: Dict[str, Any] = {}

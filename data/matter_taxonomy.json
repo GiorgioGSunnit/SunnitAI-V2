@@ -1,0 +1,1252 @@
+{
+ "_about": "1 Dec 2026: Flav's matter list (82 matters in 11 areas), the input of scripts/matter_map.py. Per matter: «terms» -- the regular expressions (case-insensitive) read on the primary documents' names and article rubriche (the statutes, the rubrica entry articles, the procedure articles of the rite); «rulings» -- the Lucene query on section_fulltext that picks the rulings (interpretation documents) on the matter, whose CITES give the co-cited entry articles. Per area: the family a matter takes when no registered statute gives one («family»), and the codes never read for it («exclude_codes»: a penal matter never mines the c.c., a civil one never the c.p.). The terms are the code's draft from the matter's name, shown in the review table beside what they matched. G4 (Flav's review, 1 Dec): usura, riscossione, prelazione, disconoscimento, mobilità as whole words.",
+ "areas": {
+  "civ_obbligazioni": {
+   "name": "Civile – obbligazioni e contratti",
+   "family": "civile",
+   "exclude_codes": [
+    "c.p.",
+    "c.p.p.",
+    "c.p.a."
+   ],
+   "rito": "civile",
+   "exclude_laws": [
+    "depenalizzazione_689_1981"
+   ]
+  },
+  "civ_reali": {
+   "name": "Civile – diritti reali e immobiliare",
+   "family": "civile",
+   "exclude_codes": [
+    "c.p.",
+    "c.p.p.",
+    "c.p.a."
+   ],
+   "rito": "civile",
+   "exclude_laws": [
+    "depenalizzazione_689_1981"
+   ]
+  },
+  "famiglia": {
+   "name": "Famiglia e persone",
+   "family": "famiglia",
+   "exclude_codes": [
+    "c.p.",
+    "c.p.p.",
+    "c.p.a."
+   ],
+   "rito": "famiglia",
+   "exclude_laws": [
+    "depenalizzazione_689_1981"
+   ]
+  },
+  "successioni": {
+   "name": "Successioni",
+   "family": "civile",
+   "exclude_codes": [
+    "c.p.",
+    "c.p.p.",
+    "c.p.a."
+   ],
+   "rito": "civile",
+   "exclude_laws": [
+    "depenalizzazione_689_1981"
+   ]
+  },
+  "lavoro": {
+   "name": "Lavoro",
+   "family": "lavoro",
+   "exclude_codes": [
+    "c.p.",
+    "c.p.p.",
+    "c.p.a."
+   ],
+   "rito": "lavoro",
+   "exclude_laws": [
+    "depenalizzazione_689_1981"
+   ]
+  },
+  "commerciale": {
+   "name": "Commerciale e societario",
+   "family": "civile",
+   "exclude_codes": [
+    "c.p.p.",
+    "c.p.a."
+   ],
+   "rito": "civile",
+   "exclude_laws": [
+    "depenalizzazione_689_1981"
+   ]
+  },
+  "pen_speciale": {
+   "name": "Penale – parte speciale",
+   "family": "penale",
+   "exclude_codes": [
+    "c.c.",
+    "c.p.c.",
+    "c.p.a."
+   ],
+   "rito": "penale",
+   "exclude_laws": [
+    "depenalizzazione_689_1981",
+    "dora",
+    "giustizia_sportiva_figc",
+    "cad"
+   ]
+  },
+  "pen_generale": {
+   "name": "Penale – parte generale e processo",
+   "family": "penale",
+   "exclude_codes": [
+    "c.c.",
+    "c.p.c.",
+    "c.p.a."
+   ],
+   "rito": "penale",
+   "exclude_laws": [
+    "depenalizzazione_689_1981",
+    "dora",
+    "giustizia_sportiva_figc",
+    "cad"
+   ]
+  },
+  "amministrativo": {
+   "name": "Amministrativo",
+   "family": "amministrativo",
+   "exclude_codes": [
+    "c.p.",
+    "c.p.p.",
+    "c.p.c."
+   ],
+   "rito": "amministrativo",
+   "exclude_laws": []
+  },
+  "tributario": {
+   "name": "Tributario",
+   "family": "tributario",
+   "exclude_codes": [
+    "c.p.",
+    "c.p.p.",
+    "c.p.a.",
+    "c.p.c."
+   ],
+   "rito": "tributario",
+   "exclude_laws": [
+    "depenalizzazione_689_1981"
+   ]
+  },
+  "procedura_civile": {
+   "name": "Procedura civile trasversale",
+   "family": "procedura civile",
+   "exclude_codes": [
+    "c.p.",
+    "c.p.p.",
+    "c.p.a."
+   ],
+   "rito": "civile",
+   "exclude_laws": [
+    "depenalizzazione_689_1981",
+    "tu_spese_giustizia",
+    "giudice_pace_penale_274_2000"
+   ]
+  }
+ },
+ "matters": [
+  {
+   "id": "inadempimento_risoluzione",
+   "area": "civ_obbligazioni",
+   "name": "inadempimento e risoluzione",
+   "terms": [
+    "\\binadempiment",
+    "\\brisoluzion\\w*\\s+(?:del\\s+contratto|per\\s+inadempimento)",
+    "\\bdiffida\\s+ad\\s+adempiere",
+    "\\bclausola\\s+risolutiva",
+    "\\btermine\\s+essenziale",
+    "\\beccezione\\s+d['’]\\s*inadempimento"
+   ],
+   "rulings": "\"risoluzione per inadempimento\" OR \"diffida ad adempiere\" OR \"clausola risolutiva espressa\""
+  },
+  {
+   "id": "vendita_vizi",
+   "area": "civ_obbligazioni",
+   "name": "vendita e garanzia per vizi",
+   "terms": [
+    "\\bvizi\\w*\\s+della\\s+cosa",
+    "\\bgaranzia\\s+per\\s+(?:i\\s+)?vizi",
+    "\\bdenunzia\\s+dei\\s+vizi",
+    "\\bmancanza\\s+di\\s+qualit",
+    "\\bobbligazioni\\s+del\\s+venditore"
+   ],
+   "rulings": "\"garanzia per vizi\" OR \"vizi della cosa venduta\" OR \"denunzia dei vizi\""
+  },
+  {
+   "id": "appalto_privato",
+   "area": "civ_obbligazioni",
+   "name": "appalto privato",
+   "terms": [
+    "\\bappalt",
+    "\\bdifformit\\w*\\s+e\\s+vizi\\s+dell['’]\\s*opera",
+    "\\bverifica\\s+(?:nel\\s+corso|e\\s+pagamento)"
+   ],
+   "rulings": "\"contratto di appalto\" OR \"difformità e vizi dell'opera\" OR \"garanzia dell'appaltatore\"",
+   "exclude_laws": [
+    "appalti_pubblici"
+   ]
+  },
+  {
+   "id": "locazione_abitativa",
+   "area": "civ_obbligazioni",
+   "name": "locazione abitativa",
+   "terms": [
+    "\\blocazion\\w*\\s+(?:ad\\s+)?uso\\s+abitativ",
+    "\\blocazion\\w*\\s+abitativ",
+    "\\bimmobil\\w*\\s+(?:adibiti\\s+)?ad\\s+uso\\s+abitativ",
+    "\\bdurata\\s+della\\s+locazione",
+    "\\bcanone\\b",
+    "\\bmorosit"
+   ],
+   "rulings": "\"locazione ad uso abitativo\" OR \"locazione abitativa\" OR \"immobile ad uso abitativo\""
+  },
+  {
+   "id": "locazione_commerciale",
+   "area": "civ_obbligazioni",
+   "name": "locazione commerciale",
+   "terms": [
+    "\\buso\\s+diverso\\s+da\\s+quello\\s+di\\s+abitazione",
+    "\\bavviamento",
+    "\\bindennit\\w*\\s+per\\s+la\\s+perdita",
+    "\\bprelazione\\b",
+    "\\briscatto"
+   ],
+   "rulings": "\"indennità per la perdita dell'avviamento\" OR \"uso diverso da quello di abitazione\" OR \"locazione commerciale\""
+  },
+  {
+   "id": "comodato",
+   "area": "civ_obbligazioni",
+   "name": "comodato",
+   "terms": [
+    "\\bcomodat"
+   ],
+   "rulings": "comodato OR comodatario OR comodante"
+  },
+  {
+   "id": "mutuo_finanziamento",
+   "area": "civ_obbligazioni",
+   "name": "mutuo e finanziamento",
+   "terms": [
+    "\\bmutuatari",
+    "\\bcontratt\\w*\\s+di\\s+(?:mutuo|finanziamento)",
+    "\\bmutuo\\s+(?:fondiario|ipotecario|di\\s+scopo)",
+    "\\bestinzione\\s+anticipata",
+    "\\bcredito\\s+(?:ai\\s+consumatori|fondiario)",
+    "\\binteress\\w*\\s+(?:usurari|moratori|corrispettivi)"
+   ],
+   "rulings": "\"contratto di mutuo\" OR \"mutuo fondiario\" OR \"contratto di finanziamento\""
+  },
+  {
+   "id": "mandato_agenzia",
+   "area": "civ_obbligazioni",
+   "name": "mandato e agenzia",
+   "terms": [
+    "\\bcontratto\\s+di\\s+agenzia",
+    "\\bmandat\\w*\\s+(?:con|senza)\\s+rappresentanza",
+    "\\bmandatari",
+    "\\bmandante",
+    "\\bagente\\b",
+    "\\bprovvigion",
+    "\\bindennit\\w*\\s+in\\s+caso\\s+di\\s+cessazione"
+   ],
+   "rulings": "\"contratto di agenzia\" OR \"contratto di mandato\" OR \"indennità di fine rapporto\" AND agente"
+  },
+  {
+   "id": "contratti_consumatore",
+   "area": "civ_obbligazioni",
+   "name": "contratti del consumatore",
+   "terms": [
+    "\\bclausol\\w*\\s+vessatori",
+    "\\bpratic\\w*\\s+commercial\\w*\\s+scorrett",
+    "\\bdifetto\\s+di\\s+conformit",
+    "\\bdiritto\\s+di\\s+recesso",
+    "\\bcontratti\\s+(?:a\\s+distanza|negoziati\\s+fuori)",
+    "\\bconsumator"
+   ],
+   "rulings": "\"clausole vessatorie\" OR \"codice del consumo\" OR \"pratiche commerciali scorrette\""
+  },
+  {
+   "id": "responsabilita_extracontrattuale",
+   "area": "civ_obbligazioni",
+   "name": "responsabilità extracontrattuale (2043)",
+   "terms": [
+    "\\bfatt\\w*\\s+illecit",
+    "\\brisarcimento\\s+(?:per\\s+fatto\\s+illecito|del\\s+danno)",
+    "\\bdanno\\s+(?:non\\s+)?patrimonial",
+    "\\bcose\\s+in\\s+custodia",
+    "\\bdanno\\s+cagionato",
+    "\\bresponsabilit\\w*\\s+dei\\s+padroni"
+   ],
+   "rulings": "\"fatto illecito\" OR \"responsabilità extracontrattuale\" OR \"danno ingiusto\""
+  },
+  {
+   "id": "responsabilita_medica",
+   "area": "civ_obbligazioni",
+   "name": "responsabilità medica",
+   "terms": [
+    "\\bresponsabilit\\w*\\s+(?:medic|sanitari|dell['’]\\s*esercente)",
+    "\\bprofession\\w*\\s+sanitari",
+    "\\bstruttur\\w*\\s+sanitari",
+    "\\bcolpa\\s+(?:grave|medica)",
+    "\\bconsenso\\s+informato",
+    "\\bprestazione\\s+d['’]\\s*opera\\s+intellettual"
+   ],
+   "rulings": "\"responsabilità medica\" OR \"responsabilità sanitaria\" OR \"colpa medica\" OR \"consenso informato\""
+  },
+  {
+   "id": "circolazione_rc_auto",
+   "area": "civ_obbligazioni",
+   "name": "circolazione stradale e RC auto",
+   "terms": [
+    "\\bcircolazione\\s+(?:dei\\s+)?veicol",
+    "\\bassicurazione\\s+obbligatori",
+    "\\bresponsabilit\\w*\\s+civile\\s+(?:auto|verso\\s+terzi)",
+    "\\brisarcimento\\s+diretto",
+    "\\bsinistr",
+    "\\bfondo\\s+di\\s+garanzia\\s+per\\s+le\\s+vittime"
+   ],
+   "rulings": "\"circolazione stradale\" OR \"risarcimento diretto\" OR \"assicurazione obbligatoria\""
+  },
+  {
+   "id": "preliminare_caparra",
+   "area": "civ_obbligazioni",
+   "name": "preliminare e caparra",
+   "terms": [
+    "\\bcontratt\\w*\\s+preliminar",
+    "\\bcaparra",
+    "\\besecuzione\\s+specifica\\s+dell['’]\\s*obbligo\\s+di\\s+concludere",
+    "\\btrascrizione\\s+(?:del\\s+)?(?:contratto\\s+)?preliminare"
+   ],
+   "rulings": "\"contratto preliminare\" OR \"caparra confirmatoria\" OR \"caparra penitenziale\""
+  },
+  {
+   "id": "simulazione_nullita",
+   "area": "civ_obbligazioni",
+   "name": "simulazione e nullità",
+   "terms": [
+    "\\bsimulazion",
+    "\\bnullit\\w*\\s+del\\s+contratto",
+    "\\bnullit\\w*\\s+parzial",
+    "\\bcontratto\\s+nullo",
+    "\\bannullabilit",
+    "\\bconversione\\s+del\\s+contratto"
+   ],
+   "rulings": "simulazione OR \"nullità del contratto\" OR \"contratto simulato\""
+  },
+  {
+   "id": "prescrizione_decadenza_civile",
+   "area": "civ_obbligazioni",
+   "name": "prescrizione e decadenza",
+   "terms": [
+    "\\binterruzion\\w*\\s+della\\s+prescrizione",
+    "\\bsospensione\\s+della\\s+prescrizione",
+    "\\bprescrizion",
+    "\\bdecadenz"
+   ],
+   "rulings": "\"interruzione della prescrizione\" OR \"prescrizione del diritto\" OR \"prescrizione presuntiva\" OR \"termine di decadenza\"",
+   "exclude_laws": [
+    "codice_medicinali"
+   ]
+  },
+  {
+   "id": "proprieta_azioni",
+   "area": "civ_reali",
+   "name": "proprietà e azioni a difesa",
+   "terms": [
+    "\\bazion\\w*\\s+(?:di\\s+)?rivendicazion",
+    "\\bazione\\s+negatoria",
+    "\\bregolamento\\s+di\\s+confini",
+    "\\bapposizione\\s+di\\s+termini",
+    "\\bdenunzia\\s+di\\s+(?:nuova\\s+opera|danno\\s+temuto)",
+    "\\bazion\\w*\\s+di\\s+(?:reintegrazione|manutenzione)",
+    "\\bspoglio"
+   ],
+   "rulings": "\"azione di rivendicazione\" OR \"azione negatoria\" OR \"regolamento di confini\""
+  },
+  {
+   "id": "servitu",
+   "area": "civ_reali",
+   "name": "servitù",
+   "terms": [
+    "\\bservit"
+   ],
+   "rulings": "\"servitù di passaggio\" OR \"servitù prediale\" OR \"costituzione di servitù\""
+  },
+  {
+   "id": "usucapione",
+   "area": "civ_reali",
+   "name": "usucapione",
+   "terms": [
+    "\\busucapion"
+   ],
+   "rulings": "usucapione"
+  },
+  {
+   "id": "condominio",
+   "area": "civ_reali",
+   "name": "condominio (delibere, spese, parti comuni)",
+   "terms": [
+    "\\bcondomin",
+    "\\bparti\\s+comuni",
+    "\\bamministratore\\s+(?:del\\s+condominio|condominiale)",
+    "\\bripartizione\\s+delle\\s+spese",
+    "\\bimpugnazione\\s+delle\\s+deliberazioni\\s+dell['’]\\s*assemblea"
+   ],
+   "rulings": "condominio OR \"delibera assembleare\" OR \"parti comuni\""
+  },
+  {
+   "id": "distanze_immissioni",
+   "area": "civ_reali",
+   "name": "distanze e immissioni",
+   "terms": [
+    "\\bdistanz\\w*\\s+(?:nelle\\s+costruzioni|legali|per\\s+pozzi|per\\s+alberi|tra\\s+(?:costruzioni|fabbricati))",
+    "\\bimmission",
+    "\\bluci\\s+e\\s+vedute",
+    "\\bvedut\\w*",
+    "\\bcostruzioni\\s+(?:in\\s+aderenza|sul\\s+confine)"
+   ],
+   "rulings": "\"distanze legali\" OR immissioni OR \"luci e vedute\""
+  },
+  {
+   "id": "compravendita_immobiliare",
+   "area": "civ_reali",
+   "name": "compravendita immobiliare e trascrizione",
+   "terms": [
+    "\\btrascrizion",
+    "\\bvendita\\s+(?:di\\s+)?immobil",
+    "\\bcompravendit",
+    "\\bconformit\\w*\\s+(?:urbanistic|catastal)"
+   ],
+   "rulings": "\"compravendita immobiliare\" OR \"trascrizione dell'atto\" OR \"vendita di immobile\""
+  },
+  {
+   "id": "urbanistica_privata",
+   "area": "civ_reali",
+   "name": "urbanistica privata (abusi, permesso di costruire)",
+   "terms": [
+    "\\bpermess\\w*\\s+di\\s+costruire",
+    "\\babus\\w*\\s+edilizi",
+    "\\bdifformit\\w*\\s+(?:totale|parziale|dal\\s+permesso)",
+    "\\bsanatori",
+    "\\bnullit\\w*\\s+degli\\s+atti"
+   ],
+   "rulings": "\"abuso edilizio\" OR \"commerciabilità\" OR \"nullità urbanistica\""
+  },
+  {
+   "id": "separazione_divorzio",
+   "area": "famiglia",
+   "name": "separazione e divorzio",
+   "terms": [
+    "\\bseparazion\\w*\\s+(?:personale|dei\\s+coniugi|giudiziale|consensuale)",
+    "\\bscioglimento\\s+del\\s+matrimonio",
+    "\\bcessazione\\s+degli\\s+effetti\\s+civili",
+    "\\bdivorzi",
+    "\\bassegno\\s+(?:divorzile|di\\s+mantenimento)",
+    "\\baddebito"
+   ],
+   "rulings": "\"separazione personale\" OR divorzio OR \"assegno divorzile\""
+  },
+  {
+   "id": "affidamento_mantenimento_figli",
+   "area": "famiglia",
+   "name": "affidamento e mantenimento figli",
+   "terms": [
+    "\\baffidament\\w*\\s+(?:condiviso|esclusivo|dei\\s+figli)",
+    "\\bmantenimento\\s+(?:dei\\s+)?figli",
+    "\\bresponsabilit\\w*\\s+genitorial",
+    "\\bfigli\\s+maggiorenni",
+    "\\bcasa\\s+familiare"
+   ],
+   "rulings": "\"affidamento condiviso\" OR \"mantenimento dei figli\" OR \"responsabilità genitoriale\""
+  },
+  {
+   "id": "unioni_civili_convivenze",
+   "area": "famiglia",
+   "name": "unioni civili e convivenze",
+   "terms": [
+    "\\bunion\\w*\\s+civil",
+    "\\bconvivenz\\w*\\s+di\\s+fatto",
+    "\\bconviven"
+   ],
+   "rulings": "\"unione civile\" OR \"convivenza di fatto\" OR \"conviventi di fatto\""
+  },
+  {
+   "id": "interdizione_sostegno",
+   "area": "famiglia",
+   "name": "interdizione, inabilitazione, amministrazione di sostegno",
+   "terms": [
+    "\\bamministra\\w*\\s+di\\s+sostegno",
+    "\\binterdizion",
+    "\\binabilitazion",
+    "\\bincapac\\w*\\s+(?:naturale|di\\s+intendere|legale|d['’]\\s*agire)"
+   ],
+   "rulings": "\"amministrazione di sostegno\" OR interdizione OR inabilitazione"
+  },
+  {
+   "id": "filiazione",
+   "area": "famiglia",
+   "name": "filiazione e riconoscimento",
+   "terms": [
+    "\\bfiliazion",
+    "\\briconosciment\\w*\\s+(?:del|dei)\\s+figli",
+    "\\bdisconoscimento\\s+(?:della\\s+|di\\s+)?paternit[àa]\\b",
+    "\\bdichiarazione\\s+giudiziale\\s+(?:della\\s+)?(?:paternit|maternit)",
+    "\\bstato\\s+di\\s+figlio"
+   ],
+   "rulings": "\"dichiarazione giudiziale di paternità\" OR \"riconoscimento del figlio\" OR \"disconoscimento della paternità\""
+  },
+  {
+   "id": "successione_legittima_testamentaria",
+   "area": "successioni",
+   "name": "successione legittima e testamentaria",
+   "terms": [
+    "\\bsuccession\\w*\\s+(?:legittim|testamentari|dei\\s+parenti|del\\s+coniuge)",
+    "\\btestament",
+    "\\bdisposizion\\w*\\s+testamentari",
+    "\\blegat[oi]\\b"
+   ],
+   "rulings": "testamento OR \"successione legittima\" OR \"testamento olografo\""
+  },
+  {
+   "id": "legittima_riduzione",
+   "area": "successioni",
+   "name": "legittima e riduzione",
+   "terms": [
+    "\\blegittimari",
+    "\\breduzion\\w*\\s+delle\\s+(?:disposizioni|donazioni)",
+    "\\bazione\\s+di\\s+riduzione",
+    "\\bquota\\s+(?:di\\s+riserva|riservata|disponibile)",
+    "\\briservatari"
+   ],
+   "rulings": "\"azione di riduzione\" OR legittimario OR \"lesione di legittima\""
+  },
+  {
+   "id": "accettazione_rinuncia_beneficio",
+   "area": "successioni",
+   "name": "accettazione, rinuncia, beneficio d'inventario",
+   "terms": [
+    "\\baccettazion\\w*\\s+(?:dell['’]\\s*eredit|con\\s+beneficio|espressa|tacita)",
+    "\\bbeneficio\\s+d['’]\\s*inventario",
+    "\\brinunzi\\w*\\s+all['’]\\s*eredit",
+    "\\bchiamat\\w*\\s+all['’]\\s*eredit",
+    "\\bbeni\\s+ereditari"
+   ],
+   "rulings": "\"beneficio d'inventario\" OR \"accettazione dell'eredità\" OR \"rinuncia all'eredità\""
+  },
+  {
+   "id": "divisione_ereditaria",
+   "area": "successioni",
+   "name": "divisione ereditaria",
+   "terms": [
+    "\\bdivision\\w*\\s+(?:ereditari|dei\\s+beni|giudiziale|contrattuale|della\\s+comunione|fatta\\s+dal|del\\s+testatore)",
+    "\\b(?:domandare|domanda\\s+di)\\s+(?:la\\s+)?divisione",
+    "\\bcollazion",
+    "\\bcomunion\\w*\\s+ereditari",
+    "\\bscioglimento\\s+della\\s+comunione",
+    "\\bretratto\\s+successorio"
+   ],
+   "rulings": "\"divisione ereditaria\" OR collazione OR \"comunione ereditaria\""
+  },
+  {
+   "id": "donazioni",
+   "area": "successioni",
+   "name": "donazioni",
+   "terms": [
+    "\\bdonazion",
+    "\\bliberalit"
+   ],
+   "rulings": "donazione OR \"revocazione della donazione\" OR \"donazione indiretta\""
+  },
+  {
+   "id": "licenziamento_individuale",
+   "area": "lavoro",
+   "name": "licenziamento individuale (giusta causa, giustificato motivo)",
+   "terms": [
+    "\\blicenziament\\w*(?!\\s+collettiv)",
+    "\\bgiusta\\s+causa",
+    "\\bgiustificato\\s+motivo",
+    "\\breintegrazion",
+    "\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)"
+   ],
+   "rulings": "\"licenziamento per giusta causa\" OR \"giustificato motivo oggettivo\" OR \"licenziamento disciplinare\""
+  },
+  {
+   "id": "licenziamento_collettivo",
+   "area": "lavoro",
+   "name": "licenziamento collettivo",
+   "terms": [
+    "\\blicenziament\\w*\\s+collettiv",
+    "\\briduzione\\s+(?:di|del)\\s+personale",
+    "\\b(?:indennit[àa]|liste?|procedura|messa\\s+in)\\s+(?:di\\s+)?mobilit[àa]\\b",
+    "\\bcriteri\\s+di\\s+scelta",
+    "\\bcassa\\s+integrazione"
+   ],
+   "rulings": "\"licenziamento collettivo\" OR \"criteri di scelta\" OR \"riduzione di personale\""
+  },
+  {
+   "id": "termine_somministrazione",
+   "area": "lavoro",
+   "name": "contratto a termine e somministrazione",
+   "terms": [
+    "\\bcontratt\\w*\\s+(?:di\\s+lavoro\\s+)?a\\s+(?:tempo\\s+)?(?:termine|determinato)",
+    "\\bapposizione\\s+del\\s+termine",
+    "\\bproroghe?\\s+e\\s+rinnov",
+    "\\bsomministrazion\\w*\\s+(?:di\\s+lavoro|irregolare|fraudolenta)",
+    "\\bcontratt\\w*\\s+di\\s+somministrazion"
+   ],
+   "rulings": "\"contratto a termine\" OR \"contratto a tempo determinato\" OR \"somministrazione di lavoro\""
+  },
+  {
+   "id": "mansioni_demansionamento",
+   "area": "lavoro",
+   "name": "mansioni e demansionamento",
+   "terms": [
+    "\\bdemansionament",
+    "\\bmansion",
+    "\\bcategori\\w*\\s+(?:legali|dei\\s+prestatori)"
+   ],
+   "rulings": "demansionamento OR \"mansioni superiori\" OR dequalificazione"
+  },
+  {
+   "id": "retribuzione_differenze",
+   "area": "lavoro",
+   "name": "retribuzione e differenze",
+   "terms": [
+    "\\bretribuzion",
+    "\\bdifferenz\\w*\\s+retributiv",
+    "\\blavoro\\s+straordinario",
+    "\\bminimi\\s+(?:retributivi|contrattuali)",
+    "\\bprospetto\\s+paga"
+   ],
+   "rulings": "\"differenze retributive\" OR \"retribuzione proporzionata\" OR \"lavoro straordinario\""
+  },
+  {
+   "id": "trasferimento_lavoratore",
+   "area": "lavoro",
+   "name": "trasferimento",
+   "terms": [
+    "\\btrasferiment\\w*\\s+(?:del\\s+lavoratore|ad\\s+altra\\s+unit|di\\s+sede)",
+    "\\btrasferiment\\w*\\s+d['’]\\s*azienda"
+   ],
+   "rulings": "\"trasferimento del lavoratore\" OR \"ragioni tecniche, organizzative e produttive\" OR \"trasferimento d'azienda\""
+  },
+  {
+   "id": "mobbing_sicurezza",
+   "area": "lavoro",
+   "name": "mobbing e sicurezza",
+   "terms": [
+    "\\bmobbing",
+    "\\bmolesti",
+    "\\btutela\\s+delle\\s+condizioni\\s+di\\s+lavoro",
+    "\\bobblighi\\s+del\\s+datore\\s+di\\s+lavoro",
+    "\\bvalutazione\\s+dei\\s+rischi",
+    "\\binfortun",
+    "\\bsicurezza\\s+(?:sul|nei\\s+luoghi\\s+di)\\s+lavoro"
+   ],
+   "rulings": "mobbing OR straining OR \"tutela delle condizioni di lavoro\""
+  },
+  {
+   "id": "pubblico_impiego",
+   "area": "lavoro",
+   "name": "pubblico impiego",
+   "terms": [
+    "\\bpubblic\\w*\\s+impieg",
+    "\\bdipendent\\w*\\s+pubblic",
+    "\\blavoro\\s+(?:alle\\s+dipendenze\\s+delle\\s+)?pubblic",
+    "\\bresponsabilit\\w*\\s+disciplinar",
+    "\\bprocedimento\\s+disciplinare"
+   ],
+   "rulings": "\"pubblico impiego\" OR \"impiego pubblico privatizzato\" OR \"dipendente pubblico\""
+  },
+  {
+   "id": "tfr_previdenza",
+   "area": "lavoro",
+   "name": "TFR e previdenza",
+   "terms": [
+    "\\btrattamento\\s+di\\s+fine\\s+rapporto",
+    "\\bprevidenz",
+    "\\bcontribut\\w*\\s+(?:previdenziali|omessi)",
+    "\\bfondo\\s+di\\s+garanzia",
+    "\\bpension"
+   ],
+   "rulings": "\"trattamento di fine rapporto\" OR \"contributi previdenziali\" OR \"omissione contributiva\""
+  },
+  {
+   "id": "societa_amministratori",
+   "area": "commerciale",
+   "name": "società di persone e capitali (delibere, responsabilità amministratori)",
+   "terms": [
+    "\\bresponsabilit\\w*\\s+(?:degli\\s+)?amministrator",
+    "\\bazione\\s+(?:sociale\\s+)?di\\s+responsabilit",
+    "\\bdeliberazion\\w*\\s+(?:dell['’]\\s*assemblea|assembleari|dei\\s+soci)",
+    "\\binvalidit\\w*\\s+delle\\s+deliberazioni",
+    "\\brecesso\\s+del\\s+socio",
+    "\\besclusione\\s+del\\s+socio"
+   ],
+   "rulings": "\"azione sociale di responsabilità\" OR \"amministratori della società\" OR \"società a responsabilità limitata\" OR \"società per azioni\""
+  },
+  {
+   "id": "crisi_impresa_fallimento",
+   "area": "commerciale",
+   "name": "crisi d'impresa e fallimento",
+   "terms": [
+    "\\bliquidazione\\s+giudiziale",
+    "\\bstato\\s+passivo",
+    "\\bconcordat",
+    "\\bcrisi\\s+d['’]\\s*impresa",
+    "\\bfallim",
+    "\\binsolvenz"
+   ],
+   "rulings": "fallimento OR \"liquidazione giudiziale\" OR \"concordato preventivo\""
+  },
+  {
+   "id": "contratti_bancari_usura",
+   "area": "commerciale",
+   "name": "contratti bancari e usura",
+   "terms": [
+    "\\bcontratti\\s+bancari",
+    "\\bconto\\s+corrente",
+    "\\busur(?:a|ari[oaie])\\b",
+    "\\banatocism",
+    "\\bcapitalizzazione\\s+degli\\s+interessi",
+    "\\btrasparenza\\s+(?:delle\\s+condizioni|bancaria)",
+    "\\bfideiussion"
+   ],
+   "rulings": "usura OR anatocismo OR \"conto corrente bancario\""
+  },
+  {
+   "id": "titoli_credito_recupero",
+   "area": "commerciale",
+   "name": "titoli di credito e recupero crediti",
+   "terms": [
+    "\\btitol\\w*\\s+di\\s+credito",
+    "\\bcambial",
+    "\\bassegn\\w*\\s+bancari",
+    "\\bprotesto",
+    "\\bazione\\s+cambiaria"
+   ],
+   "rulings": "cambiale OR \"assegno bancario\" OR \"titolo di credito\""
+  },
+  {
+   "id": "concorrenza_marchi",
+   "area": "commerciale",
+   "name": "concorrenza e marchi",
+   "terms": [
+    "\\bconcorrenza\\s+sleale",
+    "\\bmarchi",
+    "\\bbrevett",
+    "\\bditta\\b",
+    "\\binsegna\\b",
+    "\\bdivieto\\s+di\\s+concorrenza",
+    "\\bpatto\\s+di\\s+non\\s+concorrenza"
+   ],
+   "rulings": "\"concorrenza sleale\" OR \"contraffazione del marchio\" OR \"segni distintivi\""
+  },
+  {
+   "id": "antiriciclaggio_231",
+   "area": "commerciale",
+   "name": "antiriciclaggio e 231",
+   "terms": [
+    "\\briciclaggi",
+    "\\bmodell\\w*\\s+di\\s+organizzazione",
+    "\\bresponsabilit\\w*\\s+amministrativa\\s+(?:dell|degli)",
+    "\\badeguata\\s+verifica",
+    "\\boperazioni\\s+sospette",
+    "\\bautoriciclaggi"
+   ],
+   "rulings": "riciclaggio OR \"modello organizzativo\" OR \"responsabilità amministrativa degli enti\""
+  },
+  {
+   "id": "delitti_persona",
+   "area": "pen_speciale",
+   "name": "delitti contro la persona (omicidio, lesioni, percosse)",
+   "terms": [
+    "\\bomicidi",
+    "\\blesion\\w*\\s+personal",
+    "\\bpercoss",
+    "\\brissa"
+   ],
+   "rulings": "omicidio OR \"lesioni personali\" OR percosse"
+  },
+  {
+   "id": "delitti_patrimonio",
+   "area": "pen_speciale",
+   "name": "contro il patrimonio (furto, rapina, truffa, appropriazione indebita, estorsione)",
+   "terms": [
+    "\\bfurt",
+    "\\brapin",
+    "\\btruff",
+    "\\bappropriazione\\s+indebita",
+    "\\bestorsion",
+    "\\bricettazion",
+    "\\binsolvenza\\s+fraudolenta"
+   ],
+   "rulings": "furto OR rapina OR truffa OR estorsione OR \"appropriazione indebita\""
+  },
+  {
+   "id": "delitti_liberta",
+   "area": "pen_speciale",
+   "name": "contro la libertà (stalking, maltrattamenti, violenza sessuale)",
+   "terms": [
+    "\\batti\\s+persecutori",
+    "\\bmaltrattament",
+    "\\bviolenza\\s+sessuale",
+    "\\batti\\s+sessuali",
+    "\\bviolenza\\s+privata",
+    "\\bminacci",
+    "\\bsequestro\\s+di\\s+persona"
+   ],
+   "rulings": "\"atti persecutori\" OR maltrattamenti OR \"violenza sessuale\""
+  },
+  {
+   "id": "delitti_pa",
+   "area": "pen_speciale",
+   "name": "contro la PA",
+   "terms": [
+    "\\bpeculat",
+    "\\bcorruzion",
+    "\\bconcussion",
+    "\\babuso\\s+d['’]\\s*ufficio",
+    "\\bpubblic\\w*\\s+ufficial",
+    "\\bincaricat\\w*\\s+di\\s+(?:un\\s+)?pubblico\\s+servizio",
+    "\\binduzione\\s+indebita",
+    "\\btraffico\\s+di\\s+influenze"
+   ],
+   "rulings": "peculato OR corruzione OR concussione OR \"induzione indebita\""
+  },
+  {
+   "id": "stupefacenti",
+   "area": "pen_speciale",
+   "name": "stupefacenti",
+   "terms": [
+    "\\bproduzione,?\\s+traffico",
+    "\\btraffico\\s+illecito",
+    "\\bassociazione\\s+finalizzata",
+    "\\bdetenzione\\s+(?:illecita|ai\\s+fini)",
+    "\\blieve\\s+entit",
+    "\\bstupefacent",
+    "\\bsostanze\\s+psicotrop"
+   ],
+   "rulings": "stupefacenti OR \"lieve entità\" OR \"sostanza stupefacente\""
+  },
+  {
+   "id": "reati_stradali",
+   "area": "pen_speciale",
+   "name": "reati stradali",
+   "terms": [
+    "\\bguida\\s+sotto\\s+l['’]\\s*influenza",
+    "\\bstato\\s+di\\s+ebbrezza",
+    "\\bomicidio\\s+stradale",
+    "\\blesioni\\s+(?:personali\\s+)?stradali",
+    "\\bomissione\\s+di\\s+soccorso",
+    "\\b(?:sospensione|revoca)\\s+della\\s+patente"
+   ],
+   "rulings": "\"guida in stato di ebbrezza\" OR \"omicidio stradale\" OR \"lesioni stradali\""
+  },
+  {
+   "id": "reati_informatici",
+   "area": "pen_speciale",
+   "name": "reati informatici",
+   "terms": [
+    "\\baccesso\\s+abusivo",
+    "\\bfrode\\s+informatica",
+    "\\bsistem\\w*\\s+informatic",
+    "\\bdanneggiamento\\s+di\\s+(?:informazioni|dati|programmi|sistemi)",
+    "\\bcodici\\s+di\\s+accesso",
+    "\\bdocument\\w*\\s+informatic"
+   ],
+   "rulings": "\"accesso abusivo\" OR \"frode informatica\" OR \"sistema informatico\""
+  },
+  {
+   "id": "reati_tributari",
+   "area": "pen_speciale",
+   "name": "reati tributari",
+   "terms": [
+    "\\bdichiarazione\\s+(?:fraudolenta|infedele)",
+    "\\bomess\\w*\\s+(?:dichiarazione|versamento)",
+    "\\boperazioni\\s+inesistenti",
+    "\\bsottrazione\\s+fraudolenta",
+    "\\bindebita\\s+compensazione",
+    "\\boccultamento\\s+o\\s+distruzione"
+   ],
+   "rulings": "\"dichiarazione fraudolenta\" OR \"operazioni inesistenti\" OR \"omesso versamento\""
+  },
+  {
+   "id": "armi",
+   "area": "pen_speciale",
+   "name": "armi",
+   "terms": [
+    "\\barm[ie]\\b",
+    "\\bmunizion",
+    "\\bporto\\s+(?:abusivo|d['’]\\s*armi|di\\s+armi)",
+    "\\besplosiv"
+   ],
+   "rulings": "\"porto abusivo\" OR \"detenzione di armi\" OR \"porto di armi\""
+  },
+  {
+   "id": "giustificazione_eccesso",
+   "area": "pen_generale",
+   "name": "cause di giustificazione ed eccesso",
+   "terms": [
+    "\\blegittima\\s+difesa",
+    "\\bstato\\s+di\\s+necessit",
+    "\\beccesso\\s+colposo",
+    "\\besercizio\\s+di\\s+un\\s+diritto",
+    "\\bconsenso\\s+dell['’]\\s*avente\\s+diritto",
+    "\\buso\\s+legittimo\\s+delle\\s+armi"
+   ],
+   "rulings": "\"legittima difesa\" OR \"eccesso colposo\" OR \"stato di necessità\""
+  },
+  {
+   "id": "tentativo",
+   "area": "pen_generale",
+   "name": "tentativo",
+   "terms": [
+    "\\bdelitto\\s+tentato",
+    "\\bdesistenza",
+    "\\brecesso\\s+attivo",
+    "\\btentativo\\b(?!\\s+(?:obbligatorio\\s+)?di\\s+conciliazione)"
+   ],
+   "rulings": "\"delitto tentato\" OR \"desistenza volontaria\" OR \"recesso attivo\""
+  },
+  {
+   "id": "concorso_persone",
+   "area": "pen_generale",
+   "name": "concorso",
+   "terms": [
+    "\\bconcorso\\s+(?:di\\s+persone|nel\\s+reato|formale|di\\s+reati|anomalo)",
+    "\\breato\\s+continuato",
+    "\\bcooperazione\\s+nel\\s+delitto"
+   ],
+   "rulings": "\"concorso di persone\" OR \"concorso anomalo\" OR \"reato continuato\""
+  },
+  {
+   "id": "circostanze",
+   "area": "pen_generale",
+   "name": "circostanze",
+   "terms": [
+    "\\bcircostanz\\w*\\s+(?:aggravant|attenuant|del\\s+reato)",
+    "\\battenuanti\\s+generiche",
+    "\\brecidiv",
+    "\\bconcorso\\s+di\\s+circostanze"
+   ],
+   "rulings": "\"circostanze attenuanti generiche\" OR \"circostanza aggravante\" OR recidiva"
+  },
+  {
+   "id": "prescrizione_reato",
+   "area": "pen_generale",
+   "name": "prescrizione",
+   "terms": [
+    "\\bprescrizion",
+    "\\bestinzione\\s+del\\s+reato",
+    "\\bimprocedibilit"
+   ],
+   "rulings": "\"prescrizione del reato\" OR \"estinzione del reato\" OR improcedibilità",
+   "exclude_laws": [
+    "codice_medicinali"
+   ]
+  },
+  {
+   "id": "procedibilita_querela",
+   "area": "pen_generale",
+   "name": "procedibilità e querela",
+   "terms": [
+    "\\bquerel",
+    "\\bprocedibilit",
+    "\\bremission\\w*\\s+della\\s+querela",
+    "\\bistanza\\s+di\\s+procedimento"
+   ],
+   "rulings": "querela OR \"remissione della querela\" OR procedibilità"
+  },
+  {
+   "id": "riti_alternativi",
+   "area": "pen_generale",
+   "name": "riti alternativi",
+   "terms": [
+    "\\bgiudizio\\s+abbreviato",
+    "\\bapplicazione\\s+della\\s+pena\\s+su\\s+richiesta",
+    "\\bpatteggiament",
+    "\\bmessa\\s+alla\\s+prova",
+    "\\bgiudizio\\s+(?:immediato|direttissimo)",
+    "\\bprocedimento\\s+per\\s+decreto",
+    "\\bdecreto\\s+penale"
+   ],
+   "rulings": "\"giudizio abbreviato\" OR patteggiamento OR \"messa alla prova\""
+  },
+  {
+   "id": "misure_cautelari",
+   "area": "pen_generale",
+   "name": "misure cautelari",
+   "terms": [
+    "\\bmisur\\w*\\s+cautelar",
+    "\\bcustodia\\s+cautelare",
+    "\\barresti\\s+domiciliari",
+    "\\besigenze\\s+cautelari",
+    "\\bobbligo\\s+di\\s+dimora",
+    "\\bdivieto\\s+di\\s+avvicinamento",
+    "\\briesame"
+   ],
+   "rulings": "\"misure cautelari\" OR \"custodia cautelare\" OR \"esigenze cautelari\""
+  },
+  {
+   "id": "giudice_pace_penale",
+   "area": "pen_generale",
+   "name": "giudice di pace penale",
+   "terms": [
+    "\\bgiudice\\s+di\\s+pace",
+    "\\bcitazione\\s+a\\s+giudizio\\s+(?:disposta|su\\s+ricorso)",
+    "\\bcondotte\\s+riparatorie",
+    "\\bparticolare\\s+tenuit"
+   ],
+   "rulings": "\"giudice di pace\" AND (reato OR imputato)"
+  },
+  {
+   "id": "impugnazioni_penali",
+   "area": "pen_generale",
+   "name": "impugnazioni",
+   "terms": [
+    "\\bimpugnazion",
+    "\\bappello\\b",
+    "\\bricorso\\s+per\\s+cassazione",
+    "\\brevisione"
+   ],
+   "rulings": "\"atto di appello\" OR \"inammissibilità dell'impugnazione\" OR \"motivi di appello\""
+  },
+  {
+   "id": "permesso_costruire_abusi",
+   "area": "amministrativo",
+   "name": "permesso di costruire e abusi edilizi",
+   "terms": [
+    "\\bpermess\\w*\\s+di\\s+costruire",
+    "\\binterventi\\s+eseguiti\\s+in\\s+(?:assenza|totale\\s+difformit|parziale\\s+difformit)",
+    "\\bdemolizion",
+    "\\baccertamento\\s+di\\s+conformit",
+    "\\bsegnalazione\\s+certificata",
+    "\\bvigilanza\\s+sull['’]\\s*attivit"
+   ],
+   "rulings": "\"permesso di costruire\" OR \"ordinanza di demolizione\" OR \"abuso edilizio\""
+  },
+  {
+   "id": "autotutela_annullamento",
+   "area": "amministrativo",
+   "name": "autotutela e annullamento",
+   "terms": [
+    "\\bautotutela",
+    "\\bannullamento\\s+d['’]\\s*ufficio",
+    "\\brevoca\\s+del\\s+provvedimento",
+    "\\bannullabilit\\w*\\s+del\\s+provvedimento",
+    "\\bnullit\\w*\\s+del\\s+provvedimento",
+    "\\bconvalida\\s+del\\s+provvedimento"
+   ],
+   "rulings": "\"annullamento d'ufficio\" OR autotutela OR \"revoca del provvedimento\""
+  },
+  {
+   "id": "appalti_pubblici",
+   "area": "amministrativo",
+   "name": "appalti pubblici",
+   "terms": [
+    "\\bappalt",
+    "\\bgar[ae]\\b",
+    "\\baggiudicazion",
+    "\\bstazion\\w*\\s+appaltant",
+    "\\boffert\\w*\\s+anomal",
+    "\\besclusion\\w*\\s+(?:dalla\\s+gara|automatica|non\\s+automatica)",
+    "\\bsoccorso\\s+istruttorio",
+    "\\bcontratti\\s+pubblici"
+   ],
+   "rulings": "\"stazione appaltante\" OR aggiudicazione OR \"soccorso istruttorio\""
+  },
+  {
+   "id": "sanzioni_amministrative",
+   "area": "amministrativo",
+   "name": "sanzioni amministrative e opposizione",
+   "terms": [
+    "\\bsanzion\\w*\\s+amministrativ",
+    "\\bordinanza[\\s-]+ingiunzion",
+    "\\bopposizion\\w*\\s+(?:all['’]\\s*ordinanza|a\\s+sanzione|al\\s+verbale)",
+    "\\bcontestazione\\s+e\\s+notificazione",
+    "\\bpagamento\\s+in\\s+misura\\s+ridotta"
+   ],
+   "rulings": "\"ordinanza ingiunzione\" OR \"sanzione amministrativa\" OR \"opposizione a sanzione\""
+  },
+  {
+   "id": "accesso_atti",
+   "area": "amministrativo",
+   "name": "accesso agli atti",
+   "terms": [
+    "\\baccesso\\s+(?:ai\\s+documenti|agli\\s+atti|civico)",
+    "\\bdiritto\\s+di\\s+accesso",
+    "\\bdocumenti\\s+amministrativi"
+   ],
+   "rulings": "\"accesso agli atti\" OR \"accesso ai documenti amministrativi\" OR \"accesso civico\""
+  },
+  {
+   "id": "procedimento_241",
+   "area": "amministrativo",
+   "name": "procedimento (L. 241)",
+   "terms": [
+    "\\bprocedimento\\s+amministrativ",
+    "\\bresponsabile\\s+del\\s+procedimento",
+    "\\bpartecipazione\\s+al\\s+procedimento",
+    "\\bcomunicazione\\s+(?:dei\\s+motivi\\s+ostativi|di\\s+avvio)",
+    "\\bsilenzio",
+    "\\bconferenza\\s+di\\s+servizi",
+    "\\bmotivazione\\s+del\\s+provvedimento",
+    "\\bconclusione\\s+del\\s+procedimento"
+   ],
+   "rulings": "\"comunicazione di avvio del procedimento\" OR \"preavviso di rigetto\" OR \"silenzio assenso\""
+  },
+  {
+   "id": "accertamento_tributario",
+   "area": "tributario",
+   "name": "accertamento",
+   "terms": [
+    "\\baccertament\\w*\\s+(?:delle\\s+imposte|dei\\s+redditi|induttiv|sintetic|con\\s+adesione|parziale|d['’]\\s*ufficio|e\\s+controlli)",
+    "\\bavvis\\w*\\s+di\\s+accertamento",
+    "\\bpoteri\\s+degli\\s+uffici",
+    "\\bverifiche\\s+fiscali",
+    "\\bcontraddittorio\\s+(?:endoprocedimentale|preventivo|anticipato)",
+    "\\bprincipio\\s+del\\s+contraddittorio"
+   ],
+   "rulings": "\"avviso di accertamento\" OR \"accertamento induttivo\" OR \"contraddittorio endoprocedimentale\""
+  },
+  {
+   "id": "contenzioso_tributario",
+   "area": "tributario",
+   "name": "contenzioso tributario",
+   "terms": [
+    "\\bprocesso\\s+tributari",
+    "\\bgiustizia\\s+tributaria",
+    "\\bcort\\w*\\s+di\\s+giustizia\\s+tributaria",
+    "\\bcommission\\w*\\s+tributari",
+    "\\batti\\s+impugnabili",
+    "\\bproposizione\\s+del\\s+ricorso",
+    "\\breclamo\\s+e\\s+(?:la\\s+)?mediazione"
+   ],
+   "rulings": "\"processo tributario\" OR \"commissione tributaria\" OR \"corte di giustizia tributaria\""
+  },
+  {
+   "id": "riscossione",
+   "area": "tributario",
+   "name": "riscossione",
+   "terms": [
+    "\\bcartell\\w*\\s+di\\s+pagamento",
+    "\\bagente\\s+della\\s+riscossione",
+    "\\biscrizion\\w*\\s+(?:a|nei)\\s+ruol",
+    "\\bintimazione\\s+ad\\s+adempiere",
+    "\\bfermo\\s+(?:amministrativo|di\\s+beni\\s+mobili)",
+    "\\briscossione\\s+(?:coattiva|esattoriale|delle\\s+imposte|dei\\s+tributi|a\\s+mezzo\\s+ruolo)\\b"
+   ],
+   "rulings": "\"cartella di pagamento\" OR \"agente della riscossione\" OR \"intimazione di pagamento\"",
+   "exclude_laws": [
+    "tu_spese_giustizia"
+   ]
+  },
+  {
+   "id": "iva_imposte_redditi",
+   "area": "tributario",
+   "name": "IVA e imposte sui redditi",
+   "terms": [
+    "\\bimposta\\s+sul\\s+valore\\s+aggiunto",
+    "\\bdetrazion",
+    "\\breddit\\w*\\s+(?:d['’]\\s*impresa|di\\s+lavoro|fondiari|di\\s+capitale|diversi)",
+    "\\bdeducibilit",
+    "\\boperazioni\\s+imponibili",
+    "\\bfatturazion"
+   ],
+   "rulings": "\"detrazione IVA\" OR \"reddito d'impresa\" OR \"imposta sul valore aggiunto\""
+  },
+  {
+   "id": "sanzioni_tributarie",
+   "area": "tributario",
+   "name": "sanzioni tributarie",
+   "terms": [
+    "\\bsanzion\\w*\\s+(?:amministrative\\s+)?tributari",
+    "\\bravvediment",
+    "\\bcumulo\\s+giuridico",
+    "\\bdefinizione\\s+agevolata",
+    "\\bconcorso\\s+di\\s+violazioni"
+   ],
+   "rulings": "\"sanzioni tributarie\" OR ravvedimento OR \"sanzione amministrativa tributaria\""
+  },
+  {
+   "id": "mediazione_negoziazione",
+   "area": "procedura_civile",
+   "name": "mediazione e negoziazione",
+   "terms": [
+    "\\bmediazion",
+    "\\bnegoziazione\\s+assistita",
+    "\\bconvenzione\\s+di\\s+negoziazione",
+    "\\bcondizione\\s+di\\s+procedibilit"
+   ],
+   "rulings": "\"mediazione obbligatoria\" OR \"negoziazione assistita\" OR \"condizione di procedibilità\""
+  },
+  {
+   "id": "decreto_ingiuntivo",
+   "area": "procedura_civile",
+   "name": "decreto ingiuntivo e opposizione",
+   "terms": [
+    "\\bdecreto\\s+ingiuntivo",
+    "\\bprocedimento\\s+d['’]\\s*ingiunzione",
+    "\\bingiunzione\\s+di\\s+pagamento",
+    "\\bopposizion\\w*\\s+al\\s+decreto\\s+(?:d['’]\\s*)?ingiunti",
+    "\\bopposizione\\s+tardiva",
+    "\\bprovvisoria\\s+esecuzione"
+   ],
+   "rulings": "\"decreto ingiuntivo\" OR \"opposizione a decreto ingiuntivo\" OR \"procedimento monitorio\""
+  },
+  {
+   "id": "sommario_cautelare",
+   "area": "procedura_civile",
+   "name": "procedimento sommario e cautelare (700, ATP)",
+   "terms": [
+    "\\bprovvedimenti\\s+d['’]\\s*urgenza",
+    "\\bprocediment\\w*\\s+cautelar",
+    "\\bsequestro\\s+(?:giudiziario|conservativo)",
+    "\\bistruzione\\s+preventiva",
+    "\\baccertamento\\s+tecnico\\s+preventivo",
+    "\\bconsulenza\\s+tecnica\\s+preventiva",
+    "\\bprocedimento\\s+(?:sommario|semplificato)\\s+di\\s+cognizione",
+    "\\breclamo\\s+contro\\s+i\\s+provvedimenti\\s+cautelari"
+   ],
+   "rulings": "\"provvedimento d'urgenza\" OR \"accertamento tecnico preventivo\" OR \"consulenza tecnica preventiva\""
+  },
+  {
+   "id": "esecuzione_forzata",
+   "area": "procedura_civile",
+   "name": "esecuzione forzata",
+   "terms": [
+    "\\besecuzion\\w*\\s+forzat",
+    "\\bpignorament",
+    "\\bprecetto",
+    "\\btitolo\\s+esecutivo",
+    "\\bopposizion\\w*\\s+(?:all['’]\\s*esecuzione|agli\\s+atti\\s+esecutivi|di\\s+terzi)",
+    "\\bespropriazion\\w*\\s+(?:forzata|mobiliare|immobiliare|presso\\s+terzi)",
+    "\\bvendita\\s+forzata"
+   ],
+   "rulings": "pignoramento OR \"opposizione all'esecuzione\" OR \"opposizione agli atti esecutivi\""
+  },
+  {
+   "id": "competenza_termini",
+   "area": "procedura_civile",
+   "name": "competenza e termini",
+   "terms": [
+    "\\bcompetenz\\w*\\s+(?:per\\s+(?:materia|valore|territorio)|del\\s+giudice\\s+di\\s+pace|del\\s+tribunale)",
+    "\\bincompetenz",
+    "\\bregolamento\\s+di\\s+competenza",
+    "\\btermini\\s+(?:processuali|perentori|ordinatori)",
+    "\\brimessione\\s+in\\s+termini",
+    "\\bsospensione\\s+(?:feriale|dei\\s+termini)",
+    "\\bforo\\s+(?:generale|del\\s+consumatore|esclusivo)"
+   ],
+   "rulings": "\"regolamento di competenza\" OR \"rimessione in termini\" OR \"termine perentorio\""
+  }
+ ]
+}
