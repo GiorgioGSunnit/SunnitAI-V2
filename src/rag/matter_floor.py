@@ -1,0 +1,81 @@
+"""v79.19.32: the matter map's grade floor -- an approved entry article of the map with min_rulings (3) or more co-citing
+rulings for a matter the case's words name is graded 2 at least, whatever the grader returned; the grader's grade is kept
+beside it (row «_grade_grader») and logged («map_floor» {matters, raised [{article, grader_grade}]}).
+
+The floor makes a record, never a road: a grade-2 record reaches the writer only through the roads it already had (a
+line, the fit's «sì», the rito, the general part -- opinion_writer.material, grade2_road), never by the floor alone.
+
+Data: data/matter_floor.json (scripts/matter_floor.py, from the reviewed map and the taxonomy; the rework / hold rows
+left out). Only the codes' articles can carry rulings: the CITES edges link the codes, no special law.
+
+  matters_of(text)          the matter ids whose terms the text holds
+  floor_for(text)           {key: {"label", "rulings", "matter"}} for those matters
+  apply(rows, text)         the rows graded below 2 that the floor holds raised to 2: their log entries
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+from typing import Any, Dict, List, Sequence, Tuple
+
+FLOOR_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data",
+                          "matter_floor.json")
+FLOOR_GRADE = 2
+_DATA: Dict[str, Any] = {}
+
+
+def data() -> Dict[str, Any]:
+    """data/matter_floor.json, read once ({"matters": {}} when missing)."""
+    if not _DATA:
+        try:
+            with open(FLOOR_FILE, encoding="utf-8") as fh:
+                _DATA.update(json.load(fh))
+        except (OSError, ValueError):
+            _DATA.update({"matters": {}})
+        for m in (_DATA.get("matters") or {}).values():
+            m["_res"] = [re.compile(t, re.IGNORECASE) for t in m.get("terms") or []]
+    return _DATA
+
+
+def matters_of(text: str) -> List[str]:
+    return [mid for mid, m in (data().get("matters") or {}).items() if any(rx.search(text or "") for rx in m["_res"])]
+
+
+def floor_for(text: str) -> Dict[Tuple[str, str], Dict[str, Any]]:
+    from .interactive_flow import _key, _parse_label
+    out: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for mid in matters_of(text):
+        for label, n in (data()["matters"][mid].get("articles") or {}).items():
+            try:
+                key = _key(_parse_label(label))
+            except Exception:           # noqa: BLE001 -- a label the parser cannot read floors nothing
+                continue
+            if key not in out or n > out[key]["rulings"]:
+                out[key] = {"label": label, "rulings": n, "matter": mid}
+    return out
+
+
+def apply(rows: Sequence[Dict[str, Any]], text: str) -> Dict[str, Any]:
+    """Each graded row (an int «_grade») below FLOOR_GRADE whose article the case's matters floor: «_grade» FLOOR_GRADE,
+    the grader's in «_grade_grader». {"matters", "raised" [{article, grader_grade, rulings, matter}], "held" [labels
+    the floor names that were graded 2 or more already]}."""
+    from .interactive_flow import _key, _label
+    floor = floor_for(text)
+    log: Dict[str, Any] = {"matters": matters_of(text), "raised": [], "held": []}
+    if not floor:
+        return log
+    for r in rows or []:
+        if not r.get("_article") or not isinstance(r.get("_grade"), int):
+            continue
+        hit = floor.get(_key(r["_article"]))
+        if not hit:
+            continue
+        if r["_grade"] < FLOOR_GRADE:
+            log["raised"].append({"article": _label(_key(r["_article"])), "grader_grade": r["_grade"],
+                                  "rulings": hit["rulings"], "matter": hit["matter"]})
+            r["_grade_grader"] = r["_grade"]
+            r["_grade"] = FLOOR_GRADE
+        else:
+            log["held"].append(_label(_key(r["_article"])))
+    return log

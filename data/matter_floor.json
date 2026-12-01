@@ -1,0 +1,1176 @@
+{
+ "_about": "v79.19.32: the matter map's grade floor (scripts/matter_floor.py; data/matter_map.json approved rows, data/matter_taxonomy.json terms). An approved entry article with min_rulings or more co-citing rulings for a matter the case's words name is graded 2 at least; the grader's grade is logged beside it. Never a road to the writer of its own.",
+ "min_rulings": 3,
+ "matters": {
+  "inadempimento_risoluzione": {
+   "name": "inadempimento e risoluzione",
+   "terms": [
+    "\\binadempiment",
+    "\\brisoluzion\\w*\\s+(?:del\\s+contratto|per\\s+inadempimento)",
+    "\\bdiffida\\s+ad\\s+adempiere",
+    "\\bclausola\\s+risolutiva",
+    "\\btermine\\s+essenziale",
+    "\\beccezione\\s+d['’]\\s*inadempimento"
+   ],
+   "articles": {
+    "1453 c.c.": 81,
+    "1454 c.c.": 32,
+    "1455 c.c.": 45,
+    "1456 c.c.": 42,
+    "1457 c.c.": 13,
+    "1458 c.c.": 34,
+    "1460 c.c.": 21,
+    "1218 c.c.": 33,
+    "1385 c.c.": 21,
+    "2932 c.c.": 29
+   }
+  },
+  "vendita_vizi": {
+   "name": "vendita e garanzia per vizi",
+   "terms": [
+    "\\bvizi\\w*\\s+della\\s+cosa",
+    "\\bgaranzia\\s+per\\s+(?:i\\s+)?vizi",
+    "\\bdenunzia\\s+dei\\s+vizi",
+    "\\bmancanza\\s+di\\s+qualit",
+    "\\bobbligazioni\\s+del\\s+venditore"
+   ],
+   "articles": {
+    "1490 c.c.": 24,
+    "1492 c.c.": 14,
+    "1494 c.c.": 11,
+    "1495 c.c.": 27,
+    "1497 c.c.": 9,
+    "1453 c.c.": 18
+   }
+  },
+  "appalto_privato": {
+   "name": "appalto privato",
+   "terms": [
+    "\\bappalt",
+    "\\bdifformit\\w*\\s+e\\s+vizi\\s+dell['’]\\s*opera",
+    "\\bverifica\\s+(?:nel\\s+corso|e\\s+pagamento)"
+   ],
+   "articles": {
+    "1655 c.c.": 19,
+    "1664 c.c.": 7,
+    "1665 c.c.": 6,
+    "1667 c.c.": 19,
+    "1668 c.c.": 11,
+    "1671 c.c.": 6
+   }
+  },
+  "locazione_commerciale": {
+   "name": "locazione commerciale",
+   "terms": [
+    "\\buso\\s+diverso\\s+da\\s+quello\\s+di\\s+abitazione",
+    "\\bavviamento",
+    "\\bindennit\\w*\\s+per\\s+la\\s+perdita",
+    "\\bprelazione\\b",
+    "\\briscatto"
+   ],
+   "articles": {
+    "1591 c.c.": 3
+   }
+  },
+  "comodato": {
+   "name": "comodato",
+   "terms": [
+    "\\bcomodat"
+   ],
+   "articles": {
+    "1803 c.c.": 17,
+    "1804 c.c.": 5,
+    "1809 c.c.": 15,
+    "1810 c.c.": 13,
+    "1811 c.c.": 4
+   }
+  },
+  "mutuo_finanziamento": {
+   "name": "mutuo e finanziamento",
+   "terms": [
+    "\\bmutuatari",
+    "\\bcontratt\\w*\\s+di\\s+(?:mutuo|finanziamento)",
+    "\\bmutuo\\s+(?:fondiario|ipotecario|di\\s+scopo)",
+    "\\bestinzione\\s+anticipata",
+    "\\bcredito\\s+(?:ai\\s+consumatori|fondiario)",
+    "\\binteress\\w*\\s+(?:usurari|moratori|corrispettivi)"
+   ],
+   "articles": {
+    "1813 c.c.": 28,
+    "1815 c.c.": 22,
+    "1283 c.c.": 13,
+    "1284 c.c.": 18,
+    "1418 c.c.": 51
+   }
+  },
+  "mandato_agenzia": {
+   "name": "mandato e agenzia",
+   "terms": [
+    "\\bcontratto\\s+di\\s+agenzia",
+    "\\bmandat\\w*\\s+(?:con|senza)\\s+rappresentanza",
+    "\\bmandatari",
+    "\\bmandante",
+    "\\bagente\\b",
+    "\\bprovvigion",
+    "\\bindennit\\w*\\s+in\\s+caso\\s+di\\s+cessazione"
+   ],
+   "articles": {
+    "1751 c.c.": 4
+   }
+  },
+  "contratti_consumatore": {
+   "name": "contratti del consumatore",
+   "terms": [
+    "\\bclausol\\w*\\s+vessatori",
+    "\\bpratic\\w*\\s+commercial\\w*\\s+scorrett",
+    "\\bdifetto\\s+di\\s+conformit",
+    "\\bdiritto\\s+di\\s+recesso",
+    "\\bcontratti\\s+(?:a\\s+distanza|negoziati\\s+fuori)",
+    "\\bconsumator"
+   ],
+   "articles": {
+    "1341 c.c.": 38,
+    "1342 c.c.": 15,
+    "1469-bis c.c.": 11
+   }
+  },
+  "responsabilita_extracontrattuale": {
+   "name": "responsabilità extracontrattuale (2043)",
+   "terms": [
+    "\\bfatt\\w*\\s+illecit",
+    "\\brisarcimento\\s+(?:per\\s+fatto\\s+illecito|del\\s+danno)",
+    "\\bdanno\\s+(?:non\\s+)?patrimonial",
+    "\\bcose\\s+in\\s+custodia",
+    "\\bdanno\\s+cagionato",
+    "\\bresponsabilit\\w*\\s+dei\\s+padroni"
+   ],
+   "articles": {
+    "2043 c.c.": 83,
+    "2049 c.c.": 12,
+    "2051 c.c.": 14,
+    "2052 c.c.": 5,
+    "2055 c.c.": 15,
+    "1223 c.c.": 26,
+    "1227 c.c.": 24,
+    "2947 c.c.": 14
+   }
+  },
+  "responsabilita_medica": {
+   "name": "responsabilità medica",
+   "terms": [
+    "\\bresponsabilit\\w*\\s+(?:medic|sanitari|dell['’]\\s*esercente)",
+    "\\bprofession\\w*\\s+sanitari",
+    "\\bstruttur\\w*\\s+sanitari",
+    "\\bcolpa\\s+(?:grave|medica)",
+    "\\bconsenso\\s+informato",
+    "\\bprestazione\\s+d['’]\\s*opera\\s+intellettual"
+   ],
+   "articles": {
+    "1223 c.c.": 11,
+    "2056 c.c.": 8,
+    "2947 c.c.": 5
+   }
+  },
+  "circolazione_rc_auto": {
+   "name": "circolazione stradale e RC auto",
+   "terms": [
+    "\\bcircolazione\\s+(?:dei\\s+)?veicol",
+    "\\bassicurazione\\s+obbligatori",
+    "\\bresponsabilit\\w*\\s+civile\\s+(?:auto|verso\\s+terzi)",
+    "\\brisarcimento\\s+diretto",
+    "\\bsinistr",
+    "\\bfondo\\s+di\\s+garanzia\\s+per\\s+le\\s+vittime"
+   ],
+   "articles": {
+    "140 c.d.s.": 10,
+    "141 c.d.s.": 23,
+    "142 c.d.s.": 10,
+    "148 c.d.s.": 7,
+    "186 c.d.s.": 13,
+    "190 c.d.s.": 8,
+    "222 c.d.s.": 11
+   }
+  },
+  "preliminare_caparra": {
+   "name": "preliminare e caparra",
+   "terms": [
+    "\\bcontratt\\w*\\s+preliminar",
+    "\\bcaparra",
+    "\\besecuzione\\s+specifica\\s+dell['’]\\s*obbligo\\s+di\\s+concludere",
+    "\\btrascrizione\\s+(?:del\\s+)?(?:contratto\\s+)?preliminare"
+   ],
+   "articles": {
+    "2932 c.c.": 95,
+    "1385 c.c.": 55,
+    "1453 c.c.": 53,
+    "1455 c.c.": 29,
+    "1351 c.c.": 16,
+    "1454 c.c.": 16,
+    "2645-bis c.c.": 15,
+    "2775-bis c.c.": 3,
+    "1386 c.c.": 3
+   }
+  },
+  "simulazione_nullita": {
+   "name": "simulazione e nullità",
+   "terms": [
+    "\\bsimulazion",
+    "\\bnullit\\w*\\s+del\\s+contratto",
+    "\\bnullit\\w*\\s+parzial",
+    "\\bcontratto\\s+nullo",
+    "\\bannullabilit",
+    "\\bconversione\\s+del\\s+contratto"
+   ],
+   "articles": {
+    "1414 c.c.": 34,
+    "1418 c.c.": 53,
+    "1417 c.c.": 27,
+    "1415 c.c.": 18,
+    "1325 c.c.": 24,
+    "1421 c.c.": 20,
+    "1343 c.c.": 15,
+    "1419 c.c.": 14
+   }
+  },
+  "prescrizione_decadenza_civile": {
+   "name": "prescrizione e decadenza",
+   "terms": [
+    "\\binterruzion\\w*\\s+della\\s+prescrizione",
+    "\\bsospensione\\s+della\\s+prescrizione",
+    "\\bprescrizion",
+    "\\bdecadenz"
+   ],
+   "articles": {
+    "2946 c.c.": 36,
+    "2943 c.c.": 37,
+    "2935 c.c.": 39,
+    "2948 c.c.": 30,
+    "2956 c.c.": 10,
+    "2959 c.c.": 8,
+    "2953 c.c.": 10,
+    "2964 c.c.": 6,
+    "2947 c.c.": 5,
+    "2957 c.c.": 5,
+    "2937 c.c.": 4
+   }
+  },
+  "proprieta_azioni": {
+   "name": "proprietà e azioni a difesa",
+   "terms": [
+    "\\bazion\\w*\\s+(?:di\\s+)?rivendicazion",
+    "\\bazione\\s+negatoria",
+    "\\bregolamento\\s+di\\s+confini",
+    "\\bapposizione\\s+di\\s+termini",
+    "\\bdenunzia\\s+di\\s+(?:nuova\\s+opera|danno\\s+temuto)",
+    "\\bazion\\w*\\s+di\\s+(?:reintegrazione|manutenzione)",
+    "\\bspoglio"
+   ],
+   "articles": {
+    "948 c.c.": 16,
+    "950 c.c.": 11,
+    "1158 c.c.": 11,
+    "1141 c.c.": 8,
+    "949 c.c.": 6,
+    "1140 c.c.": 6,
+    "1159 c.c.": 5,
+    "1102 c.c.": 5
+   }
+  },
+  "servitu": {
+   "name": "servitù",
+   "terms": [
+    "\\bservit"
+   ],
+   "articles": {
+    "1027 c.c.": 24,
+    "1051 c.c.": 22,
+    "1028 c.c.": 15,
+    "1061 c.c.": 10,
+    "949 c.c.": 13,
+    "1052 c.c.": 9,
+    "1067 c.c.": 7,
+    "1031 c.c.": 5,
+    "1064 c.c.": 5,
+    "1079 c.c.": 5
+   }
+  },
+  "usucapione": {
+   "name": "usucapione",
+   "terms": [
+    "\\busucapion"
+   ],
+   "articles": {
+    "1158 c.c.": 95,
+    "1141 c.c.": 41,
+    "948 c.c.": 35,
+    "1159 c.c.": 28,
+    "1140 c.c.": 28,
+    "1165 c.c.": 20,
+    "1146 c.c.": 18,
+    "1144 c.c.": 14,
+    "1159-bis c.c.": 8,
+    "1167 c.c.": 6
+   }
+  },
+  "condominio": {
+   "name": "condominio (delibere, spese, parti comuni)",
+   "terms": [
+    "\\bcondomin",
+    "\\bparti\\s+comuni",
+    "\\bamministratore\\s+(?:del\\s+condominio|condominiale)",
+    "\\bripartizione\\s+delle\\s+spese",
+    "\\bimpugnazione\\s+delle\\s+deliberazioni\\s+dell['’]\\s*assemblea"
+   ],
+   "articles": {
+    "1117 c.c.": 78,
+    "1137 c.c.": 55,
+    "1130 c.c.": 50,
+    "1123 c.c.": 45,
+    "1136 c.c.": 37,
+    "1131 c.c.": 36,
+    "1118 c.c.": 30,
+    "1135 c.c.": 26,
+    "1138 c.c.": 14,
+    "1130-bis c.c.": 11,
+    "1132 c.c.": 3
+   }
+  },
+  "distanze_immissioni": {
+   "name": "distanze e immissioni",
+   "terms": [
+    "\\bdistanz\\w*\\s+(?:nelle\\s+costruzioni|legali|per\\s+pozzi|per\\s+alberi|tra\\s+(?:costruzioni|fabbricati))",
+    "\\bimmission",
+    "\\bluci\\s+e\\s+vedute",
+    "\\bvedut\\w*",
+    "\\bcostruzioni\\s+(?:in\\s+aderenza|sul\\s+confine)"
+   ],
+   "articles": {
+    "873 c.c.": 79,
+    "872 c.c.": 28,
+    "905 c.c.": 21,
+    "877 c.c.": 16,
+    "844 c.c.": 12,
+    "878 c.c.": 12,
+    "874 c.c.": 10,
+    "875 c.c.": 9,
+    "907 c.c.": 8,
+    "906 c.c.": 7,
+    "889 c.c.": 6
+   }
+  },
+  "compravendita_immobiliare": {
+   "name": "compravendita immobiliare e trascrizione",
+   "terms": [
+    "\\btrascrizion",
+    "\\bvendita\\s+(?:di\\s+)?immobil",
+    "\\bcompravendit",
+    "\\bconformit\\w*\\s+(?:urbanistic|catastal)"
+   ],
+   "articles": {
+    "2643 c.c.": 8,
+    "2644 c.c.": 5,
+    "2645 c.c.": 7,
+    "2652 c.c.": 11,
+    "2657 c.c.": 6,
+    "2668 c.c.": 8,
+    "2932 c.c.": 39,
+    "1351 c.c.": 12,
+    "1385 c.c.": 13,
+    "1453 c.c.": 30
+   }
+  },
+  "urbanistica_privata": {
+   "name": "urbanistica privata (abusi, permesso di costruire)",
+   "terms": [
+    "\\bpermess\\w*\\s+di\\s+costruire",
+    "\\babus\\w*\\s+edilizi",
+    "\\bdifformit\\w*\\s+(?:totale|parziale|dal\\s+permesso)",
+    "\\bsanatori",
+    "\\bnullit\\w*\\s+degli\\s+atti"
+   ],
+   "articles": {
+    "1489 c.c.": 4
+   }
+  },
+  "separazione_divorzio": {
+   "name": "separazione e divorzio",
+   "terms": [
+    "\\bseparazion\\w*\\s+(?:personale|dei\\s+coniugi|giudiziale|consensuale)",
+    "\\bscioglimento\\s+del\\s+matrimonio",
+    "\\bcessazione\\s+degli\\s+effetti\\s+civili",
+    "\\bdivorzi",
+    "\\bassegno\\s+(?:divorzile|di\\s+mantenimento)",
+    "\\baddebito"
+   ],
+   "articles": {
+    "143 c.c.": 6,
+    "337-ter c.c.": 6,
+    "337-sexies c.c.": 5,
+    "337-septies c.c.": 4
+   }
+  },
+  "affidamento_mantenimento_figli": {
+   "name": "affidamento e mantenimento figli",
+   "terms": [
+    "\\baffidament\\w*\\s+(?:condiviso|esclusivo|dei\\s+figli)",
+    "\\bmantenimento\\s+(?:dei\\s+)?figli",
+    "\\bresponsabilit\\w*\\s+genitorial",
+    "\\bfigli\\s+maggiorenni",
+    "\\bcasa\\s+familiare"
+   ],
+   "articles": {
+    "315-bis c.c.": 6,
+    "337-ter c.c.": 7,
+    "337-septies c.c.": 4,
+    "147 c.c.": 5
+   }
+  },
+  "unioni_civili_convivenze": {
+   "name": "unioni civili e convivenze",
+   "terms": [
+    "\\bunion\\w*\\s+civil",
+    "\\bconvivenz\\w*\\s+di\\s+fatto",
+    "\\bconviven"
+   ],
+   "articles": {
+    "143 c.c.": 3,
+    "144 c.c.": 3
+   }
+  },
+  "interdizione_sostegno": {
+   "name": "interdizione, inabilitazione, amministrazione di sostegno",
+   "terms": [
+    "\\bamministra\\w*\\s+di\\s+sostegno",
+    "\\binterdizion",
+    "\\binabilitazion",
+    "\\bincapac\\w*\\s+(?:naturale|di\\s+intendere|legale|d['’]\\s*agire)"
+   ],
+   "articles": {
+    "412 c.c.": 3,
+    "411 c.c.": 3
+   }
+  },
+  "filiazione": {
+   "name": "filiazione e riconoscimento",
+   "terms": [
+    "\\bfiliazion",
+    "\\briconosciment\\w*\\s+(?:del|dei)\\s+figli",
+    "\\bdisconoscimento\\s+(?:della\\s+|di\\s+)?paternit[àa]\\b",
+    "\\bdichiarazione\\s+giudiziale\\s+(?:della\\s+)?(?:paternit|maternit)",
+    "\\bstato\\s+di\\s+figlio"
+   ],
+   "articles": {
+    "269 c.c.": 3
+   }
+  },
+  "successione_legittima_testamentaria": {
+   "name": "successione legittima e testamentaria",
+   "terms": [
+    "\\bsuccession\\w*\\s+(?:legittim|testamentari|dei\\s+parenti|del\\s+coniuge)",
+    "\\btestament",
+    "\\bdisposizion\\w*\\s+testamentari",
+    "\\blegat[oi]\\b"
+   ],
+   "articles": {
+    "588 c.c.": 10,
+    "564 c.c.": 15,
+    "457 c.c.": 7,
+    "602 c.c.": 6,
+    "649 c.c.": 8,
+    "737 c.c.": 10,
+    "485 c.c.": 11,
+    "747 c.c.": 9,
+    "590 c.c.": 6,
+    "606 c.c.": 4,
+    "682 c.c.": 4,
+    "684 c.c.": 4
+   }
+  },
+  "legittima_riduzione": {
+   "name": "legittima e riduzione",
+   "terms": [
+    "\\blegittimari",
+    "\\breduzion\\w*\\s+delle\\s+(?:disposizioni|donazioni)",
+    "\\bazione\\s+di\\s+riduzione",
+    "\\bquota\\s+(?:di\\s+riserva|riservata|disponibile)",
+    "\\briservatari"
+   ],
+   "articles": {
+    "564 c.c.": 18,
+    "556 c.c.": 12,
+    "553 c.c.": 10,
+    "557 c.c.": 8,
+    "554 c.c.": 7,
+    "560 c.c.": 6,
+    "747 c.c.": 7,
+    "536 c.c.": 4
+   }
+  },
+  "accettazione_rinuncia_beneficio": {
+   "name": "accettazione, rinuncia, beneficio d'inventario",
+   "terms": [
+    "\\baccettazion\\w*\\s+(?:dell['’]\\s*eredit|con\\s+beneficio|espressa|tacita)",
+    "\\bbeneficio\\s+d['’]\\s*inventario",
+    "\\brinunzi\\w*\\s+all['’]\\s*eredit",
+    "\\bchiamat\\w*\\s+all['’]\\s*eredit",
+    "\\bbeni\\s+ereditari"
+   ],
+   "articles": {
+    "476 c.c.": 16,
+    "485 c.c.": 15,
+    "521 c.c.": 8,
+    "459 c.c.": 7,
+    "519 c.c.": 7,
+    "460 c.c.": 8,
+    "475 c.c.": 6,
+    "480 c.c.": 7,
+    "490 c.c.": 5,
+    "484 c.c.": 4,
+    "487 c.c.": 3,
+    "535 c.c.": 3
+   }
+  },
+  "divisione_ereditaria": {
+   "name": "divisione ereditaria",
+   "terms": [
+    "\\bdivision\\w*\\s+(?:ereditari|dei\\s+beni|giudiziale|contrattuale|della\\s+comunione|fatta\\s+dal|del\\s+testatore)",
+    "\\b(?:domandare|domanda\\s+di)\\s+(?:la\\s+)?divisione",
+    "\\bcollazion",
+    "\\bcomunion\\w*\\s+ereditari",
+    "\\bscioglimento\\s+della\\s+comunione",
+    "\\bretratto\\s+successorio"
+   ],
+   "articles": {
+    "737 c.c.": 18,
+    "713 c.c.": 17,
+    "720 c.c.": 15,
+    "564 c.c.": 17,
+    "769 c.c.": 13,
+    "724 c.c.": 11,
+    "727 c.c.": 11,
+    "757 c.c.": 8,
+    "747 c.c.": 10,
+    "1111 c.c.": 7,
+    "734 c.c.": 6,
+    "746 c.c.": 5
+   }
+  },
+  "donazioni": {
+   "name": "donazioni",
+   "terms": [
+    "\\bdonazion",
+    "\\bliberalit"
+   ],
+   "articles": {
+    "2901 c.c.": 34,
+    "769 c.c.": 21,
+    "782 c.c.": 15,
+    "809 c.c.": 14,
+    "564 c.c.": 17,
+    "801 c.c.": 7,
+    "747 c.c.": 11,
+    "555 c.c.": 7,
+    "783 c.c.": 6,
+    "770 c.c.": 4,
+    "793 c.c.": 4
+   }
+  },
+  "licenziamento_individuale": {
+   "name": "licenziamento individuale (giusta causa, giustificato motivo)",
+   "terms": [
+    "\\blicenziament\\w*(?!\\s+collettiv)",
+    "\\bgiusta\\s+causa",
+    "\\bgiustificato\\s+motivo",
+    "\\breintegrazion\\w*\\s+nel\\s+posto\\s+di\\s+lavoro\\b",
+    "\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)"
+   ],
+   "articles": {
+    "2104 c.c.": 11,
+    "2105 c.c.": 7,
+    "2106 c.c.": 39,
+    "2119 c.c.": 69
+   }
+  },
+  "termine_somministrazione": {
+   "name": "contratto a termine e somministrazione",
+   "terms": [
+    "\\bcontratt\\w*\\s+(?:di\\s+lavoro\\s+)?a\\s+(?:tempo\\s+)?(?:termine|determinato)",
+    "\\bapposizione\\s+del\\s+termine",
+    "\\bproroghe?\\s+e\\s+rinnov",
+    "\\bsomministrazion\\w*\\s+(?:di\\s+lavoro|irregolare|fraudolenta)",
+    "\\bcontratt\\w*\\s+di\\s+somministrazion"
+   ],
+   "articles": {
+    "2094 c.c.": 8,
+    "2126 c.c.": 10
+   }
+  },
+  "mansioni_demansionamento": {
+   "name": "mansioni e demansionamento",
+   "terms": [
+    "\\bdemansionament",
+    "\\bmansion",
+    "\\bcategori\\w*\\s+(?:legali|dei\\s+prestatori)"
+   ],
+   "articles": {
+    "2103 c.c.": 81,
+    "2126 c.c.": 12,
+    "2087 c.c.": 12,
+    "1226 c.c.": 15
+   }
+  },
+  "retribuzione_differenze": {
+   "name": "retribuzione e differenze",
+   "terms": [
+    "\\bretribuzion",
+    "\\bdifferenz\\w*\\s+retributiv",
+    "\\blavoro\\s+straordinario",
+    "\\bminimi\\s+(?:retributivi|contrattuali)",
+    "\\bprospetto\\s+paga"
+   ],
+   "articles": {
+    "36 Cost.": 57,
+    "2099 c.c.": 7,
+    "2108 c.c.": 7,
+    "2094 c.c.": 25,
+    "2126 c.c.": 22,
+    "2948 c.c.": 25,
+    "2751-bis c.c.": 5
+   }
+  },
+  "trasferimento_lavoratore": {
+   "name": "trasferimento",
+   "terms": [
+    "\\btrasferiment\\w*\\s+(?:del\\s+lavoratore|ad\\s+altra\\s+unit|di\\s+sede)",
+    "\\btrasferiment\\w*\\s+d['’]\\s*azienda"
+   ],
+   "articles": {
+    "2103 c.c.": 7,
+    "2112 c.c.": 13,
+    "2120 c.c.": 4
+   }
+  },
+  "mobbing_sicurezza": {
+   "name": "mobbing e sicurezza",
+   "terms": [
+    "\\bmobbing",
+    "\\bmolesti",
+    "\\btutela\\s+delle\\s+condizioni\\s+di\\s+lavoro",
+    "\\bobblighi\\s+del\\s+datore\\s+di\\s+lavoro",
+    "\\bvalutazione\\s+dei\\s+rischi",
+    "\\binfortun",
+    "\\bsicurezza\\s+(?:sul|nei\\s+luoghi\\s+di)\\s+lavoro"
+   ],
+   "articles": {
+    "2087 c.c.": 5,
+    "2103 c.c.": 4
+   }
+  },
+  "pubblico_impiego": {
+   "name": "pubblico impiego",
+   "terms": [
+    "\\bpubblic\\w*\\s+impieg",
+    "\\bdipendent\\w*\\s+pubblic",
+    "\\blavoro\\s+(?:alle\\s+dipendenze\\s+delle\\s+)?pubblic",
+    "\\bresponsabilit\\w*\\s+disciplinar",
+    "\\bprocedimento\\s+disciplinare"
+   ],
+   "articles": {
+    "2103 c.c.": 22,
+    "2126 c.c.": 35
+   }
+  },
+  "tfr_previdenza": {
+   "name": "TFR e previdenza",
+   "terms": [
+    "\\btrattamento\\s+di\\s+fine\\s+rapporto",
+    "\\bprevidenz",
+    "\\bcontribut\\w*\\s+(?:previdenziali|omessi)",
+    "\\bfondo\\s+di\\s+garanzia",
+    "\\bpension"
+   ],
+   "articles": {
+    "2114 c.c.": 4,
+    "2116 c.c.": 17,
+    "2120 c.c.": 31,
+    "2121 c.c.": 4,
+    "2948 c.c.": 11
+   }
+  },
+  "societa_amministratori": {
+   "name": "società di persone e capitali (delibere, responsabilità amministratori)",
+   "terms": [
+    "\\bresponsabilit\\w*\\s+(?:degli\\s+)?amministrator",
+    "\\bazione\\s+(?:sociale\\s+)?di\\s+responsabilit",
+    "\\bdeliberazion\\w*\\s+(?:dell['’]\\s*assemblea|assembleari|dei\\s+soci)",
+    "\\binvalidit\\w*\\s+delle\\s+deliberazioni",
+    "\\brecesso\\s+del\\s+socio",
+    "\\besclusione\\s+del\\s+socio"
+   ],
+   "articles": {
+    "2467 c.c.": 13,
+    "2476 c.c.": 11,
+    "2497-quinquies c.c.": 6,
+    "2377 c.c.": 6,
+    "2463 c.c.": 5,
+    "2409 c.c.": 5,
+    "2475 c.c.": 4,
+    "2393-bis c.c.": 4,
+    "2393 c.c.": 3
+   }
+  },
+  "contratti_bancari_usura": {
+   "name": "contratti bancari e usura",
+   "terms": [
+    "\\bcontratti\\s+bancari",
+    "\\bconto\\s+corrente",
+    "\\busur(?:a|ari[oaie])\\b",
+    "\\banatocism",
+    "\\bcapitalizzazione\\s+degli\\s+interessi",
+    "\\btrasparenza\\s+(?:delle\\s+condizioni|bancaria)",
+    "\\bfideiussion"
+   ],
+   "articles": {
+    "644 c.p.": 38,
+    "1283 c.c.": 30,
+    "1284 c.c.": 13,
+    "1815 c.c.": 23,
+    "1823 c.c.": 9,
+    "1852 c.c.": 7
+   }
+  },
+  "antiriciclaggio_231": {
+   "name": "antiriciclaggio e 231",
+   "terms": [
+    "\\briciclaggi",
+    "\\bmodell\\w*\\s+di\\s+organizzazione",
+    "\\bresponsabilit\\w*\\s+amministrativa\\s+(?:dell|degli)",
+    "\\badeguata\\s+verifica",
+    "\\boperazioni\\s+sospette",
+    "\\bautoriciclaggi"
+   ],
+   "articles": {
+    "648 c.p.": 39,
+    "648-bis c.p.": 122,
+    "648-ter c.p.": 20,
+    "648-quater c.p.": 33
+   }
+  },
+  "delitti_persona": {
+   "name": "delitti contro la persona (omicidio, lesioni, percosse)",
+   "terms": [
+    "\\bomicidi",
+    "\\blesion\\w*\\s+personal",
+    "\\bpercoss",
+    "\\brissa"
+   ],
+   "articles": {
+    "582 c.p.": 29,
+    "576 c.p.": 20,
+    "585 c.p.": 21,
+    "575 c.p.": 19,
+    "590-bis c.p.": 19,
+    "577 c.p.": 8,
+    "589-bis c.p.": 20,
+    "590 c.p.": 9,
+    "589 c.p.": 8,
+    "584 c.p.": 4
+   }
+  },
+  "delitti_patrimonio": {
+   "name": "contro il patrimonio (furto, rapina, truffa, appropriazione indebita, estorsione)",
+   "terms": [
+    "\\bfurt",
+    "\\brapin",
+    "\\btruff",
+    "\\bappropriazione\\s+indebita",
+    "\\bestorsion",
+    "\\bricettazion",
+    "\\binsolvenza\\s+fraudolenta"
+   ],
+   "articles": {
+    "624 c.p.": 15,
+    "628 c.p.": 20,
+    "629 c.p.": 15,
+    "640 c.p.": 20,
+    "646 c.p.": 105,
+    "649-bis c.p.": 4,
+    "124 c.p.": 11
+   }
+  },
+  "delitti_liberta": {
+   "name": "contro la libertà (stalking, maltrattamenti, violenza sessuale)",
+   "terms": [
+    "\\batti\\s+persecutori",
+    "\\bmaltrattament",
+    "\\bviolenza\\s+sessuale",
+    "\\batti\\s+sessuali",
+    "\\bviolenza\\s+privata",
+    "\\bminacci",
+    "\\bsequestro\\s+di\\s+persona"
+   ],
+   "articles": {
+    "609-bis c.p.": 64,
+    "572 c.p.": 51,
+    "612-bis c.p.": 35,
+    "609-ter c.p.": 18,
+    "609-quater c.p.": 12,
+    "609-septies c.p.": 8,
+    "610 c.p.": 7,
+    "612 c.p.": 7,
+    "609-octies c.p.": 4,
+    "605 c.p.": 4
+   }
+  },
+  "delitti_pa": {
+   "name": "contro la PA",
+   "terms": [
+    "\\bpeculat",
+    "\\bcorruzion",
+    "\\bconcussion",
+    "\\babuso\\s+d['’]\\s*ufficio",
+    "\\bpubblic\\w*\\s+ufficial",
+    "\\bincaricat\\w*\\s+di\\s+(?:un\\s+)?pubblico\\s+servizio",
+    "\\binduzione\\s+indebita",
+    "\\btraffico\\s+di\\s+influenze"
+   ],
+   "articles": {
+    "319-quater c.p.": 72,
+    "317 c.p.": 63,
+    "314 c.p.": 60,
+    "318 c.p.": 52,
+    "319 c.p.": 50,
+    "323-bis c.p.": 36,
+    "321 c.p.": 32,
+    "358 c.p.": 25,
+    "357 c.p.": 16,
+    "346-bis c.p.": 14,
+    "479 c.p.": 13,
+    "319-ter c.p.": 12
+   }
+  },
+  "stupefacenti": {
+   "name": "stupefacenti",
+   "terms": [
+    "\\bproduzione,?\\s+traffico",
+    "\\btraffico\\s+illecito",
+    "\\bassociazione\\s+finalizzata",
+    "\\bdetenzione\\s+(?:illecita|ai\\s+fini)",
+    "\\blieve\\s+entit",
+    "\\bstupefacent",
+    "\\bsostanze\\s+psicotrop"
+   ],
+   "articles": {
+    "240 c.p.": 24,
+    "240-bis c.p.": 24
+   }
+  },
+  "reati_stradali": {
+   "name": "reati stradali",
+   "terms": [
+    "\\bguida\\s+sotto\\s+l['’]\\s*influenza",
+    "\\bstato\\s+di\\s+ebbrezza",
+    "\\bomicidio\\s+stradale",
+    "\\blesioni\\s+(?:personali\\s+)?stradali",
+    "\\bomissione\\s+di\\s+soccorso",
+    "\\b(?:sospensione|revoca)\\s+della\\s+patente"
+   ],
+   "articles": {
+    "589-bis c.p.": 78,
+    "589-ter c.p.": 3,
+    "590-bis c.p.": 44,
+    "141 c.d.s.": 8,
+    "143 c.d.s.": 4,
+    "186 c.d.s.": 38,
+    "218 c.d.s.": 11,
+    "222 c.d.s.": 21
+   }
+  },
+  "reati_informatici": {
+   "name": "reati informatici",
+   "terms": [
+    "\\baccesso\\s+abusivo",
+    "\\bfrode\\s+informatica",
+    "\\bsistem\\w*\\s+informatic",
+    "\\bdanneggiamento\\s+di\\s+(?:informazioni|dati|programmi|sistemi)",
+    "\\bcodici\\s+di\\s+accesso",
+    "\\bdocument\\w*\\s+informatic"
+   ],
+   "articles": {
+    "615-ter c.p.": 53,
+    "615-quater c.p.": 7,
+    "640-ter c.p.": 52
+   }
+  },
+  "armi": {
+   "name": "armi",
+   "terms": [
+    "\\barm[ie]\\b",
+    "\\bmunizion",
+    "\\bporto\\s+(?:abusivo|d['’]\\s*armi|di\\s+armi)",
+    "\\besplosiv"
+   ],
+   "articles": {
+    "697 c.p.": 10,
+    "699 c.p.": 7
+   }
+  },
+  "giustificazione_eccesso": {
+   "name": "cause di giustificazione ed eccesso",
+   "terms": [
+    "\\blegittima\\s+difesa",
+    "\\bstato\\s+di\\s+necessit",
+    "\\beccesso\\s+colposo",
+    "\\besercizio\\s+di\\s+un\\s+diritto",
+    "\\bconsenso\\s+dell['’]\\s*avente\\s+diritto",
+    "\\buso\\s+legittimo\\s+delle\\s+armi"
+   ],
+   "articles": {
+    "51 c.p.": 4,
+    "52 c.p.": 31,
+    "54 c.p.": 45,
+    "55 c.p.": 11
+   }
+  },
+  "tentativo": {
+   "name": "tentativo",
+   "terms": [
+    "\\bdelitto\\s+tentato",
+    "\\bdesistenza",
+    "\\brecesso\\s+attivo",
+    "\\btentativo\\b(?!\\s+(?:obbligatorio\\s+)?di\\s+conciliazione)"
+   ],
+   "articles": {
+    "56 c.p.": 173,
+    "49 c.p.": 14,
+    "115 c.p.": 8
+   }
+  },
+  "concorso_persone": {
+   "name": "concorso",
+   "terms": [
+    "\\bconcorso\\s+(?:di\\s+persone|nel\\s+reato|formale|di\\s+reati|anomalo)",
+    "\\breato\\s+continuato",
+    "\\bcooperazione\\s+nel\\s+delitto"
+   ],
+   "articles": {
+    "112 c.p.": 9,
+    "114 c.p.": 18,
+    "116 c.p.": 39,
+    "81 c.p.": 113
+   }
+  },
+  "circostanze": {
+   "name": "circostanze",
+   "terms": [
+    "\\bcircostanz\\w*\\s+(?:aggravant|attenuant|del\\s+reato)",
+    "\\battenuanti\\s+generiche",
+    "\\brecidiv",
+    "\\bconcorso\\s+di\\s+circostanze"
+   ],
+   "articles": {
+    "59 c.p.": 12,
+    "61 c.p.": 31,
+    "62 c.p.": 27,
+    "63 c.p.": 17,
+    "69 c.p.": 31,
+    "99 c.p.": 51,
+    "625 c.p.": 23,
+    "114 c.p.": 10
+   }
+  },
+  "prescrizione_reato": {
+   "name": "prescrizione",
+   "terms": [
+    "\\bprescrizion",
+    "\\bestinzione\\s+del\\s+reato",
+    "\\bimprocedibilit"
+   ],
+   "articles": {
+    "157 c.p.": 49,
+    "158 c.p.": 4,
+    "159 c.p.": 27,
+    "160 c.p.": 9,
+    "161 c.p.": 24,
+    "161-bis c.p.": 8
+   }
+  },
+  "procedibilita_querela": {
+   "name": "procedibilità e querela",
+   "terms": [
+    "\\bquerel",
+    "\\bprocedibilit",
+    "\\bremission\\w*\\s+della\\s+querela",
+    "\\bistanza\\s+di\\s+procedimento"
+   ],
+   "articles": {
+    "120 c.p.": 6,
+    "123 c.p.": 3,
+    "124 c.p.": 21,
+    "152 c.p.": 53,
+    "155 c.p.": 8,
+    "649-bis c.p.": 6,
+    "609-septies c.p.": 5
+   }
+  },
+  "riti_alternativi": {
+   "name": "riti alternativi",
+   "terms": [
+    "\\bgiudizio\\s+abbreviato",
+    "\\bapplicazione\\s+della\\s+pena\\s+su\\s+richiesta",
+    "\\bpatteggiament",
+    "\\bmessa\\s+alla\\s+prova",
+    "\\bgiudizio\\s+(?:immediato|direttissimo)",
+    "\\bprocedimento\\s+per\\s+decreto",
+    "\\bdecreto\\s+penale"
+   ],
+   "articles": {
+    "168-bis c.p.": 75,
+    "168-ter c.p.": 16,
+    "168-quater c.p.": 17
+   }
+  },
+  "giudice_pace_penale": {
+   "name": "giudice di pace penale",
+   "terms": [
+    "\\bgiudice\\s+di\\s+pace",
+    "\\bcitazione\\s+a\\s+giudizio\\s+(?:disposta|su\\s+ricorso)",
+    "\\bcondotte\\s+riparatorie",
+    "\\bparticolare\\s+tenuit"
+   ],
+   "articles": {
+    "590 c.p.": 33,
+    "612 c.p.": 26,
+    "633 c.p.": 15,
+    "581 c.p.": 9,
+    "636 c.p.": 4,
+    "672 c.p.": 3,
+    "598 c.p.": 4,
+    "189 c.d.s.": 3,
+    "131-bis c.p.": 13,
+    "162-ter c.p.": 5
+   }
+  },
+  "appalti_pubblici": {
+   "name": "appalti pubblici",
+   "terms": [
+    "\\bappalt",
+    "\\bgar[ae]\\b",
+    "\\baggiudicazion",
+    "\\bstazion\\w*\\s+appaltant",
+    "\\boffert\\w*\\s+anomal",
+    "\\besclusion\\w*\\s+(?:dalla\\s+gara|automatica|non\\s+automatica)",
+    "\\bsoccorso\\s+istruttorio",
+    "\\bcontratti\\s+pubblici"
+   ],
+   "articles": {
+    "1664 c.c.": 9,
+    "2602 c.c.": 10
+   }
+  },
+  "sanzioni_amministrative": {
+   "name": "sanzioni amministrative e opposizione",
+   "terms": [
+    "\\bsanzion\\w*\\s+amministrativ",
+    "\\bordinanza[\\s-]+ingiunzion",
+    "\\bopposizion\\w*\\s+(?:all['’]\\s*ordinanza|a\\s+sanzione|al\\s+verbale)",
+    "\\bcontestazione\\s+e\\s+notificazione",
+    "\\bpagamento\\s+in\\s+misura\\s+ridotta"
+   ],
+   "articles": {
+    "218 c.d.s.": 17,
+    "222 c.d.s.": 24
+   }
+  },
+  "accertamento_tributario": {
+   "name": "accertamento",
+   "terms": [
+    "\\baccertament\\w*\\s+(?:delle\\s+imposte|dei\\s+redditi|induttiv|sintetic|con\\s+adesione|parziale|d['’]\\s*ufficio|e\\s+controlli)",
+    "\\bavvis\\w*\\s+di\\s+accertamento",
+    "\\bpoteri\\s+degli\\s+uffici",
+    "\\bverifiche\\s+fiscali",
+    "\\bcontraddittorio\\s+(?:endoprocedimentale|preventivo|anticipato)",
+    "\\bprincipio\\s+del\\s+contraddittorio"
+   ],
+   "articles": {
+    "2727 c.c.": 27,
+    "2728 c.c.": 8
+   }
+  },
+  "riscossione": {
+   "name": "riscossione",
+   "terms": [
+    "\\bcartell\\w*\\s+di\\s+pagamento",
+    "\\bagente\\s+della\\s+riscossione",
+    "\\biscrizion\\w*\\s+(?:a|nei)\\s+ruol",
+    "\\bintimazione\\s+ad\\s+adempiere",
+    "\\bfermo\\s+(?:amministrativo|di\\s+beni\\s+mobili)",
+    "\\briscossione\\s+(?:coattiva|esattoriale|delle\\s+imposte|dei\\s+tributi|a\\s+mezzo\\s+ruolo)\\b"
+   ],
+   "articles": {
+    "2946 c.c.": 26,
+    "2948 c.c.": 28,
+    "2953 c.c.": 16
+   }
+  },
+  "decreto_ingiuntivo": {
+   "name": "decreto ingiuntivo e opposizione",
+   "terms": [
+    "\\bdecreto\\s+ingiuntivo",
+    "\\bprocedimento\\s+d['’]\\s*ingiunzione",
+    "\\bingiunzione\\s+di\\s+pagamento",
+    "\\bopposizion\\w*\\s+al\\s+decreto\\s+(?:d['’]\\s*)?ingiunti",
+    "\\bopposizione\\s+tardiva",
+    "\\bprovvisoria\\s+esecuzione"
+   ],
+   "articles": {
+    "1460 c.c.": 15,
+    "1957 c.c.": 12,
+    "1137 c.c.": 10,
+    "1182 c.c.": 7,
+    "1284 c.c.": 11,
+    "1326 c.c.": 8,
+    "1988 c.c.": 7,
+    "1243 c.c.": 7
+   }
+  },
+  "esecuzione_forzata": {
+   "name": "esecuzione forzata",
+   "terms": [
+    "\\besecuzion\\w*\\s+forzat",
+    "\\bpignorament",
+    "\\bprecetto",
+    "\\btitolo\\s+esecutivo",
+    "\\bopposizion\\w*\\s+(?:all['’]\\s*esecuzione|agli\\s+atti\\s+esecutivi|di\\s+terzi)",
+    "\\bespropriazion\\w*\\s+(?:forzata|mobiliare|immobiliare|presso\\s+terzi)",
+    "\\bvendita\\s+forzata"
+   ],
+   "articles": {
+    "2913 c.c.": 6,
+    "2719 c.c.": 8,
+    "2915 c.c.": 5,
+    "2917 c.c.": 3,
+    "2304 c.c.": 3,
+    "2923 c.c.": 4,
+    "2826 c.c.": 3,
+    "2740 c.c.": 7,
+    "2912 c.c.": 3
+   }
+  },
+  "competenza_termini": {
+   "name": "competenza e termini",
+   "terms": [
+    "\\bcompetenz\\w*\\s+(?:per\\s+(?:materia|valore|territorio)|del\\s+giudice\\s+di\\s+pace|del\\s+tribunale)",
+    "\\bincompetenz",
+    "\\bregolamento\\s+di\\s+competenza",
+    "\\btermini\\s+(?:processuali|perentori|ordinatori)",
+    "\\brimessione\\s+in\\s+termini",
+    "\\bsospensione\\s+(?:feriale|dei\\s+termini)",
+    "\\bforo\\s+(?:generale|del\\s+consumatore|esclusivo)"
+   ],
+   "articles": {
+    "1182 c.c.": 7
+   }
+  }
+ }
+}

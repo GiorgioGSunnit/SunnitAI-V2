@@ -12052,7 +12052,7 @@
     "\\blicenziament\\w*(?!\\s+collettiv)",
     "\\bgiusta\\s+causa",
     "\\bgiustificato\\s+motivo",
-    "\\breintegrazion",
+    "\\breintegrazion\\w*\\s+nel\\s+posto\\s+di\\s+lavoro\\b",
     "\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)"
    ],
    "rulings_query": "\"licenziamento per giusta causa\" OR \"giustificato motivo oggettivo\" OR \"licenziamento disciplinare\"",
@@ -12060,7 +12060,7 @@
     "value": "lavoro",
     "from": "Licenziamenti Individuali L. 604/1966 2026 (register family; 6 rubriche, name matched)",
     "weights": {
-     "lavoro": 8.776
+     "lavoro": 8.335
     },
     "area_family": "lavoro"
    },
@@ -12121,16 +12121,10 @@
      "law_id": "legge_108_1990",
      "family": "lavoro",
      "title_match": "\\blicenziament\\w*(?!\\s+collettiv)",
-     "rubriche_matched": 2,
+     "rubriche_matched": 1,
      "articles": 6,
-     "weight": 2.858,
+     "weight": 2.449,
      "rubriche": [
-      [
-       "1",
-       "Reintegrazione",
-       "\\breintegrazion",
-       "rubrica"
-      ],
       [
        "3",
        "Licenziamento discriminatorio",
@@ -12227,9 +12221,9 @@
      "law_id": "",
      "family": "codice",
      "title_match": "",
-     "rubriche_matched": 4,
+     "rubriche_matched": 3,
      "articles": 975,
-     "weight": 0.128,
+     "weight": 0.096,
      "rubriche": [
       [
        "441-bis",
@@ -12248,12 +12242,6 @@
        "Licenziamento del socio della cooperativa (1)",
        "\\blicenziament\\w*(?!\\s+collettiv)",
        "rubrica"
-      ],
-      [
-       "703",
-       "Domanda di reintegrazione e di manutenzione nel possesso.",
-       "\\breintegrazion",
-       "rubrica"
       ]
      ]
     }
@@ -12262,11 +12250,6 @@
     {
      "document": "Statuto dei Lavoratori 2026",
      "rubriche_matched": 1,
-     "title_match": ""
-    },
-    {
-     "document": "Codice Civile 2026",
-     "rubriche_matched": 7,
      "title_match": ""
     },
     {
@@ -12280,11 +12263,6 @@
      "title_match": ""
     },
     {
-     "document": "Codice dei beni culturali e del paesaggio 2026",
-     "rubriche_matched": 1,
-     "title_match": ""
-    },
-    {
      "document": "Codice della crisi d'impresa e dell'insolvenza 2026",
      "rubriche_matched": 1,
      "title_match": ""
@@ -12292,6 +12270,11 @@
     {
      "document": "Testo Unico delle Disposizioni Legislative Vigenti in Materia di Istruzione Relative alle Scuole di Ogni Ordine e Grado 2026",
      "rubriche_matched": 1,
+     "title_match": ""
+    },
+    {
+     "document": "Codice Civile 2026",
+     "rubriche_matched": 2,
      "title_match": ""
     }
    ],
@@ -12419,16 +12402,6 @@
      "document": "Licenziamenti Individuali L. 108/1990 2026"
     },
     {
-     "label": "1 L. 108/1990",
-     "via": "rubrica",
-     "rulings": 0,
-     "ratio": 0.0,
-     "rubrica": "Reintegrazione",
-     "heading": "rubrica",
-     "term": "\\breintegrazion",
-     "document": "Licenziamenti Individuali L. 108/1990 2026"
-    },
-    {
      "label": "16 L. 223/1991",
      "via": "rubrica",
      "rulings": 0,
@@ -12444,6 +12417,16 @@
      "rulings": 0,
      "ratio": 0.0,
      "rubrica": "Licenziamento discriminatorio, nullo e intimato in forma orale",
+     "heading": "rubrica",
+     "term": "\\blicenziament\\w*(?!\\s+collettiv)",
+     "document": "Contratto a Tutele Crescenti 2026"
+    },
+    {
+     "label": "3 d.lgs. 23/2015",
+     "via": "rubrica",
+     "rulings": 0,
+     "ratio": 0.0,
+     "rubrica": "Licenziamento per giustificato motivo e giusta causa",
      "heading": "rubrica",
      "term": "\\blicenziament\\w*(?!\\s+collettiv)",
      "document": "Contratto a Tutele Crescenti 2026"
@@ -12518,7 +12501,11 @@
      }
     ],
     "known": [
-     "riti.lavoro"
+     "riti.lavoro",
+     "procedimenti.licenziamento_individuale",
+     "procedimenti.termine_somministrazione",
+     "procedimenti.mansioni_demansionamento",
+     "procedimenti.retribuzione_differenze"
     ]
    },
    "rulings": {
@@ -12797,7 +12784,8 @@
     "missing": [
      "5 L. 604/1966"
     ]
-   }
+   },
+   "remined": "1 Dec 2026, after the CITES cleanup (c.c.i.i. / c.c.n.l. / c.p.i. links removed, ~16:15 UTC)"
   },
   {
    "id": "licenziamento_collettivo",
@@ -12807,18 +12795,16 @@
    "terms": [
     "\\blicenziament\\w*\\s+collettiv",
     "\\briduzione\\s+(?:di|del)\\s+personale",
-    "\\bmobilit",
+    "\\b(?:indennit[àa]|liste?|procedura|messa\\s+in)\\s+(?:di\\s+)?mobilit[àa]\\b",
     "\\bcriteri\\s+di\\s+scelta",
     "\\bcassa\\s+integrazione"
    ],
    "rulings_query": "\"licenziamento collettivo\" OR \"criteri di scelta\" OR \"riduzione di personale\"",
    "family": {
     "value": "lavoro",
-    "from": "Licenziamenti Collettivi e Cassa Integrazione 2026 (register family; 6 rubriche, name matched)",
+    "from": "Licenziamenti Collettivi e Cassa Integrazione 2026 (register family; 4 rubriche, name matched)",
     "weights": {
-     "lavoro": 2.694,
-     "istruzione": 0.158,
-     "enti locali": 0.117
+     "lavoro": 1.877
     },
     "area_family": "lavoro"
    },
@@ -12830,16 +12816,10 @@
      "law_id": "legge_223_1991",
      "family": "lavoro",
      "title_match": "\\blicenziament\\w*\\s+collettiv",
-     "rubriche_matched": 6,
+     "rubriche_matched": 4,
      "articles": 23,
-     "weight": 2.294,
+     "weight": 1.877,
      "rubriche": [
-      [
-       "4",
-       "Procedura per la dichiarazione di mobilità",
-       "\\bmobilit",
-       "rubrica"
-      ],
       [
        "5",
        "(Criteri di scelta dei lavoratori ed oneri a carico delle imprese)",
@@ -12859,115 +12839,10 @@
        "rubrica"
       ],
       [
-       "17",
-       "(Rintegrazione dei lavoratori e procedure di mobilità)",
-       "\\bmobilit",
-       "rubrica"
-      ],
-      [
        "24",
        "(Norme in materia di riduzione del personale)",
        "\\briduzione\\s+(?:di|del)\\s+personale",
        "rubrica"
-      ]
-     ]
-    },
-    {
-     "document": "Testo Unico Pubblico Impiego 2026",
-     "doc_id": "LEGAL_DOC::bf71d1890cfee0cce47a41efd6311787160dca634ec0a03641908427a7427a18",
-     "law": "d.lgs. 165/2001",
-     "law_id": "tu_pubblico_impiego",
-     "family": "lavoro",
-     "title_match": "",
-     "rubriche_matched": 4,
-     "articles": 100,
-     "weight": 0.4,
-     "rubriche": [
-      [
-       "23-bis",
-       "(Disposizioni in materia di mobilità tra pubblico e privato).",
-       "\\bmobilit",
-       "rubrica"
-      ],
-      [
-       "29-bis",
-       "(Mobilità intercompartimentale).",
-       "\\bmobilit",
-       "rubrica"
-      ],
-      [
-       "33",
-       "(Eccedenze di personale e mobilità collettiva)",
-       "\\bmobilit",
-       "rubrica"
-      ],
-      [
-       "34-bis",
-       "Disposizioni in materia di mobilità del personale",
-       "\\bmobilit",
-       "rubrica"
-      ]
-     ]
-    },
-    {
-     "document": "Testo Unico delle Disposizioni Legislative Vigenti in Materia di Istruzione Relative alle Scuole di Ogni Ordine e Grado 2026",
-     "doc_id": "LEGAL_DOC::a66de36e585560af1931fd4622b17ecde0ef4857d06d8a7f7e9dc2ee0416ce82",
-     "law": "Testo Unico delle Disposizioni Legislative Vigenti in Materia di Istruzione Relative alle Scuole di Ogni Ordine e Grado 2026",
-     "law_id": "testo_unico_istruzione",
-     "family": "istruzione",
-     "title_match": "",
-     "rubriche_matched": 4,
-     "articles": 641,
-     "weight": 0.158,
-     "rubriche": [
-      [
-       "461",
-       "Mobilità a domanda",
-       "\\bmobilit",
-       "title"
-      ],
-      [
-       "466",
-       "Mobilità d'ufficio",
-       "\\bmobilit",
-       "title"
-      ],
-      [
-       "483",
-       "Mobilità Volontaria Pubblici Dipendenti",
-       "\\bmobilit",
-       "title"
-      ],
-      [
-       "567",
-       "Mobilità professionale nel comparto",
-       "\\bmobilit",
-       "title"
-      ]
-     ]
-    },
-    {
-     "document": "Testo unico degli enti locali 2026",
-     "doc_id": "LEGAL_DOC::15391b20535cfa788e567e04f166e7457d2cc1d75b9d7b7defe224685a2363c0",
-     "law": "Testo unico degli enti locali 2026",
-     "law_id": "testo_unico_enti_locali",
-     "family": "enti locali",
-     "title_match": "",
-     "rubriche_matched": 2,
-     "articles": 292,
-     "weight": 0.117,
-     "rubriche": [
-      [
-       "101",
-       "Mobilità funzionale pubblica",
-       "\\bmobilit",
-       "title"
-      ],
-      [
-       "104",
-       "Fondo Finanziario di Mobilità",
-       "\\bmobilit",
-       "title"
       ]
      ]
     }
@@ -12982,11 +12857,6 @@
      "document": "Responsabilità Amministrativa di Società ed Enti 2026",
      "rubriche_matched": 1,
      "title_match": ""
-    },
-    {
-     "document": "Testo Unico Bancario 2026",
-     "rubriche_matched": 1,
-     "title_match": ""
     }
    ],
    "entry_articles": [
@@ -12994,7 +12864,7 @@
      "label": "41 Cost.",
      "via": "rulings",
      "rulings": 6,
-     "ratio": 4.4,
+     "ratio": 4.3,
      "rubrica": "",
      "heading": "",
      "term": ""
@@ -13030,7 +12900,7 @@
      "label": "2751-bis c.c.",
      "via": "rulings",
      "rulings": 3,
-     "ratio": 5.0,
+     "ratio": 4.9,
      "rubrica": "Crediti per retribuzioni e provvigioni, crediti dei coltivatori",
      "heading": "rubrica",
      "term": ""
@@ -13065,64 +12935,24 @@
      "document": "Licenziamenti Collettivi e Cassa Integrazione 2026"
     },
     {
-     "label": "4 L. 223/1991",
+     "label": "5 L. 223/1991",
      "via": "rubrica",
      "rulings": 0,
      "ratio": 0.0,
-     "rubrica": "Procedura per la dichiarazione di mobilità",
+     "rubrica": "(Criteri di scelta dei lavoratori ed oneri a carico delle imprese)",
      "heading": "rubrica",
-     "term": "\\bmobilit",
+     "term": "\\bcriteri\\s+di\\s+scelta",
      "document": "Licenziamenti Collettivi e Cassa Integrazione 2026"
     },
     {
-     "label": "17 L. 223/1991",
+     "label": "15 L. 223/1991",
      "via": "rubrica",
      "rulings": 0,
      "ratio": 0.0,
-     "rubrica": "(Rintegrazione dei lavoratori e procedure di mobilità)",
+     "rubrica": "(Lavoratori in cassa integrazione e opere o servizi di pubblica utilità)",
      "heading": "rubrica",
-     "term": "\\bmobilit",
+     "term": "\\bcassa\\s+integrazione",
      "document": "Licenziamenti Collettivi e Cassa Integrazione 2026"
-    },
-    {
-     "label": "23-bis d.lgs. 165/2001",
-     "via": "rubrica",
-     "rulings": 0,
-     "ratio": 0.0,
-     "rubrica": "(Disposizioni in materia di mobilità tra pubblico e privato).",
-     "heading": "rubrica",
-     "term": "\\bmobilit",
-     "document": "Testo Unico Pubblico Impiego 2026"
-    },
-    {
-     "label": "29-bis d.lgs. 165/2001",
-     "via": "rubrica",
-     "rulings": 0,
-     "ratio": 0.0,
-     "rubrica": "(Mobilità intercompartimentale).",
-     "heading": "rubrica",
-     "term": "\\bmobilit",
-     "document": "Testo Unico Pubblico Impiego 2026"
-    },
-    {
-     "label": "33 d.lgs. 165/2001",
-     "via": "rubrica",
-     "rulings": 0,
-     "ratio": 0.0,
-     "rubrica": "(Eccedenze di personale e mobilità collettiva)",
-     "heading": "rubrica",
-     "term": "\\bmobilit",
-     "document": "Testo Unico Pubblico Impiego 2026"
-    },
-    {
-     "label": "34-bis d.lgs. 165/2001",
-     "via": "rubrica",
-     "rulings": 0,
-     "ratio": 0.0,
-     "rubrica": "Disposizioni in materia di mobilità del personale",
-     "heading": "rubrica",
-     "term": "\\bmobilit",
-     "document": "Testo Unico Pubblico Impiego 2026"
     }
    ],
    "rite": {
@@ -13133,7 +12963,7 @@
     "known": []
    },
    "rulings": {
-    "matched": 175,
+    "matched": 176,
     "max": 300,
     "co_cited": 6
    },
@@ -13196,7 +13026,8 @@
     ],
     "notes": [],
     "missing": []
-   }
+   },
+   "remined": "1 Dec 2026, after the CITES cleanup (c.c.i.i. / c.c.n.l. / c.p.i. links removed, ~16:15 UTC)"
   },
   {
    "id": "termine_somministrazione",
@@ -13425,7 +13256,11 @@
      }
     ],
     "known": [
-     "riti.lavoro"
+     "riti.lavoro",
+     "procedimenti.licenziamento_individuale",
+     "procedimenti.termine_somministrazione",
+     "procedimenti.mansioni_demansionamento",
+     "procedimenti.retribuzione_differenze"
     ]
    },
    "rulings": {
@@ -13593,7 +13428,8 @@
     ],
     "notes": [],
     "missing": []
-   }
+   },
+   "remined": "1 Dec 2026, after the CITES cleanup (c.c.i.i. / c.c.n.l. / c.p.i. links removed, ~16:15 UTC)"
   },
   {
    "id": "mansioni_demansionamento",
@@ -13778,12 +13614,12 @@
      "term": ""
     },
     {
-     "label": "12 c.c.",
+     "label": "81 Cost.",
      "via": "rulings",
      "rulings": 5,
-     "ratio": 16.1,
-     "rubrica": "Personalità giuridica delle persone giuridiche private",
-     "heading": "title",
+     "ratio": 10.6,
+     "rubrica": "",
+     "heading": "",
      "term": ""
     },
     {
@@ -13876,13 +13712,17 @@
      }
     ],
     "known": [
-     "riti.lavoro"
+     "riti.lavoro",
+     "procedimenti.licenziamento_individuale",
+     "procedimenti.termine_somministrazione",
+     "procedimenti.mansioni_demansionamento",
+     "procedimenti.retribuzione_differenze"
     ]
    },
    "rulings": {
     "matched": 209,
     "max": 300,
-    "co_cited": 35
+    "co_cited": 32
    },
    "review": "approved",
    "review_note": "",
@@ -14003,7 +13843,8 @@
     ],
     "notes": [],
     "missing": []
-   }
+   },
+   "remined": "1 Dec 2026, after the CITES cleanup (c.c.i.i. / c.c.n.l. / c.p.i. links removed, ~16:15 UTC)"
   },
   {
    "id": "retribuzione_differenze",
@@ -14169,13 +14010,13 @@
      "term": ""
     },
     {
-     "label": "61 c.c.",
+     "label": "2108 c.c.",
      "via": "rulings",
-     "rulings": 8,
-     "ratio": 33.6,
-     "rubrica": "Data della morte presunta.",
+     "rulings": 7,
+     "ratio": 29.7,
+     "rubrica": "Lavoro straordinario e notturno.",
      "heading": "rubrica",
-     "term": ""
+     "term": "\\blavoro\\s+straordinario"
     },
     {
      "label": "2099 c.c.",
@@ -14185,16 +14026,6 @@
      "rubrica": "Retribuzione.",
      "heading": "rubrica",
      "term": "\\bretribuzion",
-     "document": "Codice Civile 2026"
-    },
-    {
-     "label": "2108 c.c.",
-     "via": "rubrica",
-     "rulings": 7,
-     "ratio": 29.7,
-     "rubrica": "Lavoro straordinario e notturno.",
-     "heading": "rubrica",
-     "term": "\\blavoro\\s+straordinario",
      "document": "Codice Civile 2026"
     },
     {
@@ -14209,6 +14040,16 @@
     },
     {
      "label": "711 c.c.",
+     "via": "rubrica",
+     "rulings": 0,
+     "ratio": 0.0,
+     "rubrica": "Retribuzione.",
+     "heading": "rubrica",
+     "term": "\\bretribuzion",
+     "document": "Codice Civile 2026"
+    },
+    {
+     "label": "2131 c.c.",
      "via": "rubrica",
      "rulings": 0,
      "ratio": 0.0,
@@ -14277,13 +14118,17 @@
      }
     ],
     "known": [
-     "riti.lavoro"
+     "riti.lavoro",
+     "procedimenti.licenziamento_individuale",
+     "procedimenti.termine_somministrazione",
+     "procedimenti.mansioni_demansionamento",
+     "procedimenti.retribuzione_differenze"
     ]
    },
    "rulings": {
     "matched": 300,
     "max": 300,
-    "co_cited": 57
+    "co_cited": 42
    },
    "review": "approved",
    "review_note": "36 Cost.: the G1 exception",
@@ -14422,7 +14267,8 @@
      "36 Cost.: the G1 exception"
     ],
     "missing": []
-   }
+   },
+   "remined": "1 Dec 2026, after the CITES cleanup (c.c.i.i. / c.c.n.l. / c.p.i. links removed, ~16:15 UTC)"
   },
   {
    "id": "trasferimento_lavoratore",
@@ -14559,7 +14405,8 @@
     ],
     "notes": [],
     "missing": []
-   }
+   },
+   "remined": "1 Dec 2026, after the CITES cleanup (c.c.i.i. / c.c.n.l. / c.p.i. links removed, ~16:15 UTC)"
   },
   {
    "id": "mobbing_sicurezza",
@@ -14977,7 +14824,8 @@
     ],
     "notes": [],
     "missing": []
-   }
+   },
+   "remined": "1 Dec 2026, after the CITES cleanup (c.c.i.i. / c.c.n.l. / c.p.i. links removed, ~16:15 UTC)"
   },
   {
    "id": "pubblico_impiego",
@@ -15153,12 +15001,12 @@
      "term": ""
     },
     {
-     "label": "61 c.c.",
+     "label": "39 Cost.",
      "via": "rulings",
-     "rulings": 6,
-     "ratio": 25.2,
-     "rubrica": "Data della morte presunta.",
-     "heading": "rubrica",
+     "rulings": 7,
+     "ratio": 14.9,
+     "rubrica": "",
+     "heading": "",
      "term": ""
     },
     {
@@ -15242,7 +15090,7 @@
    "rulings": {
     "matched": 300,
     "max": 300,
-    "co_cited": 42
+    "co_cited": 39
    },
    "review": "approved",
    "review_note": "",
@@ -15359,7 +15207,8 @@
     ],
     "notes": [],
     "missing": []
-   }
+   },
+   "remined": "1 Dec 2026, after the CITES cleanup (c.c.i.i. / c.c.n.l. / c.p.i. links removed, ~16:15 UTC)"
   },
   {
    "id": "tfr_previdenza",
@@ -15832,7 +15681,9 @@
       "rito": "civile"
      }
     ],
-    "known": []
+    "known": [
+     "procedimenti.tfr_previdenza"
+    ]
    },
    "rulings": {
     "matched": 300,
@@ -15949,7 +15800,8 @@
     ],
     "notes": [],
     "missing": []
-   }
+   },
+   "remined": "1 Dec 2026, after the CITES cleanup (c.c.i.i. / c.c.n.l. / c.p.i. links removed, ~16:15 UTC)"
   },
   {
    "id": "societa_amministratori",
@@ -16622,75 +16474,75 @@
    ],
    "entry_articles": [
     {
-     "label": "51 c.c.",
-     "via": "rulings",
-     "rulings": 15,
-     "ratio": 34.4,
-     "rubrica": "Assegno alimentare a favore del coniuge dell'assente.",
-     "heading": "rubrica",
-     "term": ""
-    },
-    {
-     "label": "40 c.c.",
-     "via": "rulings",
-     "rulings": 10,
-     "ratio": 45.8,
-     "rubrica": "Responsabilità degli organizzatori.",
-     "heading": "rubrica",
-     "term": ""
-    },
-    {
-     "label": "87 c.c.",
-     "via": "rulings",
-     "rulings": 8,
-     "ratio": 30.7,
-     "rubrica": "Parentela, affinità, adozione. (1)",
-     "heading": "rubrica",
-     "term": ""
-    },
-    {
-     "label": "2 c.c.",
-     "via": "rulings",
-     "rulings": 10,
-     "ratio": 12.6,
-     "rubrica": "Maggiore età. Capacità di agire.",
-     "heading": "rubrica",
-     "term": ""
-    },
-    {
-     "label": "112 c.c.",
+     "label": "2704 c.c.",
      "via": "rulings",
      "rulings": 9,
-     "ratio": 14.9,
-     "rubrica": "Rifiuto della celebrazione.",
+     "ratio": 9.9,
+     "rubrica": "Data della scrittura privata nei confronti dei terzi.",
      "heading": "rubrica",
      "term": ""
     },
     {
-     "label": "4 c.c.",
-     "via": "rulings",
-     "rulings": 7,
-     "ratio": 23.9,
-     "rubrica": "Commorienza. (1)",
-     "heading": "rubrica",
-     "term": ""
-    },
-    {
-     "label": "84 c.c.",
+     "label": "2741 c.c.",
      "via": "rulings",
      "rulings": 6,
-     "ratio": 39.4,
-     "rubrica": "Età.",
+     "ratio": 18.4,
+     "rubrica": "Concorso dei creditori e cause di prelazione.",
      "heading": "rubrica",
      "term": ""
     },
     {
-     "label": "121 c.c.",
+     "label": "2751-bis c.c.",
+     "via": "rulings",
+     "rulings": 8,
+     "ratio": 7.7,
+     "rubrica": "Crediti per retribuzioni e provvigioni, crediti dei coltivatori",
+     "heading": "rubrica",
+     "term": ""
+    },
+    {
+     "label": "1176 c.c.",
+     "via": "rulings",
+     "rulings": 13,
+     "ratio": 3.2,
+     "rubrica": "Diligenza nell'adempimento.",
+     "heading": "rubrica",
+     "term": ""
+    },
+    {
+     "label": "2086 c.c.",
      "via": "rulings",
      "rulings": 6,
-     "ratio": 31.9,
-     "rubrica": "Impugnazione del Matrimonio per Mancanza di Assenso",
-     "heading": "title",
+     "ratio": 10.1,
+     "rubrica": "Direzione e gerarchia nell'impresa. (1)",
+     "heading": "rubrica",
+     "term": ""
+    },
+    {
+     "label": "2545-terdecies c.c.",
+     "via": "rulings",
+     "rulings": 3,
+     "ratio": 63.0,
+     "rubrica": "Insolvenza. (1) (2) (3)",
+     "heading": "rubrica",
+     "term": "\\binsolvenz"
+    },
+    {
+     "label": "2467 c.c.",
+     "via": "rulings",
+     "rulings": 5,
+     "ratio": 6.8,
+     "rubrica": "Finanziamenti dei soci. (1) (2) (3)",
+     "heading": "rubrica",
+     "term": ""
+    },
+    {
+     "label": "2752 c.c.",
+     "via": "rulings",
+     "rulings": 3,
+     "ratio": 21.0,
+     "rubrica": "Crediti per tributi diretti dello Stato per l'imposta sul valore",
+     "heading": "rubrica",
      "term": ""
     },
     {
@@ -16784,7 +16636,7 @@
    "rulings": {
     "matched": 300,
     "max": 300,
-    "co_cited": 51
+    "co_cited": 28
    },
    "review": "rework",
    "review_note": "rework after the rubriche fix: the «c.c.» 51, 40, 87, 2, 112, 4, 84, 121 are legge fallimentare articles mislabelled by CITES -- relabel; not applied until the rubriche are real",
@@ -16862,7 +16714,8 @@
     "160 Legge fallimentare EDIZIONE 2023",
     "161 Legge fallimentare EDIZIONE 2023"
    ],
-   "target_unparsed": []
+   "target_unparsed": [],
+   "remined": "1 Dec 2026, after the CITES cleanup (c.c.i.i. / c.c.n.l. / c.p.i. links removed, ~16:15 UTC)"
   },
   {
    "id": "contratti_bancari_usura",
@@ -17777,7 +17630,7 @@
    "rulings": {
     "matched": 300,
     "max": 300,
-    "co_cited": 36
+    "co_cited": 30
    },
    "review": "rework",
    "review_note": "counterfeiting is penal, separate; d.lgs. 30/2005 (c.p.i.) not in corpus",
@@ -17798,7 +17651,8 @@
     "2125 c.c.",
     "1751-bis c.c."
    ],
-   "target_unparsed": []
+   "target_unparsed": [],
+   "remined": "1 Dec 2026, after the CITES cleanup (c.c.i.i. / c.c.n.l. / c.p.i. links removed, ~16:15 UTC)"
   },
   {
    "id": "antiriciclaggio_231",

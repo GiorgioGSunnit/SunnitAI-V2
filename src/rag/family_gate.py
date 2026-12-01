@@ -320,8 +320,8 @@ def mapped_laws(rows: Sequence[Dict[str, Any]]) -> List[str]:
 
 
 def context(case: str, words: str = "", institutions: Sequence[Any] = (), frame_matter: str = "",
-            case_families: Sequence[str] = (), mapped: Sequence[str] = (), frame_parties: Sequence[str] = ()
-            ) -> Dict[str, Any]:
+            case_families: Sequence[str] = (), mapped: Sequence[str] = (), frame_parties: Sequence[str] = (),
+            consumer_party: str = "") -> Dict[str, Any]:
     """The case's family context: the words the signals are read in (the first read's, else the case's), the active
     modules' laws, the professional counterparty (B3), the case's own text (a law the user names). v79.10 (A5): the
     first read's institutions as words («institutions»: the «istituto» override door; a read_institutions dict is read
@@ -361,7 +361,8 @@ def context(case: str, words: str = "", institutions: Sequence[Any] = (), frame_
             "case_families": [f for f, x in sources.items() if x == "caso"],
             "institution_laws": institution_laws(institutions),                # v79.19.22 (item 0)
             "mapped_laws": sorted(set(mapped or ())),
-            "frame_parties": [str(x) for x in frame_parties or () if str(x or "").strip()]}     # v79.19.29 (E)
+            "frame_parties": [str(x) for x in frame_parties or () if str(x or "").strip()],     # v79.19.29 (E)
+            "consumer_party": consumer_party or ""}       # v79.19.32: the frame's consumer (interactive_flow.frame_consumer)
 
 
 def frame_family(row: Dict[str, Any], ctx: Dict[str, Any]) -> str:
@@ -481,6 +482,11 @@ def admitted(code: Any, doc: Any, ctx: Dict[str, Any], number: str = "") -> Tupl
     return d["ok"], d["family"], d["by"]
 
 
+# v79.19.32: the Codice del consumo is admitted when the frame names a consumer party (interactive_flow.frame_consumer)
+CONSUMER_LAWS = ("codice_del_consumo", "d.lgs. 206/2005")
+CONSUMER_RULE = "consumatore nel quadro: "
+
+
 def decide(code: Any, doc: Any, ctx: Dict[str, Any], row: Optional[Dict[str, Any]] = None,
            number: str = "") -> Dict[str, Any]:
     """v79.10 (A5): {ok, family, by, door, signal} -- the family rules (the codes, the defaults, a module's law, a table
@@ -511,6 +517,8 @@ def decide(code: Any, doc: Any, ctx: Dict[str, Any], row: Optional[Dict[str, Any
             return {**out, "by": "nominata dall'utente", "door": DOOR_USER, "signal": said}
         by = restricted_by(law_id, only, ctx)
         return {**out, "by": by} if by else {**out, "ok": False, "by": "", "why": RESTRICTED_WHY}
+    if law in CONSUMER_LAWS and ctx.get("consumer_party"):        # v79.19.32: a consumer in the frame
+        return {**out, "by": CONSUMER_RULE + ctx["consumer_party"]}
     rule = _family_rule(family, law, is_table, ctx, number)
     if said:
         return {**out, "by": "nominata dall'utente", "door": "" if rule else DOOR_USER, "signal": "" if rule else said}
