@@ -587,7 +587,10 @@ def writer_ab(real_write: Callable, real_call: Callable, state: Dict[str, Any], 
                 got["claims"] = {"total": claims.get("total"), "kept": claims.get("kept"),
                                  "struck": claims.get("struck") or [], "unmatched": claims.get("unmatched") or [],
                                  "claims_call_s": claims.get("claims_call_s"), "prose_call_s": claims.get("prose_call_s"),
-                                 "sources": claims.get("sources")}
+                                 "sources": claims.get("sources"),
+                                 "reply_chars": claims.get("reply_chars"), "max_tokens": claims.get("max_tokens")}
+            elif r.get("claims_fallback"):      # the claims call cut or failed: the single call wrote it
+                got["claims_fallback"] = r["claims_fallback"]
             out["on" if setting == "true" else "off"] = got
     finally:
         O._default_call = stub

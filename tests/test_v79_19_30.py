@@ -138,6 +138,27 @@ def test_a_failed_or_empty_claims_call_falls_back_to_the_single_call(monkeypatch
         out = O.write(_state(), VERIFIED, ROWS, CASE, RENDERED, call=call)
         assert len(seen) == 2 and seen[1][0].content == O.SYSTEM and "claims" not in out
         assert out["text"] == "Parere inventato."
+        fell = out["claims_fallback"]           # why, and the reply's length (0 when the call failed)
+        assert fell["reply_chars"] == len(first or "") and fell["max_tokens"] == CF.CLAIMS_TOKENS
+        assert fell["fallback"] == ("no claim in the reply" if first else "RuntimeError: claims call down")
+
+
+def test_the_claims_call_asks_for_6000_tokens_and_the_reply_length_is_kept(monkeypatch):
+    monkeypatch.setenv(CF.FLAG, "true")
+    asked = []
+
+    def call(messages, max_tokens):
+        asked.append(max_tokens)
+        return json.dumps(CLAIMS) if len(asked) == 1 else PROSE
+    out = O.write(_state(), VERIFIED, ROWS, CASE, RENDERED, call=call)
+    assert CF.CLAIMS_TOKENS == 6000 and asked[0] == 6000             # 3500 cut a reply on 1 Dec (11618 characters)
+    assert out["claims"]["reply_chars"] == len(json.dumps(CLAIMS)) and out["claims"]["max_tokens"] == 6000
+    assert "claims_fallback" not in out
+    cut = json.dumps(CLAIMS)[:30]               # a reply cut inside its first claim: none read, its length kept
+    asked.clear()
+    out = O.write(_state(), VERIFIED, ROWS, CASE, RENDERED,
+                  call=lambda m, t: (asked.append(t), cut if len(asked) == 1 else "Parere inventato.")[1])
+    assert out["claims_fallback"] == {"fallback": "no claim in the reply", "reply_chars": len(cut), "max_tokens": 6000}
 
 
 def test_only_legal_sentences_with_no_kept_claim_are_marked():

@@ -34,7 +34,7 @@ from . import feature_flags
 
 FLAG = "CLAIMS_FIRST"
 QUOTE_WORDS = 6
-CLAIMS_TOKENS = 3500
+CLAIMS_TOKENS = 6000            # 3500 cut one reply of the 1 Dec measure at 11618 characters (no claim read: fallback)
 KINDS = ("qualificazione", "linea", "risposta", "rischio")
 STRUCK_REASONS = ("no_source", "source_not_given", "quote_not_found")
 CLAIMS_SYSTEM = (
