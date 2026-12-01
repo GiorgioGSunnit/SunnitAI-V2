@@ -572,7 +572,7 @@
     "\\blicenziament\\w*(?!\\s+collettiv)",
     "\\bgiusta\\s+causa",
     "\\bgiustificato\\s+motivo",
-    "\\breintegrazion",
+    "\\breintegrazion\\w*\\s+nel\\s+posto\\s+di\\s+lavoro\\b",
     "\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)"
    ],
    "rulings": "\"licenziamento per giusta causa\" OR \"giustificato motivo oggettivo\" OR \"licenziamento disciplinare\""

@@ -304,7 +304,9 @@ def test_the_governing_law_from_the_table_a_module_a_rubrica_or_a_citation():
     from src.rag import lawyer_method as M
     assert M.governing_law("contratto di viaggio", {}) == ("d.lgs. 79/2011", "tabella")
     assert M.governing_law("comodato", {}) == ("c.c.", "modulo")                 # a code module
-    assert M.governing_law("licenziamento", {}) == ("L. 604/1966", "modulo")    # a special-law module
+    assert M.governing_law("errore medico", {}) == ("L. 24/2017", "modulo")     # a special-law module
+    # v79.19.30: the matter map's approved «licenziamento individuale» registers L. 604/1966 -- the table first
+    assert M.governing_law("licenziamento", {}) == ("L. 604/1966", "tabella")
     recs = {"2058 c.c.": _rec("Risarcimento in forma specifica")}
     assert M.governing_law({"name": "reintegrazione", "rubricated": "Risarcimento in forma specifica"},
                            {"records": recs}) == ("c.c.", "rubrica")

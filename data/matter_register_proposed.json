@@ -44,7 +44,7 @@
   },
   {
    "name": "mutuo e finanziamento",
-   "law": "Testo Unico Bancario 2026",
+   "law": "d.lgs. 385/1993",
    "patterns": [
     "\\bmutuatari",
     "\\bcontratt\\w*\\s+di\\s+(?:mutuo|finanziamento)",
@@ -86,7 +86,7 @@
   },
   {
    "name": "circolazione stradale e RC auto",
-   "law": "Codice delle Assicurazioni Private 2026",
+   "law": "d.lgs. 209/2005",
    "patterns": [
     "\\bcircolazione\\s+(?:dei\\s+)?veicol",
     "\\bassicurazione\\s+obbligatori",
@@ -141,7 +141,7 @@
   },
   {
    "name": "unioni civili e convivenze",
-   "law": "Legge sul diritto internazionale privato 2023",
+   "law": "L. 218/1995",
    "patterns": [
     "\\bunion\\w*\\s+civil",
     "\\bconvivenz\\w*\\s+di\\s+fatto",
@@ -157,7 +157,7 @@
     "\\blicenziament\\w*(?!\\s+collettiv)",
     "\\bgiusta\\s+causa",
     "\\bgiustificato\\s+motivo",
-    "\\breintegrazion",
+    "\\breintegrazion\\w*\\s+nel\\s+posto\\s+di\\s+lavoro\\b",
     "\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)"
    ],
    "_matter": "licenziamento_individuale",
@@ -170,7 +170,7 @@
     "\\blicenziament\\w*(?!\\s+collettiv)",
     "\\bgiusta\\s+causa",
     "\\bgiustificato\\s+motivo",
-    "\\breintegrazion",
+    "\\breintegrazion\\w*\\s+nel\\s+posto\\s+di\\s+lavoro\\b",
     "\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)"
    ],
    "_matter": "licenziamento_individuale",
@@ -183,7 +183,7 @@
     "\\blicenziament\\w*(?!\\s+collettiv)",
     "\\bgiusta\\s+causa",
     "\\bgiustificato\\s+motivo",
-    "\\breintegrazion",
+    "\\breintegrazion\\w*\\s+nel\\s+posto\\s+di\\s+lavoro\\b",
     "\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)"
    ],
    "_matter": "licenziamento_individuale",
@@ -196,7 +196,7 @@
     "\\blicenziament\\w*(?!\\s+collettiv)",
     "\\bgiusta\\s+causa",
     "\\bgiustificato\\s+motivo",
-    "\\breintegrazion",
+    "\\breintegrazion\\w*\\s+nel\\s+posto\\s+di\\s+lavoro\\b",
     "\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)"
    ],
    "_matter": "licenziamento_individuale",
@@ -209,7 +209,7 @@
     "\\blicenziament\\w*(?!\\s+collettiv)",
     "\\bgiusta\\s+causa",
     "\\bgiustificato\\s+motivo",
-    "\\breintegrazion",
+    "\\breintegrazion\\w*\\s+nel\\s+posto\\s+di\\s+lavoro\\b",
     "\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)"
    ],
    "_matter": "licenziamento_individuale",
@@ -217,12 +217,12 @@
   },
   {
    "name": "licenziamento individuale (giusta causa, giustificato motivo)",
-   "law": "Testo unico sulla maternità e paternità 2026",
+   "law": "d.lgs. 151/2001",
    "patterns": [
     "\\blicenziament\\w*(?!\\s+collettiv)",
     "\\bgiusta\\s+causa",
     "\\bgiustificato\\s+motivo",
-    "\\breintegrazion",
+    "\\breintegrazion\\w*\\s+nel\\s+posto\\s+di\\s+lavoro\\b",
     "\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)"
    ],
    "_matter": "licenziamento_individuale",
@@ -291,7 +291,7 @@
   },
   {
    "name": "mobbing e sicurezza",
-   "law": "Testo Unico sulla Sicurezza del Lavoro 2026",
+   "law": "d.lgs. 81/2008",
    "patterns": [
     "\\bmobbing",
     "\\bmolesti",
@@ -322,7 +322,7 @@
   },
   {
    "name": "TFR e previdenza",
-   "law": "Testo Unico della Previdenza Complementare 2026",
+   "law": "d.lgs. 252/2005",
    "patterns": [
     "\\btrattamento\\s+di\\s+fine\\s+rapporto",
     "\\bprevidenz",
@@ -405,7 +405,7 @@
   },
   {
    "name": "crisi d'impresa e fallimento",
-   "law": "Codice delle Assicurazioni Private 2026",
+   "law": "d.lgs. 209/2005",
    "patterns": [
     "\\bliquidazione\\s+giudiziale",
     "\\bstato\\s+passivo",
@@ -419,7 +419,7 @@
   },
   {
    "name": "contratti bancari e usura",
-   "law": "Testo Unico Bancario 2026",
+   "law": "d.lgs. 385/1993",
    "patterns": [
     "\\bcontratti\\s+bancari",
     "\\bconto\\s+corrente",
@@ -434,7 +434,7 @@
   },
   {
    "name": "antiriciclaggio e 231",
-   "law": "Responsabilità Amministrativa di Società ed Enti 2026",
+   "law": "d.lgs. 231/2001",
    "patterns": [
     "\\briciclaggi",
     "\\bmodell\\w*\\s+di\\s+organizzazione",
@@ -466,7 +466,7 @@
   },
   {
    "name": "reati tributari",
-   "law": "Legge sui Reati Tributari 2024",
+   "law": "d.lgs. 74/2000",
    "patterns": [
     "\\bdichiarazione\\s+(?:fraudolenta|infedele)",
     "\\bomess\\w*\\s+(?:dichiarazione|versamento)",
@@ -543,7 +543,7 @@
   },
   {
    "name": "impugnazioni",
-   "law": "Responsabilità Amministrativa di Società ed Enti 2026",
+   "law": "d.lgs. 231/2001",
    "patterns": [
     "\\bimpugnazion",
     "\\bappello\\b",
@@ -607,7 +607,7 @@
   },
   {
    "name": "autotutela e annullamento",
-   "law": "Statuto dei Diritti del Contribuente 2025",
+   "law": "L. 212/2000",
    "patterns": [
     "\\bautotutela",
     "\\bannullamento\\s+d['’]\\s*ufficio",
@@ -621,7 +621,7 @@
   },
   {
    "name": "appalti pubblici",
-   "law": "Codice degli Appalti 2026",
+   "law": "d.lgs. 36/2023",
    "patterns": [
     "\\bappalt",
     "\\bgar[ae]\\b",
@@ -674,7 +674,7 @@
   },
   {
    "name": "accesso agli atti",
-   "law": "Codice della Privacy 2026",
+   "law": "d.lgs. 196/2003",
    "patterns": [
     "\\baccesso\\s+(?:ai\\s+documenti|agli\\s+atti|civico)",
     "\\bdiritto\\s+di\\s+accesso",
@@ -701,7 +701,7 @@
   },
   {
    "name": "accertamento",
-   "law": "Accertamento delle Imposte sui Redditi 2026",
+   "law": "d.P.R. 600/1973",
    "patterns": [
     "\\baccertament\\w*\\s+(?:delle\\s+imposte|dei\\s+redditi|induttiv|sintetic|con\\s+adesione|parziale|d['’]\\s*ufficio|e\\s+controlli)",
     "\\bavvis\\w*\\s+di\\s+accertamento",
@@ -715,7 +715,7 @@
   },
   {
    "name": "accertamento",
-   "law": "Statuto dei Diritti del Contribuente 2025",
+   "law": "L. 212/2000",
    "patterns": [
     "\\baccertament\\w*\\s+(?:delle\\s+imposte|dei\\s+redditi|induttiv|sintetic|con\\s+adesione|parziale|d['’]\\s*ufficio|e\\s+controlli)",
     "\\bavvis\\w*\\s+di\\s+accertamento",
@@ -758,7 +758,7 @@
   },
   {
    "name": "IVA e imposte sui redditi",
-   "law": "Testo unico delle imposte sui redditi 2026",
+   "law": "d.P.R. 917/1986",
    "patterns": [
     "\\bimposta\\s+sul\\s+valore\\s+aggiunto",
     "\\bdetrazion",
@@ -772,7 +772,7 @@
   },
   {
    "name": "IVA e imposte sui redditi",
-   "law": "Testo Unico IVA 2026",
+   "law": "d.P.R. 633/1972",
    "patterns": [
     "\\bimposta\\s+sul\\s+valore\\s+aggiunto",
     "\\bdetrazion",
@@ -962,7 +962,7 @@
    "riti": [
     "lavoro"
    ],
-   "words": "\\blicenziament\\w*(?!\\s+collettiv)|\\bgiusta\\s+causa|\\bgiustificato\\s+motivo|\\breintegrazion|\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)",
+   "words": "\\blicenziament\\w*(?!\\s+collettiv)|\\bgiusta\\s+causa|\\bgiustificato\\s+motivo|\\breintegrazion\\w*\\s+nel\\s+posto\\s+di\\s+lavoro\\b|\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)",
    "articles": [
     "414 c.p.c.",
     "420 c.p.c.",
@@ -1254,6 +1254,7 @@
     "civile"
    ],
    "words": "\\bsanzion\\w*\\s+amministrativ|\\bordinanza[\\s-]+ingiunzion|\\bopposizion\\w*\\s+(?:all['’]\\s*ordinanza|a\\s+sanzione|al\\s+verbale)|\\bcontestazione\\s+e\\s+notificazione|\\bpagamento\\s+in\\s+misura\\s+ridotta",
+   "unless": "\\bedilizi|\\bpermess\\w*\\s+di\\s+costruire|\\babus\\w*\\s+edilizi",
    "articles": [
     "6 Riti Civili Semplificati 2026",
     "7 Riti Civili Semplificati 2026"

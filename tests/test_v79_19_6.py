@@ -212,9 +212,12 @@ def test_institution_laws_name_the_new_laws():
     assert laws["statuto dei lavoratori"]["law"] == "L. 300/1970" and laws["codice rosso"]["penal"] is True
     assert laws["pubblico impiego"]["law"] == "d.lgs. 165/2001" and "penal" not in laws["pubblico impiego"]
     exp = _data("corpus_expected.json")["laws"]
+    from src.rag import family_gate
+    # v79.19.30: the matter map's approved entries cite their laws too -- every law a code, an expected law, one of
+    # these, or a citation the register reads back to a table law
     assert all(x["law"] in exp or x["law"] in ("c.c.", "c.p.", "c.p.c.", "c.p.p.", "Reg. UE 2016/679", "d.lgs. 79/2011",
                                                  "d.lgs. 30/2005", "L. 633/1941", "d.lgs. 14/2019", "d.lgs. 36/2023",
                                                  "d.lgs. 231/2001", "d.lgs. 385/1993", "d.lgs. 209/2005")
-               for x in il), [x["law"] for x in il]
+               or family_gate.classify(x["law"], "")[1] for x in il), [x["law"] for x in il]
     names = [x["name"] for x in il]
     assert names.index("codice rosso") < names.index("legittima difesa")      # the special laws before the codes

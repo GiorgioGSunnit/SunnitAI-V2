@@ -702,9 +702,20 @@ def rescued(row: Dict[str, Any], ctx: Dict[str, Any], named: set, source: str = 
     """v79.10 (A5, review): a row another gate drops (special_laws.gate: a table law without its signal, which runs
     before this gate) kept all the same when an override door admits its document (gate(): decide's doors) -- appended
     to overrides like gate()'s, source the other gate's. A row only the family rules would admit is not rescued: the
-    special-law gate's own rule stands, the safety valve is the doors."""
+    special-law gate's own rule stands, the safety valve is the doors. v79.19.30 (the matter map's register, 1 Dec):
+    a first-read institution the register maps to the law («istituto nel registro») is a door here too -- the same
+    institution an alias door rescued would otherwise lose its law the day the register lists it."""
     got: List[Dict[str, Any]] = []
     kept, _, _ = gate([row], ctx, named, source, got)
+    if kept and not got:
+        from .interactive_flow import _label
+        ref = row.get("_article")
+        doc = str((row.get("d") or {}).get("name") or "")
+        if ref and len(ref) == 2:
+            d = decide(ref[1], doc, ctx, row, number=str(ref[0]))
+            if str(d.get("by") or "").startswith(INSTITUTION_RULE):
+                got = [{"doc": doc or str(ref[1]), "article": _label(ref), "door": DOOR_INSTITUTION,
+                        "signal": str(d["by"]), "source": source}]
     if not (kept and got):
         return False
     if overrides is not None:

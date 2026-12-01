@@ -81,13 +81,24 @@ def _load(path: str) -> Dict[str, Any]:
         return json.load(f)
 
 
+# The citation the register writes for a table law the map knows only by its archive name (data/institution_laws.json
+# cites laws, «d.lgs. 385/1993»); each reads back to the same table id (family_gate.classify), checked in law_citation
+CITATIONS = {"accertamento_imposte_redditi_600_1973": "d.P.R. 600/1973", "appalti_pubblici": "d.lgs. 36/2023",
+             "codice_privacy": "d.lgs. 196/2003", "codice_assicurazioni": "d.lgs. 209/2005", "reati_tributari": "d.lgs. 74/2000",
+             "diritto_internazionale_privato": "L. 218/1995", "dlgs_231_2001": "d.lgs. 231/2001",
+             "statuto_contribuente": "L. 212/2000", "testo_unico_bancario": "d.lgs. 385/1993",
+             "testo_unico_iva": "d.P.R. 633/1972", "previdenza_complementare": "d.lgs. 252/2005",
+             "testo_unico_sicurezza_lavoro": "d.lgs. 81/2008", "testo_unico_imposte_redditi": "d.P.R. 917/1986",
+             "testo_unico_maternita": "d.lgs. 151/2001"}
+
+
 def law_citation(statute: Dict[str, Any]) -> str:
-    """The law as data/institution_laws.json cites it: the map's «law» when the register reads it back to the same
-    table id (family_gate.classify), else the special_laws.json entry's «expected», else "" (unresolved: for the
-    reviewer)."""
+    """The law as data/institution_laws.json cites it: its CITATIONS entry, else the map's «law», else the
+    special_laws.json entry's «expected» -- the first the register reads back to the same table id
+    (family_gate.classify); "" none (unresolved: for the reviewer)."""
     from src.rag import family_gate, special_laws
     law_id = statute.get("law_id") or ""
-    for candidate in (statute.get("law") or "",
+    for candidate in (CITATIONS.get(law_id, ""), statute.get("law") or "",
                       next((str(x.get("expected") or "") for x in special_laws.laws() if x.get("id") == law_id), "")):
         if candidate and family_gate.classify(candidate, "")[1] == law_id:
             return candidate
@@ -127,8 +138,13 @@ def rito_proposal(matter: Dict[str, Any], known: Dict[str, Any],
     for p in known.get("procedimenti") or []:
         listed |= set(p.get("articles") or [])
     words = list(terms if terms is not None else matter.get("terms") or [])
+    # the exceptions of the entries already listing one of these articles hold for them here too (the opposition to an
+    # ordinanza-ingiunzione is never art. 6 d.lgs. 150/2011 for a building abuse: the TAR's, art. 133 c.p.a.)
+    unless = list(dict.fromkeys(str(p["unless"]) for sec in ("procedimenti", "riti_da_procedimento")
+                                for p in known.get(sec) or [] if p.get("unless") and set(p.get("articles") or []) & set(arts)))
     entry = {"id": matter["id"], "nome": matter["matter"], "riti": [rite["rito"]],
-             "words": "|".join(words), "articles": arts, "_matter": matter["id"],
+             "words": "|".join(words), **({"unless": "|".join(unless)} if unless else {}), "articles": arts,
+             "_matter": matter["id"],
              "_provenance": ("approved in Flav's review (1 Dec 2026)" if approved is not None else
                              "; ".join(f"{a['label']}: {a['via']}" + (f", {a['rulings']} rulings" if a.get("rulings") else "")
                                        + (f", «{a['rubrica']}»" if "rubrica" in a.get("via", "") else "")

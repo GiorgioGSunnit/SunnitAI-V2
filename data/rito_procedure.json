@@ -162,7 +162,7 @@
       "id": "licenziamento_individuale",
       "nome": "licenziamento individuale (giusta causa, giustificato motivo)",
       "riti": ["lavoro"],
-      "words": "\\blicenziament\\w*(?!\\s+collettiv)|\\bgiusta\\s+causa|\\bgiustificato\\s+motivo|\\breintegrazion|\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)",
+      "words": "\\blicenziament\\w*(?!\\s+collettiv)|\\bgiusta\\s+causa|\\bgiustificato\\s+motivo|\\breintegrazion\\w*\\s+nel\\s+posto\\s+di\\s+lavoro\\b|\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)",
       "articles": ["414 c.p.c.", "420 c.p.c.", "421 c.p.c.", "437 c.p.c."]
     },
     {
@@ -268,6 +268,7 @@
       "nome": "sanzioni amministrative e opposizione",
       "riti": ["civile"],
       "words": "\\bsanzion\\w*\\s+amministrativ|\\bordinanza[\\s-]+ingiunzion|\\bopposizion\\w*\\s+(?:all['’]\\s*ordinanza|a\\s+sanzione|al\\s+verbale)|\\bcontestazione\\s+e\\s+notificazione|\\bpagamento\\s+in\\s+misura\\s+ridotta",
+      "unless": "\\bedilizi|\\bpermess\\w*\\s+di\\s+costruire|\\babus\\w*\\s+edilizi",
       "articles": ["6 Riti Civili Semplificati 2026", "7 Riti Civili Semplificati 2026"]
     },
     {

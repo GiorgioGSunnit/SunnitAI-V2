@@ -150,3 +150,24 @@ def test_the_applied_map_register_and_cases_agree():
         table = MC.table_of(by_id[c["matter"]])
         assert by_id[c["matter"]]["review"] == "approved" and c["expected"]
         assert all(R.key(x) in table for x in c["expected"])                    # every expected article from the table
+
+
+def test_a_generated_procedimento_keeps_the_exceptions_of_the_entries_sharing_its_articles():
+    known = {"riti": {}, "procedimenti": [{"id": "opp", "articles": ["6 Riti Civili Semplificati 2026"],
+                                           "unless": "\\bedilizi"}]}
+    approved = MR.approve(_matter(), {"decision": "approved", "rite": ["D150 6 7"], "rito": "civile"},
+                          GLOB, {**DOCS, "D150": "Riti Civili Semplificati 2026"}, AREA)
+    m = {**_matter(), "review": "approved", "approved": approved}
+    assert MREG.rito_proposal(m, known, ["\\bordinanza[\\s-]+ingiunzion"])["unless"] == "\\bedilizi"
+    data = json.loads((ROOT / "data" / "rito_procedure.json").read_text(encoding="utf-8"))
+    entry = next(p for p in data["procedimenti"] if p["id"] == "sanzioni_amministrative")
+    assert "edilizi" in entry["unless"]          # an abuso edilizio's ordinanza-ingiunzione: the TAR's, never 6 d.lgs. 150/2011
+
+
+def test_the_register_cites_laws_never_archive_names():
+    il = json.loads((ROOT / "data" / "institution_laws.json").read_text(encoding="utf-8"))["institutions"]
+    import re
+    assert not [x["law"] for x in il if re.search(r"[A-Za-zà-ù]{4,}\s+(?:Edizione\s+)?\d{4}$", x["law"])]   # «… Bancario 2026»
+    from src.rag import family_gate
+    for law_id, citation in MREG.CITATIONS.items():
+        assert family_gate.classify(citation, "")[1] == law_id
