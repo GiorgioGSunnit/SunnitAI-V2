@@ -709,7 +709,8 @@
     "\\brisoluzion",
     "\\brisolver\\w*\\s+(?:il|del)\\s+contratt",
     "\\bsciogli\\w*\\s+(?:il|dal)\\s+contratt",
-    "\\bdiffida\\s+ad\\s+adempier"
+    "\\bdiffida\\s+ad\\s+adempier",
+    "\\bcontratt\\w*\\b[^.?;]{0,25}\\brisolt[oa]\\b"
    ],
    "articles": [
     "1453 c.c.",

@@ -375,16 +375,17 @@ def _quesiti_texts(frame: Dict[str, Any]) -> List[str]:
 
 def civil_view(frame: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """v79.19.34: a penal frame read as its civil matter's -- rito civile (CIVIL_VIEW_WHY), its civil pretese the
-    addebiti (frame_pretese, their article dropped when penal; none: the quesiti a «pretese» entry's patterns match, as
-    descrizione and frase), no istituto (the penal one is not the civil claim's), the client's procedural role in civil
+    addebiti (frame_pretese and then the quesiti -- those a «pretese» entry's patterns match, as descrizione and
+    frase), no istituto (the penal one is not the civil claim's), the client's procedural role in civil
     words: an accused (ACCUSED_ROLES) «convenuto», a victim (VICTIM_ROLES) «attore»."""
     f = dict(frame or {})
+    pats = [x for e in pretesa_claims() for x in e.get("patterns") or []]
+    named = lambda t: bool(t) and any(re.search(x, t, re.IGNORECASE) for x in pats)      # noqa: E731
+    # the domande a «pretese» entry names, then the quesiti it names («Ha commesso un reato» names none)
     items = [{"articolo": p["articolo"] or None, "descrizione": p["testo"], "frase": p["testo"],
-              "citazione": p["quote"]} for p in frame_pretese(frame)]
-    if not items:
-        pats = [x for e in pretesa_claims() for x in e.get("patterns") or []]
-        items = [{"articolo": None, "descrizione": q, "frase": q, "citazione": [q]} for q in _quesiti_texts(f)
-                 if q and any(re.search(x, q, re.IGNORECASE) for x in pats)]
+              "citazione": p["quote"]} for p in frame_pretese(frame) if named(p["testo"])]
+    items += [{"articolo": None, "descrizione": q, "frase": q, "citazione": [q]} for q in _quesiti_texts(f)
+              if named(q) and not any(q == x["descrizione"] for x in items)]
     f["addebiti"] = items
     f["addebito_o_domanda"] = items[0] if items else None
     f["istituto"] = None
@@ -398,20 +399,24 @@ def civil_view(frame: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     return f
 
 
-def frame_matters(frame: Optional[Dict[str, Any]], text: str = "") -> List[Dict[str, Any]]:
+def frame_matters(frame: Optional[Dict[str, Any]], text: str = "", charge: str = "", penal_hint: bool = False
+                  ) -> List[Dict[str, Any]]:
     """v79.19.34: the matters the verified frame holds, each its own -- a frame that is not penal: one, its rito's
     ({"matter": the rito, else «civile»}); a penal frame: {"matter": «penale», "charge"} and, when its civil view
     (civil_view) holds a pretesa a «pretese» entry names (claim_of, key pretesa), the civil matter {"matter": «civile»,
-    "pretesa", "entry", "articles", "contract"?}. [] without a frame."""
+    "pretesa", "entry", "articles", "contract"?}. [] without a frame. A frame whose rito is unverified is penal by
+    its charge -- the frame's own article, else charge (posture.choose_charge's settled one) -- or, with none, by
+    penal_hint (the case's areas: round 1)."""
     f = frame or {}
     if not f:
         return []
     rito = f.get("rito") if isinstance(f.get("rito"), dict) else {}
-    if not penal_frame(f, str((f.get("addebito_o_domanda") or {}).get("articolo") or "")
-                       if isinstance(f.get("addebito_o_domanda"), dict) else ""):
+    own = f.get("addebito_o_domanda") if isinstance(f.get("addebito_o_domanda"), dict) else {}
+    named = str(own.get("articolo") or charge or "")
+    penal = penal_frame(f, named) or (penal_hint and not (rito.get("valore") or rito.get("intake")) and not named)
+    if not penal:
         return [{"matter": str(rito.get("valore") or rito.get("intake") or "civile")}]
-    charge = f.get("addebito_o_domanda") if isinstance(f.get("addebito_o_domanda"), dict) else {}
-    out: List[Dict[str, Any]] = [{"matter": "penale", "charge": str(charge.get("articolo") or "")}]
+    out: List[Dict[str, Any]] = [{"matter": "penale", "charge": named}]
     view_ = civil_view(f)
     got = claim_of(view_, "", text, is_contractual(view_))
     if got.get("key") == "pretesa":

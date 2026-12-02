@@ -137,7 +137,7 @@ def test_the_first_read_keeps_the_cautelare_hits_of_a_civil_case_and_drops_the_r
 
 def test_the_floor_runs_after_the_distinctive_link_and_logs_its_demotion():
     src = (ROOT / "src" / "rag" / "interactive_flow.py").read_text(encoding="utf-8")
-    assert src.index("issue_records.demote_contradicted(") < src.index("matter_floor.apply(article_rows, case)")
+    assert src.index("issue_records.demote_contradicted(") < src.index("matter_floor.apply(article_rows, case")
     issue = "elemento distintivo contraddetto: «chi ha la facoltà di proporre querela»"
     rows = [{"_article": ("124", "c.p."), "_grade": 1, "_grade_before": 3, "_demoted": True, "_grade_issue": issue},
             {"_article": ("120", "c.p."), "_grade": 1, "_demoted": ["family_gate"]}]       # a gate's mark: no demotion

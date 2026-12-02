@@ -602,15 +602,18 @@ def co_cited_lead_of(frame: Optional[Dict[str, Any]]) -> str:
     return case_frame.charge_label(frame) or ""
 
 
-def matters_areas(analysis: Dict[str, Any], frame: Optional[Dict[str, Any]], text: str) -> List[str]:
-    """v79.19.34: a civil pretesa beside a penal frame (analysis_step.frame_matters on the request's frame) -- the
-    civil area joins the case's areas (the analysis' frame «areas»), so the area gate (frame_families), the first read's
-    codes (area_codes) and the topics read the civil code too; logged frame_matters_round1 {matters, areas before /
-    after}. Returns the areas (unchanged without such a matter)."""
+def matters_areas(analysis: Dict[str, Any], frame: Optional[Dict[str, Any]], text: str) -> List[Tuple[str, str]]:
+    """v79.19.34: a civil pretesa beside a penal frame (analysis_step.frame_matters on the request's frame; a frame
+    whose rito is unverified is penal when the case's areas say so -- penal_hint) -- the civil area joins the case's
+    areas (the analysis' frame «areas»), so the area gate (frame_families), the first read's codes (area_codes) and the
+    topics read the civil code too; logged frame_matters_round1 {matters, areas before / after, claims}. Returns the
+    civil matter's claim articles [(article, its «pretese» entry)] -- candidates of their own in round 1 (claim_rows)
+    and floored ([] without such a matter)."""
     from . import analysis_step, fact_signals
     f = (frame or {}).get("frame") if isinstance(frame, dict) else None
-    matters = analysis_step.frame_matters(f, text) if isinstance(f, dict) else []
     before = list(_areas(analysis))
+    penal_hint = "penale" in {fact_signals.family(a) for a in before}
+    matters = analysis_step.frame_matters(f, text, penal_hint=penal_hint) if isinstance(f, dict) else []
     after = list(before)
     if {"penale", "civile"} <= {m.get("matter") for m in matters} and \
             "civile" not in {fact_signals.family(a) for a in before}:
@@ -619,9 +622,12 @@ def matters_areas(analysis: Dict[str, Any], frame: Optional[Dict[str, Any]], tex
             analysis["frame"]["areas"] = after
         else:
             analysis["frame"] = {"areas": after}
+    claims = [(a, f"pretesa civile: {m.get('entry')}") for m in matters if m.get("matter") == "civile"
+              and len(matters) > 1 for a in m.get("articles") or []]
     if len(matters) > 1:
-        _log("frame_matters_round1", {"matters": matters, "areas_before": before, "areas_after": after})
-    return after
+        _log("frame_matters_round1", {"matters": matters, "areas_before": before, "areas_after": after,
+                                      "claims": [a for a, _ in claims]})
+    return claims
 
 
 def verified_matter(frame: Optional[Dict[str, Any]]) -> str:
@@ -1449,12 +1455,55 @@ def co_cited_rows(session, documents: List[Dict[str, Any]], store, rows: List[Di
     return list(rows) + added
 
 
+def claim_rows(session, documents: List[Dict[str, Any]], store, rows: List[Dict[str, Any]],
+               claims: Sequence[Tuple[str, str]], out: Dict[str, Any], fetch=None) -> List[Dict[str, Any]]:
+    """v79.19.34: the rows of the civil matter's claim articles (analysis_step.frame_matters: a civil pretesa beside a
+    penal frame; claims [(article, the «pretese» entry)]) -- one a stage already found tagged «_claim», one no stage
+    found read from the graph (fetch: defensive_generation._fetch_any, its text filled) and tagged so: kept through
+    the scope and matter gates (keep_co_cited), graded first (claim_keep), floored at grade 2 (matter_floor.apply).
+    out["frame_claims"] {claims, present, added, missing}; logged frame_claims."""
+    from . import article_text, defensive_generation as dg, topic_step
+    want = {_key(_parse_label(label)): (label, entry) for label, entry in claims or []}
+    log: Dict[str, Any] = {"claims": [list(c) for c in claims or []], "present": [], "added": [], "missing": []}
+    out["frame_claims"] = log
+    if not want:
+        return rows
+    have = {_key(r["_article"]) for r in rows if r.get("_article")}
+    log["present"] = [lab for k, (lab, _) in want.items() if k in have]
+    by_code = {topic_step._code(d.get("name")): d.get("name") for d in documents or [] if d.get("name")}
+    refs = [(k[0], k[1] if k[1] in dg._CODE_PREFIXES else by_code.get(k[1], k[1])) for k in want if k not in have]
+    fetch = fetch or (lambda refs_: dg._fetch_any(session, documents, refs_, store))
+    added: List[Dict[str, Any]] = []
+    for row in (fetch(refs) or []) if refs else []:
+        k = _key(row["_article"]) if row.get("_article") else None
+        if k in want and k not in have:
+            have.add(k)
+            added.append(row)
+    if added:
+        _isolated("claim_texts", lambda: article_text.fill_texts(session, added, store))
+    for row in list(rows) + added:
+        if row.get("_article") and _key(row["_article"]) in want:
+            row["_claim"] = want[_key(row["_article"])][1]
+    log["added"] = [want[_key(r["_article"])][0] for r in added]
+    log["missing"] = [lab for k, (lab, _) in want.items() if k not in have]
+    _log("frame_claims", log)
+    return list(rows) + added
+
+
+def claim_keep(rows: Sequence[Dict[str, Any]], must: Sequence[str], out: Dict[str, Any]) -> List[str]:
+    """v79.19.34: must with the claim articles still candidates after the gates (graded first, inside the cap);
+    out["frame_claims"]["kept"] their labels."""
+    kept = list(dict.fromkeys(_label(_key(r["_article"])) for r in rows or [] if r.get("_claim") and r.get("_article")))
+    out.setdefault("frame_claims", {})["kept"] = kept
+    return list(dict.fromkeys(list(must) + kept))
+
+
 def keep_co_cited(before: Sequence[Dict[str, Any]], after: Sequence[Dict[str, Any]], gate: str,
                   out: Dict[str, Any]) -> List[Dict[str, Any]]:
     """v79.19.20 (item 4): the co-cited anchors' rows a scope or matter gate dropped (before minus after, by identity)
     back after the kept ones; out["co_cited_anchors"]["bypassed"][gate] their labels."""
     ids = {id(r) for r in after}
-    back = [r for r in before or [] if r.get("_co_cited") and id(r) not in ids]
+    back = [r for r in before or [] if (r.get("_co_cited") or r.get("_claim")) and id(r) not in ids]   # v79.19.34
     if not back:
         return list(after)
     log = out.setdefault("co_cited_anchors", {})
@@ -1574,7 +1623,8 @@ def grading_breadth(rows: Sequence[Dict[str, Any]], limits: Dict[str, Any]) -> D
 
 def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pending=None, frame_matter: str = "",
               accused: bool = False, frame_queries: Sequence[Tuple[str, str]] = (), co_cited_lead: str = "",
-              frame_parties: Sequence[str] = (), frame_consumer: str = "") -> Dict[str, Any]:
+              frame_parties: Sequence[str] = (), frame_consumer: str = "",
+              frame_claims: Sequence[Tuple[str, str]] = ()) -> Dict[str, Any]:
     """Retrieval as _case_analysis_pipeline runs it, up to its pool texts, then the topics and their articles' texts:
     {"article_rows", "regime_rows", "topics", "topic_rows"}. v79.19.11: frame_matter -- the case frame's verified rito
     (verified_matter): the first read's search orders the leggi speciali by its families, the special-law and family
@@ -1708,6 +1758,11 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             _isolated("retrieved_by", lambda: note_found(                                        # v79.19.20
                 retrieved_by, [r for r in article_rows if r.get("_co_cited")], every))
             stage_meter.mark("rule_anchors")        # the gates' seconds where they were (rule_anchors')
+        if case_first and frame_claims:     # v79.19.34: the civil matter's claim articles, always candidates
+            article_rows = _isolated("frame_claims", lambda: claim_rows(
+                session, documents, store_, article_rows, frame_claims, out), article_rows) or article_rows
+            _isolated("retrieved_by", lambda: note_found(
+                retrieved_by, [r for r in article_rows if r.get("_claim")], every))
         scope: Dict[str, Any] = {}
         gate_log: Dict[str, Any] = {}
         outside: List[Dict[str, Any]] = []
@@ -1948,6 +2003,8 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                 retrieved_by, [r for r in article_rows if r.get("_rito_procedure")], every))
         if case_first and out.get("co_cited_anchors"):     # v79.19.20 (item 4): graded first, inside the cap
             must = _isolated("co_cited_keep", lambda: co_cited_keep(article_rows, must, gate_of, out), must) or must
+        if case_first and out.get("frame_claims"):         # v79.19.34: the claim articles graded first too
+            must = _isolated("claim_keep", lambda: claim_keep(article_rows, must, out), must) or must
         if case_first:          # v79.8 (A2): at most GRADE_CAP articles graded -- the user's, the anchors' and the first
             keep_now = grading_keep(article_rows, case, anchor_keep, must)       # read's always, then by retrieval rank
             hits_n = len({_key(r["_article"]) for r in article_rows if r.get("_article")})
@@ -2050,7 +2107,8 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             # the writer of its own. After the distinctive-link demotion (the .32 measure: 5 floored rows demoted back
             # to 1 and cut), the demotion logged beside the grader's grade
             from . import matter_floor
-            floor_log = _isolated("map_floor", lambda: matter_floor.apply(article_rows, case), None)
+            floor_log = _isolated("map_floor", lambda: matter_floor.apply(article_rows, case, claims=frame_claims),
+                                  None)         # v79.19.34: the civil matter's claim articles floored too
             if floor_log and (floor_log.get("raised") or floor_log.get("held")):
                 out["map_floor"] = floor_log
                 _log("map_floor", floor_log)
@@ -2526,7 +2584,8 @@ def rules_in_area(analysis: Dict[str, Any]) -> List[str]:
 def _analysed_and_retrieved(text: str, request: str, lang: str, analysis: Dict[str, Any], t0: float, meter,
                             pending=None, frame_matter: str = "", accused: bool = False,
                             frame_queries: Sequence[Tuple[str, str]] = (), co_cited_lead: str = "",
-                            frame_parties: Sequence[str] = (), frame_consumer: str = "") -> Dict[str, Any]:
+                            frame_parties: Sequence[str] = (), frame_consumer: str = "",
+                            frame_claims: Sequence[Tuple[str, str]] = ()) -> Dict[str, Any]:
     """The analysis' last steps and retrieval, under the request's stage meter; the times as "_t1", "_t2"."""
     from . import defensive_generation as dg
     meter.mark("unstated_rules")
@@ -2542,7 +2601,8 @@ def _analysed_and_retrieved(text: str, request: str, lang: str, analysis: Dict[s
                                                      **({"frame_queries": frame_queries} if frame_queries else {}),
                                                      **({"co_cited_lead": co_cited_lead} if co_cited_lead else {}),
                                                      **({"frame_parties": frame_parties} if frame_parties else {}),
-                                                     **({"frame_consumer": frame_consumer} if frame_consumer else {})),
+                                                     **({"frame_consumer": frame_consumer} if frame_consumer else {}),
+                                                     **({"frame_claims": list(frame_claims)} if frame_claims else {})),
                       {"article_rows": [], "regime_rows": [], "topics": [], "others": [], "topic_rows": []})
     meter.stop()
     return {**found, "_t1": t1, "_t2": time.time()}
@@ -2583,14 +2643,15 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
         lead = _isolated("co_cited_lead", lambda: co_cited_lead_of(frame), "") or ""      # v79.19.20 (item 4)
         parties = _isolated("frame_parties", lambda: frame_party_names(frame), []) or []     # v79.19.29 (E)
         consumer = _isolated("frame_consumer", lambda: frame_consumer(frame, f"{text} {request}"), "") or ""   # v79.19.32
-        _isolated("matters_areas", lambda: matters_areas(analysis, frame, f"{text} {request}"))          # v79.19.34
+        claims = _isolated("matters_areas", lambda: matters_areas(analysis, frame, f"{text} {request}"), []) or []
         found = _analysed_and_retrieved(text, request, lang, analysis, t0, meter, pending,
                                         frame_matter=verified_matter(frame),     # v79.19.11 (items 2, 3)
                                         **({"accused": True} if defence.get("accused") else {}),
                                         **({"frame_queries": queries} if queries else {}),
                                         **({"co_cited_lead": lead} if lead else {}),
                                         **({"frame_parties": parties} if parties else {}),       # v79.19.29 (E)
-                                        **({"frame_consumer": consumer} if consumer else {}))    # v79.19.32
+                                        **({"frame_consumer": consumer} if consumer else {}),    # v79.19.32
+                                        **({"frame_claims": claims} if claims else {}))          # v79.19.34
     t1, t2 = found.pop("_t1"), found.pop("_t2")
     round1_stages = meter.as_log()
     _log("retrieval", round1_stages)
@@ -9479,7 +9540,9 @@ def analysis_step_run(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     # v79.19.34: the case's matters (analysis_step.frame_matters) -- a civil pretesa beside a penal frame gets the step
     # of its own on the frame's civil view (civil_input), beside the penal one
     text = " ".join(str(s.get("text") or "") for s in (inp or {}).get("sentences") or [])
-    matters = _isolated("frame_matters", lambda: analysis_step.frame_matters((inp or {}).get("frame"), text), []) or []
+    charge = str((inp or {}).get("settled_charge") or (inp or {}).get("charge") or "")      # a penal charge settled
+    matters = _isolated("frame_matters", lambda: analysis_step.frame_matters((inp or {}).get("frame"), text, charge),
+                        []) or []
     state["frame_matters"] = matters
     _log("frame_matters", {"matters": matters})
     civ_inp = _isolated("civil_input", lambda: analysis_step.civil_input(inp or {}, matters), None) if inp else None
@@ -10012,6 +10075,8 @@ def found_by(row: Dict[str, Any]) -> List[str]:
         out.append("rito")
     if row.get("_co_cited"):            # v79.19.20 (item 4): the charge's co-cited anchors
         out.append("co_cited")
+    if row.get("_claim"):               # v79.19.34: the civil matter's claim articles
+        out.append("frame_claim")
     return list(dict.fromkeys(out)) or ["pool"]
 
 

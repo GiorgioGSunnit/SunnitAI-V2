@@ -251,7 +251,7 @@ def test_the_civil_pretesa_may_come_from_the_quesiti_and_the_damages_are_not_con
 def test_the_civil_view_is_civil_its_pretese_and_the_client_s_side_in_civil_words():
     v = A.civil_view(CAR_FRAME)
     assert v["rito"]["valore"] == "civile" and v["istituto"] is None and v["ruolo"]["valore"] == "attore"
-    assert [x["descrizione"] for x in v["addebiti"]] == ["riavere l'automobile"]
+    assert [x["descrizione"] for x in v["addebiti"]] == ["riavere l'automobile", "Marco Neri può riavere l'automobile?"]
     accused = {**CAR_FRAME, "ruolo": {"valore": "indagato", "intake": "indagato"}}
     assert A.civil_view(accused)["ruolo"]["valore"] == "convenuto"
     assert A.client_side(v)[0] == A.SIDE_CLAIMANT
@@ -275,12 +275,61 @@ def test_round_one_reads_the_civil_code_too_when_a_civil_pretesa_is_beside_the_c
     logged = []
     monkeypatch.setattr(flow, "_log", lambda event, data: logged.append((event, data)))
     analysis = {"frame": {"areas": ["penale"]}}
-    assert flow.matters_areas(analysis, {"frame": CAR_FRAME}, " ".join(CAR)) == ["penale", "civile"]
+    claims = flow.matters_areas(analysis, {"frame": CAR_FRAME}, " ".join(CAR))
+    assert claims == [("1809 c.c.", "pretesa civile: restituzione")]       # candidates of their own, floored
     assert analysis["frame"]["areas"] == ["penale", "civile"] and "c.c." in flow.area_codes(analysis)
     assert logged[0][0] == "frame_matters_round1" and logged[0][1]["areas_after"] == ["penale", "civile"]
+    assert logged[0][1]["claims"] == ["1809 c.c."]
     alone = {"frame": {"areas": ["penale"]}}
     plain = {**CAR_FRAME, "addebiti": CAR_FRAME["addebiti"][:1], "quesiti": []}
-    assert flow.matters_areas(alone, {"frame": plain}, "") == ["penale"] and alone["frame"]["areas"] == ["penale"]
+    assert flow.matters_areas(alone, {"frame": plain}, "") == [] and alone["frame"]["areas"] == ["penale"]
+
+
+def test_a_frame_whose_rito_is_unverified_is_penal_by_its_settled_charge_or_the_case_s_areas():
+    # the 2 Dec run of pen_auto_prestata: rito unverified, the domanda «Ha commesso un reato» with no article, the
+    # restitution only in the quesiti -- read as one civil matter, so no civil step and no 1809 c.c.
+    loose = {**CAR_FRAME, "rito": {}, "ruolo": {"valore": "sconosciuto"},
+             "addebito_o_domanda": {"articolo": None, "descrizione": "", "frase": "Ha commesso un reato"},
+             "addebiti": [{"articolo": None, "descrizione": "", "frase": "Ha commesso un reato"}],
+             "quesiti": ["Ha commesso un reato e posso denunciarlo?",
+                         "Come faccio a riavere l'automobile o almeno il suo valore?"]}
+    text = "Ho prestato la mia automobile al vicino. Non me l'ha restituita e l'ha venduta."
+    assert [m["matter"] for m in A.frame_matters(loose, text)] == ["civile"]
+    by_charge = A.frame_matters(loose, text, charge="646 c.p.")
+    assert by_charge[0] == {"matter": "penale", "charge": "646 c.p."}
+    assert by_charge[1]["articles"] == ["1809 c.c."] and by_charge[1]["contract"] == "comodato"
+    assert [m["matter"] for m in A.frame_matters(loose, text, penal_hint=True)] == ["penale", "civile"]
+    civil = {**loose, "rito": {"valore": "civile"}}
+    assert [m["matter"] for m in A.frame_matters(civil, text, penal_hint=True)] == ["civile"]    # a verified rito wins
+
+
+def test_the_claim_articles_are_round_one_candidates_kept_graded_first_and_floored():
+    from src.rag import matter_floor
+    rows = [{"_article": ("646", "c.p."), "_grade": 3}]
+    out: dict = {}
+    fetched = []
+
+    def fetch(refs):
+        fetched.append(list(refs))
+        return [{"_article": ("1809", "c.c."), "s": {"plain_text": ART_1809}}]
+    got = flow.claim_rows(None, [], None, rows, [("1809 c.c.", "pretesa civile: restituzione")], out, fetch=fetch)
+    assert fetched == [[("1809", "c.c.")]] and out["frame_claims"]["added"] == ["1809 c.c."]
+    claim = next(r for r in got if r["_article"] == ("1809", "c.c."))
+    assert claim["_claim"] == "pretesa civile: restituzione" and "frame_claim" in flow.found_by(claim)
+    gated = flow.keep_co_cited(got, [rows[0]], "area_gate", out)                # a gate dropped it: back
+    assert claim in gated
+    assert flow.claim_keep(gated, ["646 c.p."], out) == ["646 c.p.", "1809 c.c."]
+    claim["_grade"] = 1
+    log = matter_floor.apply(gated, "", claims=[("1809 c.c.", "pretesa civile: restituzione")])
+    assert claim["_grade"] == 2 and claim["_grade_grader"] == 1
+    assert log["raised"] == [{"article": "1809 c.c.", "grader_grade": 1, "rulings": 0,
+                              "matter": "pretesa civile: restituzione"}]
+
+
+def test_the_contract_is_resolved_is_a_pretesa_of_risoluzione():
+    frame = {"rito": {"valore": "civile"}, "addebiti": [{"articolo": None, "descrizione": "",
+                                                         "frase": "«il contratto è risolto?»"}]}
+    assert A.claim_of(frame, "", "")["entry"]["articles"] == ["1453 c.c.", "1454 c.c."]
 
 
 def _verified_two_parts():

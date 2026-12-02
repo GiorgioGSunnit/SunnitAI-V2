@@ -56,14 +56,21 @@ def floor_for(text: str) -> Dict[Tuple[str, str], Dict[str, Any]]:
     return out
 
 
-def apply(rows: Sequence[Dict[str, Any]], text: str) -> Dict[str, Any]:
+def apply(rows: Sequence[Dict[str, Any]], text: str, claims: Sequence[Tuple[str, str]] = ()) -> Dict[str, Any]:
     """Each graded row (an int «_grade») below FLOOR_GRADE whose article the case's matters floor: «_grade» FLOOR_GRADE,
     the grader's in «_grade_grader». {"matters", "raised" [{article, grader_grade, rulings, matter}], "held" [labels
     the floor names that were graded 2 or more already]}. Run after the distinctive-link demotion
     (issue_records.demote_contradicted): a row it demoted is raised too, its grader's grade the one before the demotion
-    («_grade_before») and the demotion beside it in the entry («demoted»: the row's «_grade_issue»)."""
-    from .interactive_flow import _key, _label
+    («_grade_before») and the demotion beside it in the entry («demoted»: the row's «_grade_issue»). v79.19.34:
+    claims -- the civil matter's claim articles [(article, its entry)] (interactive_flow.matters_areas) floored too,
+    «matter» the entry, «rulings» 0."""
+    from .interactive_flow import _key, _label, _parse_label
     floor = floor_for(text)
+    for label, entry in claims or ():
+        try:
+            floor.setdefault(_key(_parse_label(label)), {"label": label, "rulings": 0, "matter": entry})
+        except Exception:           # noqa: BLE001 -- a label the parser cannot read floors nothing
+            continue
     log: Dict[str, Any] = {"matters": matters_of(text), "raised": [], "held": []}
     if not floor:
         return log
