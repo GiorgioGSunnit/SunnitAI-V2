@@ -1593,6 +1593,9 @@ def keep_co_cited(before: Sequence[Dict[str, Any]], after: Sequence[Dict[str, An
     return list(after) + back
 
 
+ROUND1_MEASURE_KEYS = ("rerank_positions", "gates_removed", "gates_shadow", "gates_shadow_distinctive_s", "chapter_pulls")
+
+
 def shadow_gate(name: str, before: Sequence[Dict[str, Any]], kept: Sequence[Dict[str, Any]], out: Dict[str, Any]
                 ) -> None:
     """v79.19.35 (the measure, GATES_SHADOW): a removed gate's would-be removals (before minus kept, by identity; the
@@ -2891,7 +2894,10 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
         "general_part_gate": _jsonable(found.get("general_part_gate") or {}),     # v79.19.14 (c)
         "map_floor": _jsonable(found.get("map_floor") or {}),                     # v79.19.32 (3)
         "gate_demoted_by": dict(found.get("gate_demoted_by") or {}),              # v79.19.1 (item 6a, GATES_DEMOTE)
-        "gate_demoted": _jsonable(found.get("gate_demoted") or {})}
+        "gate_demoted": _jsonable(found.get("gate_demoted") or {}),
+        # v79.19.35 (the measure): the reranker's places, the removed gates and their shadows, the chapter pulls --
+        # the .35 measure's round 1 computed them and this state left them out (saved empty)
+        **{k: _jsonable(found.get(k)) for k in ROUND1_MEASURE_KEYS if found.get(k) is not None}}
     if pending is not None:     # v60: the first read, the hypotheses no topic anchors, the rows for the answer step
         state.update(read=_jsonable(read), unanchored=_jsonable(unanchored), read_side=read_side,
                      procedural=list((found.get("first_read_search") or {}).get("procedural") or []),   # v60n

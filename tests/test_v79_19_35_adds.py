@@ -345,3 +345,28 @@ def test_the_recall_keeps_the_measure_s_fields_and_makes_the_writer_s_call_once(
     assert calls == ["REAL"] and O._default_call is stub
     assert got["checks"]["rulings_ungrounded"] == 1 and got["checks_detail"]["articles_removed"] == ["2043 c.c."]
     assert got["rulings_given"] == ["Cass. civ., Sez. 2, n. 1/2025"] and got["text"] == "Parere."
+
+
+def test_round_one_s_state_keeps_the_measure_s_fields(monkeypatch):
+    """The .35 measure's round 1 computed the shadows, the places and the pulls, and analyse_case's state left them out
+    (saved empty): the state now carries ROUND1_MEASURE_KEYS when round 1 found them."""
+    import test_case_first as TCF
+    monkeypatch.setenv("INTERACTIVE_CASE_FIRST", "true")
+    monkeypatch.setattr(TCF.dg, "_analyse_case_for_pipeline", lambda text, lang, request="": {"frame": {"areas": ["penale"]}})
+    monkeypatch.setattr(TCF.case_read, "read", lambda text, request="", lang="it": TCF.case_read.clean(TCF.READ, request))
+    rows = [TCF._graded("52", "c.p.", 3, "Difesa legittima"), TCF._graded("575", "c.p.", 3, "Omicidio")]
+    built = TCF.topic_groups.build(rows, TCF.UNITS)
+    measure = {"rerank_positions": {"52 c.p.": 0, "575 c.p.": 1}, "gates_removed": ["matter_gate"],
+               "gates_shadow": {"family_gate": ["624 c.p."]}, "gates_shadow_distinctive_s": 1.5,
+               "chapter_pulls": {"first_read": {"legittima difesa": ["53 c.p."]}}}
+    monkeypatch.setattr(flow, "_retrieve", lambda text, request, lang, analysis, pending=None: {
+        "article_rows": rows, "regime_rows": [], "topics": built["topics"], "others": [], "topic_rows": rows,
+        "rubriche": TCF.topic_groups.rubriche_of(rows), "grading": {"s": 1.0}, "reserve": [], **measure})
+    monkeypatch.setattr(flow, "_case_branches_early", lambda *a: __import__("contextlib").nullcontext())
+    monkeypatch.setattr(TCF.render_computed, "render", lambda *a, **k: "")
+    state = flow.analyse_case("Tizio spara al ladro.", "Sei l'avvocato di Tizio. Che atto?")
+    assert {k: state.get(k) for k in flow.ROUND1_MEASURE_KEYS} == measure
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import retrieval_recall as R
+    view = R.round1_view(state)
+    assert view["gates_shadow"] == {"family_gate": ["624 c.p."]} and view["rerank_positions"]["575 c.p."] == 1
