@@ -500,6 +500,502 @@
         "\\bappello\\b",
         "\\bricorso\\s+per\\s+cassazione"
       ]
+    },
+    {
+      "name": "locazione abitativa",
+      "law": "L. 431/1998",
+      "patterns": [
+        "\\blocazion\\w*\\s+(?:ad\\s+)?uso\\s+abitativ",
+        "\\blocazion\\w*\\s+abitativ",
+        "\\bimmobil\\w*\\s+(?:adibiti\\s+)?ad\\s+uso\\s+abitativ",
+        "\\bdurata\\s+della\\s+locazione",
+        "\\bcanone\\b",
+        "\\bmorosit"
+      ]
+    },
+    {
+      "name": "locazione abitativa",
+      "law": "L. 392/1978",
+      "patterns": [
+        "\\blocazion\\w*\\s+(?:ad\\s+)?uso\\s+abitativ",
+        "\\blocazion\\w*\\s+abitativ",
+        "\\bimmobil\\w*\\s+(?:adibiti\\s+)?ad\\s+uso\\s+abitativ",
+        "\\bdurata\\s+della\\s+locazione",
+        "\\bcanone\\b",
+        "\\bmorosit"
+      ]
+    },
+    {
+      "name": "locazione commerciale",
+      "law": "L. 392/1978",
+      "patterns": [
+        "\\buso\\s+diverso\\s+da\\s+quello\\s+di\\s+abitazione",
+        "\\bavviamento",
+        "\\bindennit\\w*\\s+per\\s+la\\s+perdita",
+        "\\bprelazione\\b",
+        "\\briscatto"
+      ]
+    },
+    {
+      "name": "mutuo e finanziamento",
+      "law": "d.lgs. 385/1993",
+      "patterns": [
+        "\\bmutuatari",
+        "\\bcontratt\\w*\\s+di\\s+(?:mutuo|finanziamento)",
+        "\\bmutuo\\s+(?:fondiario|ipotecario|di\\s+scopo)",
+        "\\bestinzione\\s+anticipata",
+        "\\bcredito\\s+(?:ai\\s+consumatori|fondiario)",
+        "\\binteress\\w*\\s+(?:usurari|moratori|corrispettivi)"
+      ]
+    },
+    {
+      "name": "contratti del consumatore",
+      "law": "d.lgs. 206/2005",
+      "patterns": [
+        "\\bclausol\\w*\\s+vessatori",
+        "\\bpratic\\w*\\s+commercial\\w*\\s+scorrett",
+        "\\bdifetto\\s+di\\s+conformit",
+        "\\bdiritto\\s+di\\s+recesso",
+        "\\bcontratti\\s+(?:a\\s+distanza|negoziati\\s+fuori)",
+        "\\bconsumator"
+      ]
+    },
+    {
+      "name": "responsabilità medica",
+      "law": "L. 24/2017",
+      "patterns": [
+        "\\bresponsabilit\\w*\\s+(?:medic|sanitari|dell['’]\\s*esercente)",
+        "\\bprofession\\w*\\s+sanitari",
+        "\\bstruttur\\w*\\s+sanitari",
+        "\\bcolpa\\s+(?:grave|medica)",
+        "\\bconsenso\\s+informato",
+        "\\bprestazione\\s+d['’]\\s*opera\\s+intellettual"
+      ]
+    },
+    {
+      "name": "circolazione stradale e RC auto",
+      "law": "d.lgs. 209/2005",
+      "patterns": [
+        "\\bcircolazione\\s+(?:dei\\s+)?veicol",
+        "\\bassicurazione\\s+obbligatori",
+        "\\bresponsabilit\\w*\\s+civile\\s+(?:auto|verso\\s+terzi)",
+        "\\brisarcimento\\s+diretto",
+        "\\bsinistr",
+        "\\bfondo\\s+di\\s+garanzia\\s+per\\s+le\\s+vittime"
+      ]
+    },
+    {
+      "name": "urbanistica privata (abusi, permesso di costruire)",
+      "law": "d.P.R. 380/2001",
+      "patterns": [
+        "\\bpermess\\w*\\s+di\\s+costruire",
+        "\\babus\\w*\\s+edilizi",
+        "\\bdifformit\\w*\\s+(?:totale|parziale|dal\\s+permesso)",
+        "\\bsanatori",
+        "\\bnullit\\w*\\s+degli\\s+atti"
+      ]
+    },
+    {
+      "name": "separazione e divorzio",
+      "law": "L. 898/1970",
+      "patterns": [
+        "\\bseparazion\\w*\\s+(?:personale|dei\\s+coniugi|giudiziale|consensuale)",
+        "\\bscioglimento\\s+del\\s+matrimonio",
+        "\\bcessazione\\s+degli\\s+effetti\\s+civili",
+        "\\bdivorzi",
+        "\\bassegno\\s+(?:divorzile|di\\s+mantenimento)",
+        "\\baddebito"
+      ]
+    },
+    {
+      "name": "unioni civili e convivenze",
+      "law": "L. 218/1995",
+      "patterns": [
+        "\\bunion\\w*\\s+civil",
+        "\\bconvivenz\\w*\\s+di\\s+fatto",
+        "\\bconviven"
+      ]
+    },
+    {
+      "name": "licenziamento individuale (giusta causa, giustificato motivo)",
+      "law": "L. 604/1966",
+      "patterns": [
+        "\\blicenziament\\w*(?!\\s+collettiv)",
+        "\\bgiusta\\s+causa",
+        "\\bgiustificato\\s+motivo",
+        "\\breintegrazion\\w*\\s+nel\\s+posto\\s+di\\s+lavoro\\b",
+        "\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)"
+      ]
+    },
+    {
+      "name": "licenziamento individuale (giusta causa, giustificato motivo)",
+      "law": "L. 300/1970",
+      "patterns": [
+        "\\blicenziament\\w*(?!\\s+collettiv)",
+        "\\bgiusta\\s+causa",
+        "\\bgiustificato\\s+motivo",
+        "\\breintegrazion\\w*\\s+nel\\s+posto\\s+di\\s+lavoro\\b",
+        "\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)"
+      ]
+    },
+    {
+      "name": "licenziamento individuale (giusta causa, giustificato motivo)",
+      "law": "d.lgs. 23/2015",
+      "patterns": [
+        "\\blicenziament\\w*(?!\\s+collettiv)",
+        "\\bgiusta\\s+causa",
+        "\\bgiustificato\\s+motivo",
+        "\\breintegrazion\\w*\\s+nel\\s+posto\\s+di\\s+lavoro\\b",
+        "\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)"
+      ]
+    },
+    {
+      "name": "licenziamento individuale (giusta causa, giustificato motivo)",
+      "law": "L. 108/1990",
+      "patterns": [
+        "\\blicenziament\\w*(?!\\s+collettiv)",
+        "\\bgiusta\\s+causa",
+        "\\bgiustificato\\s+motivo",
+        "\\breintegrazion\\w*\\s+nel\\s+posto\\s+di\\s+lavoro\\b",
+        "\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)"
+      ]
+    },
+    {
+      "name": "licenziamento individuale (giusta causa, giustificato motivo)",
+      "law": "L. 92/2012",
+      "patterns": [
+        "\\blicenziament\\w*(?!\\s+collettiv)",
+        "\\bgiusta\\s+causa",
+        "\\bgiustificato\\s+motivo",
+        "\\breintegrazion\\w*\\s+nel\\s+posto\\s+di\\s+lavoro\\b",
+        "\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)"
+      ]
+    },
+    {
+      "name": "licenziamento individuale (giusta causa, giustificato motivo)",
+      "law": "d.lgs. 151/2001",
+      "patterns": [
+        "\\blicenziament\\w*(?!\\s+collettiv)",
+        "\\bgiusta\\s+causa",
+        "\\bgiustificato\\s+motivo",
+        "\\breintegrazion\\w*\\s+nel\\s+posto\\s+di\\s+lavoro\\b",
+        "\\brecesso\\s+(?:per\\s+giusta\\s+causa|dal\\s+contratto\\s+a\\s+tempo\\s+indeterminato)"
+      ]
+    },
+    {
+      "name": "contratto a termine e somministrazione",
+      "law": "d.lgs. 81/2015",
+      "patterns": [
+        "\\bcontratt\\w*\\s+(?:di\\s+lavoro\\s+)?a\\s+(?:tempo\\s+)?(?:termine|determinato)",
+        "\\bapposizione\\s+del\\s+termine",
+        "\\bproroghe?\\s+e\\s+rinnov",
+        "\\bsomministrazion\\w*\\s+(?:di\\s+lavoro|irregolare|fraudolenta)",
+        "\\bcontratt\\w*\\s+di\\s+somministrazion"
+      ]
+    },
+    {
+      "name": "mansioni e demansionamento",
+      "law": "L. 300/1970",
+      "patterns": [
+        "\\bdemansionament",
+        "\\bmansion",
+        "\\bcategori\\w*\\s+(?:legali|dei\\s+prestatori)"
+      ]
+    },
+    {
+      "name": "mansioni e demansionamento",
+      "law": "d.lgs. 165/2001",
+      "patterns": [
+        "\\bdemansionament",
+        "\\bmansion",
+        "\\bcategori\\w*\\s+(?:legali|dei\\s+prestatori)"
+      ]
+    },
+    {
+      "name": "trasferimento",
+      "law": "L. 300/1970",
+      "patterns": [
+        "\\btrasferiment\\w*\\s+(?:del\\s+lavoratore|ad\\s+altra\\s+unit|di\\s+sede)",
+        "\\btrasferiment\\w*\\s+d['’]\\s*azienda"
+      ]
+    },
+    {
+      "name": "mobbing e sicurezza",
+      "law": "d.lgs. 81/2008",
+      "patterns": [
+        "\\bmobbing",
+        "\\bmolesti",
+        "\\btutela\\s+delle\\s+condizioni\\s+di\\s+lavoro",
+        "\\bobblighi\\s+del\\s+datore\\s+di\\s+lavoro",
+        "\\bvalutazione\\s+dei\\s+rischi",
+        "\\binfortun",
+        "\\bsicurezza\\s+(?:sul|nei\\s+luoghi\\s+di)\\s+lavoro"
+      ]
+    },
+    {
+      "name": "TFR e previdenza",
+      "law": "d.lgs. 252/2005",
+      "patterns": [
+        "\\btrattamento\\s+di\\s+fine\\s+rapporto",
+        "\\bprevidenz",
+        "\\bcontribut\\w*\\s+(?:previdenziali|omessi)",
+        "\\bfondo\\s+di\\s+garanzia",
+        "\\bpension"
+      ]
+    },
+    {
+      "name": "contratti bancari e usura",
+      "law": "d.lgs. 385/1993",
+      "patterns": [
+        "\\bcontratti\\s+bancari",
+        "\\bconto\\s+corrente",
+        "\\busur(?:a|ari[oaie])\\b",
+        "\\banatocism",
+        "\\bcapitalizzazione\\s+degli\\s+interessi",
+        "\\btrasparenza\\s+(?:delle\\s+condizioni|bancaria)",
+        "\\bfideiussion"
+      ]
+    },
+    {
+      "name": "antiriciclaggio e 231",
+      "law": "d.lgs. 231/2001",
+      "patterns": [
+        "\\briciclaggi",
+        "\\bmodell\\w*\\s+di\\s+organizzazione",
+        "\\bresponsabilit\\w*\\s+amministrativa\\s+(?:dell|degli)",
+        "\\badeguata\\s+verifica",
+        "\\boperazioni\\s+sospette",
+        "\\bautoriciclaggi"
+      ]
+    },
+    {
+      "name": "reati tributari",
+      "law": "d.lgs. 74/2000",
+      "patterns": [
+        "\\bdichiarazione\\s+(?:fraudolenta|infedele)",
+        "\\bomess\\w*\\s+(?:dichiarazione|versamento)",
+        "\\boperazioni\\s+inesistenti",
+        "\\bsottrazione\\s+fraudolenta",
+        "\\bindebita\\s+compensazione",
+        "\\boccultamento\\s+o\\s+distruzione"
+      ]
+    },
+    {
+      "name": "armi",
+      "law": "L. 110/1975",
+      "patterns": [
+        "\\barm[ie]\\b",
+        "\\bmunizion",
+        "\\bporto\\s+(?:abusivo|d['’]\\s*armi|di\\s+armi)",
+        "\\besplosiv"
+      ]
+    },
+    {
+      "name": "misure cautelari",
+      "law": "d.P.R. 309/1990",
+      "patterns": [
+        "\\bmisur\\w*\\s+cautelar",
+        "\\bcustodia\\s+cautelare",
+        "\\barresti\\s+domiciliari",
+        "\\besigenze\\s+cautelari",
+        "\\bobbligo\\s+di\\s+dimora",
+        "\\bdivieto\\s+di\\s+avvicinamento",
+        "\\briesame"
+      ]
+    },
+    {
+      "name": "giudice di pace penale",
+      "law": "d.lgs. 274/2000",
+      "patterns": [
+        "\\bgiudice\\s+di\\s+pace",
+        "\\bcitazione\\s+a\\s+giudizio\\s+(?:disposta|su\\s+ricorso)",
+        "\\bcondotte\\s+riparatorie",
+        "\\bparticolare\\s+tenuit"
+      ]
+    },
+    {
+      "name": "permesso di costruire e abusi edilizi",
+      "law": "d.P.R. 380/2001",
+      "patterns": [
+        "\\bpermess\\w*\\s+di\\s+costruire",
+        "\\binterventi\\s+eseguiti\\s+in\\s+(?:assenza|totale\\s+difformit|parziale\\s+difformit)",
+        "\\bdemolizion",
+        "\\baccertamento\\s+di\\s+conformit",
+        "\\bsegnalazione\\s+certificata",
+        "\\bvigilanza\\s+sull['’]\\s*attivit"
+      ]
+    },
+    {
+      "name": "autotutela e annullamento",
+      "law": "L. 241/1990",
+      "patterns": [
+        "\\bautotutela",
+        "\\bannullamento\\s+d['’]\\s*ufficio",
+        "\\brevoca\\s+del\\s+provvedimento",
+        "\\bannullabilit\\w*\\s+del\\s+provvedimento",
+        "\\bnullit\\w*\\s+del\\s+provvedimento",
+        "\\bconvalida\\s+del\\s+provvedimento"
+      ]
+    },
+    {
+      "name": "autotutela e annullamento",
+      "law": "L. 212/2000",
+      "patterns": [
+        "\\bautotutela",
+        "\\bannullamento\\s+d['’]\\s*ufficio",
+        "\\brevoca\\s+del\\s+provvedimento",
+        "\\bannullabilit\\w*\\s+del\\s+provvedimento",
+        "\\bnullit\\w*\\s+del\\s+provvedimento",
+        "\\bconvalida\\s+del\\s+provvedimento"
+      ]
+    },
+    {
+      "name": "appalti pubblici",
+      "law": "d.lgs. 36/2023",
+      "patterns": [
+        "\\bappalt",
+        "\\bgar[ae]\\b",
+        "\\baggiudicazion",
+        "\\bstazion\\w*\\s+appaltant",
+        "\\boffert\\w*\\s+anomal",
+        "\\besclusion\\w*\\s+(?:dalla\\s+gara|automatica|non\\s+automatica)",
+        "\\bsoccorso\\s+istruttorio",
+        "\\bcontratti\\s+pubblici"
+      ]
+    },
+    {
+      "name": "sanzioni amministrative e opposizione",
+      "law": "L. 689/1981",
+      "patterns": [
+        "\\bsanzion\\w*\\s+amministrativ",
+        "\\bordinanza[\\s-]+ingiunzion",
+        "\\bopposizion\\w*\\s+(?:all['’]\\s*ordinanza|a\\s+sanzione|al\\s+verbale)",
+        "\\bcontestazione\\s+e\\s+notificazione",
+        "\\bpagamento\\s+in\\s+misura\\s+ridotta"
+      ]
+    },
+    {
+      "name": "sanzioni amministrative e opposizione",
+      "law": "d.lgs. 150/2011",
+      "patterns": [
+        "\\bsanzion\\w*\\s+amministrativ",
+        "\\bordinanza[\\s-]+ingiunzion",
+        "\\bopposizion\\w*\\s+(?:all['’]\\s*ordinanza|a\\s+sanzione|al\\s+verbale)",
+        "\\bcontestazione\\s+e\\s+notificazione",
+        "\\bpagamento\\s+in\\s+misura\\s+ridotta"
+      ]
+    },
+    {
+      "name": "accesso agli atti",
+      "law": "L. 241/1990",
+      "patterns": [
+        "\\baccesso\\s+(?:ai\\s+documenti|agli\\s+atti|civico)",
+        "\\bdiritto\\s+di\\s+accesso",
+        "\\bdocumenti\\s+amministrativi"
+      ]
+    },
+    {
+      "name": "accesso agli atti",
+      "law": "d.lgs. 196/2003",
+      "patterns": [
+        "\\baccesso\\s+(?:ai\\s+documenti|agli\\s+atti|civico)",
+        "\\bdiritto\\s+di\\s+accesso",
+        "\\bdocumenti\\s+amministrativi"
+      ]
+    },
+    {
+      "name": "procedimento (L. 241)",
+      "law": "L. 241/1990",
+      "patterns": [
+        "\\bprocedimento\\s+amministrativ",
+        "\\bresponsabile\\s+del\\s+procedimento",
+        "\\bpartecipazione\\s+al\\s+procedimento",
+        "\\bcomunicazione\\s+(?:dei\\s+motivi\\s+ostativi|di\\s+avvio)",
+        "\\bsilenzio",
+        "\\bconferenza\\s+di\\s+servizi",
+        "\\bmotivazione\\s+del\\s+provvedimento",
+        "\\bconclusione\\s+del\\s+procedimento"
+      ]
+    },
+    {
+      "name": "accertamento",
+      "law": "d.P.R. 600/1973",
+      "patterns": [
+        "\\baccertament\\w*\\s+(?:delle\\s+imposte|dei\\s+redditi|induttiv|sintetic|con\\s+adesione|parziale|d['’]\\s*ufficio|e\\s+controlli)",
+        "\\bavvis\\w*\\s+di\\s+accertamento",
+        "\\bpoteri\\s+degli\\s+uffici",
+        "\\bverifiche\\s+fiscali",
+        "\\bcontraddittorio\\s+(?:endoprocedimentale|preventivo|anticipato)",
+        "\\bprincipio\\s+del\\s+contraddittorio"
+      ]
+    },
+    {
+      "name": "accertamento",
+      "law": "L. 212/2000",
+      "patterns": [
+        "\\baccertament\\w*\\s+(?:delle\\s+imposte|dei\\s+redditi|induttiv|sintetic|con\\s+adesione|parziale|d['’]\\s*ufficio|e\\s+controlli)",
+        "\\bavvis\\w*\\s+di\\s+accertamento",
+        "\\bpoteri\\s+degli\\s+uffici",
+        "\\bverifiche\\s+fiscali",
+        "\\bcontraddittorio\\s+(?:endoprocedimentale|preventivo|anticipato)",
+        "\\bprincipio\\s+del\\s+contraddittorio"
+      ]
+    },
+    {
+      "name": "riscossione",
+      "law": "d.lgs. 150/2011",
+      "patterns": [
+        "\\bcartell\\w*\\s+di\\s+pagamento",
+        "\\bagente\\s+della\\s+riscossione",
+        "\\biscrizion\\w*\\s+(?:a|nei)\\s+ruol",
+        "\\bintimazione\\s+ad\\s+adempiere",
+        "\\bfermo\\s+(?:amministrativo|di\\s+beni\\s+mobili)",
+        "\\briscossione\\s+(?:coattiva|esattoriale|delle\\s+imposte|dei\\s+tributi|a\\s+mezzo\\s+ruolo)\\b"
+      ]
+    },
+    {
+      "name": "IVA e imposte sui redditi",
+      "law": "d.P.R. 917/1986",
+      "patterns": [
+        "\\bimposta\\s+sul\\s+valore\\s+aggiunto",
+        "\\bdetrazion",
+        "\\breddit\\w*\\s+(?:d['’]\\s*impresa|di\\s+lavoro|fondiari|di\\s+capitale|diversi)",
+        "\\bdeducibilit",
+        "\\boperazioni\\s+imponibili",
+        "\\bfatturazion"
+      ]
+    },
+    {
+      "name": "IVA e imposte sui redditi",
+      "law": "d.P.R. 633/1972",
+      "patterns": [
+        "\\bimposta\\s+sul\\s+valore\\s+aggiunto",
+        "\\bdetrazion",
+        "\\breddit\\w*\\s+(?:d['’]\\s*impresa|di\\s+lavoro|fondiari|di\\s+capitale|diversi)",
+        "\\bdeducibilit",
+        "\\boperazioni\\s+imponibili",
+        "\\bfatturazion"
+      ]
+    },
+    {
+      "name": "mediazione e negoziazione",
+      "law": "d.lgs. 28/2010",
+      "patterns": [
+        "\\bmediazion",
+        "\\bnegoziazione\\s+assistita",
+        "\\bconvenzione\\s+di\\s+negoziazione",
+        "\\bcondizione\\s+di\\s+procedibilit"
+      ]
+    },
+    {
+      "name": "mediazione e negoziazione",
+      "law": "d.l. 132/2014",
+      "patterns": [
+        "\\bmediazion",
+        "\\bnegoziazione\\s+assistita",
+        "\\bconvenzione\\s+di\\s+negoziazione",
+        "\\bcondizione\\s+di\\s+procedibilit"
+      ]
     }
   ]
 }

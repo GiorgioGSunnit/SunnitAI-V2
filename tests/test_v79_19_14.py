@@ -141,10 +141,16 @@ def test_the_defence_section_prints_a_general_part_record_beyond_the_old_list():
 def test_the_rito_brings_its_articles_and_a_procedimento_its_own():
     assert RP.articles("lavoro", "") == [(x, "rito del lavoro") for x in
                                          ("409 c.p.c.", "413 c.p.c.", "414 c.p.c.", "416 c.p.c.")]
-    assert RP.articles("civile", "Il conduttore non paga il canone.") == []
+    # the locatizio procedimento needs the locazioni family; v79.19.30: the approved «locazione abitativa» of the
+    # matter map (its words: conduttore, canone, morosità) brings its own approved rite
+    assert RP.articles("civile", "Il conduttore non paga il canone.") == [("658 c.p.c.", "locazione abitativa"),
+                                                                           ("447-bis c.p.c.", "locazione abitativa")]
     assert RP.articles("civile", "", families=["locazioni"]) == [("447-bis c.p.c.", "rito locatizio")]
-    assert [x for x, _ in RP.articles("civile", "Ha ricevuto un decreto ingiuntivo per 12.000 euro.")] == [
-        "633 c.p.c.", "641 c.p.c.", "645 c.p.c."]
+    got = RP.articles("civile", "Ha ricevuto un decreto ingiuntivo per 12.000 euro.")
+    assert [x for x, why in got if why == "procedimento d'ingiunzione"] == ["633 c.p.c.", "641 c.p.c.", "645 c.p.c."]
+    # v79.19.30: the matter map's approved «decreto ingiuntivo» rite after them, each article once
+    assert [x for x, _ in got][3:] == [f"{n} c.p.c." for n in (634, 640, 642, 643, 644, 647, 648, 649, 650, 652, 653, 654,
+                                                               656)]
     assert RP.articles("penale", "") == []                                  # the riti alternativi: an accused's
     assert [x for x, _ in RP.articles("penale", "", accused=True)] == ["438 c.p.p.", "444 c.p.p.", "464-bis c.p.p."]
     assert RP.articles("penale_gdp", "")[0] == (f"4 {GDP}", "procedimento davanti al giudice di pace")

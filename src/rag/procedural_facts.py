@@ -1065,3 +1065,135 @@ def consistency(sections: List[Tuple[str, str]], facts: Dict[str, Dict[str, Any]
             text = re.sub(r"[ \t]{2,}", " ", "".join(rebuilt)).replace(" \n", "\n").strip(" ")
         out.append((title, text))
     return out
+
+
+# --- v79.19.30: a d'ufficio condition the case frame settles; the opinion's procedibilità reconciled with it ------------
+#
+# A condition's record status comes from the case's sentences (with_statuses); the frame's own facts never reached it:
+# «il responsabile del punto vendita, Luca Neri» left art. 646's «circostanze indicate nel n. 11 dell'articolo 61» «da
+# provare», and the opinion said «a querela». settled_by_frame marks such a condition «provato» when the frame holds its
+# fact: art. 61 n. 11 (abuse of relations of office, of work, of cohabitation, of hospitality) by a party of the
+# offender's side in such a relation (FRAME_RELATION_RE on its role in the frame); art. 625 by the frame charging 625
+# c.p. -- and, when the condition names its numbers («625, numeri 7 … e 7-bis»), the charge's own words naming one.
+# reconcile_prose then rewrites an opinion sentence calling such an offence «a querela».
+
+_COND_61_11_RE = re.compile(r"\b(?:n(?:umero|\.)?\s*11\)?\s+dell['’]\s*articolo\s+61|articolo\s+61\b[^.;]{0,40}?\b"
+                            r"(?:n(?:umero|\.)?\s*)?11\b|\b61\s*,?\s*(?:primo\s+comma\s*,?\s*)?n(?:umero|\.)?\s*11\b|"
+                            r"abuso\s+di\s+(?:autorit[àa]|relazioni))", re.IGNORECASE)
+_COND_625_RE = re.compile(r"\b(?:articolo|art\.)\s*625\b(?!-)", re.IGNORECASE)
+FRAME_RELATION_RE = re.compile(
+    r"\b(?:dipendent[ei]|lavorator[ei]|impiegat[oaie]|commess[oaie]|cassier[ea]|magazzinier[ea]|addett[oaie]|"
+    r"operai[oa]?|collaborator[ei]|collaboratric[ei]|responsabile\s+(?:del|della|dello|dei|delle)\s+\w+|"
+    r"direttor[ei]|gestor[ei]|amministrator[ei]|assunt[oa]|apprendist[ae]|prestazione\s+d['’]opera|domestic[oa]|"
+    r"colf|badante|portier[ea]|custode|convivent[ei]|coinquilin[oa]|ospite|ospitat[oa])\b", re.IGNORECASE)
+_OFFENDED_ROLES = ("persona_offesa", "parte_civile", "querelante", "danneggiato")
+
+
+def _offender_side(frame: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The frame's parties on the offender's side: the counterparty when the client is the offended party, else the
+    client's own side (an accused client)."""
+    role = str(((frame or {}).get("ruolo") or {}).get("valore") or "")
+    want = "controparte" if role in _OFFENDED_ROLES else "cliente"
+    return [p for p in (frame or {}).get("parti") or [] if isinstance(p, dict) and (p.get("lato") or "") == want]
+
+
+def frame_reason(condition: str, frame: Dict[str, Any], charges: Sequence[str] = (),
+                 charge_words: str = "") -> str:
+    """Why the frame settles the condition ("" when it does not): art. 61 n. 11 -- an offender-side party whose role
+    names a relation of office, work, cohabitation or hospitality; art. 625 -- the frame's charge of 625 c.p. (the
+    condition naming numbers: one of them in the charge's words)."""
+    if _COND_61_11_RE.search(condition or ""):
+        for p in _offender_side(frame):
+            role = " ".join(str(p.get("ruolo_nel_fatto") or "").split())
+            if FRAME_RELATION_RE.search(role):
+                role = re.split(r",|\s+che\s+|\s+e\s+(?=ha\b)", role)[0][:80]
+                return (f"il quadro del caso: {p.get('nome') or 'la controparte'}, {role} (relazione d'ufficio o di "
+                        f"prestazione d'opera, art. 61 n. 11 c.p.)")
+    if _COND_625_RE.search(condition or "") and any(str(c).startswith("625 ") for c in charges or []):
+        named = re.findall(r"\b(\d+(?:-bis)?)\b", condition.split("625", 1)[1]) if "625" in condition else []
+        if not named:
+            return "il quadro del caso: contestata l'aggravante dell'art. 625 c.p."
+        said = [n for n in named if re.search(rf"\b625\b[^.;]{{0,30}}\bn(?:umero|\.)?\s*{re.escape(n)}\b",
+                                              charge_words or "", re.IGNORECASE)]
+        if said:
+            return f"il quadro del caso: contestata l'aggravante dell'art. 625 n. {said[0]} c.p."
+    return ""
+
+
+def settled_by_frame(facts: Dict[str, Any], frame: Dict[str, Any], charges: Sequence[str] = (),
+                     charge_words: str = "") -> Dict[str, Any]:
+    """The offence's facts with each d'ufficio condition the frame settles (frame_reason) «provato» -- its "why" the
+    frame's, "by": "frame" -- and the verdict again (ufficio_verdict). Unchanged when none is."""
+    conds = list(facts.get("ufficio_condizioni") or [])
+    if not conds or not facts.get("querela"):
+        return facts
+    out, changed = [], False
+    for c in conds:
+        why = frame_reason(str(c.get("text") or ""), frame, charges, charge_words) if c.get("status") != PROVATO else ""
+        if why:
+            out.append({**c, "status": PROVATO, "why": why, "by": "frame"})
+            changed = True
+        else:
+            out.append(c)
+    if not changed:
+        return facts
+    return {**facts, "ufficio_condizioni": out, "ufficio_esito": ufficio_verdict([c.get("status") or "" for c in out])}
+
+
+_QUERELA_SAID_RE = re.compile(
+    r"\b(?:procedibil\w*|perseguibil\w*|punibil\w*|reat[oi])\s+(?:solo\s+|soltanto\s+|unicamente\s+)?(?:a|su)\s+querela|"
+    r"\ba\s+querela\s+(?:di\s+parte|della\s+persona\s+offesa)|\bsi\s+procede\s+(?:solo\s+)?a\s+querela|"
+    r"\b(?:serve|occorre|è\s+necessaria|e'\s+necessaria|è\s+richiesta|è\s+indispensabile)\s+(?:la\s+)?(?:sua\s+|tua\s+|"
+    r"mia\s+|vostra\s+)?querela|\bquerela\s+(?:è|e')\s+(?:necessaria|richiesta|indispensabile)", re.IGNORECASE)
+_UFFICIO_SAID_RE = re.compile(r"d['’]\s*ufficio", re.IGNORECASE)
+
+
+def _named_at(sentence: str, number: str, rubrica: str) -> int:
+    """Where the sentence names the offence -- its article, else its rubrica's first two words; -1 when it does not."""
+    m = re.search(rf"\bart(?:icolo|t)?\.?\s*{re.escape(number)}\b(?!-)", sentence, re.IGNORECASE)
+    if m:
+        return m.start()
+    head = " ".join(str(rubrica or "").lower().split()[:2]).strip(" .,;")
+    return sentence.lower().find(head) if head else -1
+
+
+def reconcile_prose(text: str, offences: Dict[str, Dict[str, Any]], log: List[Dict[str, Any]]) -> str:
+    """v79.19.30: an opinion sentence calling an offence «a querela» (_QUERELA_SAID_RE, no «d'ufficio» in it) when its
+    facts' verdict is d'ufficio by a proved condition becomes one sentence on the procedibilità of each offence it names:
+    «procedibile d'ufficio (<condition>: <why>)» for that one, «procedibile a querela della persona offesa» for a querela
+    offence beside it. offences {number: {"rubrica", "facts"}}; each rewrite logged {article, sentence, now}."""
+    proved = {n: o for n, o in (offences or {}).items()
+              if (o.get("facts") or {}).get("querela") and (o.get("facts") or {}).get("ufficio_esito") == PROVATO}
+    if not proved or not text:
+        return text
+    from .opinion_writer import _sentences
+    out_paragraphs = []
+    for paragraph in text.split("\n"):
+        pieces = []
+        for sentence in _sentences(paragraph) if paragraph.strip() else []:
+            at = {n: _named_at(sentence, n, o.get("rubrica") or "") for n, o in offences.items()}
+            named = sorted((n for n in at if at[n] >= 0), key=lambda n: at[n])
+            hit = [n for n in named if n in proved]
+            if not hit or not _QUERELA_SAID_RE.search(sentence) or _UFFICIO_SAID_RE.search(sentence):
+                pieces.append(sentence)
+                continue
+            parts = []
+            for n in named:
+                o = offences[n]
+                name = (" ".join(str(o.get("rubrica") or "").split()) or "il reato").rstrip(" .")
+                name = name[:1].lower() + name[1:]
+                f = o.get("facts") or {}
+                if n in proved:
+                    cond = next((c for c in f.get("ufficio_condizioni") or [] if c.get("status") == PROVATO), {})
+                    parts.append(f"{name} (art. {n} c.p.) è procedibile d'ufficio: ricorre la condizione del "
+                                 f"{cond.get('comma') or 'testo'} («{str(cond.get('text') or '').rstrip(' .')}»; "
+                                 f"{cond.get('why') or 'provata'})")
+                elif f.get("querela"):
+                    parts.append(f"{name} (art. {n} c.p.) è procedibile a querela della persona offesa")
+                else:
+                    parts.append(f"{name} (art. {n} c.p.) è procedibile d'ufficio")
+            now = "Quanto alla procedibilità: " + "; ".join(parts) + "."
+            log.append({"articles": [f"{n} c.p." for n in hit], "sentence": sentence.strip()[:200], "now": now[:300]})
+            pieces.append(now)
+        out_paragraphs.append(" ".join(pieces) if pieces else paragraph)
+    return "\n".join(out_paragraphs)

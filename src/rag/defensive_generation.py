@@ -631,13 +631,18 @@ _CODE_PREFIXES = {
     "c.p.a.": "Codice del processo amministrativo",
     "c.d.s.": "Codice della strada",
 }
+# v79.19.31: a sigla that runs on into another dotted letter is another code's -- «c.c» inside «c.c.i.i.» (the crisis
+# code) or «c.c.n.l.», «c.p» inside «c.p.i.» (industrial property) or «c.p.m.p.»: with the dots optional, «art. 51
+# c.c.i.i.» read as 51 c.c. (Antonelo's ingest reply of 1 Dec: 2,017 such citations in the rulings' CITES, his
+# _SIGLA_GOES_ON in the linker). Every sigla below carries it, so every reader built from them refuses the match
+_SIGLA_GOES_ON = r"(?!\.?[a-z](?:\.|\b))"
 _CODE_SPELLINGS = [   # longest first, so "c.p.c." is not read as "c.p."; dots optional ("cpp")
-    (r"c\.?\s*p\.?\s*c\.?(?!\w)|cod\.\s*proc\.\s*civ\.", "c.p.c."),
-    (r"c\.?\s*p\.?\s*p\.?(?!\w)|cod\.\s*proc\.\s*pen\.", "c.p.p."),
-    (r"c\.?\s*p\.?\s*a\.?(?!\w)", "c.p.a."),
-    (r"c\.?\s*d\.?\s*s\.?(?!\w)|codice della strada", "c.d.s."),
-    (r"c\.?\s*c\.?(?!\w)|cod\.\s*civ\.|codice civile", "c.c."),
-    (r"c\.?\s*p\.?(?!\w)|cod\.\s*pen\.|codice penale", "c.p."),
+    (r"c\.?\s*p\.?\s*c\.?(?!\w)" + _SIGLA_GOES_ON + r"|cod\.\s*proc\.\s*civ\.", "c.p.c."),
+    (r"c\.?\s*p\.?\s*p\.?(?!\w)" + _SIGLA_GOES_ON + r"|cod\.\s*proc\.\s*pen\.", "c.p.p."),
+    (r"c\.?\s*p\.?\s*a\.?(?!\w)" + _SIGLA_GOES_ON, "c.p.a."),
+    (r"c\.?\s*d\.?\s*s\.?(?!\w)" + _SIGLA_GOES_ON + r"|codice della strada", "c.d.s."),
+    (r"c\.?\s*c\.?(?!\w)" + _SIGLA_GOES_ON + r"|cod\.\s*civ\.|codice civile", "c.c."),
+    (r"c\.?\s*p\.?(?!\w)" + _SIGLA_GOES_ON + r"|cod\.\s*pen\.|codice penale", "c.p."),
 ]
 # Articles a court ruling cites for the substance of a case. Procedure codes
 # are left out: every Cassazione ruling cites art. 360 and 380-bis c.p.c.

@@ -59,10 +59,11 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from . import deterministic_calls, feature_flags
+from . import claims_first, deterministic_calls, feature_flags
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +78,12 @@ GRADES = (3,)            # v79.19.12 (item 2): grade 3 only (79.19.9: 2 or 3)
 # identified offence. Replayed on 79.19.12's writer material (12 recall cases): key articles at the writer 23 -> 28
 # (every grade 2: 32), noise 26 -> 33 (every grade 2: 102), at most 5 a case.
 GRADE2_NEAR = 5
+# v79.19.32 (2): «legge di una linea» capped -- per line of a special law, the three highest-graded articles of that
+# law (grade 3 first: the law's grade-3 records at the writer fill the line's places before any grade-2 record; among
+# grade 2, the nearest to the line by number, then the records' order); the rest by that road withheld (law_road_capped:
+# {label: the line}), a «sì» of the fit still hands one over. The .32 measure: contratti_consumatore 26 noise, 18 of
+# them of the Codice del consumo by its two lines
+LAW_ROAD_CAP = 3
 CODES = ("c.c.", "c.p.", "c.p.c.", "c.p.p.", "c.p.a.")      # family_gate._ORDINARY_CODES
 GRADE2_ROADS = {"law": "legge di una linea", "near": "vicino a una linea", "offence": "reato identificato",
                 "rito": "procedura del rito",          # v79.19.15 (item 2): an article of the case's rito
@@ -117,8 +124,10 @@ CONTRACT_TYPE_RULE = ("Indica il tipo contrattuale con l'articolo che lo definis
                       "1470 c.c.), mai con l'articolo del rimedio")
 RESOLUTION_RULE = ("Nella risoluzione di un contratto parzialmente eseguito, la restituzione è al netto del valore delle "
                    "prestazioni ricevute; distingui danno emergente e lucro cessante.")
-SYSTEM = (SYSTEM_ROW_112 + "\n" + SYSTEM_RAILS + "\n" + VERDICTS_RULE + "\n" + QUALIFICATION_RULE + "\n"
-          + CONTRACT_TYPE_RULE + "\n" + RESOLUTION_RULE)
+# v79.19.30: the dates -- deadlines only from the computed block, the year from the reference date given
+DATES_RULE = claims_first.DATES_RULE
+SYSTEM = (SYSTEM_ROW_112 + "\n" + SYSTEM_RAILS + "\n" + DATES_RULE + "\n" + VERDICTS_RULE + "\n" + QUALIFICATION_RULE
+          + "\n" + CONTRACT_TYPE_RULE + "\n" + RESOLUTION_RULE)
 # v79.19.28: the register's contract-type map (data); the road's name; the frame's penal riti (no contract type read)
 CONTRACT_TYPES_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data",
                                    "contract_types.json")
@@ -141,9 +150,24 @@ def enabled() -> bool:
     return feature_flags.enabled(FLAG)
 
 
+_UNTHINKING = threading.local()          # v79.19.30: the loop guard's retry -- this thread's call without thinking
+
+
 def writer_thinking() -> bool:
-    """v79.19.29 (D): WRITER_THINKING, default true (the writer's call asks for thinking, as before)."""
+    """v79.19.29 (D): WRITER_THINKING, default true (the writer's call asks for thinking, as before). v79.19.30: false
+    inside unthinking() (the loop guard's retry)."""
+    if getattr(_UNTHINKING, "on", False):
+        return False
     return feature_flags.enabled(WRITER_THINKING_FLAG, default=True)
+
+
+def unthinking(call: Callable[[List[Any], int], str], messages: List[Any], max_tokens: int) -> str:
+    """v79.19.30: the call made with thinking off (writer_thinking false on this thread while it runs)."""
+    _UNTHINKING.on = True
+    try:
+        return call(messages, max_tokens)
+    finally:
+        _UNTHINKING.on = False
 
 
 def _default_call(messages: List[Any], max_tokens: int) -> str:
@@ -198,7 +222,8 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
     giudizio di applicabilità»); logged "fit_rejected", "fit_confirmed", "fit_protected_kept". v79.19.15 (item 1):
     the guards of applicability.counts_for_no -- grade 3 never out, so the general part neither; a grade-2 record judged
     only when a road would hand it over. v79.19.15 (release): a verified «no» only, never a procedure article
-    (procedure_article), which no «sì» hands over either."""
+    (procedure_article), which no «sì» hands over either. v79.19.32 (2): «legge di una linea» capped at LAW_ROAD_CAP
+    articles of the law per line, grade 3 first (law_road_cap; the rest logged "law_road_capped")."""
     records = state.get("records") or {}
     keys_of = {_key(label): label for label in records}
     out: Dict[str, Any] = {"lines": [], "general_part": [], "grade3": [], "grade2": [], "grade2_why": {},
@@ -243,6 +268,7 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
                 out["grade3"].append(label)
     anchors = [_key(x) for x in out["lines"] + out["general_part"]]
     charged = charged_keys(state)
+    roads: Dict[str, str] = {}
     for label, rec in records.items():
         if not isinstance(rec, dict) or rec.get("dropped") or label in given or rec.get("grade") != 2:
             continue
@@ -252,6 +278,12 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
         if road and judge.rejects(label, 2, road, rec):
             given.append(label)
             continue
+        roads[label] = road
+    capped = law_road_cap(roads, records, out["lines"], out["grade3"])      # v79.19.32 (2)
+    for label, road in roads.items():
+        rec = records[label]
+        if label in capped:
+            road = ""
         road = road or (GRADE2_ROADS["fit"] if judge.confirms(label, rec) else "")
         if road:
             out["grade2"].append(label)
@@ -261,6 +293,8 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
             out["grade2_withheld"].append(label)
     if gp_withheld:                     # v79.19.15 (Part A): present when it holds one
         out["general_part_withheld"] = gp_withheld
+    if capped:                          # v79.19.32 (2): present when it holds one
+        out["law_road_capped"] = capped
     for label in out["lines"]:          # v79.19.15 (Part B): a line is the step's -- the fit never takes it out
         judge.confirms(label)
     out.update(judge.log())
@@ -408,6 +442,38 @@ def procedure_article(label: str, rec: Optional[Dict[str, Any]] = None) -> bool:
         return True
     from . import special_laws
     return (special_laws.law_of(key[1]) or {}).get("id") in PROCEDURE_LAWS
+
+
+def law_road_cap(roads: Dict[str, str], records: Dict[str, Any], lines: Sequence[str], grade3: Sequence[str],
+                 cap: int = LAW_ROAD_CAP) -> Dict[str, str]:
+    """v79.19.32 (2): the grade-2 records «legge di una linea» would hand over that the cap leaves out, {label: the
+    line of their law} -- line by line (a line of a special law, never a code's), the cap's places go to the law's
+    articles by grade, 3 first (its grade-3 records at the writer: grade3, never taken out), then the road's grade-2
+    records nearest the line by number, then by the records' order; an article placed by one line is not placed again."""
+    law = GRADE2_ROADS["law"]
+    road_ = [x for x, r in roads.items() if r == law]
+    if not road_:
+        return {}
+    order = {x: i for i, x in enumerate(records)}
+    placed: set = set()
+    line_of: Dict[str, str] = {}
+    for line in lines:
+        lk = _key(line)
+        if lk[1] in CODES:
+            continue
+        m = _number(lk)
+
+        def rank(x: str) -> tuple:
+            n = _number(_key(x))
+            return (-(_grade_of(records.get(x)) or 0), abs(n - m) if n is not None and m is not None else 10 ** 6,
+                    order.get(x, 10 ** 6))
+        pool = [x for x in list(grade3) + road_ if _key(x)[1] == lk[1] and x not in placed and _key(x) != lk]
+        for x in sorted(dict.fromkeys(pool), key=rank)[:cap]:
+            placed.add(x)
+        for x in road_:
+            if _key(x)[1] == lk[1]:
+                line_of.setdefault(x, line)
+    return {x: line_of.get(x, "") for x in road_ if x not in placed}
 
 
 def grade2_road(label: str, rec: Dict[str, Any], anchors: Sequence[Tuple[str, str]],
@@ -597,11 +663,13 @@ def article_block(t: Dict[str, Any]) -> str:
     return out
 
 
-def human_message(case: str, texts: Sequence[Dict[str, Any]], rendered: str, questions: str = "") -> str:
-    """The writer's message: the case (v79.19.16: with questions_line's line under it, when given), the article texts
-    (v79.19.20: each with its status line, a line's elements, the checked passages -- article_block), the procedural
-    profiles."""
-    parts = [f"{CASE_HEADING}:\n{(case or '').strip()}" + (f"\n{questions.strip()}" if (questions or "").strip() else "")]
+def human_message(case: str, texts: Sequence[Dict[str, Any]], rendered: str, questions: str = "",
+                  reference: str = "") -> str:
+    """The writer's message: the case (v79.19.16: with questions_line's line under it, when given; v79.19.30: the
+    case's reference date, REFERENCE_LEAD), the article texts (v79.19.20: each with its status line, a line's elements,
+    the checked passages -- article_block), the procedural profiles."""
+    parts = [f"{CASE_HEADING}:\n{(case or '').strip()}" + (f"\n{questions.strip()}" if (questions or "").strip() else "")
+             + (f"\n\n{REFERENCE_LEAD}: {reference}" if reference else "")]
     given = [t for t in texts if t.get("text")]
     if given:
         blocks = [article_block(t) for t in given]
@@ -627,8 +695,12 @@ _TERM_RE = re.compile(
     r"\bdal\s+\d{1,2}(?:[./]\d{1,2}[./]\d{2,4}|\s+(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|"
     r"settembre|ottobre|novembre|dicembre))\b", re.IGNORECASE)     # 28 Nov review (row 115): the bare words are no term
 _UNPROVEN_RE = re.compile(r"\bda\s+provare\b|\bnon\s+risulta\b|\ballegazion[ei]\b", re.IGNORECASE)
-_SENT_SPLIT = re.compile(r"(?<!\bn\.)(?<!\bart\.)(?<!\bartt\.)(?<!\bco\.)(?<!\bd\.lgs\.)(?<!\bd\.P\.R\.)(?<!\bd\.l\.)"
-                         r"(?<!\bL\.)(?<!\bCass\.)(?<!\bsent\.)(?<!\bord\.)(?<=[.!?;])\s+(?=[A-ZÀ-ÖØ-Ý«\"“(\[*\d-])")
+# v79.19.30: never before a «[da verificare]» -- the mark is its sentence's; split from it, it outlived the sentence a
+# check removed (the 1 Dec claims-on prose: bare «[da verificare]» lines, two marks on one sentence)
+_SENT_SPLIT = re.compile(r"(?:(?<!\bn\.)(?<!\bart\.)(?<!\bartt\.)(?<!\bco\.)(?<!\bd\.lgs\.)(?<!\bd\.P\.R\.)(?<!\bd\.l\.)"
+                         r"(?<!\bL\.)(?<!\bCass\.)(?<!\bsent\.)(?<!\bord\.)(?<!\bD\.Lgs\.)(?<!\bD\.lgs\.)(?<!\bD\.L\.)"
+                         r"(?<!\bD\.P\.R\.)(?<!\bd\.P\.R\.)(?<!\bD\.M\.)(?<!\bl\.)(?<=[.!?;])\s+(?!\[da verificare\])"
+                         r"|(?<=\[da verificare\])\s+)(?=[A-ZÀ-ÖØ-Ý«\"“(\[*\d-])")
 
 
 def _sentences(paragraph: str) -> List[str]:
@@ -690,30 +762,156 @@ def writer_rendered(rendered: str, labels: Sequence[str], records: Dict[str, Any
 
 def empty_log() -> Dict[str, Any]:
     return {"articles_removed": [], "rulings_stripped": [], "terms_flagged": [], "terms_unmarked_by_known": [],
-            "facts_contested": []}
+            "facts_contested": [], "date_removed": [], "bare_marks": []}
 
 
-def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Dict[str, Any]], known: str = ""
-           ) -> Tuple[str, Dict[str, Any]]:
+# --- v79.19.30: the dates -- the case's reference date given to the writer; a date the prose states that neither the
+# case nor the computed block (nor the reference date) has is removed and counted (v79.19.31: date_removed) --------------
+
+MONTHS = ("gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre",
+          "novembre", "dicembre")
+_MONTH_RE = "|".join(MONTHS)
+_DAY_MONTH_RE = re.compile(rf"\b(\d{{1,2}})(?:°|º)?\s+({_MONTH_RE})(?:\s+(\d{{4}}))?\b|\b(\d{{1,2}})[./](\d{{1,2}})[./](\d{{4}})\b",
+                           re.IGNORECASE)
+_MONTH_YEAR_RE = re.compile(rf"(?<!\d\s)(?<!\d)\b({_MONTH_RE})\s+(?:del\s+|dell'anno\s+)?(\d{{4}})\b", re.IGNORECASE)
+_MONTH_ONLY_RE = re.compile(rf"\b({_MONTH_RE})\b", re.IGNORECASE)
+_YEAR_RE = re.compile(r"(?<![/\d.-])\b((?:19|20)\d{2})\b(?![/\d])")
+REFERENCE_LEAD = claims_first.REFERENCE_LEAD
+
+
+def _dates(text: str) -> List[Tuple[Optional[int], int, Optional[int], str]]:
+    """The dates a text states: (day, month, year or None, as written); a month and year without a day: day None."""
+    out: List[Tuple[Optional[int], int, Optional[int], str]] = []
+    spans = []
+    for m in _DAY_MONTH_RE.finditer(text or ""):
+        if m.group(2):
+            out.append((int(m.group(1)), MONTHS.index(m.group(2).lower()) + 1,
+                        int(m.group(3)) if m.group(3) else None, m.group(0)))
+        else:
+            if not 1 <= int(m.group(5)) <= 12:
+                continue
+            out.append((int(m.group(4)), int(m.group(5)), int(m.group(6)), m.group(0)))
+        spans.append(m.span())
+    for m in _MONTH_YEAR_RE.finditer(text or ""):
+        if not any(a <= m.start() < b for a, b in spans):
+            out.append((None, MONTHS.index(m.group(1).lower()) + 1, int(m.group(2)), m.group(0)))
+    return out
+
+
+def date_context(text: str, reference: str = "") -> Dict[str, Any]:
+    """What a stated date is read against (the case text and the computed block; the reference date's year): its dates,
+    the months it names, the years it names."""
+    both = f"{text or ''}\n{reference or ''}"
+    return {"dates": {(d, m, y) for d, m, y, _ in _dates(both)},
+            "months": {MONTHS.index(x.lower()) + 1 for x in _MONTH_ONLY_RE.findall(both)},
+            "years": {int(x) for x in _YEAR_RE.findall(both)}}
+
+
+def date_known(day: Optional[int], month: int, year: Optional[int], ctx: Dict[str, Any]) -> bool:
+    """A day and month the context states (its year, if the prose gives one, the context's for that date -- or, the
+    context giving none, a year it names); a month and year: a month the context names, a year it names."""
+    if day is None:
+        return month in ctx["months"] and year in ctx["years"]
+    same = [y for d, m, y in ctx["dates"] if d == day and m == month]
+    if not same:
+        return False
+    return year is None or year in same or (None in same and year in ctx["years"])
+
+
+_ACT_BEFORE_RE = re.compile(r"(?:\bd\.\s*lgs|\bd\.\s*l|\blegge|\bl|\bd\.\s*p\.\s*r|\bdpr|\bdecreto(?:\s+\w+)?|\bd\.\s*m|"
+                            r"\bregolamento|\bdirettiva)\.?\s*(?:n\.\s*\d+\s*)?(?:del\s+)?$", re.IGNORECASE)
+
+
+# v79.19.31: a date the case and the block do not have is taken out of the prose, with the words that lead to it
+# («entro il», «quindi entro il», «dal», «scade il» …); what is left must still read as a sentence, else it goes
+_DATE_LEAD = (r"(?:\s*,?\s*(?:e\s+)?(?:quindi|cioè|cioe'|ossia|ovvero|vale\s+a\s+dire|pertanto)\s*,?)?"
+              r"\s*(?:(?:entro|fino|sino)(?:\s+e\s+non\s+oltre)?\s+(?:al(?:l['’])?|il|l['’])?\s*|"
+              r"(?:a\s+partire\s+)?dal(?:l['’])?\s*|(?:che\s+)?scad\w*\s+(?:il\s+|l['’]|in\s+)?|in\s+data\s+|"
+              r"alla\s+data\s+del\s+|(?:al|il|l['’]|del|nel|a|ad)\s+)?")
+_DANGLING_END_RE = re.compile(r"\b(?:entro|il|lo|la|l['’]|dal|dall['’]|al|all['’]|del|di|da|a|e|che|per|in|con|su|"
+                              r"ovvero|quindi|cioè|ossia|ma|o|nel|alla|della|decorre|scade|scadrà|termine)\s*[.;:]?\s*$",
+                              re.IGNORECASE)
+
+
+def without_dates(sentence: str, dates: Sequence[str]) -> str:
+    """The sentence with each date (as written) and the words leading to it taken out; "" when what is left is no
+    sentence (under four words, or ending on a preposition or an article)."""
+    out = sentence
+    for d in dates:
+        rx = re.compile(_DATE_LEAD + r"\*{0,2}\s*" + re.escape(d) + r"\*{0,2}(?:\s*\([^)]*\))?", re.IGNORECASE)
+        out = rx.sub(" ", out, count=1)
+    out = re.sub(r"\(\s*\)", "", out)
+    out = re.sub(r"\s+([,.;:])", r"\1", re.sub(r"\s{2,}", " ", out)).strip()
+    out = re.sub(r"[,;:]+\s*([.;:]?)$", r"\1", out).strip()
+    if out and out[-1] not in ".!?;:":
+        out += "."
+    body = re.sub(r"\s*\[da verificare\]\s*$", "", out)
+    if len(re.findall(r"\w+", body)) < 4 or _DANGLING_END_RE.search(body):
+        return ""
+    return out
+
+
+def invented_dates(sentence: str, ctx: Dict[str, Any]) -> List[str]:
+    """The dates of the sentence the context does not have (date_known), as written; an act's date in its citation
+    («D.Lgs. 15/6/2015, n. 81», «legge 15 luglio 1966, n. 604») is no date of the case."""
+    out = []
+    for d, m, y, w in _dates(sentence):
+        at = sentence.find(w)
+        after, before = sentence[at + len(w):at + len(w) + 8], sentence[max(0, at - 30):at]
+        if re.match(r"\s*,?\s*n\.\s*\d", after) or _ACT_BEFORE_RE.search(before):
+            continue
+        if not date_known(d, m, y, ctx):
+            out.append(w)
+    return out
+
+
+def reference_date(state: Dict[str, Any]) -> str:
+    """v79.19.30: the case's reference date as the writer is given it -- the case's own present (fact_signals.present:
+    «oggi», «alla data odierna», the date the case presents as current), else the day of the request (reply_today)."""
+    from . import fact_signals as fs
+    facts: Dict[str, Any] = {}
+    try:
+        if (state or {}).get("analysis"):
+            from .interactive_flow import _facts, _restored_analysis
+            facts = _facts(_restored_analysis(state["analysis"])) or {}
+    except Exception:           # noqa: BLE001 -- the request's day then
+        facts = {}
+    got = fs.present(facts) if facts.get("present_date") else None
+    if got and got[1][0] == got[1][1]:
+        return f"{fs._written_day(got[1][0])} (la data attuale del caso)"
+    return f"{fs._written_day(fs.reply_today())} (la data della richiesta)"
+
+
+def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Dict[str, Any]], known: str = "",
+           dated: str = "") -> Tuple[str, Dict[str, Any]]:
     """The four code checks on the prose: (the text as printed, {"articles_removed": [...], "rulings_stripped": [...],
     "terms_flagged": [...], "terms_unmarked_by_known": [...], "facts_contested": [...]}). v79.19.10 (item 1):
     terms_unmarked_by_known {terms, sentence} -- the terms absent from the rendered section that the known text (the
-    case, the given articles) let through unmarked."""
+    case, the given articles) let through unmarked. v79.19.30: a date is read against dated (the case text, the
+    rendered section, the reference date; known and rendered when not given) -- one it does not have flagged and
+    counted in "date_removed" {dates, sentence, now} -- v79.19.31: taken out, the sentence rewritten without it or
+    dropped (without_dates), a month and year too; repeated marks made one, a mark left alone
+    dropped ("bare_marks")."""
     from . import citations
     # 28 Nov review (row 115): the articles the rendered procedural section names are citable too; a term the case
     # text or a given article states word for word (known) is not marked
     allowed = {_key(x) for x in given} | {_key(citations.label(r)) for r in citations.article_refs(rendered or "")}
     rendered_norm = _norm(rendered)
     known_norm = _norm(known)
+    ctx = date_context(dated or f"{known or ''}\n{rendered or ''}")
     log: Dict[str, Any] = empty_log()
     facts = proven_facts(verified)
     out_paragraphs: List[str] = []
+    text = re.sub(rf"(?:{re.escape(VERIFY_MARK)}\s*){{2,}}", VERIFY_MARK + " ", text or "")
     for paragraph in (text or "").split("\n"):
         if not paragraph.strip():
             out_paragraphs.append(paragraph)
             continue
         kept: List[str] = []
         for sentence in _sentences(paragraph):
+            if sentence.strip() == VERIFY_MARK:         # v79.19.30: a mark whose sentence is gone
+                log["bare_marks"].append(paragraph[:200])
+                continue
             refs = citations.article_refs(sentence)
             outside = [citations.label(r) for r in refs if _key(citations.label(r)) not in allowed]
             if outside:
@@ -725,8 +923,19 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
             stripped = _RULING_RE.sub("", stripped)
             stripped = re.sub(r"\(\s*\)", "", stripped)
             stripped = re.sub(r"\s+([,.;:])", r"\1", re.sub(r"\s{2,}", " ", stripped)).strip()
+            # v79.19.31: a date neither the case nor the block nor the reference date has is removed -- the sentence
+            # rewritten without it, or dropped (without_dates) -- and counted; the writer's instruction stays
+            invented = invented_dates(stripped, ctx)
+            if invented:
+                now = without_dates(stripped, list(dict.fromkeys(invented)))
+                log["date_removed"].append({"dates": list(dict.fromkeys(invented)), "sentence": stripped[:200],
+                                            "now": now[:200]})
+                if not now:
+                    continue
+                stripped = now
             terms = [m.group(0) for m in _TERM_RE.finditer(stripped)]
-            missing = [t for t in terms if not _term_present(t, rendered_norm) and _norm(t) not in known_norm]
+            missing = [t for t in terms if not _dates(t) and not _term_present(t, rendered_norm)
+                       and _norm(t) not in known_norm]
             # v79.19.10 (item 1): each term absent from the rendered section that the known text let through, logged
             let_through = [t for t in terms if not _term_present(t, rendered_norm) and _norm(t) in known_norm]
             if let_through:
@@ -793,7 +1002,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     texts = annotate(texts, given_material, verified, state)      # v79.19.20: status, elements, checked passages
     given = [t["label"] for t in texts if t.get("text")]
     rendered = writer_rendered(rendered, labels, records)      # 29 Nov review (row 119)
-    human = human_message(case, texts, rendered, questions_line(state))      # v79.19.16: «Domande poste: …»
+    reference = reference_date(state)                         # v79.19.30
+    human = human_message(case, texts, rendered, questions_line(state), reference)   # v79.19.16: «Domande poste: …»
     messages = [SystemMessage(content=SYSTEM), HumanMessage(content=human)]
     raw, error = "", ""
     material_chars = sum(int(t.get("chars") or 0) for t in texts)
@@ -802,19 +1012,184 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                 len(given), material_chars, TOTAL_CHARS, len(SYSTEM) + len(human),
                 f"; left out by the total: {', '.join(omitted)}" if omitted else "")
     t_call = time.time()
-    try:
-        raw = str((call or _default_call)(messages, MAX_TOKENS) or "")
-    except Exception as exc:        # noqa: BLE001 -- no opinion: the page stands
-        error = f"{type(exc).__name__}: {exc}"[:300]
-        logger.warning("opinion_writer: the call failed: %s", error)
+    fell_back: Dict[str, Any] = {}
+    claims = (claims_path(state, case, texts, rendered, call, fell_back=fell_back, reference=reference)  # v79.19.30
+              if claims_first.enabled() else None)
+    if claims is not None:
+        raw, error = claims.pop("raw"), claims.pop("error")
+    else:
+        try:
+            raw = str((call or _default_call)(messages, MAX_TOKENS) or "")
+        except Exception as exc:        # noqa: BLE001 -- no opinion: the page stands
+            error = f"{type(exc).__name__}: {exc}"[:300]
+            logger.warning("opinion_writer: the call failed: %s", error)
     call_s = round(time.time() - t_call, 1)
+    flagged: List[str] = []
+    srcs_of_claims = claims.pop("_srcs", []) if claims is not None else []
+    if claims is not None and raw.strip():      # v79.19.30: a legal statement no kept claim holds, marked
+        raw, flagged = claims_first.unmatched(raw, claims["kept_claims"], srcs_of_claims)
     known = case + "\n" + "\n".join(str(t.get("text") or "") for t in texts)
-    text, log = checks(raw, given, rendered, verified, known=known) if raw.strip() else ("", empty_log())
-    return {"text": text, "raw": raw, "articles": given, "lines": line_labels(verified), "material": given_material,
-            "texts": [{k: v for k, v in t.items() if k not in ("text", "elements", "passages")} for t in texts],
-            "checks": log,
-            "seconds": round(time.time() - t0, 1), "error": error, "prompt_chars": len(SYSTEM) + len(human),
-            "max_tokens": MAX_TOKENS, "material_chars": material_chars, "omitted": omitted, "call_s": call_s}
+    dated = f"{case}\n{rendered}\n{reference}"           # v79.19.30: a date only from the case, the block, the reference
+    text, log = checks(raw, given, rendered, verified, known=known, dated=dated) if raw.strip() else ("", empty_log())
+    # v79.19.30: an offence the block makes d'ufficio by a proved condition is never «a querela» in the prose
+    log["procedibilita_fixed"] = []
+    if text and state.get("offence_procedure"):
+        from . import procedural_facts
+        text = procedural_facts.reconcile_prose(text, state["offence_procedure"], log["procedibilita_fixed"])
+    out = {"text": text, "raw": raw, "articles": given, "lines": line_labels(verified), "material": given_material,
+           "texts": [{k: v for k, v in t.items() if k not in ("text", "elements", "passages")} for t in texts],
+           "checks": log,
+           "seconds": round(time.time() - t0, 1), "error": error, "prompt_chars": len(SYSTEM) + len(human),
+           "max_tokens": MAX_TOKENS, "material_chars": material_chars, "omitted": omitted, "call_s": call_s}
+    out["reference_date"] = reference
+    if claims is not None:              # v79.19.30: the claims, their check, the sentences no kept claim holds
+        claims["unmatched"] = flagged
+        claims["unsupported"] = claims_first.unsupported(text)     # v79.19.30: the «Sulle fonti disponibili …» sentences
+        out["claims"] = claims
+        _log_claims(claims)
+    elif fell_back:                     # the claims call failed or held no claim: why, and its reply's length
+        out["claims_fallback"] = fell_back
+    return out
+
+
+def _claims_call(messages: List[Any], max_tokens: int) -> str:
+    """v79.19.30: call 1 -- thinking not asked (a JSON list of claims), temperature 0 and the seed."""
+    from . import defensive_generation as dg
+    return dg._call_chat(messages, max_tokens=max_tokens, **deterministic_calls.sampling())
+
+
+def asked_questions(state: Dict[str, Any]) -> List[str]:
+    """v79.19.30: the request's questions as the claims number them -- intake's, else the frame's «quesiti»."""
+    got = (state or {}).get("intake") or {}
+    asked = [" ".join(str(q).split()) for q in got.get("questions") or [] if str(q).strip()]
+    if not asked:
+        frame = (state or {}).get("frame") or ((state or {}).get("case_frame") or {}).get("frame") or {}
+        asked = [" ".join(str(q).split()) for q in frame.get("quesiti") or [] if str(q).strip()]
+    return asked
+
+
+def claims_path(state: Dict[str, Any], case: str, texts: Sequence[Dict[str, Any]], rendered: str,
+                call: Optional[Callable[[List[Any], int], str]] = None,
+                fell_back: Optional[Dict[str, Any]] = None, reference: str = "") -> Optional[Dict[str, Any]]:
+    """v79.19.30 (CLAIMS_FIRST): call 1 -- the claims on the writer's material, each source by its id
+    (claims_first.sources: the article texts, the checked passages, the procedural block's lines, the case's
+    sentences) --, the code check, call 2 -- the prose from the kept claims and the case only (the writer's four parts,
+    claims_first.PROSE_RULE). {"raw" (call 2's prose), "error", "total", "kept", "struck" [{text, reason, source,
+    kind, share, missing_words, missing_numbers}], "kept_claims", "sources" (by kind), "claims_call_s", "prose_call_s",
+    "reply_chars" (call 1's reply), "max_tokens" (claims_first.CLAIMS_TOKENS)}; None when call 1 fails or its reply holds
+    no claim (the writer's single call then, as before; logged opinion_claims_fallback, and fell_back -- when given --
+    updated with the same {"fallback", "reply_chars", "max_tokens"}). call: both calls' stand-in (tests), else
+    _claims_call and _default_call.
+    v79.19.30: the check by content (claims_first.check); the claims capped and ordered (claims_first.cap: "read" the
+    reply's count); the numbered questions (asked_questions) and the reference date to both calls; call 2 told what no
+    kept claim covers ("uncovered"); the loop guard -- a looping prose (claims_first.loop) asked again once with thinking
+    off (unthinking), a second loop: None, fallback «loop» (the single call writes), logged opinion_loop_guard
+    ("loop_guard" {first, retry, outcome}); "sources_cited" {id: text} the sources the claims name."""
+    sents = [x for x in state.get("sentences") or [] if isinstance(x, dict) and x.get("source") != "sistema"]
+    srcs = claims_first.sources(texts, rendered, sents)
+    questions = questions_line(state)
+    asked = asked_questions(state)
+    t1 = time.time()
+    limit = claims_first.CLAIMS_TOKENS
+    try:
+        raw1 = str((call or _claims_call)(claims_first.claims_messages(case, questions, srcs, asked, reference), limit)
+                   or "")
+    except Exception as exc:            # noqa: BLE001 -- the writer's single call instead
+        logger.warning("opinion_writer: the claims call failed: %s", exc)
+        why = {"fallback": f"{type(exc).__name__}: {exc}"[:200], "reply_chars": 0, "max_tokens": limit}
+        _log_claims(why)
+        if fell_back is not None:
+            fell_back.update(why)
+        return None
+    found = claims_first.read_claims(raw1)
+    if not found:
+        why = {"fallback": "no claim in the reply", "reply_chars": len(raw1), "max_tokens": limit}
+        _log_claims(why)
+        if fell_back is not None:
+            fell_back.update(why)
+        return None
+    claims = claims_first.cap(claims_first.dedupe(found))     # v79.19.31: each claim once, then the cap
+    checked = claims_first.check(claims, srcs, asked)            # (a) the source and its kind, (b) terms and numbers
+    claims_s = round(time.time() - t1, 1)
+    # v79.19.31 (c): one batched call -- does the source support the claim? sì / no by id (temperature 0, no thinking)
+    tj, judged = time.time(), {}
+    if checked["kept"]:
+        try:
+            judged = claims_first.read_judgement(str((call or _claims_call)(
+                claims_first.judge_messages(checked["kept"], srcs), claims_first.judge_tokens(len(checked["kept"])))
+                or ""))
+        except Exception as exc:        # noqa: BLE001 -- the writer's single call instead
+            logger.warning("opinion_writer: the judge call failed: %s", exc)
+            judged = {}
+        if not judged:
+            why = {"fallback": "judge: no verdict", "reply_chars": len(raw1), "max_tokens": limit,
+                   "total": checked["total"], "kept_ab": len(checked["kept"])}
+            _log_claims(why)
+            if fell_back is not None:
+                fell_back.update(why)
+            return None
+        checked = claims_first.apply_judgement(checked, judged)
+    judge_s = round(time.time() - tj, 1)
+    missing = claims_first.uncovered(asked, checked["kept"])
+    messages = claims_first.prose_messages(case, questions, checked["kept"], SYSTEM_ROW_112, asked, reference, missing)
+    t2, raw, error = time.time(), "", ""
+    guard: Dict[str, Any] = {}
+    prose_tokens = claims_first.PROSE_TOKENS
+    try:
+        raw = str((call or _default_call)(messages, prose_tokens) or "")
+        why = claims_first.loop(raw)
+        if why:                         # v79.19.30: once more without thinking, then the single call
+            guard = {"first": why, "first_chars": len(raw)}
+            raw = str(unthinking(call or _default_call, messages, prose_tokens) or "")
+            again = claims_first.loop(raw)
+            guard.update(retry=again or "no loop", retry_chars=len(raw),
+                         outcome="single call" if again else "retry without thinking kept")
+            from .verbose_logger import vlog
+            vlog("opinion_loop_guard", guard)
+    except Exception as exc:            # noqa: BLE001 -- no opinion: the page stands
+        error = f"{type(exc).__name__}: {exc}"[:300]
+        logger.warning("opinion_writer: the prose call failed: %s", error)
+    kinds: Dict[str, int] = {}
+    for x in srcs:
+        kinds[x["kind"]] = kinds.get(x["kind"], 0) + 1
+    cited = {c.get("source") for c in checked["kept"] + checked["struck"]}
+    out = {"raw": raw, "error": error, "total": checked["total"], "kept": len(checked["kept"]), "read": len(found),
+           "deduped": len(found) - len(claims_first.dedupe(found)),
+           "struck": [{k: x.get(k) for k in ("text", "reason", "source", "source_as_written", "kind", "natura",
+                                              "domanda", "missing_terms", "missing_numbers", "verdicts")}
+                      for x in checked["struck"]],
+           "kept_claims": checked["kept"], "sources": kinds, "claims_call_s": claims_s, "judge_s": judge_s,
+           "prose_call_s": round(time.time() - t2, 1), "reply_chars": len(raw1), "max_tokens": limit,
+           "prose_tokens": prose_tokens, "uncovered": missing, "loop_guard": guard,
+           # v79.19.31: every claim with its three verdicts -- (a) source and kind, (b) terms and numbers, (c) the judge
+           "verdicts": [{k: x.get(k) for k in ("id", "text", "source", "natura", "verdicts", "reason")}
+                        for x in checked["kept"] + checked["struck"]],
+           "sources_cited": {x["id"]: claims_first.source_text(x) for x in srcs if x["id"].upper() in cited},
+           "_srcs": srcs}
+    if guard.get("outcome") == "single call":
+        why = {"fallback": "loop", "loop_guard": guard, "reply_chars": len(raw1), "max_tokens": limit,
+               **{k: out[k] for k in ("total", "kept", "struck", "uncovered", "verdicts")}}
+        _log_claims(why)
+        if fell_back is not None:
+            fell_back.update(why)
+        return None
+    return out
+
+
+def _log_claims(claims: Dict[str, Any]) -> None:
+    """v79.19.30: «opinion_claims» {total, kept, struck [{text, reason}], unmatched} (or the fallback's reason)."""
+    from .verbose_logger import vlog
+    if "fallback" in claims:
+        vlog("opinion_claims_fallback", claims)
+        return
+    vlog("opinion_claims", {"total": claims.get("total"), "kept": claims.get("kept"),
+                            "struck": [{"text": x.get("text"), "reason": x.get("reason")} for x in claims.get("struck") or []],
+                            "unmatched": len(claims.get("unmatched") or []), "claims_call_s": claims.get("claims_call_s"),
+                            "prose_call_s": claims.get("prose_call_s"), "reply_chars": claims.get("reply_chars"),
+                            "max_tokens": claims.get("max_tokens"), "read": claims.get("read"),      # v79.19.30
+                            "uncovered": claims.get("uncovered") or [], "unsupported": len(claims.get("unsupported") or []),
+                            "loop_guard": claims.get("loop_guard") or {}, "judge_s": claims.get("judge_s"),
+                            "verdicts": claims.get("verdicts") or []})       # v79.19.31: each claim's (a), (b), (c)
 
 
 def final_text(opinion: str, rendered: str) -> str:

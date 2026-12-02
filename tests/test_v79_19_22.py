@@ -55,7 +55,10 @@ def test_an_institution_admits_its_own_law_never_another_of_its_family():
     inst = [{"name": "ordinanza-ingiunzione", "rubricated": ""}]
     kept, dropped, admitted, ctx = gate([row("22", SANZIONI), row("7", GDP)], inst)
     assert kept == [SANZIONI] and [x["doc"] for x in dropped] == [GDP]
-    assert ctx["institution_laws"] == {"depenalizzazione_689_1981": "ordinanza-ingiunzione"}
+    # v79.19.30: the matter map's approved «sanzioni amministrative» registers its opposition's rite too (d.lgs.
+    # 150/2011) -- another family; the GdP's law, of the same penal family, never
+    assert ctx["institution_laws"] == {"depenalizzazione_689_1981": "ordinanza-ingiunzione",
+                                       "riti_semplificati_150_2011": "ordinanza-ingiunzione"}
 
 
 def test_the_matter_and_the_rulings_map_paths_are_unchanged():

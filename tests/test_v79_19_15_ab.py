@@ -68,7 +68,9 @@ def test_an_ordinanza_ingiunzione_opposition_is_the_civil_rito_with_art_6_dlgs_1
     assert RP.rito_of("amministrativo", text) == ("civile", f"quadro + {nome}")
     assert RP.rito_of("", "Il prefetto mi ha notificato un'ordinanza ingiunzione: posso fare opposizione?") == \
         ("civile", nome)                                         # no rito read: the words decide
-    assert RP.articles("civile", text) == [(f"6 {RCS}", "opposizione a sanzione amministrativa")]
+    assert RP.articles("civile", text) == [(f"6 {RCS}", "opposizione a sanzione amministrativa"),
+                                           (f"7 {RCS}", "sanzioni amministrative e opposizione")]   # v79.19.30: the
+    # matter map's approved «sanzioni amministrative» rite (d.lgs. 150/2011 artt. 6, 7)
     building = "Il Comune ha notificato a Lia Conti un'ordinanza-ingiunzione per un abuso edilizio sul terrazzo."
     assert RP.rito_of("amministrativo", building) == ("amministrativo", "quadro")    # art. 133 c.p.a.: the TAR's
     assert f"6 {RCS}" not in [x for x, _ in RP.articles("civile", building)]

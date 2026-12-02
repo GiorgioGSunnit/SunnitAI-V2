@@ -1,0 +1,705 @@
+{
+ "_about": "v79.19.32 (institution_claim): the claim article(s) of a civil, labour or administrative frame's verified institution (case_frame's «istituto», kept only when its quoted sentence is in the text) -- Flav's list of 2 Dec. The first entry whose «patterns» (regular expressions, case-insensitive) match the institution's «testo» names its «articles», in order (the more specific entries first: «usucapione di servitù» before «usucapione», the administrative «annullamento» before the civil, «nullità» and «annullamento» last); those among the fitted norms are the line candidates ahead of any other, the way posture.choose_charge sets the charge in a penal case (src/rag/analysis_step.py: institution_claim, claim_lines). An article of the never-lead list (data/remedy_articles.json: 1218, 1453, 2043 …) leads only through this rule -- the frame's verified institution -- never by grade. Never for a penal frame, never when the frame's own text names its addebito / domanda article. A special law's article is matched by its number and its law (src/rag/special_laws.law_of: «18 L. 300/1970» is «18 Statuto dei Lavoratori 2026»). «riconoscimento / disconoscimento → 269, 243-bis» is read as two entries (disconoscimento 243-bis, riconoscimento 269). An entry with «context» matches only when one of those patterns is also found somewhere in the frame (its parties, quotes and fields, src/rag/analysis_step.py: frame_text): a «delibera assembleare» is the condominium's 1137 in a frame that names a condominium or its millesimi, the company's 2377 only in a frame that names a company, its members or its accounts (the 2 Dec measure: cond_delibera and mm_condominio had claimed 2377 c.c.).",
+ "institutions": [
+  {
+   "name": "destinazione del padre di famiglia",
+   "patterns": [
+    "\\bdestinazion\\w*\\s+del\\s+padre\\s+di\\s+famiglia"
+   ],
+   "articles": [
+    "1062 c.c."
+   ]
+  },
+  {
+   "name": "usucapione di servitù",
+   "patterns": [
+    "\\busucap\\w*\\b[^.;]{0,60}\\bservit",
+    "\\bservit\\w*\\b[^.;]{0,60}\\busucap"
+   ],
+   "articles": [
+    "1061 c.c.",
+    "1158 c.c."
+   ]
+  },
+  {
+   "name": "usucapione",
+   "patterns": [
+    "\\busucap"
+   ],
+   "articles": [
+    "1158 c.c.",
+    "1159 c.c."
+   ]
+  },
+  {
+   "name": "azione confessoria",
+   "patterns": [
+    "\\bconfessori"
+   ],
+   "articles": [
+    "1079 c.c."
+   ]
+  },
+  {
+   "name": "azione negatoria",
+   "patterns": [
+    "\\bnegatori"
+   ],
+   "articles": [
+    "949 c.c."
+   ]
+  },
+  {
+   "name": "rivendicazione",
+   "patterns": [
+    "\\brivendica"
+   ],
+   "articles": [
+    "948 c.c."
+   ]
+  },
+  {
+   "name": "reintegrazione / spoglio",
+   "patterns": [
+    "\\breintegra",
+    "\\bspogli"
+   ],
+   "articles": [
+    "1168 c.c."
+   ]
+  },
+  {
+   "name": "manutenzione / turbativa",
+   "patterns": [
+    "\\bmanutenzion\\w*\\b[^.;]{0,20}\\bpossess",
+    "\\bazion\\w*\\s+di\\s+manutenzion",
+    "\\bturbativ"
+   ],
+   "articles": [
+    "1170 c.c."
+   ]
+  },
+  {
+   "name": "passaggio coattivo",
+   "patterns": [
+    "\\bpassaggio\\s+coattiv",
+    "\\binterclus"
+   ],
+   "articles": [
+    "1051 c.c."
+   ]
+  },
+  {
+   "name": "regolamento di confini",
+   "patterns": [
+    "\\bregolamento\\s+di\\s+confin"
+   ],
+   "articles": [
+    "950 c.c."
+   ]
+  },
+  {
+   "name": "distanze",
+   "patterns": [
+    "\\bdistanz"
+   ],
+   "articles": [
+    "873 c.c."
+   ]
+  },
+  {
+   "name": "immissioni",
+   "patterns": [
+    "\\bimmission"
+   ],
+   "articles": [
+    "844 c.c."
+   ]
+  },
+  {
+   "name": "diffida ad adempiere",
+   "patterns": [
+    "\\bdiffida\\s+ad\\s+adempiere"
+   ],
+   "articles": [
+    "1454 c.c."
+   ]
+  },
+  {
+   "name": "clausola risolutiva",
+   "patterns": [
+    "\\bclausola\\s+risolutiva"
+   ],
+   "articles": [
+    "1456 c.c."
+   ]
+  },
+  {
+   "name": "termine essenziale",
+   "patterns": [
+    "\\btermine\\s+essenziale"
+   ],
+   "articles": [
+    "1457 c.c."
+   ]
+  },
+  {
+   "name": "eccezione d'inadempimento",
+   "patterns": [
+    "\\beccezion\\w*\\s+d['’]\\s*inadempiment",
+    "\\binadimplenti"
+   ],
+   "articles": [
+    "1460 c.c."
+   ]
+  },
+  {
+   "name": "risoluzione per inadempimento",
+   "patterns": [
+    "\\brisoluzion\\w*\\b[^.;]{0,40}\\binadempiment"
+   ],
+   "articles": [
+    "1453 c.c."
+   ]
+  },
+  {
+   "name": "esecuzione in forma specifica",
+   "patterns": [
+    "\\besecuzion\\w*\\s+(?:in\\s+forma\\s+)?specific",
+    "\\bobblig\\w*\\s+di\\s+concludere\\s+(?:il|un)\\s+contratt"
+   ],
+   "articles": [
+    "2932 c.c."
+   ]
+  },
+  {
+   "name": "caparra confirmatoria",
+   "patterns": [
+    "\\bcaparra"
+   ],
+   "articles": [
+    "1385 c.c."
+   ]
+  },
+  {
+   "name": "gravi difetti",
+   "patterns": [
+    "\\bgravi\\s+difett",
+    "\\brovina\\s+(?:dell['’]\\s*)?(?:edifici|opera|immobil)"
+   ],
+   "articles": [
+    "1669 c.c."
+   ]
+  },
+  {
+   "name": "recesso dall'appalto",
+   "patterns": [
+    "\\brecess\\w*\\b[^.;]{0,30}\\bappalt",
+    "\\bappalt\\w*\\b[^.;]{0,30}\\brecess"
+   ],
+   "articles": [
+    "1671 c.c."
+   ]
+  },
+  {
+   "name": "difformità e vizi (appalto)",
+   "patterns": [
+    "\\bdifformit",
+    "\\bvizi\\w*\\b[^.;]{0,40}\\b(?:opera|appalt)",
+    "\\bappalt\\w*\\b[^.;]{0,40}\\bvizi"
+   ],
+   "articles": [
+    "1667 c.c."
+   ]
+  },
+  {
+   "name": "garanzia per vizi (vendita)",
+   "patterns": [
+    "\\bgaranzia\\s+per\\s+(?:i\\s+)?vizi",
+    "\\bvizi\\w*\\b[^.;]{0,40}\\b(?:vendut|vendita|compravendita)",
+    "\\bvizi\\s+(?:della\\s+cosa|occulti|redibitori)"
+   ],
+   "articles": [
+    "1490 c.c."
+   ]
+  },
+  {
+   "name": "responsabilità sanitaria",
+   "patterns": [
+    "\\bresponsabilit\\w*\\b[^.;]{0,30}\\b(?:sanitari|medic)",
+    "\\bmalpractice",
+    "\\bcolpa\\s+medic"
+   ],
+   "articles": [
+    "7 L. 24/2017"
+   ]
+  },
+  {
+   "name": "cose in custodia",
+   "patterns": [
+    "\\bcos[ae]\\s+in\\s+custodia",
+    "\\bdann\\w*\\s+(?:cagionat\\w*\\s+)?da\\s+cose\\s+in\\s+custodia"
+   ],
+   "articles": [
+    "2051 c.c."
+   ]
+  },
+  {
+   "name": "responsabilità contrattuale",
+   "patterns": [
+    "\\bresponsabilit\\w*\\s+contrattual"
+   ],
+   "articles": [
+    "1218 c.c."
+   ]
+  },
+  {
+   "name": "responsabilità extracontrattuale",
+   "patterns": [
+    "\\bresponsabilit\\w*\\s+extracontrattual",
+    "\\bresponsabilit\\w*\\s+aquilian",
+    "\\bfatto\\s+illecito"
+   ],
+   "articles": [
+    "2043 c.c."
+   ]
+  },
+  {
+   "name": "simulazione",
+   "patterns": [
+    "\\bsimulazion"
+   ],
+   "articles": [
+    "1414 c.c."
+   ]
+  },
+  {
+   "name": "azione revocatoria",
+   "patterns": [
+    "\\brevocatori"
+   ],
+   "articles": [
+    "2901 c.c."
+   ]
+  },
+  {
+   "name": "arricchimento senza causa",
+   "patterns": [
+    "\\barricchiment\\w*\\s+senza\\s+causa",
+    "\\bingiustificat\\w*\\s+arricchiment"
+   ],
+   "articles": [
+    "2041 c.c."
+   ]
+  },
+  {
+   "name": "ripetizione d'indebito",
+   "patterns": [
+    "\\bripetizion\\w*\\s+(?:d['’]\\s*|dell['’]\\s*)?indebit",
+    "\\bindebito\\b"
+   ],
+   "articles": [
+    "2033 c.c."
+   ]
+  },
+  {
+   "name": "impugnazione delibera condominiale",
+   "patterns": [
+    "\\bdelib\\w*\\b[^.;]{0,40}\\bcondomin",
+    "\\bcondomin\\w*\\b[^.;]{0,40}\\bdelib",
+    "\\bassemblea\\s+condominial"
+   ],
+   "articles": [
+    "1137 c.c."
+   ]
+  },
+  {
+   "name": "impugnazione delibera condominiale (quadro condominiale)",
+   "patterns": [
+    "\\bdelib\\w*\\s+assemblear",
+    "\\bdeliberazion\\w*\\s+assemblear",
+    "\\bimpugnazion\\w*\\b[^.;]{0,30}\\bdelib"
+   ],
+   "context": [
+    "\\bcondomin",
+    "\\bcondòmin",
+    "\\bmillesim"
+   ],
+   "articles": [
+    "1137 c.c."
+   ]
+  },
+  {
+   "name": "ripartizione spese condominiali",
+   "patterns": [
+    "\\bripartizion\\w*\\b[^.;]{0,30}\\bspes",
+    "\\bspes\\w*\\s+condominial"
+   ],
+   "articles": [
+    "1123 c.c."
+   ]
+  },
+  {
+   "name": "impugnazione delibera assembleare (società)",
+   "patterns": [
+    "\\bdelib\\w*\\s+assemblear",
+    "\\bdelib\\w*\\b[^.;]{0,40}\\bsociet",
+    "\\bimpugnazion\\w*\\b[^.;]{0,30}\\bdelib"
+   ],
+   "articles": [
+    "2377 c.c."
+   ],
+   "context": [
+    "\\bsociet",
+    "\\bsoci[oa]?\\b",
+    "\\bs\\.?\\s?r\\.?\\s?l\\b",
+    "\\bs\\.?\\s?p\\.?\\s?a\\b",
+    "\\bbilanci",
+    "\\bazionist",
+    "\\bcapitale\\s+sociale",
+    "\\bquot[ae]\\s+social"
+   ]
+  },
+  {
+   "name": "responsabilità amministratori",
+   "patterns": [
+    "\\bresponsabilit\\w*\\b[^.;]{0,30}\\bamministrator(?![^.;]*\\bcondomin)"
+   ],
+   "articles": [
+    "2476 c.c.",
+    "2393 c.c."
+   ]
+  },
+  {
+   "name": "licenziamento per giusta causa",
+   "patterns": [
+    "\\bgiusta\\s+causa"
+   ],
+   "articles": [
+    "2119 c.c."
+   ]
+  },
+  {
+   "name": "licenziamento illegittimo",
+   "patterns": [
+    "\\blicenziament"
+   ],
+   "articles": [
+    "18 L. 300/1970",
+    "3 d.lgs. 23/2015",
+    "2 L. 604/1966"
+   ]
+  },
+  {
+   "name": "demansionamento",
+   "patterns": [
+    "\\bdemansionament",
+    "\\bmansion",
+    "\\bdequalificazion"
+   ],
+   "articles": [
+    "2103 c.c."
+   ]
+  },
+  {
+   "name": "differenze retributive",
+   "patterns": [
+    "\\bdifferenz\\w*\\s+retributiv",
+    "\\bretribuzion"
+   ],
+   "articles": [
+    "2099 c.c.",
+    "36 Cost."
+   ]
+  },
+  {
+   "name": "trasferimento d'azienda",
+   "patterns": [
+    "\\btrasferiment\\w*\\s+d['’]\\s*azienda",
+    "\\bcession\\w*\\b[^.;]{0,20}\\bazienda"
+   ],
+   "articles": [
+    "2112 c.c."
+   ]
+  },
+  {
+   "name": "contratto a termine",
+   "patterns": [
+    "\\bcontratt\\w*\\s+a\\s+(?:tempo\\s+)?(?:termine|determinato)",
+    "\\btempo\\s+determinato"
+   ],
+   "articles": [
+    "19 d.lgs. 81/2015"
+   ]
+  },
+  {
+   "name": "separazione",
+   "patterns": [
+    "\\bseparazion"
+   ],
+   "articles": [
+    "151 c.c."
+   ]
+  },
+  {
+   "name": "divorzio",
+   "patterns": [
+    "\\bdivorzi",
+    "\\bscioglimento\\s+del\\s+matrimonio",
+    "\\bcessazione\\s+degli\\s+effetti\\s+civili"
+   ],
+   "articles": [
+    "3 L. 898/1970"
+   ]
+  },
+  {
+   "name": "affidamento",
+   "patterns": [
+    "\\baffidament\\w*\\b[^.;]{0,20}\\b(?:figli|minor|condivis|esclusiv|super)"
+   ],
+   "articles": [
+    "337-ter c.c."
+   ]
+  },
+  {
+   "name": "mantenimento figli",
+   "patterns": [
+    "\\bmanteniment\\w*\\b[^.;]{0,30}\\b(?:figli|minor|prole)"
+   ],
+   "articles": [
+    "337-ter c.c.",
+    "316-bis c.c."
+   ]
+  },
+  {
+   "name": "amministrazione di sostegno",
+   "patterns": [
+    "\\bamministra\\w*\\s+di\\s+sostegno"
+   ],
+   "articles": [
+    "404 c.c."
+   ]
+  },
+  {
+   "name": "disconoscimento",
+   "patterns": [
+    "\\bdisconosciment"
+   ],
+   "articles": [
+    "243-bis c.c."
+   ]
+  },
+  {
+   "name": "riconoscimento",
+   "patterns": [
+    "\\briconosciment\\w*\\b[^.;]{0,30}\\b(?:figli|paternit|maternit)",
+    "\\bdichiarazion\\w*\\s+giudizial\\w*\\s+di\\s+(?:paternit|maternit)"
+   ],
+   "articles": [
+    "269 c.c."
+   ]
+  },
+  {
+   "name": "azione di riduzione",
+   "patterns": [
+    "\\bazion\\w*\\s+di\\s+riduzion",
+    "\\blesion\\w*\\b[^.;]{0,20}\\blegittim",
+    "\\blegittimari"
+   ],
+   "articles": [
+    "553 c.c.",
+    "564 c.c."
+   ]
+  },
+  {
+   "name": "accettazione con beneficio",
+   "patterns": [
+    "\\bbenefici\\w*\\s+d['’]\\s*inventario",
+    "\\baccettazion\\w*\\s+con\\s+benefici"
+   ],
+   "articles": [
+    "484 c.c."
+   ]
+  },
+  {
+   "name": "divisione ereditaria",
+   "patterns": [
+    "\\bdivision\\w*\\s+(?:ereditari|dell['’]\\s*eredit)"
+   ],
+   "articles": [
+    "713 c.c."
+   ]
+  },
+  {
+   "name": "collazione",
+   "patterns": [
+    "\\bcollazion"
+   ],
+   "articles": [
+    "737 c.c."
+   ]
+  },
+  {
+   "name": "sfratto per morosità",
+   "patterns": [
+    "\\bsfratt",
+    "\\bmorosit"
+   ],
+   "articles": [
+    "658 c.p.c.",
+    "5 L. 392/1978"
+   ]
+  },
+  {
+   "name": "indennità di avviamento",
+   "patterns": [
+    "\\bavviament"
+   ],
+   "articles": [
+    "34 L. 392/1978"
+   ]
+  },
+  {
+   "name": "prelazione",
+   "patterns": [
+    "\\bprelazion"
+   ],
+   "articles": [
+    "38 L. 392/1978"
+   ]
+  },
+  {
+   "name": "annullamento d'ufficio",
+   "patterns": [
+    "\\bannullament\\w*\\s+d['’]\\s*ufficio",
+    "\\bautotutela"
+   ],
+   "articles": [
+    "21-nonies L. 241/1990"
+   ]
+  },
+  {
+   "name": "annullabilità del provvedimento",
+   "patterns": [
+    "\\b(?:annullabilit|annullament|illegittimit|vizi)\\w*\\s+del\\s+provvediment",
+    "\\beccesso\\s+di\\s+potere"
+   ],
+   "articles": [
+    "21-octies L. 241/1990"
+   ]
+  },
+  {
+   "name": "opposizione a sanzione amministrativa",
+   "patterns": [
+    "\\bordinanza[\\s-]+ingiunzion",
+    "\\bsanzion\\w*\\s+amministrativ",
+    "\\bopposizion\\w*\\b[^.;]{0,40}\\b(?:verbale|sanzion)"
+   ],
+   "articles": [
+    "6 d.lgs. 150/2011",
+    "22 L. 689/1981"
+   ]
+  },
+  {
+   "name": "permesso di costruire",
+   "patterns": [
+    "\\bpermess\\w*\\s+di\\s+costruire",
+    "\\btitolo\\s+edilizio"
+   ],
+   "articles": [
+    "10 d.P.R. 380/2001"
+   ]
+  },
+  {
+   "name": "accesso agli atti",
+   "patterns": [
+    "\\baccess\\w*\\s+(?:agli|ai)\\s+(?:atti|documenti)",
+    "\\baccesso\\s+(?:documentale|civico)"
+   ],
+   "articles": [
+    "22 L. 241/1990"
+   ]
+  },
+  {
+   "name": "opposizione a decreto ingiuntivo",
+   "patterns": [
+    "\\bopposizion\\w*\\b[^.;]{0,40}\\bdecreto\\s+ingiuntiv"
+   ],
+   "articles": [
+    "645 c.p.c."
+   ]
+  },
+  {
+   "name": "decreto ingiuntivo",
+   "patterns": [
+    "\\bdecreto\\s+ingiuntiv",
+    "\\bingiunzion\\w*\\s+di\\s+pagament",
+    "\\bmonitori"
+   ],
+   "articles": [
+    "633 c.p.c."
+   ]
+  },
+  {
+   "name": "accertamento tecnico preventivo",
+   "patterns": [
+    "\\baccertament\\w*\\s+tecnic\\w*\\s+preventiv",
+    "\\bconsulenza\\s+tecnica\\s+preventiva"
+   ],
+   "articles": [
+    "696 c.p.c."
+   ]
+  },
+  {
+   "name": "provvedimento d'urgenza",
+   "patterns": [
+    "\\bprovvediment\\w*\\s+d['’]\\s*urgenza",
+    "\\btutela\\s+cautelare\\s+atipica"
+   ],
+   "articles": [
+    "700 c.p.c."
+   ]
+  },
+  {
+   "name": "accertamento tributario",
+   "patterns": [
+    "\\bavvis\\w*\\s+di\\s+accertament",
+    "\\baccertament\\w*\\s+(?:tributari|fiscal|delle\\s+imposte|dei\\s+redditi)"
+   ],
+   "articles": [
+    "42 d.P.R. 600/1973"
+   ]
+  },
+  {
+   "name": "ricorso tributario",
+   "patterns": [
+    "\\bricors\\w*\\s+tributari",
+    "\\bgiustizia\\s+tributaria",
+    "\\bcontenzios\\w*\\s+tributari",
+    "\\bcommission\\w*\\s+tributari"
+   ],
+   "articles": [
+    "18 d.lgs. 546/1992"
+   ]
+  },
+  {
+   "name": "nullità",
+   "patterns": [
+    "\\bnullit"
+   ],
+   "articles": [
+    "1418 c.c."
+   ]
+  },
+  {
+   "name": "annullamento",
+   "patterns": [
+    "\\bannullament",
+    "\\bannullabil"
+   ],
+   "articles": [
+    "1427 c.c."
+   ]
+  }
+ ]
+}

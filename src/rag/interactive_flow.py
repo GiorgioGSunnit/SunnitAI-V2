@@ -642,6 +642,100 @@ def first_read_documents(documents: Sequence[Dict[str, Any]], analysis: Dict[str
             "rest": len(rest), "matter": frame_matter}
 
 
+PENAL_MATTERS = ("penale", "penale_gdp")
+CAUTELARE_ARTICLES = {("696", "c.p.c."), ("696-bis", "c.p.c."), ("700", "c.p.c.")}
+# v79.19.32: a consumer in the frame -- a party (or the client's role) said to be a consumer, or a counterparty that sells
+# or supplies to a client the frame never calls a business (the frame names the seller, the client is its buyer:
+# «il venditore -- venditore dello smartphone», the client «ricorrente»)
+_CONSUMER_RE = re.compile(r"\bconsumat(?:or|ric)\w*", re.IGNORECASE)
+_SELLER_RE = re.compile(r"\b(?:vendit\w*|negozi\w*|sito\b|e-commerce|fornitor\w*|concessionari\w*|rivenditor\w*|"
+                        r"produttor\w*|gestor\w*|operator\w*|compagnia|banca|istituto\s+di\s+credito|finanziari\w*|"
+                        r"agenzia|tour\s+operator|vettore|professionist\w*)", re.IGNORECASE)
+_BUSINESS_CLIENT_RE = re.compile(r"\b(?:impres\w*|societ\w*|aziend\w*|ditta|professionist\w*|partita\s+iva|"
+                                 r"commerciant\w*|imprenditor\w*|s\.r\.l\.|s\.p\.a\.|srl|spa)\b", re.IGNORECASE)
+# v79.19.32: a seller the case calls private -- no professional on the other side, no consumer contract (the 2 Dec
+# measure: «Ho comprato da un privato, Bruno Galli, una barca» had the frame's «venditore della barca» admit the Codice
+# del consumo in 4 of 4 runs and lead the line with it; 1495 c.c. graded 1 in 3 of them)
+_PRIVATE_SELLER_RE = re.compile(r"\bda\s+(?:un|una)\s+privat[oa]\b|\b(?:tra|fra)\s+privati\b|"
+                                r"\bvenditor\w*\s+(?:è\s+)?(?:un\s+|una\s+)?privat[oa]\b|\bprivat[oa]\s+venditor",
+                                re.IGNORECASE)
+# v79.19.32: a consumer sale's channel in the case's own words (a shop, a website, a dealer, a carrier ...) -- the inferred
+# buyer is a consumer only with one of these; the 2 Dec replay of the frame-only inference: 15 of 59 frames, one of them
+# a consumer contract (house sales, bank loans, a supplier's injunction, the Agenzia delle entrate, a penal case)
+_CONSUMER_CHANNEL_RE = re.compile(r"\bon-?line\b|\bsu\s+internet\b|\b(?:da|su|sul|nel|in)\s+(?:un\s+)?sito\b|"
+                                  r"\be-commerce\b|\b(?:da|in|nel|presso)\s+(?:un\s+)?negozio\b|\bconcessionari\w*|"
+                                  r"\bcentro\s+commerciale\b|\bsupermercat\w*|\bcompagnia\s+aerea\b|"
+                                  r"\boperatore\s+telefonic\w*|\btour\s+operator\b|\bagenzia\s+(?:di\s+)?viaggi\b",
+                                  re.IGNORECASE)
+# the client's own business in the case's words («per la mia pizzeria»)
+_BUSINESS_USE_RE = re.compile(r"\bper\s+(?:la\s+mia|il\s+mio|la\s+nostra|il\s+nostro)\s+(?:pizzeri\w*|ristorant\w*|bar\b|"
+                              r"negozi\w*|attivit\w*|aziend\w*|ditt\w*|impres\w*|studio\b|officin\w*|albergo\b|"
+                              r"hotel\b|laboratori\w*|societ\w*)|\bsono\s+(?:il|la)\s+titolare\b", re.IGNORECASE)
+
+
+def penal_case(frame_matter: str, analysis: Optional[Dict[str, Any]] = None) -> bool:
+    """v79.19.32: a penal case -- the frame's verified rito, else the area's codes (c.p. among them)."""
+    if frame_matter:
+        return frame_matter in PENAL_MATTERS
+    return "c.p." in set(area_codes(analysis or {}))
+
+
+def cautelare_article(article: Any) -> bool:
+    """v79.19.32: c.p.c. 696, 696-bis or 700 (the procedura cautelare the first read never drops on a civil case)."""
+    try:
+        return tuple(_key(article)) in CAUTELARE_ARTICLES
+    except Exception:           # noqa: BLE001
+        return False
+
+
+def area_code_kept(found: Sequence[Dict[str, Any]], inst: str, civil: bool, area_log: Dict[str, Any]
+                   ) -> List[Dict[str, Any]]:
+    """v60n: a substantive institution's hits in a procedural code are dropped (its area's substantive code answers it),
+    logged area_log[inst]["dropped"]. v79.19.32: on a civil case c.p.c. 696, 696-bis and 700 (cautelare_article) are
+    kept, logged «kept_cautelare» -- the rows kept."""
+    rows = [r for r in found or [] if r.get("_article")]
+    kept = [r for r in rows if civil and cautelare_article(r["_article"])]
+    gone = [_label(r["_article"]) for r in rows if r not in kept]
+    if gone:
+        area_log.setdefault(inst, {"procedural": False})["dropped"] = gone
+    if kept:
+        area_log.setdefault(inst, {"procedural": False})["kept_cautelare"] = [_label(r["_article"]) for r in kept]
+    return kept
+
+
+def frame_consumer(frame: Optional[Dict[str, Any]], text: str = "") -> str:
+    """v79.19.32: the frame's consumer party, as the signal that names it, "" with none -- a party or the client's role
+    said to be a consumer («Mario Rossi: consumatore»); else a counterparty that sells or supplies («il venditore:
+    venditore») to a client the frame never describes as a business («cliente: acquirente di il venditore»), only when
+    the case's text names a consumer sale's channel (online, a website, a shop, a dealer: _CONSUMER_CHANNEL_RE) and
+    neither calls the seller private («da un privato», «tra privati») nor puts the purchase to the client's business
+    («per la mia pizzeria», «sono il titolare»); never for a penal frame."""
+    f = (frame or {}).get("frame") if isinstance((frame or {}).get("frame"), dict) else {}
+    if str((f.get("rito") or {}).get("valore") or "").startswith("penale"):
+        return ""                               # a penal frame: no consumer contract to admit
+    parties = [p for p in f.get("parti") or [] if isinstance(p, dict)]
+    role = f.get("ruolo") or {}
+    client_words = " ".join([str(role.get("valore") or ""), str(role.get("perche") or "")]
+                            + [f"{p.get('nome') or ''} {p.get('ruolo_nel_fatto') or ''}" for p in parties
+                               if str(p.get("lato") or "") == "cliente"])
+    for p in parties:
+        m = _CONSUMER_RE.search(f"{p.get('ruolo_nel_fatto') or ''}")
+        if m:
+            return f"{p.get('nome') or 'una parte'}: {m.group(0)}"
+    if _CONSUMER_RE.search(client_words):
+        return "cliente: consumatore"
+    text = str(text or "")
+    if _BUSINESS_CLIENT_RE.search(client_words) or _PRIVATE_SELLER_RE.search(text) or _BUSINESS_USE_RE.search(text) \
+            or not _CONSUMER_CHANNEL_RE.search(text):
+        return ""
+    for p in parties:
+        if str(p.get("lato") or "") == "controparte":
+            m = _SELLER_RE.search(f"{p.get('nome') or ''} {p.get('ruolo_nel_fatto') or ''}")
+            if m:
+                return f"cliente: acquirente di {p.get('nome') or 'la controparte'} ({m.group(0)})"
+    return ""
+
+
 def frame_party_names(frame: Optional[Dict[str, Any]]) -> List[str]:
     """v79.19.29 (E): the names of the verified frame's parties («parti»: the client's among them), in order; [] with no
     frame."""
@@ -873,6 +967,7 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
     tried: Dict[str, List[list]] = {item["name"]: [] for item in searches}
     channels: Dict[str, Dict[str, str]] = {item["name"]: {} for item in searches}
     seen = set()
+    civil = "c.c." in set(codes or ()) and "c.p." not in set(codes or ())      # v79.19.32: a civil case's codes
     procedural, area_log = procedural_institutions(searches, pairs, results)          # v60n: area-code priority
     for (item, code), got in zip(pairs, results):
         inst = item["name"]
@@ -881,10 +976,9 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
         found, attempts_made = got
         tried[inst] += attempts_made
         if code in topic_groups.PROCEDURAL_CODES and inst not in procedural:
-            if found:
-                area_log.setdefault(inst, {"procedural": False})["dropped"] = [
-                    _label(r["_article"]) for r in found if r.get("_article")]
-            continue
+            found = area_code_kept(found, inst, civil, area_log)      # v79.19.32: the procedura cautelare stays
+            if not found:
+                continue
         for row in found or []:
             if not row.get("_article"):
                 continue
@@ -1458,7 +1552,7 @@ def grading_breadth(rows: Sequence[Dict[str, Any]], limits: Dict[str, Any]) -> D
 
 def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pending=None, frame_matter: str = "",
               accused: bool = False, frame_queries: Sequence[Tuple[str, str]] = (), co_cited_lead: str = "",
-              frame_parties: Sequence[str] = ()) -> Dict[str, Any]:
+              frame_parties: Sequence[str] = (), frame_consumer: str = "") -> Dict[str, Any]:
     """Retrieval as _case_analysis_pipeline runs it, up to its pool texts, then the topics and their articles' texts:
     {"article_rows", "regime_rows", "topics", "topic_rows"}. v79.19.11: frame_matter -- the case frame's verified rito
     (verified_matter): the first read's search orders the leggi speciali by its families, the special-law and family
@@ -1668,10 +1762,12 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             evidenced = general_part_evidenced(article_rows + regime_rows) if accused else {}
             keep_set = evidenced.__contains__ if accused else None
             kept_as: List[str] = []
-            kept_general, general_out = cenni.general_part_gate(article_rows, named_keys, keep_set, kept_as)
+            # v79.19.32: the querela title (c.p. 120-131, 152, 155) goes on to grading in any penal case
+            exempt = cenni.querela_title if penal_case(frame_matter, analysis) else None
+            kept_general, general_out = cenni.general_part_gate(article_rows, named_keys, keep_set, kept_as, exempt)
             article_rows = demote_instead("general_part_gate", article_rows, kept_general, out)      # v79.19.1 (6a)
             track_gates("general_part_gate", article_rows)
-            kept_regime, regime_out = cenni.general_part_gate(regime_rows, named_keys, keep_set, kept_as)
+            kept_regime, regime_out = cenni.general_part_gate(regime_rows, named_keys, keep_set, kept_as, exempt)
             regime_rows = demote_instead("general_part_gate", regime_rows, kept_regime, out)
             if general_out or regime_out or kept_as:
                 gone = {_key(_parse_label(x)) for x in general_out + regime_out}
@@ -1697,7 +1793,8 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                                       frame_matter=frame_matter,            # v79.19.11 (item 3): the frame's families
                                       case_families=fams_case,              # v79.19.12 (item 3): civile's
                                       mapped=mapped,                        # v79.19.21 (item 2)
-                                      frame_parties=frame_parties)          # v79.19.29 (E): a public party
+                                      frame_parties=frame_parties,          # v79.19.29 (E): a public party
+                                      consumer_party=frame_consumer)        # v79.19.32: a consumer in the frame
         special_overrides: List[Dict[str, Any]] = []
         frame_kept: List[str] = []
         frame_by: Dict[str, Dict[str, str]] = {}
@@ -1925,6 +2022,16 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                 article_rows, case, analysis, keep=named), {}) or {}
             out["grading"]["distinctive"] = dict(out["distinctive"])     # v60m: each demotion with why, for the sim
             _log("distinctive_link", out["distinctive"], out["distinctive"].get("ms"))
+        if graded is not None:
+            # v79.19.32: the matter map's grade floor -- an approved entry article with 3 or more co-citing rulings for a
+            # matter the case names is graded 2 at least (the grader's grade kept beside it); a record, never a road to
+            # the writer of its own. After the distinctive-link demotion (the .32 measure: 5 floored rows demoted back
+            # to 1 and cut), the demotion logged beside the grader's grade
+            from . import matter_floor
+            floor_log = _isolated("map_floor", lambda: matter_floor.apply(article_rows, case), None)
+            if floor_log and (floor_log.get("raised") or floor_log.get("held")):
+                out["map_floor"] = floor_log
+                _log("map_floor", floor_log)
         out.update(article_rows=article_rows, regime_rows=regime_rows)
         if case_first:          # v60e: a rubrica not its text's, confirmed by a neighbour, is never a topic's
             stage_meter.mark("misaligned")
@@ -2397,7 +2504,7 @@ def rules_in_area(analysis: Dict[str, Any]) -> List[str]:
 def _analysed_and_retrieved(text: str, request: str, lang: str, analysis: Dict[str, Any], t0: float, meter,
                             pending=None, frame_matter: str = "", accused: bool = False,
                             frame_queries: Sequence[Tuple[str, str]] = (), co_cited_lead: str = "",
-                            frame_parties: Sequence[str] = ()) -> Dict[str, Any]:
+                            frame_parties: Sequence[str] = (), frame_consumer: str = "") -> Dict[str, Any]:
     """The analysis' last steps and retrieval, under the request's stage meter; the times as "_t1", "_t2"."""
     from . import defensive_generation as dg
     meter.mark("unstated_rules")
@@ -2412,7 +2519,8 @@ def _analysed_and_retrieved(text: str, request: str, lang: str, analysis: Dict[s
                                                      **({"accused": True} if accused else {}),
                                                      **({"frame_queries": frame_queries} if frame_queries else {}),
                                                      **({"co_cited_lead": co_cited_lead} if co_cited_lead else {}),
-                                                     **({"frame_parties": frame_parties} if frame_parties else {})),
+                                                     **({"frame_parties": frame_parties} if frame_parties else {}),
+                                                     **({"frame_consumer": frame_consumer} if frame_consumer else {})),
                       {"article_rows": [], "regime_rows": [], "topics": [], "others": [], "topic_rows": []})
     meter.stop()
     return {**found, "_t1": t1, "_t2": time.time()}
@@ -2452,12 +2560,14 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
         queries = _isolated("frame_queries", lambda: frame_queries(frame), []) or []    # v79.19.15 (item 5)
         lead = _isolated("co_cited_lead", lambda: co_cited_lead_of(frame), "") or ""      # v79.19.20 (item 4)
         parties = _isolated("frame_parties", lambda: frame_party_names(frame), []) or []     # v79.19.29 (E)
+        consumer = _isolated("frame_consumer", lambda: frame_consumer(frame, f"{text} {request}"), "") or ""   # v79.19.32
         found = _analysed_and_retrieved(text, request, lang, analysis, t0, meter, pending,
                                         frame_matter=verified_matter(frame),     # v79.19.11 (items 2, 3)
                                         **({"accused": True} if defence.get("accused") else {}),
                                         **({"frame_queries": queries} if queries else {}),
                                         **({"co_cited_lead": lead} if lead else {}),
-                                        **({"frame_parties": parties} if parties else {}))       # v79.19.29 (E)
+                                        **({"frame_parties": parties} if parties else {}),       # v79.19.29 (E)
+                                        **({"frame_consumer": consumer} if consumer else {}))    # v79.19.32
     t1, t2 = found.pop("_t1"), found.pop("_t2")
     round1_stages = meter.as_log()
     _log("retrieval", round1_stages)
@@ -2534,6 +2644,7 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
         "grade3_cited": _jsonable(found.get("grade3_cited") or {}),               # v79.19.16 (item 2)
         "topic_own_family": _jsonable(found.get("topic_own_family") or {}),       # v79.19.15 (item 1)
         "general_part_gate": _jsonable(found.get("general_part_gate") or {}),     # v79.19.14 (c)
+        "map_floor": _jsonable(found.get("map_floor") or {}),                     # v79.19.32 (3)
         "gate_demoted_by": dict(found.get("gate_demoted_by") or {}),              # v79.19.1 (item 6a, GATES_DEMOTE)
         "gate_demoted": _jsonable(found.get("gate_demoted") or {})}
     if pending is not None:     # v60: the first read, the hypotheses no topic anchors, the rows for the answer step
@@ -7432,9 +7543,16 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     if records:                 # v60h (1): each d'ufficio condition with its record status, the line's verdict
         offence_facts = {n: procedural_facts.with_statuses(f, (records.get(f"{n} c.p.") or {}).get("procedibilita") or [])
                          for n, f in offence_facts.items()}
+        # v79.19.30: a condition the case frame settles (an employee: art. 61 n. 11; a charged 625) «provato»
+        offence_facts = _isolated("procedibilita_frame", lambda: frame_settled_facts(state, offence_facts),
+                                  offence_facts) or offence_facts
         _log("procedibilita", {f"{n} c.p.": {"esito": f.get("ufficio_esito") or "", "condizioni": [
-            {"comma": c.get("comma"), "text": c.get("text", "")[:160], "status": c.get("status"), "why": c.get("why")}
+            {"comma": c.get("comma"), "text": c.get("text", "")[:160], "status": c.get("status"), "why": c.get("why"),
+             **({"by": c["by"]} if c.get("by") else {})}
             for c in f.get("ufficio_condizioni") or []]} for n, f in offence_facts.items() if f.get("querela")})
+    # v79.19.30: the offences' procedibilità as the block renders it, for the opinion's reconciliation
+    state["offence_procedure"] = {n: {"rubrica": r, "facts": offence_facts[n]} for n, r in offences
+                                  if n in offence_facts}
     analysis_p = {**analysis_p, "posture": posture,     # v62: §4 by the stage (render_computed.stage_blocks)
                   "rites": rites,                       # v79.10.3 (C1): §8's riti, the charge's
                   "own_analysis": own_analysis(state, topics),   # v60p: §4's terms by the parere's own
@@ -8827,6 +8945,29 @@ def opinion_flag() -> bool:
     """v79.19.9 (Part 2): OPINION_WRITER (opinion_writer.enabled)."""
     from . import opinion_writer
     return opinion_writer.enabled()
+
+
+def frame_settled_facts(state: Dict[str, Any], offence_facts: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """v79.19.30: each offence's d'ufficio conditions read against the case frame (procedural_facts.settled_by_frame:
+    an offender-side party employed by, or in office with, the offended -- art. 61 n. 11; a charged 625 c.p.), the
+    verdict again; logged «procedibilita_frame» {article: [{condition, why}]} when one is settled."""
+    from . import case_frame, procedural_facts
+    got = case_frame.held(state)
+    if got is None:
+        return offence_facts
+    frame = got["frame"]
+    charges = case_frame.charges(state)
+    words = " ".join(str(a.get("frase") or a.get("descrizione") or "") for a in case_frame._addebiti(frame))
+    out, settled = {}, {}
+    for n, f in offence_facts.items():
+        out[n] = procedural_facts.settled_by_frame(f, frame, charges, words)
+        new = [{"condition": c.get("text", "")[:160], "why": c.get("why")} for c in out[n].get("ufficio_condizioni") or []
+               if c.get("by") == "frame"]
+        if new:
+            settled[f"{n} c.p."] = new
+    if settled:
+        _log("procedibilita_frame", settled)
+    return out
 
 
 def opinion_answer(state: Dict[str, Any], page: str, rows: Sequence[Dict[str, Any]], case: str, rendered: str) -> str:

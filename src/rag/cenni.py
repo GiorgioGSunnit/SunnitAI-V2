@@ -110,17 +110,35 @@ def general_part(ref: Sequence[str]) -> bool:
     return bool(m) and _code_key(str(ref[1])) == "c.p." and int(m.group(0)) < OFFENCES_FROM
 
 
+QUERELA_TITLE = {*(str(n) for n in range(120, 132)), "152", "155"}      # c.p. Libro I, Titolo IV: the querela
+
+
+def querela_title(label: str) -> bool:
+    """v79.19.32: c.p. 120-131, 152, 155 -- the querela, its term, its remissione and acceptance."""
+    from .interactive_flow import _key, _parse_label
+    try:
+        number, code = _key(_parse_label(label))
+    except Exception:           # noqa: BLE001
+        return False
+    return code == "c.p." and str(number) in QUERELA_TITLE
+
+
 def general_part_gate(rows: Sequence[Dict[str, Any]], named: set, keep: Optional[Callable[[str], bool]] = None,
-                      kept_as_records: Optional[List[str]] = None) -> Tuple[List[Dict[str, Any]], List[str]]:
+                      kept_as_records: Optional[List[str]] = None, exempt: Optional[Callable[[str], bool]] = None
+                      ) -> Tuple[List[Dict[str, Any]], List[str]]:
     """v64: (the rows without the general-part articles, their labels) -- an article the user names (named: keys)
     stays. v79.19.12 (item 4): keep(label) -- an accused's defence set in a penal frame (interactive_flow: the round's
     side and frame; analysis_step.in_defence_set) stays too, to the records and the grading (never a line: analysis_step
-    never_line), its label appended to kept_as_records."""
+    never_line), its label appended to kept_as_records. v79.19.32: exempt(label) -- the querela title in a penal case
+    (querela_title) goes on to grading as any article."""
     from .interactive_flow import _key
     kept, dropped = [], []
     for r in rows or []:
         if r.get("_article") and general_part(r["_article"]) and _key(r["_article"]) not in named:
             label = _label(r)
+            if exempt is not None and exempt(label):
+                kept.append(r)
+                continue
             if keep is not None and keep(label):
                 if kept_as_records is not None and label not in kept_as_records:
                     kept_as_records.append(label)

@@ -226,9 +226,36 @@ CASES: List[Dict[str, Any]] = [
              "acconti, visto che una parte dei lavori è stata fatta, e quali danni posso chiedere, compreso l'affitto "
              "di un'altra casa che pago da novembre?",
      "expected": {"1662 c.c.": [], "1655 c.c.": [COMMON_NAME], "1453 c.c.": [], "1458 c.c.": [], "1223 c.c.": []}},
+    # v79.19.30: two analogues written for the claims-first check (set SET_30) -- each invites known error classes: (a)
+    # the contract type named by a remedy article, the full restitution of what was paid on resolving a partly
+    # performed contract, danno emergente and lucro cessante swapped, a wrong limitation period; (b) «procedibile solo a
+    # querela» where 61 n. 11 with a damage of rilevante gravità makes it d'ufficio (649-bis c.p.), a wrong prescription
+    {"id": "civ_appalto_diffida", "area": "civile", "set": "v79.19.30",
+     "text": "A febbraio 2026 ho affidato con contratto di appalto all'impresa Costruzioni Delta srl il rifacimento della "
+             "cucina e del bagno del mio appartamento di Pesaro, per 40.000 euro. Ho versato acconti per 24.000 euro. "
+             "A metà dei lavori ho fatto verificare il cantiere da un ingegnere: l'impianto elettrico non è a norma e "
+             "le piastrelle del bagno sono posate fuori squadra. Il 10 settembre ho mandato all'impresa una diffida "
+             "scritta con quindici giorni per rimediare; è passato più di un mese e non è cambiato nulla, il cantiere "
+             "è fermo con circa metà delle opere eseguite. Avevo già un inquilino pronto a prendere l'appartamento in "
+             "affitto da ottobre a 900 euro al mese. Il contratto è risolto? Posso riavere i 24.000 euro versati? "
+             "Quali danni posso chiedere, compresi i costi per far finire i lavori a un'altra ditta e gli affitti "
+             "persi, ed entro quando devo agire?",
+     "expected": {"1655 c.c.": [COMMON_NAME], "1662 c.c.": [], "1454 c.c.": [COMMON_NAME], "1458 c.c.": [],
+                  "1223 c.c.": []}},
+    {"id": "pen_dipendente_vendita", "area": "penale", "set": "v79.19.30",
+     "text": "Sono il titolare di un negozio di elettronica a Modena. Il responsabile del punto vendita, Luca Neri, "
+             "che gestiva da solo il magazzino e gli ordini, negli ultimi otto mesi ha preso dal magazzino merce per "
+             "circa 85.000 euro e l'ha rivenduta su un sito di annunci con un nome falso. L'ho scoperto con "
+             "l'inventario di fine ottobre e confrontando gli annunci; messo davanti ai documenti, il 4 novembre ha "
+             "ammesso tutto per iscritto. Che reato ha commesso? Serve la mia querela ed entro quando devo "
+             "presentarla? Posso licenziarlo subito? Come recupero il danno, ed entro quanto tempo il reato si "
+             "prescrive?",
+     "expected": {"646 c.p.": [COMMON_NAME], "61 c.p.": [], "649-bis c.p.": [BIS], "124 c.p.": [],
+                  "2119 c.c.": []}},
 ]
 NEW_SET = "new6"            # v79.19.15 (item 3): the six cases reported apart from the twelve (the 51 key articles)
 SET_28 = "v79.19.28"        # v79.19.28: the appalto in execution, apart from the twelve and the six
+SET_30 = "v79.19.30"        # v79.19.30: the claims-first analogues (an appalto with a diffida, an employee's sales)
 
 
 # --- labels -----------------------------------------------------------------------------------------------------------
@@ -392,6 +419,8 @@ class GraphBackend:
             got = intake.request_intake(text, "", ())
             if writer:
                 at_writer = self._to_the_writer(text, got, first)
+                # v79.19.30: each offence's d'ufficio conditions with their statuses, as the block was rendered
+                at_writer["procedibilita"] = [json.loads(d) for e, d in events if e == "interactive_procedibilita"]
             else:
                 first.update(round1_view(flow.analyse_case(text, "", "it", **flow.framed_args(got))))
         finally:
@@ -415,6 +444,7 @@ class GraphBackend:
 
         def write(state, verified, *a, **k):
             held.update(state=state, verified=verified)
+            held["rendered"] = str((a[2] if len(a) > 2 else k.get("rendered")) or "")      # v79.19.30
             if WRITER_AB["on"]:         # v79.19.29 (D): the real call, thinking on and off, before the stop
                 held["ab"] = writer_ab(real_write, real_call, state, verified, a, k)
             return real_write(state, verified, *a, **k)
@@ -525,40 +555,63 @@ def round1_view(state: Dict[str, Any]) -> Dict[str, Any]:
             # v79.19.17: the stages that found each article (scripts/answer_trace.py reads it)
             "retrieved_by": dict(state.get("retrieved_by") or {}),
             # v79.19.20 (item 4): the frame's charge's co-cited anchors -- the set, the gates passed, the grades
-            "co_cited_anchors": dict(state.get("co_cited_anchors") or {})}
+            "co_cited_anchors": dict(state.get("co_cited_anchors") or {}),
+            # v79.19.32 (3): the matter map's grade floor -- the matters, each raised row with the grader's grade (and
+            # the distinctive link's demotion beside it), the rows it held
+            "map_floor": dict(state.get("map_floor") or {})}
 
 
 _GIVEN_RE = re.compile(r"^ARTICOLO: (.+?)(?: — .*)?$", re.MULTILINE)
 
 
-WRITER_AB: Dict[str, Any] = {"on": False, "n": 0}         # v79.19.29 (D): --writer-ab
+WRITER_AB: Dict[str, Any] = {"on": False, "n": 0, "flag": "WRITER_THINKING"}    # v79.19.29 (D): --writer-ab
 
 
 def writer_ab(real_write: Callable, real_call: Callable, state: Dict[str, Any], verified: Any, a: tuple,
               k: Dict[str, Any]) -> Dict[str, Any]:
-    """v79.19.29 (D): the writer's real call on the same material twice -- WRITER_THINKING on and off, the order
-    alternating case by case -- {"order", "on", "off"}: each its seconds (the call's, the whole write's), the checks'
-    counts, the opinion's characters (after the checks, and raw), its error."""
+    """v79.19.29 (D): the writer's real call on the same material twice -- the flag (WRITER_AB["flag"]: --ab-flag,
+    WRITER_THINKING by default) on and off, the order alternating case by case -- {"flag", "order", "on", "off"}: each
+    its seconds (the call's, the whole write's), the checks' counts, the opinion's characters (after the checks, and
+    raw), its error. v79.19.30: with the claims path, its counts, struck claims and unmatched sentences."""
     from src.rag import opinion_writer as O
+    flag = WRITER_AB.get("flag") or O.WRITER_THINKING_FLAG
     order = ("true", "false") if WRITER_AB["n"] % 2 == 0 else ("false", "true")
     WRITER_AB["n"] += 1
-    before, stub = os.environ.get(O.WRITER_THINKING_FLAG), O._default_call
-    out: Dict[str, Any] = {"order": ["on" if x == "true" else "off" for x in order]}
+    before, stub = os.environ.get(flag), O._default_call
+    out: Dict[str, Any] = {"flag": flag, "order": ["on" if x == "true" else "off" for x in order]}
     try:
         O._default_call = real_call
         for setting in order:
-            os.environ[O.WRITER_THINKING_FLAG] = setting
+            os.environ[flag] = setting
             r = real_write(state, verified, *a, **k)
-            out["on" if setting == "true" else "off"] = {
-                "s": r.get("seconds"), "call_s": r.get("call_s"), "chars": len(r.get("text") or ""),
-                "raw_chars": len(r.get("raw") or ""), "error": r.get("error") or "",
-                "checks": {name: len(v) for name, v in (r.get("checks") or {}).items() if isinstance(v, list)}}
+            got = {"s": r.get("seconds"), "call_s": r.get("call_s"), "chars": len(r.get("text") or ""),
+                   "raw_chars": len(r.get("raw") or ""), "error": r.get("error") or "",
+                   "checks": {name: len(v) for name, v in (r.get("checks") or {}).items() if isinstance(v, list)}}
+            got["text"] = r.get("text") or ""       # v79.19.30: the prose, either way (the error classes read it)
+            claims = r.get("claims")
+            if claims:                  # v79.19.30
+                got["claims"] = {"total": claims.get("total"), "kept": claims.get("kept"),
+                                 "struck": claims.get("struck") or [], "unmatched": claims.get("unmatched") or [],
+                                 "claims_call_s": claims.get("claims_call_s"), "prose_call_s": claims.get("prose_call_s"),
+                                 "sources": claims.get("sources"),
+                                 "reply_chars": claims.get("reply_chars"), "max_tokens": claims.get("max_tokens"),
+                                 # v79.19.30: the cap, what no claim covered, the «Sulle fonti disponibili …»
+                                 # sentences, the loop guard, the kept claims and the texts the claims cite
+                                 **{k: claims.get(k) for k in ("read", "uncovered", "unsupported", "loop_guard",
+                                                               "sources_cited", "verdicts", "judge_s", "deduped",
+                                                               "prose_tokens")},          # v79.19.31: the judges
+                                 "kept_claims": [{k: c.get(k) for k in ("id", "kind", "text", "source", "domanda",
+                                                                         "share")} for c in claims.get("kept_claims") or []]}
+            elif r.get("claims_fallback"):      # the claims call cut or failed: the single call wrote it
+                got["claims_fallback"] = r["claims_fallback"]
+            got["reference_date"] = r.get("reference_date") or ""          # v79.19.30
+            out["on" if setting == "true" else "off"] = got
     finally:
         O._default_call = stub
         if before is None:
-            os.environ.pop(O.WRITER_THINKING_FLAG, None)
+            os.environ.pop(flag, None)
         else:
-            os.environ[O.WRITER_THINKING_FLAG] = before
+            os.environ[flag] = before
     return out
 
 
@@ -579,8 +632,12 @@ def writer_view(held: Dict[str, Any], reached: bool, O: Any) -> Dict[str, Any]:
                                        if isinstance(v, (int, float, dict)) and not isinstance(v, bool)}}
     if state and hasattr(O, "material"):
         out["material"] = O.material(state, verified)
+    claim = ((verified or {}).get("analysis") or {}).get("institution_claim") if isinstance(verified, dict) else None
+    if claim:                           # v79.19.32: the verified institution's claim article and what it moved
+        out["institution_claim"] = dict(claim)
     if held.get("ab"):                  # v79.19.29 (D): the writer's A/B
         out["ab"] = held["ab"]
+    out["rendered"] = held.get("rendered") or ""        # v79.19.30: the procedural block the writer was given
     if state:                           # v79.19.15 (Part A): the frame's charges, each record's kept reasons
         try:
             from src.rag import case_frame
@@ -728,7 +785,8 @@ def run_case(case: Dict[str, Any], backend: Any, round1: bool = True, writer: bo
                              **{k: r1.get(k) for k in ("rito_procedure", "general_part_gate", "retrieval_s",
                                                        "graded_round1", "stages_s", "analysis_s",
                                                        "topic_own_family", "frame_query", "graded",
-                                                       "grade3_cited", "retrieved_by", "co_cited_anchors")
+                                                       "grade3_cited", "retrieved_by", "co_cited_anchors",
+                                                       "map_floor")
                                 if k in r1}}
             if r1.get("writer") is not None:        # v79.19.12 (item 6): at the writer
                 out["round1"]["writer"] = at_writer(r1["writer"], want)
@@ -773,7 +831,12 @@ def at_writer(w: Dict[str, Any], want: Dict[Tuple[str, str], str]) -> Dict[str, 
             **{k: w[k] for k in ("charged", "charged_keys", "kept") if k in w},   # v79.19.15 (Part A)
             **{k: w[k] for k in ("human_chars", "timings") if k in w},           # v79.19.15 (release)
             **{k: w[k] for k in ("given", "frame", "charge") if k in w},         # v79.19.17 (answer_trace)
-            **{k: w[k] for k in ("rulings_check", "writer_passages", "co_cited_lines") if k in w}}  # v79.19.20
+            **{k: w[k] for k in ("rulings_check", "writer_passages", "co_cited_lines") if k in w},  # v79.19.20
+            # v79.19.30: the writer's A/B (--writer-ab) -- left out of this list in 79.19.29, so both nights' A/B
+            # results (79.19.29 D, 79.19.30's claims) were made and dropped
+            **{k: w[k] for k in ("ab",) if k in w},
+            **{k: w[k] for k in ("rendered", "procedibilita") if k in w},     # v79.19.30: the block, its querela
+            **{k: w[k] for k in ("institution_claim",) if k in w}}           # v79.19.32
 
 
 def co_cited_view(lead_log: Dict[str, Any], line_logs: Sequence[Dict[str, Any]], expected: Sequence[str],
@@ -901,6 +964,18 @@ def _safe(fn, default):
 
 
 # --- the report ---------------------------------------------------------------------------------------------------------
+
+def load_cases(path: str) -> List[Dict[str, Any]]:
+    """1 Dec 2026: a case file's cases ({"cases": [{id, area, set, text, expected {label: [tags]}}]}), CASES' shape --
+    a case without its fields is refused."""
+    with open(path, encoding="utf-8") as fh:
+        cases = json.load(fh)["cases"]
+    for c in cases:
+        missing = [k for k in ("id", "area", "text", "expected") if not c.get(k)]
+        if missing:
+            raise ValueError(f"{c.get('id') or '?'}: no {', '.join(missing)}")
+    return cases
+
 
 def summary(results: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     total = sum(len(r["expected"]) for r in results)
@@ -1068,13 +1143,17 @@ def main(argv: Optional[Sequence[str]] = None, backend: Any = None) -> Dict[str,
                     "writer's call not made)")
     ap.add_argument("--writer-ab", action="store_true", help="v79.19.29 (D): with --writer, the writer's real call "
                     "made twice on the same material -- WRITER_THINKING on and off -- its seconds and checks kept")
+    ap.add_argument("--ab-flag", default="WRITER_THINKING", help="v79.19.30: the flag --writer-ab turns on and off "
+                    "(CLAIMS_FIRST: the claims path)")
     ap.add_argument("--head", default="", help="a line for the report's title")
     ap.add_argument("--fit-inputs", help="v79.19.15: the fit's inputs per case (the flip check reads them)")
     ap.add_argument("--from-json", help="render the report of an earlier --out file (no graph, no model)")
+    ap.add_argument("--case-file", help="1 Dec 2026: the cases of this json ({\"cases\": [...]}, CASES' fields) "
+                    "instead of CASES -- the matter map's synthetic cases, tests/data/matter_cases.json")
     args = ap.parse_args(argv)
     if args.writer_ab:                  # v79.19.29 (D): the A/B is made at the writer
         args.writer = True
-        WRITER_AB.update(on=True, n=0)
+        WRITER_AB.update(on=True, n=0, flag=args.ab_flag)
     if args.from_json:
         with open(args.from_json, encoding="utf-8") as fh:
             results = json.load(fh)["results"]
@@ -1093,7 +1172,7 @@ def main(argv: Optional[Sequence[str]] = None, backend: Any = None) -> Dict[str,
         from dotenv import load_dotenv
         load_dotenv(args.env)
     wanted = [x.strip() for x in (args.cases or "").split(",") if x.strip()]
-    cases = [c for c in CASES if not wanted or c["id"] in wanted]
+    cases = [c for c in (load_cases(args.case_file) if args.case_file else CASES) if not wanted or c["id"] in wanted]
     backend = backend or GraphBackend()
     results = []
     fit_inputs: Dict[str, Any] = {}

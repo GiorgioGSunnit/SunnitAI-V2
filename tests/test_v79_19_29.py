@@ -180,6 +180,7 @@ def test_the_recall_s_writer_ab_calls_the_writer_twice_and_alternates_the_order(
     assert first["order"] == ["on", "off"] and second["order"] == ["off", "on"]
     assert first["on"]["s"] == 2.0 and first["off"]["checks"] == {"articles_removed": 0, "terms_flagged": 0}
     assert seen == ["true", "false", "false", "true"] and O.WRITER_THINKING_FLAG not in os.environ
+    assert R.at_writer({"reached": True, "ab": first}, {})["ab"] == first     # v79.19.30: what the json keeps
 
 
 # --- C2: the records' rulings fetched six at a time --------------------------------------------------------------------
