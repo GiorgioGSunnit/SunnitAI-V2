@@ -19,6 +19,8 @@ import sys
 import types
 from pathlib import Path
 
+import pytest
+
 for key, value in (("NEO4J_URI", "bolt://x"), ("NEO4J_USER", "n"), ("NEO4J_PASSWORD", "x"), ("LLM_API_KEY", "k"),
                    ("OPENAI_API_KEY", "k"), ("EMBEDDING_PROVIDER", "openai"), ("EMBEDDING_API_KEY", "k")):
     os.environ.setdefault(key, value)
@@ -45,6 +47,13 @@ ART_582 = "Chiunque cagiona ad alcuno una lesione personale, dalla quale deriva 
 ART_1218 = ("Il debitore che non esegue esattamente la prestazione dovuta è tenuto al risarcimento del danno, se non prova "
             "che l'inadempimento o il ritardo è stato determinato da impossibilità della prestazione derivante da causa "
             "a lui non imputabile.")
+
+
+@pytest.fixture(autouse=True)
+def _gates_legacy(monkeypatch):
+    """v79.19.35: this module pins the writer's grade-2 «no road» and grade-1 withholding and the round-1 gates --
+    GATES_LEGACY restores them (the default, without them: tests/test_v79_19_35.py)."""
+    monkeypatch.setenv("GATES_LEGACY", "true")
 
 
 # --- 2. the writer's material: the lines and the records graded 3 ------------------------------------------------------

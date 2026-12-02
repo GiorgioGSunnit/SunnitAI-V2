@@ -59,7 +59,7 @@ def test_the_principio_is_cut_at_a_word_and_the_estremi_go_with_it():
     assert rulings.principio(P1) == P1
     assert rulings.writer_passages(checked()) == {"1062 c.c.": [{"text": P1, "frase": "S2", "estremi": R1}],
                                                   "1051 c.c.": [{"text": P2, "frase": "S1",
-                                                                 "estremi": "Cass. civ., Sez. II, n. 87/2026, 13.02.2026"}]}
+                                                                 "estremi": "Cass. civ., Sez. II, n. 87/2026"}]}  # row 141
 
 
 @pytest.mark.parametrize("text, cites", [
@@ -106,14 +106,17 @@ def test_the_writer_gets_each_kept_ruling_with_its_estremi_and_may_cite_it(monke
     assert O.NO_RULINGS_RAIL not in seen["system"] and O.PASSAGES_LEAD not in seen["human"]
     assert "Cass. civ., Sez. II, n. 4321/2025" in out["text"] and "555/2019" not in out["text"]
     assert out["checks"]["rulings_stripped"] == ["Cass. n. 555/2019"] and out["checks"]["rulings_cited"] == [R1]
-    assert out["rulings_given"] == [R1, "Cass. civ., Sez. II, n. 87/2026, 13.02.2026"] and out["rulings_cited"] == [R1]
+    assert out["rulings_given"] == [R1, "Cass. civ., Sez. II, n. 87/2026"] and out["rulings_cited"] == [R1]   # row 141
     assert "sources" not in out["texts"][0]
 
 
 def test_a_given_ruling_s_date_is_no_invented_date(monkeypatch):
+    # v79.19.35 (row 141): no ruling's date is given (rulings.PRINT_DATES off) -- one the prose writes is the
+    # writer's own: taken out with its comma, the reference kept
     out, _ = _write(monkeypatch, "Il passaggio coattivo richiede l'interclusione (Cass. civ., Sez. II, n. 87/2026, "
                                  "13.02.2026).")
-    assert "13.02.2026" in out["text"] and out["checks"]["date_removed"] == []
+    assert "13.02.2026" not in out["text"] and "(Cass. civ., Sez. II, n. 87/2026)" in out["text"]
+    assert out["checks"]["date_removed"][0]["dates"] == ["13.02.2026"]
 
 
 def test_check_2_sees_a_ruling_cited_in_full():
@@ -236,10 +239,16 @@ def reply_all():
 
 
 def test_a_kept_ruling_s_rule_is_an_element_of_its_article_for_the_step(monkeypatch):
-    state = {"rulings_record": checked(), "rulings_check": {"before_step": True, "kept": []}}
+    # v79.19.35 (row 140): only a passage that names its own article -- P1 names none, so no element
+    assert A.ruling_elements({"rulings_record": checked(), "rulings_check": {"before_step": True, "kept": []}}) == {}
+    named = P1.replace("sorge quando", "(art. 1062 c.c.) sorge quando")
+    record = rulings.check_against_case({"kept": [{"id": "g1", "article": "1062 c.c.", "estremi": R1, "passage": named}],
+                                         "orientations": [], "landmarks": {}, "log": {}}, SENTENCES,
+                                        lambda m, t: json.dumps([{"id": "R1", "riguarda": "sì", "frase": "S2"}]))[0]
+    state = {"rulings_record": record, "rulings_check": {"before_step": True, "kept": []}}
     els = A.ruling_elements(state)
     key = flow._key(flow._parse_label("1062 c.c."))
-    assert els[key] == [{"id": "giur1", "testo": f"(giurisprudenza: {R1}) {P1}", "ruling": R1}]
+    assert els[key] == [{"id": "giur1", "testo": f"(giurisprudenza: {R1}) {named}", "ruling": R1}]
     assert A.ruling_elements({**state, "rulings_check": {"kept": []}}) == {}            # checked after the step: none
     monkeypatch.setenv("RULINGS_REASONING", "false")
     assert A.ruling_elements(state) == {}

@@ -190,8 +190,9 @@ def test_the_printed_passage_is_our_sentence_verbatim_and_none_means_estremi_onl
     quoted, bare = sorted(record["kept"], key=lambda r: r["passage"] == "")        # P1: the newer, R2
     assert quoted["passage"] == PASSAGE and bare["passage"] == "" and quoted["id"] == "R2"
     text = rulings.section_text(record)
-    assert f"- {quoted['estremi']}, passaggio della motivazione: «{PASSAGE}»." in text
-    assert f"- {bare['estremi']}." in text and "massima" not in text.lower()
+    # v79.19.35 (row 141): the estremi printed without their date
+    assert f"- {rulings.undated(quoted['estremi'])}, passaggio della motivazione: «{PASSAGE}»." in text
+    assert f"- {rulings.undated(bare['estremi'])}." in text and "massima" not in text.lower()
     assert record["log"]["passages"] == {"quoted": 1, "none": 1}
 
 
@@ -232,8 +233,8 @@ def test_fewer_than_three_is_an_orientation_to_verify_with_the_rulings_listed():
     assert o["status"] == "da_verificare" and len(o["rulings"]) == 2
     points = []
     text = rulings.section_text(record, points)
-    assert "orientamento da verificare (pronunce: Cass. pen., Sez. 5, n. 2/2025 (03.01.2025); Cass. pen., Sez. 5, " \
-           "n. 1/2025 (02.01.2025))." in text
+    assert "orientamento da verificare (pronunce: Cass. pen., Sez. 5, n. 2/2025; Cass. pen., Sez. 5, " \
+           "n. 1/2025)." in text                   # v79.19.35 (row 141): no date printed
     assert points and points[0].startswith("Orientamento sul punto:")
 
 

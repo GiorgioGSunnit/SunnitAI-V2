@@ -183,7 +183,7 @@ def test_the_gate_keeps_a_held_label_like_a_rules_anchor():
 def test_the_flow_computes_the_held_labels_before_the_gate_from_the_fusion_selects_tags():
     src = (SRC / "interactive_flow.py").read_text(encoding="utf-8")
     assert "held_scope = _isolated(\"cap_anchors_scope\", lambda: cap_anchors(article_rows, pre, anchor_keep), [])" in src
-    assert "anchor_keep, held_scope), None)" in src
+    assert "list(dict.fromkeys(anchor_keep + required)),\n" in src and "held_scope), None)" in src   # v79.19.35 (122)
     assert src.index('article_rows = picked["article_rows"]') < src.index("held_scope = ")      # tags already on the rows
     dg = (SRC / "defensive_generation.py").read_text(encoding="utf-8")
     start = dg.index("def _select_articles_fusion(")

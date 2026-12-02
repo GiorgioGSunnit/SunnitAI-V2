@@ -251,13 +251,15 @@ def test_the_checks_alone():
     assert [x["dates"] for x in log["date_removed"]] == [["12/03/2026"]] and "12/03/2026" not in text
     assert O.checks("", [], "", None) == ("", {"articles_removed": [], "rulings_stripped": [], "terms_flagged": [],
                                               "terms_unmarked_by_known": [], "facts_contested": [],   # v79.19.10
-                                              "date_removed": [], "bare_marks": []})                 # v79.19.31
+                                              "date_removed": [], "bare_marks": [],                  # v79.19.31
+                                              "rulings_ungrounded": []})                             # v79.19.35
     text, log = O.checks("Lo dice la sent. n. 44/2019 della Corte.", [], "", None)
     assert text == "Lo dice la della Corte." or text == "Lo dice la  della Corte." or "44/2019" not in text
     assert log["rulings_stripped"] == ["sent. n. 44/2019"]
 
 
-def test_the_material_cuts_each_article_and_the_whole():
+def test_the_material_cuts_each_article_and_the_whole(monkeypatch):
+    monkeypatch.setenv("GATES_LEGACY", "true")      # v79.19.35: the writer's withholding, restored (tests/test_v79_19_35)
     long = "x" * 10000
     rows = [{"_article": ("1", "c.c."), "s": {"plain_text": long, "titolo_articolo": "Uno"}},
             {"_article": ("2", "c.c."), "s": {"plain_text": "y" * 9000}},

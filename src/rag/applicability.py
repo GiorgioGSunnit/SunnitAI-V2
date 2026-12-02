@@ -641,8 +641,10 @@ def verify(item: Any, norm: Dict[str, Any], facts: Sequence[Dict[str, Any]], cas
 # stay for the page's path and its printed effects; they no longer decide what the writer's judge counts.
 STATE_VERIFIED, STATE_WEAK, STATE_UNVERIFIED, STATE_SKIPPED = "verified", "verified_weak", "unverified", "skipped"
 # v79.19.34: a «no» whose own check failed on these (verify's reasons) is unverified -- never a removal, whatever its
-# ids say (a «no» «verified» by its perché's six words with no fact cited had removed 27 / 28 L. 392/1978)
-CHECK_FAILURES = ("cita_fatti mancante", "contenuto non nei periodi citati", "perché mancante")
+# ids say (a «no» «verified» by its perché's six words with no fact cited had removed 27 / 28 L. 392/1978). v79.19.35
+# (Flav): not «contenuto non nei periodi citati» -- a «no» names what the facts lack, so that check failed on 635 of 708
+# «no» on the .34 run of the 76 and the fit stopped removing (53 -> 6); a «no» citing its facts stays verified
+CHECK_FAILURES = ("cita_fatti mancante", "perché mancante")
 CHECK_FAILED = "verifica"
 CONTRADICTS = "contraddice il fatto nominato"           # 79.15.0's reason (verify, (c) the facts' polarity)
 QUOTE_MIN_WORDS = 6

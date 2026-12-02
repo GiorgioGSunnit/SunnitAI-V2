@@ -465,6 +465,42 @@ def rule_named(rule_topics: Sequence[Dict[str, Any]]) -> Dict[Tuple[str, str], s
     return out
 
 
+def warn_lost_rules(lost: Sequence[str], rule_topics: Sequence[Dict[str, Any]], out: Dict[str, Any],
+                    graded: Sequence[str] = ()) -> List[Dict[str, Any]]:
+    """v79.19.35 (row 129, the PM's case A): a fired rule's or table's topic attached to no group (topic_groups.
+    attach_rules' «lost_rules», read by nothing before) -- warned and logged with its articles (anchor, matched) and
+    which of them round 1 graded (graded: the labels); out «lost_rules_detail». Its required articles pass the scope
+    gate since row 122."""
+    titles = set(str(x) for x in lost or [] if x)
+    if not titles:
+        return []
+    graded = set(graded or ())
+    detail = [{"rule": str(t.get("title") or ""), "source": str(t.get("source") or ""),
+               "articles": [a for a in dict.fromkeys([t.get("anchor") or ""] + list(t.get("matched") or [])) if a]}
+              for t in rule_topics or [] if str(t.get("title") or "") in titles]
+    for d in detail:
+        d["graded"] = [a for a in d["articles"] if a in graded]
+    logger.warning("topic_groups: %d fired rule(s) attached to no topic: %s", len(detail),
+                   "; ".join(f"{d['rule']} ({', '.join(d['articles']) or '-'})" for d in detail))
+    out["lost_rules_detail"] = detail
+    _log("lost_rules", {"rules": detail})
+    return detail
+
+
+def rule_required_labels(analysis: Dict[str, Any]) -> List[str]:
+    """v79.19.35 (row 122, the PM's cases): the labels of the articles the fired rules require -- the analysis'
+    «rule_required» (defensive_generation._required_rows), else the fired rules' own «requires»; each once."""
+    refs = (analysis or {}).get("rule_required") or [ref for rule in _signals(analysis or {}).get("fired") or []
+                                                     for ref in rule.get("requires") or []]
+    out: List[str] = []
+    for ref in refs:
+        try:
+            out.append(_label(_key(tuple(ref))))
+        except Exception:           # noqa: BLE001 -- an unreadable reference: none
+            continue
+    return list(dict.fromkeys(out))
+
+
 def code_scope(rows: Sequence[Dict[str, Any]], case: str, first_read: Optional[Dict[str, Any]],
                anchors: Sequence[str] = (), held: Sequence[str] = ()) -> Dict[str, Any]:
     """v79.12.1: the Capo-scope gate on every book (topic_groups.code_scope_gate) -- the first read's institutions by
@@ -628,6 +664,33 @@ def matters_areas(analysis: Dict[str, Any], frame: Optional[Dict[str, Any]], tex
         _log("frame_matters_round1", {"matters": matters, "areas_before": before, "areas_after": after,
                                       "claims": [a for a, _ in claims]})
     return claims
+
+
+def rito_family(analysis: Dict[str, Any], frame: Optional[Dict[str, Any]]) -> str:
+    """v79.19.35 (row 142, the 79.19.33 review): the family of the posture's rito is always among the case's families
+    -- the request's frame's rito (its verified «valore», else the intake's; analysis_step.UNKNOWN_RITI none), its
+    family (posture.family) joins the areas when the frame's areas lack it, so the area gate never sends the criminal
+    articles of a case read as penal to «altri profili» (case C run 2 of 2 Dec: families «civile», rito «penale»).
+    .34's two-matter reading (matters_areas) adds the civil area beside a penal frame only. The family added (""
+    none), logged rito_family_round1."""
+    from . import analysis_step, posture
+    f = (frame or {}).get("frame") if isinstance(frame, dict) else None
+    rito = (f or {}).get("rito") if isinstance(f, dict) else None
+    if not isinstance(rito, dict):
+        return ""
+    value = next((str(rito.get(k) or "") for k in ("valore", "intake")
+                  if str(rito.get(k) or "") and str(rito.get(k)) not in analysis_step.UNKNOWN_RITI), "")
+    family = posture.family(value)
+    before = frame_families(analysis)
+    if not family or family in before:
+        return ""
+    areas = list(_areas(analysis)) + [family]
+    if isinstance(analysis.get("frame"), dict):
+        analysis["frame"]["areas"] = areas
+    else:
+        analysis["frame"] = {"areas": areas}
+    _log("rito_family_round1", {"rito": value, "family": family, "families_before": before})
+    return family
 
 
 def verified_matter(frame: Optional[Dict[str, Any]]) -> str:
@@ -1417,6 +1480,8 @@ def rito_procedure_rows(session, documents: List[Dict[str, Any]], store, rows: L
 # settled charge / claim cite most often beside it; always candidates: past the scope and matter gates, graded first
 # inside the cap, their rows kept past a topic's TOPIC_ARTICLES. CO_CITED_GATES: the gates they pass.
 CO_CITED_GATES = ("area_gate", "capo_gate", "code_scope_gate", "matter_gate")
+# v79.19.35 (gates): the gates GATES_LEGACY restores (feature_flags.gates_legacy); the writer's two in opinion_writer
+GATES_REMOVED = ("matter_gate", "general_part_gate", "family_gate", "distinctive_link")
 
 
 def co_cited_rows(session, documents: List[Dict[str, Any]], store, rows: List[Dict[str, Any]], lead: str,
@@ -1719,6 +1784,8 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                         have[key].setdefault("_first_read_channel", row.get("_first_read_channel"))
                     else:
                         added.append(row)
+                    if row.get("_chapter_candidate"):   # v79.19.35 (row 144): a chapter's other articles -- the
+                        continue                        # reranker's candidates under the cap, never graded first
                     must.append(f"{row['_article'][0]} {row['_article'][1]}")
                     for r in article_rows:
                         if r.get("_article") and _key(r["_article"]) == key:
@@ -1799,8 +1866,14 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             # v79.19.3 (row 77, fix 1): what the grade cap holds (cap_anchors: the rows the similar rulings point to,
             # tagged in the fusion select; the anchors' sections) passes the gate too -- kept, never widening the scope
             held_scope = _isolated("cap_anchors_scope", lambda: cap_anchors(article_rows, pre, anchor_keep), []) or []
+            # v79.19.35 (row 122): the fired rules' required articles pass with the anchors -- kept, never widening the
+            # scope (case A of 1 Dec: «usucapione di servitù apparente» required 1158 c.c., the gate dropped it)
+            required = _isolated("rule_required", lambda: rule_required_labels(analysis), []) or []
             code_log = _isolated("code_scope", lambda: code_scope(article_rows, case, first_read,           # the case's
-                                                                  anchor_keep, held_scope), None)        # institutions
+                                                                  list(dict.fromkeys(anchor_keep + required)),
+                                                                  held_scope), None)        # institutions
+            if code_log is not None and required:
+                code_log["rule_required"] = required
             if code_log is not None:
                 before_code = article_rows
                 article_rows = demote_instead("code_scope_gate", article_rows, code_log.pop("_rows"), out)   # v79.19.1
@@ -1810,7 +1883,13 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                 must = [a for a in must if a not in gone]
                 out["code_scope"] = code_log
                 _log("code_scope_gate", code_log)
-        if case_first:          # v79.6 (item 6): a keyword hit outside the case's matters, every book, before grading
+        # v79.19.35 (gates): the matter gate, the general-part gate, the family gate and the distinctive-link demotion
+        # only under GATES_LEGACY (feature_flags.gates_legacy) -- the .34 run: the matter gate's noise 94% below the
+        # grade cap, the general-part gate's 63%; the family gate and the demotion each removed a required lead
+        legacy = feature_flags.gates_legacy()
+        if not legacy:
+            out["gates_removed"] = list(GATES_REMOVED)
+        if case_first and legacy:   # v79.6 (item 6): a keyword hit outside the case's matters, every book, before grading
             from . import topic_groups
             matter_log: Dict[str, Any] = {}
             named_labels = [_label(_key(r)) for r in dg._refs_in(case) if len(r) == 2]
@@ -1832,6 +1911,7 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             from . import cenni                       # named ones aside (cenni: its own roads into the norms section)
             named_keys = {_key(r) for r in dg._refs_in(case) if len(r) == 2}
             out["defence_gate"] = defence_ranked(article_rows, top)  # v79 (D1): before the gate drops them
+        if case_first and legacy:   # v79.19.35 (gates): the general-part gate only under GATES_LEGACY
             # v79.19.12 (item 4): an accused in a penal frame -- the defence set stays, to the records and the grading;
             # v79.19.14 (c): every general-part article a stage found for the case (the 79.19.8 list no more);
             # v79.19.15 (item 3): only those the rulings map or the first read brought, never the vector search alone
@@ -1940,7 +2020,9 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
         family_frame_kept: List[Dict[str, Any]] = []        # v79.19.12 (item 3): what the frame's families admit there
         # v79.10 (A5): the retrieval's rows the gate dropped (shadow) -- (review) the special-law gate's too
         fam_dropped_rows: List[Dict[str, Any]] = list(special_dropped_rows)
-        for name, part in (("retrieval", "article_rows"), ("regimes", "regime_rows"), ("altri profili", "outside")):
+        family_parts = (("retrieval", "article_rows"), ("regimes", "regime_rows"), ("altri profili", "outside")) \
+            if legacy else ()                   # v79.19.35 (gates): the family gate only under GATES_LEGACY
+        for name, part in family_parts:
             rows_now = {"article_rows": article_rows, "regime_rows": regime_rows, "outside": outside}[part]
             call_overrides: List[Dict[str, Any]] = []
             got = _isolated("family_gate", lambda: family_gate.gate(rows_now, fam_ctx, named_keys, name,
@@ -2093,8 +2175,9 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             if back:
                 article_rows = list(article_rows) + back
                 fam["readmitted"] = [_label(_key(r["_article"])) for r in back]
-        if case_first and graded is not None:   # v60g (1), v60m: an article whose distinctive element the case
-            from . import issue_records        # contradicts or the facts exclude: grade 1 (never one the case is silent on)
+        if case_first and graded is not None and legacy:   # v60g (1), v60m: an article whose distinctive element the
+            from . import issue_records   # case contradicts or the facts exclude: grade 1 (never one the case is silent on;
+            # v79.19.35 (gates): only under GATES_LEGACY)
             stage_meter.mark("distinctive_link")
             named = [issue_records._label(r) for r in dg._refs_in(case)]
             out["distinctive"] = _isolated("distinctive_link", lambda: issue_records.demote_contradicted(
@@ -2147,6 +2230,8 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             if built is not None:
                 out["topics"], out["others"] = built["topics"], built["others"]
                 out["lost_rules"] = built["lost_rules"]
+                _isolated("lost_rules", lambda: warn_lost_rules(built["lost_rules"], topics, out, {   # row 129
+                    _label(_key(r["_article"])) for r in article_rows if r.get("_article") and r.get("_grade")}))
                 own_kept = [{"title": t.get("title"), "code": t.get("code"), "family": t["own_family"]}
                             for t in built["topics"] if t.get("own_family")]
                 out["topic_own_family"] = {"families": fams_own, "kept": own_kept}       # v79.19.15 (item 1)
@@ -2644,6 +2729,7 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
         parties = _isolated("frame_parties", lambda: frame_party_names(frame), []) or []     # v79.19.29 (E)
         consumer = _isolated("frame_consumer", lambda: frame_consumer(frame, f"{text} {request}"), "") or ""   # v79.19.32
         claims = _isolated("matters_areas", lambda: matters_areas(analysis, frame, f"{text} {request}"), []) or []
+        _isolated("rito_family", lambda: rito_family(analysis, frame))          # v79.19.35 (row 142)
         found = _analysed_and_retrieved(text, request, lang, analysis, t0, meter, pending,
                                         frame_matter=verified_matter(frame),     # v79.19.11 (items 2, 3)
                                         **({"accused": True} if defence.get("accused") else {}),
@@ -4481,6 +4567,33 @@ def persist_client(state: Dict[str, Any], client: str, assumption: str = "") -> 
 
 
 DECOMPOSED_TOPIC = "norme dell'addebito, qualificazioni alternative e norme nominate"   # the link call's title (v74)
+LINKED_OUTSIDE_MAX = 6      # v79.19.35 (row 124): the records outside the chosen topics linked after the fit, at most
+
+
+def linked_after_fit(state: Dict[str, Any], topics: Sequence[Dict[str, Any]], dead: set) -> List[str]:
+    """v79.19.35 (row 124, the PM's case A): the records outside the chosen topics whose requisites are linked all the
+    same, once the fit has judged -- a verified fit «sì» first (its cited sentences are the facts the link would find:
+    1062 c.c., fit «sì» citing S3, kept every requisite «da provare» in an unchosen topic and the step took no line on
+    it), then the fired rules' required articles (rule_required_labels); records only, never a dead one, at most
+    LINKED_OUTSIDE_MAX."""
+    from . import applicability
+    records = state.get("records") or {}
+    in_topics = {_label(_key(r)) for t in topics for r in _topic_refs(t, all_=True)}
+    fit = state.get("applicability") if isinstance(state.get("applicability"), dict) else {}
+    yes = [str(j.get("article")) for j in (fit or {}).get("judgments") or [] if isinstance(j, dict)
+           and str(j.get("fit") or "") == "si"
+           and ((j.get("state") == applicability.STATE_VERIFIED) if j.get("state") else bool(j.get("verified")))]
+    out: List[str] = []
+    for label in yes + rule_required_labels(state.get("analysis") or {}):
+        try:
+            key = _key(_parse_label(label))
+        except Exception:       # noqa: BLE001 -- an unreadable label: none
+            continue
+        if label in in_topics or key in dead or not (records.get(label) or {}).get("requisites") \
+                or (records.get(label) or {}).get("dropped") is not None:
+            continue
+        out.append(label)
+    return list(dict.fromkeys(out))[:LINKED_OUTSIDE_MAX]
 
 
 def link_records(state: Dict[str, Any], topics: Sequence[Dict[str, Any]], dead: set,
@@ -7514,6 +7627,10 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
             return C.NO_TOPIC_TO_ANSWER, []
         all_rows = [r for r in all_rows if not (r.get("_article") and _key(r["_article"]) in keys)]
     mark("records_link")        # v60f: each chosen topic's requisites linked to the case's sentences, in parallel
+    after_fit = _isolated("linked_after_fit", lambda: linked_after_fit(state, topics, dead), []) or []   # row 124
+    if after_fit:
+        extra = list(dict.fromkeys(list(extra) + after_fit))
+        _log("records_linked_after_fit", {"articles": after_fit})
     _isolated("records_link", lambda: link_records(state, topics, dead, extra))
     if records:                 # v60i (2): the counterparty's articles whose elements fail are the client's argument
         _isolated("role_verdicts", lambda: role_verdicts(state))

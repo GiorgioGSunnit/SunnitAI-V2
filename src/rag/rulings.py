@@ -274,9 +274,23 @@ def render_estremi(p: Dict[str, Any], date_enacted: Any = None) -> str:
             + (f"({when.day:02d}.{when.month:02d}.{when.year})" if when else "(data n.d.)"))
 
 
-# v79.12.5 (item 9): a ruling's estremi as printed («Cass. pen., Sez. 2, n. 7/2025 (12.03.2025)», «… (data n.d.)»)
-_ESTREMI_RE = re.compile(r"Cass\.\s+(?:pen|civ)\.,\s+(?:[^,\n]{1,20},\s+)?n\.\s+\d+/(?:19|20)\d{2}\s+"
-                         r"\((?:\d{2}\.\d{2}\.\d{4}|data n\.d\.)\)")
+# v79.12.5 (item 9): a ruling's estremi as printed («Cass. pen., Sez. 2, n. 7/2025 (12.03.2025)», «… (data n.d.)»);
+# v79.19.35 (row 141): with no date too («Cass. pen., Sez. 2, n. 7/2025», PRINT_DATES off)
+_ESTREMI_RE = re.compile(r"Cass\.\s+(?:pen|civ)\.,\s+(?:[^,\n]{1,20},\s+)?n\.\s+\d+/(?:19|20)\d{2}(?:\s+"
+                         r"\((?:\d{2}\.\d{2}\.\d{4}|data n\.d\.)\))?")
+# v79.19.35 (row 141, the 79.19.33 review): no ruling's date is printed (the rulings section, the writer's sources, the
+# orientations) until the impossible dates' source is traced. The date is the graph's Document.date_enacted
+# (FETCH_QUERY; dated: else a date in its name, else its own text), filled at ingest from the metadata call's free
+# «issue_date» or a date in the display name; 25 penal rulings in the recall outputs of 2 Dec carry a date after the
+# day or a hearing day and month with the number's year, no civil one. The record keeps the date (its «date»).
+PRINT_DATES = False
+_PRINTED_DATE_RE = re.compile(r"\s*\((?:\d{2}\.\d{2}\.\d{4}|data n\.d\.)\)")
+
+
+def undated(estremi: str) -> str:
+    """v79.19.35 (row 141): the estremi as printed -- without their date («(12.03.2025)», «(data n.d.)») while
+    PRINT_DATES is off."""
+    return str(estremi or "") if PRINT_DATES else _PRINTED_DATE_RE.sub("", str(estremi or ""))
 
 
 def estremi_printed(text: str) -> List[str]:
@@ -358,7 +372,8 @@ def element_noun_hit(sentence: str, element: Dict[str, Any]) -> bool:
 
 FILTERS = ("rubrica", "rank_demoted", "shortlist_cut", "length", "mid_reference", "rule_verb", "procedural",
            "element_nouns", "penal_on_civil", "no_principle", "off_element", "unrelated",    # v79.7 (item 4); v79.8
-           "off_institution")                                                               # v79.14.1 (item 8)
+           "off_institution",                                                               # v79.14.1 (item 8)
+           "party_argument", "conditional", "damaged", "article_sentence", "bracket_cut")    # v79.19.35 (row 139)
 PRESELECT_PER_ARTICLE = 30      # v79.8: the rulings per article whose text is read before the shortlist
 _INSTITUTION_SKIP = {"azione", "azioni", "diritto", "diritti", "danno", "danni", "responsabilità", "obbligo", "obblighi",
                      "effetti", "contenuto", "nozione", "disposizioni"}
@@ -455,6 +470,11 @@ def _cites_number(passage: str, label: str) -> bool:
                           passage or "", re.IGNORECASE))
 
 
+def names_article(passage: str, label: str) -> bool:
+    """v79.19.35 (row 140): the passage names the article by its number («art. 646», «646 c.p.»)."""
+    return _cites_number(passage, label)
+
+
 def passage_names_institution(passage: str, label: str, rubrica: str) -> Optional[bool]:
     """v79.14.1 (item 8): the passage's sentence names the record's institution (data/ruling_relevance.json) -- its
     article by number («612-bis», «612 bis»), the rubrica's first non-generic root (relevance_stems: the institution's
@@ -477,14 +497,24 @@ def passage_names_institution(passage: str, label: str, rubrica: str) -> Optiona
     return len(stems_) >= table["rubrica_stems_min"] and len(met) >= table["rubrica_stems_min"]
 
 
-def sentence_filter(sentence: str, elements: Sequence[Dict[str, Any]]) -> str:
+def sentence_filter(sentence: str, elements: Sequence[Dict[str, Any]], article_text: str = "") -> str:
     """v79.7 (item 4): the first filter a citing section's sentence fails ("" when it passes them all) -- its length,
-    a start inside a reference, no rule verb, a procedural marker, none of an element's own nouns."""
+    a start inside a reference, no rule verb, a procedural marker, none of an element's own nouns. v79.19.35 (row
+    139): a party's argument or a conditional at its opening, damaged text, the article's own sentence (article_text:
+    the article's text, "" unknown)."""
     lo, hi = SENTENCE_CHARS
     if not lo <= len(sentence) <= hi:
         return "length"
     if not starts_clean(sentence):
         return "mid_reference"
+    if _PARTY_OPENING_RE.search(sentence):
+        return "party_argument"
+    if _CONDITIONAL_OPENING_RE.search(sentence):
+        return "conditional"
+    if _DAMAGED_RE.search(sentence):
+        return "damaged"
+    if article_text and article_sentence(sentence, article_text):
+        return "article_sentence"
     if not _RULE_RE.search(sentence):
         return "rule_verb"
     if _PROCEDURAL_RE.search(sentence):
@@ -577,6 +607,23 @@ SIGNATURE_RE = re.compile(r"\s*\b(?i:firmat[oa]\s+(?:digitalmente\s+)?da|emess[o
 # a sentence that starts inside a reference («n. 1234/2025, ha affermato …», «Rv. 2811», «, che …») is never quoted
 _MID_REFERENCE_RE = re.compile(r"^(?:[a-zà-ù0-9,;:.)\]/-]|(?:n|nn|rv|dep|sez|cit|pag|cfr)\.\s)", re.IGNORECASE)
 _UPPER_START_RE = re.compile(r"^[«\"“(]?[A-ZÀÈÉÌÒÙ]")
+# v79.19.35 (row 139, the 79.19.33 review): a passage the writer argues from states a rule. Not a party's argument --
+# a sentence opening on «sostiene» (in its first five words), on «assume» itself or «assume … che» («assume rilievo»
+# is a rule verb, _RULE_RE); «deduce» and «lamenta» drop a sentence anywhere already (_PROCEDURAL_RE); not a
+# conditional opening («Non ricorrerebbe il reato…»)
+_PARTY_OPENING_RE = re.compile(r"^(?:\W*[\w'’]+\W+){0,4}?sost(?:iene|engono|eneva|enevano)\b|^\W*assum(?:e|ono|eva|evano)\b|"
+                               r"^(?:\W*[\w'’]+\W+){0,4}?assum(?:e|ono|eva|evano)\b(?:\W+[\w'’]+){0,2}?\W+che\b",
+                               re.IGNORECASE)
+_CONDITIONAL_OPENING_RE = re.compile(r"^(?:\W*[\w'’]+\W+){0,3}?[\w'’]{2,}(?:rebbe|rebbero)\b", re.IGNORECASE)
+# v79.19.35 (row 139): damaged text -- a word split at a line end («rela- zioni»), words glued across a full stop or
+# another mark («reato.Il», «reatoIl»), a fragment restarting in lowercase after a full stop («… del reato. la Corte»;
+# an abbreviation's full stop is none: «cit.», «art.», «pen.», …)
+_ABBREVIATIONS = ("cit", "ecc", "sig", "art", "artt", "segg", "pag", "cfr", "sez", "lett", "cost", "cod", "civ", "pen",
+                  "proc", "reg", "tit", "cap", "par", "vol", "rif", "sent", "ord", "dott", "avv", "prof", "ing", "geom",
+                  "rag", "succ", "mod", "nota", "nn")
+_DAMAGED_RE = re.compile(r"[a-zà-ÿ]-\s+[a-zà-ÿ]|[a-zà-ÿ]{2}[.;:!?][A-Za-zÀ-ÿ]{2}|[a-zà-ÿ]{3,}[A-ZÀ-Ý][a-zà-ÿ]{2,}|"
+                         rf"(?<![\w.'’])(?!(?:{'|'.join(_ABBREVIATIONS)})\.)[a-zà-ÿ]{{3,}}\.\s+[a-zà-ÿ]{{2,}}")
+ARTICLE_SENTENCE_CHARS = 40     # v79.19.35 (row 139): a passage this long found whole in the article's text is its own
 
 
 def strip_stamp(text: str) -> str:
@@ -588,6 +635,39 @@ def starts_clean(sentence: str) -> bool:
     """v79 (F2): the sentence starts a sentence -- a capital (or an opening quote), never inside a reference."""
     s = (sentence or "").strip()
     return bool(_UPPER_START_RE.match(s)) and not re.match(r"^(?:Sez|Rv|Cfr|Pag|Dep|Nn?)\.\s", s)
+
+
+def cut_open_bracket(sentence: str) -> str:
+    """v79.19.35 (row 139): a sentence with a bracket never closed («… (Cass. Sez. 2, Sentenza n. 20540 del
+    29/09/2020;») -- cut at the sentence end before it: the bracket and what follows go, the statement ends on a full
+    stop ("" when nothing stands before it); any other sentence as it is."""
+    s = sentence or ""
+    opened: List[int] = []
+    for i, ch in enumerate(s):
+        if ch in "([":
+            opened.append(i)
+        elif ch in ")]" and opened:
+            opened.pop()
+    if not opened:
+        return s
+    head = s[:opened[0]].rstrip(" ,;:–—-")
+    if head and head[-1] not in ".!?»\"”":
+        head += "."
+    return head
+
+
+def _plain_words(text: str) -> str:
+    return " ".join(re.sub(r"[^\w\s]", " ", str(text or "").lower()).split())
+
+
+def article_sentence(sentence: str, article_text: str) -> bool:
+    """v79.19.35 (row 139): the passage is the article's own sentence -- found whole in its text (words only, at least
+    ARTICLE_SENTENCE_CHARS characters), or equal to one of its sentences («Il delitto è punibile a querela della persona
+    offesa.» under 609-septies c.p.)."""
+    s, art = _plain_words(sentence), _plain_words(article_text)
+    if not s or not art:
+        return False
+    return (len(s) >= ARTICLE_SENTENCE_CHARS and s in art) or s in {_plain_words(x) for x in sentences(article_text)}
 
 
 NAMES_ENV = "RULINGS_PARTY_NAMES"      # v79 (F2): «redact» (default) or «keep» -- the decision is the PO's, pending
@@ -1035,8 +1115,9 @@ _LABEL_RE = re.compile(r"\[(G\d{1,2})\]|\((G\d{1,2})\)|(?<![\w/.-])(G\d{1,2})(?!
 
 
 def reference(r: Dict[str, Any]) -> str:
-    """The ruling's reference for the prose -- «Cass. pen., Sez. 5, n. 1234/2025, 12.03.2025», its date when held."""
-    e = str(r.get("estremi") or "")
+    """The ruling's reference for the prose -- «Cass. pen., Sez. 5, n. 1234/2025, 12.03.2025», its date when held.
+    v79.19.35 (row 141): no date while PRINT_DATES is off («Cass. pen., Sez. 5, n. 1234/2025»)."""
+    e = undated(r.get("estremi"))
     e = re.sub(r"\s*\(data n\.d\.\)$", "", e)
     return re.sub(r"\s*\((\d{2}\.\d{2}\.\d{4})\)$", r", \1", e)
 
@@ -1132,13 +1213,19 @@ def sentences(text: str) -> List[str]:
 
 
 def candidate_sentences(text: str, elements: Sequence[Dict[str, Any]], article: str,
-                        counts: Optional[Dict[str, int]] = None) -> List[str]:
+                        counts: Optional[Dict[str, int]] = None, article_text: str = "") -> List[str]:
     """The SENTENCES_PER_RULING sentences of a citing section nearest to the elements (noun overlap), in their order in
     the text; too short or too long ones never. v79.7 (item 4): naming the article adds nothing -- a sentence is the
-    element's by its nouns; counts: per filter, the sentences it dropped (sentence_filter)."""
+    element's by its nouns; counts: per filter, the sentences it dropped (sentence_filter). v79.19.35 (row 139): a
+    sentence with a bracket never closed cut at the sentence end before it first (counted «bracket_cut»);
+    article_text: the article's own text (sentence_filter)."""
     scored = []
     for i, s in enumerate(sentences(text)):
-        failed = sentence_filter(s, elements)
+        cut = cut_open_bracket(s)
+        if cut != s and counts is not None:
+            counts["bracket_cut"] = counts.get("bracket_cut", 0) + 1
+        s = cut
+        failed = sentence_filter(s, elements, article_text)
         if failed:
             if counts is not None:
                 counts[failed] = counts.get(failed, 0) + 1
@@ -1227,7 +1314,7 @@ def orientation_line(o: Dict[str, Any]) -> str:
         text = (PREVALENT.format(side=SIDES[o["side"]], n=n, tot=tot, other=SIDES[other], m=m) if m
                 else UNANIMOUS.format(side=SIDES[o["side"]], n=n, tot=tot))
         return head + text + "."
-    listed = "; ".join(o["rulings"])
+    listed = "; ".join(undated(x) for x in o["rulings"])       # v79.19.35 (row 141)
     return head + TO_VERIFY + (f" (pronunce: {listed})" if listed else " (nessuna pronuncia del corpus sul punto)") + "."
 
 
@@ -1300,6 +1387,7 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
     t0 = time.time()
     shortlist: Dict[str, List[Dict[str, Any]]] = {}
     preselected: Dict[str, Tuple[List[Dict[str, Any]], str]] = {}
+    article_texts: Dict[str, str] = {}          # v79.19.35 (row 139): each record's own text
     for label, rec in records.items():
         row = by_label_rows.get(_key(_parse_label(label)))
         art_log = log["articles"].setdefault(label, {"found": 0, "linked": 0, "unparsed": 0, "off_rubrica": 0,
@@ -1313,6 +1401,7 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
         art_log["found"] = len(found)
         elements = [{**r, "article": label} for r in _live(rec)]
         mine = [e for e in disputed if e["article"] == label] or elements
+        article_texts[label] = str((row.get("s") or {}).get("plain_text") or row.get("_passage") or "")    # row 139
         cands = []
         for g in found.values():
             if not g["linked"]:
@@ -1354,7 +1443,7 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
         civil = civil_label(label)
         for r in ranked[:PRESELECT_PER_ARTICLE]:
             found = candidate_sentences(" ".join(body.get(x) or "" for x in r["sections"]), r["elements"],
-                                        r["article"], counts)
+                                        r["article"], counts, article_texts.get(label, ""))
             if civil and penal_ruling(r):         # v79.8: a criminal ruling on a civil record only naming its institution
                 named = [x for x in found if names_institution(x, rubrica)]
                 counts["penal_on_civil"] += len(found) - len(named)
@@ -1446,7 +1535,7 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
 # --- 6. what is printed, and what the calls receive ----------------------------------------------------------------------------
 
 def ruling_line(r: Dict[str, Any]) -> str:
-    return f"- {r['estremi']}" + (f", {PASSAGE_LABEL}: «{printed(r['passage'])}»" if r.get("passage") else "") + "."
+    return f"- {undated(r['estremi'])}" + (f", {PASSAGE_LABEL}: «{printed(r['passage'])}»" if r.get("passage") else "") + "."
 
 
 def landmark_lines(landmarks: Dict[str, List[Dict[str, str]]]) -> List[str]:
@@ -1744,6 +1833,29 @@ def cites_ruling(text: str, estremi: str) -> bool:
         return False
     n, y = ny
     return bool(re.search(rf"(?<![\d/]){n}\s*(?:/\s*(?:{y}|{y[2:]})(?!\d)|del(?:l'anno)?\s+{y}\b)", text or ""))
+
+
+# v79.19.35 (row 138, the 79.19.33 review): a sentence citing a given ruling says what that ruling's passage says --
+# they share GROUNDED_STEMS content stems at least (italian_stem.stem_word over the words _WORD_RE reads, the stoplist
+# and the words any citing sentence has left out: «la giurisprudenza ha chiarito che …» grounds nothing)
+GROUNDED_STEMS = 2
+_CITING_WORDS = frozenset(("cassazione", "corte", "sentenza", "sentenze", "ordinanza", "giurisprudenza", "pronuncia",
+                           "pronunce", "principio", "articolo", "comma", "codice", "civile", "penale", "sezione",
+                           "sezioni", "unite", "chiarito", "affermato", "ritenuto", "precisato", "stabilito", "secondo",
+                           "orientamento", "legittimità", "afferma", "chiarisce", "precisa", "ricorda", "conferma"))
+
+
+def content_stems(text: str) -> set:
+    """v79.19.35 (row 138): the text's content stems -- italian_stem.stem_word of each word of four letters or more,
+    neither in the stoplist nor a citing word."""
+    from .italian_stem import stem_word
+    return {stem_word(w.lower()) for w in _WORD_RE.findall(text or "")
+            if w.lower() not in _STOP and w.lower() not in _CITING_WORDS}
+
+
+def grounded(sentence: str, passage: str) -> bool:
+    """v79.19.35 (row 138): the sentence shares GROUNDED_STEMS content stems with the passage it cites."""
+    return len(content_stems(sentence) & content_stems(passage)) >= GROUNDED_STEMS
 
 
 def rulings_used(record: Optional[Dict[str, Any]], text: str) -> List[str]:

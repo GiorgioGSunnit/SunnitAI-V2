@@ -2394,6 +2394,22 @@ def analysis_client_roles(analysis: Dict[str, Any]) -> set:
         return set()
 
 
+def analysis_counterparty_roles(analysis: Dict[str, Any]) -> set:
+    """v79.19.35 (row 123, the PM's case A): the role stems (role_stems) of the parties the extraction names that are
+    not the client -- what a prohibition's subject names when it binds the counterparty («il proprietario del fondo
+    servente non può …» while the client owns the other plot); none without such a party or its role."""
+    try:
+        from .interactive_flow import _client_names, _facts, _low
+        facts = _facts(analysis or {})
+        names = [_low(n) for n in _client_names(facts) if n]
+        words = [str(p.get("role") or "") for p in facts.get("parties") or [] if isinstance(p, dict)
+                 and _low(p.get("name")) and not any(n in _low(p.get("name")) or _low(p.get("name")) in n
+                                                     for n in names)]
+        return role_stems([w for w in words if w.strip()])
+    except Exception:           # noqa: BLE001 -- no party: nothing read
+        return set()
+
+
 def demote_contradicted(rows: List[Dict[str, Any]], case: str, analysis: Dict[str, Any], keep: Sequence[str] = (),
                         call=None, seconds: float = DISTINCTIVE_SECONDS) -> Dict[str, Any]:
     """In place, before the topics: each graded (2+) row's distinctive element (distinctive) linked to the case's
@@ -2458,6 +2474,9 @@ def demote_contradicted(rows: List[Dict[str, Any]], case: str, analysis: Dict[st
     keep = set(keep or ())
     by_id = {s["id"]: s for s in sents}
     roles = analysis_client_roles(analysis)
+    # v79.19.35 (row 123): with the client's role unknown, a prohibition whose subject is a counterparty's role is
+    # counterparty-bound all the same -- its breach is no contradiction
+    others = set() if roles else analysis_counterparty_roles(analysis)
     for row in rows or []:
         if not row.get("_article"):
             continue
@@ -2497,6 +2516,11 @@ def demote_contradicted(rows: List[Dict[str, Any]], case: str, analysis: Dict[st
         if sure and roles and binds({"kind": "requisito", "text": element["text"]}, roles) == COUNTERPARTY_BINDS \
                 and any(not _NO_DUTY_RE.search(x.get("text") or "") for x in sure) and status != NON_RISULTA:
             log.setdefault("kept_breach", []).append(label)     # v79.10.4 (D3): a breach is no contradiction
+            continue
+        if sure and others and binds({"kind": "requisito", "text": element["text"]}, others) == CLIENT_BINDS \
+                and any(not _NO_DUTY_RE.search(x.get("text") or "") for x in sure) and status != NON_RISULTA:
+            log.setdefault("kept_breach", []).append(label)     # v79.19.35 (row 123): the subject a counterparty's
+            log.setdefault("kept_breach_counterparty", []).append(label)
             continue
         if status == NON_RISULTA:
             reason, cited = DEMOTED_EXCLUDED, against

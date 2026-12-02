@@ -55,7 +55,8 @@ def test_the_case_s_words_name_its_matter_and_the_floor_raises_a_grade_1_to_2():
     assert MF.apply([{"_article": ("124", "c.p."), "_grade": 1}], "Un contratto di locazione.")["raised"] == []
 
 
-def test_a_floor_record_reaches_the_writer_only_by_a_road():
+def test_a_floor_record_reaches_the_writer_only_by_a_road(monkeypatch):
+    monkeypatch.setenv("GATES_LEGACY", "true")      # v79.19.35: the «no road» withholding, restored (tests/test_v79_19_35)
     from src.rag import opinion_writer as O
     state = {"records": {"124 c.p.": {"grade": 2, "dropped": None}}}
     got = O.material(state, None)

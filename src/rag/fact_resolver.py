@@ -54,6 +54,14 @@ def _stems(text: str) -> set:
     return dg._stems_of(text)
 
 
+def _log(event: str, data: Dict[str, Any]) -> None:
+    try:
+        from .verbose_logger import vlog
+        vlog(event, data)
+    except Exception:           # noqa: BLE001 -- the log never fails the resolver
+        pass
+
+
 # v65: the rubrica channel's gate -- a match needs RUBRICA_MIN_WORDS content words of the institution's name in the
 # rubrica, or a term the user's own text names; these generic legal words never match alone
 RUBRICA_STOPLIST = ("decreto decreti termine termini impugnazione impugnazioni garanzia garanzie disposizioni disposizione "
@@ -364,9 +372,16 @@ def resolve(session, documents: List[Dict[str, Any]], istituto: Dict[str, Any]) 
 # store's Titolo / Capo / Sezione structure and rubriche by scripts/build_institutions.py): the unit whose name holds
 # the institution's words, its articles whose rubrica shares one (else its first). Each row tagged as resolve's are not:
 # an ordinary candidate, graded like any other.
+# v79.19.35 (row 144, Flav's brief): a unit that is a chapter (CHAPTER_LEVELS: the Capo) brings every article of the
+# chapter, never only the rubriche sharing the name's words, at most INDEX_KEPT -- those first, as before, then the
+# chapter's others in its order, each tagged _chapter_candidate (the chapter's name): candidates the round-1 reranker
+# orders under its cap (interactive_flow.rerank_candidates, grade_cap: GRADE_CAP unchanged). The PM's fraud case: the
+# chapter «Della rappresentanza» (1387-1400 c.c.) reached by 1387, 1388, 1393, never by 1398 «Rappresentanza senza
+# potere». Any other unit (a Sezione, a Titolo, an article's leaf) as before; logged institution_chapter_candidates.
 TEXT_TOP = 8
 TEXT_KEPT = 3
 INDEX_KEPT = 3
+CHAPTER_LEVELS = ("CAPO",)
 INDEX_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data")
 _INDEX: Dict[str, Optional[List[Dict[str, Any]]]] = {}
 _LEVEL_RANK = {"ARTICOLO": 0, "PARAGRAFO": 1, "SEZIONE": 2, "CAPO": 3, "TITOLO": 4, "PARTE": 5, "LIBRO": 6}
@@ -487,10 +502,12 @@ def text_channel_docs(session, docs: Sequence[Dict[str, Any]], name: str, nouns:
 
 
 def index_channel(session, documents: List[Dict[str, Any]], name: str, codice: str, nouns: str = "",
-                  index: Optional[List[Dict[str, Any]]] = None) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+                  index: Optional[List[Dict[str, Any]]] = None, whole_chapter: bool = True
+                  ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """(rows, log): channel 3 -- the code's institutions index: the unit whose name holds _need of the name's specific
     words (the most, then the narrowest unit), its articles whose rubrica shares one of them, else its first; at most
-    INDEX_KEPT."""
+    INDEX_KEPT. v79.19.35 (row 144): a chapter (CHAPTER_LEVELS) -- those, then every other article of it
+    (_chapter_candidate; log «chapter», logged institution_chapter_candidates); whole_chapter=False: as before (cenni)."""
     words = _words_of(name, nouns)
     log: Dict[str, Any] = {"channel": "indice", "query": name, "words": sorted(words), "kept": []}
     if words and not words - _stems(RUBRICA_STOPLIST):      # v65: generic legal words never match alone
@@ -520,6 +537,18 @@ def index_channel(session, documents: List[Dict[str, Any]], name: str, codice: s
     articles = [str(a) for a in entry.get("articles") or []]
     named = [a for a in articles if words & _stems(rubriche.get(a) or "")]
     numbers = (named or articles)[:INDEX_KEPT]
-    log.update(unit=entry.get("rubricated") or entry.get("name"), level=entry.get("level"),
-               kept=[f"{n} {code}" for n in numbers])
-    return _rows_for(session, doc, code, numbers), log
+    unit = entry.get("rubricated") or entry.get("name")
+    added: List[str] = []
+    if whole_chapter and str(entry.get("level") or "") in CHAPTER_LEVELS:       # v79.19.35 (row 144): the whole chapter
+        added = [a for a in dict.fromkeys(named + articles) if a not in numbers]
+        log["chapter"] = {"unit": unit, "name_matched": [f"{n} {code}" for n in numbers],
+                          "added": [f"{n} {code}" for n in added]}
+        _log("institution_chapter_candidates", {"institution": name, "code": code, "chapter": unit,
+                                                "name_matched": log["chapter"]["name_matched"],
+                                                "added": log["chapter"]["added"]})
+    log.update(unit=unit, level=entry.get("level"), kept=[f"{n} {code}" for n in numbers + added])
+    rows = _rows_for(session, doc, code, numbers + added)
+    for row in rows:
+        if row.get("_article") and row["_article"][0] in added:
+            row["_chapter_candidate"] = unit
+    return rows, log

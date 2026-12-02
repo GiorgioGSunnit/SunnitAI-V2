@@ -45,8 +45,8 @@ def test_every_label_form_becomes_the_rulings_reference():
     text = ("Il possesso basta [G1]. La tesi è sostenuta (G1). Lo afferma anche G2, e il punto è chiuso. "
             "Altro punto.")
     out = rulings.labels_out(text, RECORD)
-    assert "Il possesso basta Cass. pen., Sez. 5, n. 1234/2025, 12.03.2025." in out
-    assert "(Cass. pen., Sez. 5, n. 1234/2025, 12.03.2025)" in out
+    assert "Il possesso basta Cass. pen., Sez. 5, n. 1234/2025." in out       # v79.19.35 (row 141): no date printed
+    assert "(Cass. pen., Sez. 5, n. 1234/2025)" in out
     assert "Lo afferma anche Cass. pen., Sez. Un., n. 77/2024, e il punto" in out          # no date held: none
     assert "G1" not in out and "G2" not in out and "Altro punto." in out
 

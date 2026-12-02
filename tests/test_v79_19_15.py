@@ -54,7 +54,8 @@ def test_the_cases_own_families_are_its_ritos_and_civiles_take_the_cases():
 
 # --- 2. the rito's articles reach the writer at grade 2 -----------------------------------------------------------------
 
-def test_a_grade_2_article_of_the_rito_goes_to_the_writer():
+def test_a_grade_2_article_of_the_rito_goes_to_the_writer(monkeypatch):
+    monkeypatch.setenv("GATES_LEGACY", "true")      # v79.19.35: the «no road» withholding, restored (tests/test_v79_19_35)
     rec = lambda grade, *kept: {"grade": grade, "dropped": None, "rubrica": "", "kept": [f"grado {grade}", *kept]}
     state = {"records": {"2119 c.c.": rec(3), "414 c.p.c.": rec(2, "procedura del rito: rito del lavoro"),
                          "2697 c.c.": rec(2), "409 c.p.c.": rec(1, "procedura del rito: rito del lavoro")}}

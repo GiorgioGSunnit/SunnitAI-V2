@@ -799,3 +799,14 @@ def enabled(name: str, default: bool = False) -> bool:
         return False
     logger.warning("%s=%r is not true/false: using %s", name, value, default)
     return default
+
+
+# v79.19.35 (Flav, 2 Dec): the gates the .34 full run showed redundant (the noise they removed mostly below the grade
+# cap: the matter gate, the general-part gate) or harmful (a required lead removed: the family gate, the distinctive-link
+# demotion, the writer's grade-2 «no road» and its grade-1 / ungraded withholding) -- removed; GATES_LEGACY=true restores
+# them all, default off. The switch is deleted after the measure.
+GATES_LEGACY_FLAG = "GATES_LEGACY"
+
+
+def gates_legacy() -> bool:
+    return enabled(GATES_LEGACY_FLAG)

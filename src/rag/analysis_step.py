@@ -214,6 +214,8 @@ COUNTERS = COUNTERS + ("analysis_retried",)
 # v79.19.32 (institution_claim): a civil / labour / administrative frame's verified institution names its claim article
 # (data/institution_claims.json) -- it leads, the way choose_charge's charge does in a penal case
 COUNTERS = COUNTERS + ("analysis_institution_claim",)
+# v79.19.35 (row 125): a line on a norm the fit verifiably said «no» to, rejected (_verify_line)
+COUNTERS = COUNTERS + ("analysis_line_fit_no",)
 INSTITUTION_CLAIM_RULE = "institution_claim"
 OK, FAILED, MALFORMED, TIMEOUT, NO_INPUT, OFF = "ok", "failed", "malformed", "timeout", "no_input", "off"
 LINE_KINDS = ("linea_principale", "linea_subordinata")
@@ -1002,7 +1004,8 @@ def make_input(frame: Optional[Dict[str, Any]], norms: Sequence[Dict[str, Any]],
                           "remedy": is_remedy(label, contractual) and not any(
                               c and same_article(label, c) for c in (charge, charge_hyp))
                           and not claims_entry_article(label, entry),
-                          **({DEFENCE_GENERAL: True} if accused and in_defence_set(label) else {})})
+                          **({DEFENCE_GENERAL: True} if accused and in_defence_set(label) else {}),
+                          **({"fit_no_verified": True} if n.get("fit_no_verified") else {})})     # v79.19.35 (125)
     sents = [{"id": str(s.get("id")), "text": _flat(s.get("text")), "certainty": s.get("certainty"),
               "source": s.get("source"), "alleged_by": str(s.get("alleged_by") or "")}
              for s in sentences or [] if isinstance(s, dict) and s.get("id") and _flat(s.get("text"))
@@ -1031,6 +1034,7 @@ def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
     removed = flow.fit_removed_keys(state)
     norms = []
     verdicts = fit_verdicts(state)          # v79.19.0 (item 6): each norm's verified judgment (si / dipende)
+    refused = fit_no_verified(state)        # v79.19.35 (row 125): the norms the fit verifiably said «no» to
     for label, rec in (state.get("records") or {}).items():
         if not isinstance(rec, dict) or rec.get("dropped"):
             continue
@@ -1039,6 +1043,7 @@ def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
             continue
         n = ap.norm_input(label, have.get(key), rec, rows)
         n["fit"] = verdicts.get(key, "")
+        n["fit_no_verified"] = key in refused           # v79.19.35 (row 125)
         kinds = {str(r.get("id")): r for r in rec.get("requisites") or [] if isinstance(r, dict) and r.get("id")}
         n["elements"] = [dict(e, **{k: kinds[str(e.get("id"))][k] for k in ("schema_kind", "special")
                                     if (kinds.get(str(e.get("id"))) or {}).get(k)})
@@ -1087,21 +1092,27 @@ def ruling_elements(state: Dict[str, Any]) -> Dict[Tuple[str, str], List[Dict[st
     """v79.19.33 (RULINGS_REASONING): {article key: [element]} -- each passage the rulings check kept before the step
     (interactive_flow.step_rulings: the check's log «before_step») as an element of its article: {"id": «giur<n>»,
     "testo": «(giurisprudenza: <estremi>) <principio>» (rulings.principio), "ruling": the estremi}; {} with the flag
-    off or no such check."""
+    off or no such check. v79.19.35 (row 140): only a passage that names its own article (rulings.names_article) --
+    under 648 c.p. a passage on 474 c.p. is none; the others counted, logged analysis_step_ruling_elements."""
     from . import interactive_flow as flow, rulings
     check = state.get("rulings_check")
     if not (rulings.reasoning() and isinstance(check, dict) and check.get("before_step")):
         return {}
     out: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
-    n = 0
+    n, not_naming = 0, []
     for label, passages in rulings.writer_passages(state.get("rulings_record")).items():
         for p in passages:
             if not p.get("estremi") or not _flat(p.get("text")):
+                continue
+            if not rulings.names_article(p["text"], label):         # v79.19.35 (row 140)
+                not_naming.append({"article": label, "ruling": p["estremi"]})
                 continue
             n += 1
             out.setdefault(flow._key(flow._parse_label(label)), []).append(
                 {"id": f"giur{n}", "testo": f"({RULING_ELEMENT_LEAD}: {p['estremi']}) {rulings.principio(p['text'])}",
                  "ruling": p["estremi"]})
+    if not_naming:
+        _log("analysis_step_ruling_elements", {"kept": n, "not_naming_article": not_naming})
     return out
 
 
@@ -1166,6 +1177,24 @@ def fit_verdicts(state: Dict[str, Any]) -> Dict[Any, str]:
             try:
                 out[flow._key(flow._parse_label(str(j["article"])))] = str(j["fit"])
             except Exception:       # noqa: BLE001 -- an unparseable label: unjudged
+                continue
+    return out
+
+
+def fit_no_verified(state: Dict[str, Any]) -> set:
+    """v79.19.35 (row 125, the PM's cases): the keys of the norms whose fit judgment is a verified «no» -- its state
+    (applicability.verdict_state) «verified», or, a judgment with no state, 79.15.0's «verified»; a «no» unverified or
+    weak is none."""
+    from . import interactive_flow as flow
+    fit = state.get("applicability") if isinstance(state.get("applicability"), dict) else {}
+    out = set()
+    for j in (fit or {}).get("judgments") or []:
+        if not isinstance(j, dict) or str(j.get("fit") or "") != "no" or not j.get("article"):
+            continue
+        if (j.get("state") == _ap().STATE_VERIFIED) if j.get("state") else bool(j.get("verified")):
+            try:
+                out.add(flow._key(flow._parse_label(str(j["article"]))))
+            except Exception:       # noqa: BLE001 -- an unparseable label: none
                 continue
     return out
 
@@ -1727,6 +1756,9 @@ def _verify_line(raw: Any, inp: Dict[str, Any], m: Dict[str, Any], counters: Dic
     norm = m["norms"][label]
     if never_line(norm):
         return None, f"art. {label}: rimedio o parte generale, mai una linea"
+    if norm.get("fit_no_verified"):         # v79.19.35 (row 125): the fit said «no», verified -- no line
+        counters["analysis_line_fit_no"] += 1
+        return None, f"art. {label}: il giudizio di applicabilità verificato è «no», mai una linea"
     element = element_of(norm, raw.get("elemento_in_gioco"), m["labels"])
     if element is None:
         counters["analysis_bad_eid"] += 1
@@ -2373,7 +2405,8 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
                 counters["analysis_reasked"] = 1
                 if second["status"] == OK:
                     again = verify(second["data"], inp)
-                    for k in ("analysis_line_rejected", "analysis_line_exception", "analysis_bad_eid"):
+                    for k in ("analysis_line_rejected", "analysis_line_exception", "analysis_bad_eid",
+                              "analysis_line_fit_no"):
                         again["counters"][k] += checked["counters"][k]
                     again["raised"] = list(checked.get("raised") or []) + [
                         r for r in again.get("raised") or [] if r not in (checked.get("raised") or [])]

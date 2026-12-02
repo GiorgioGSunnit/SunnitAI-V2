@@ -242,7 +242,8 @@ def graph_tools(documents: Callable[[], List[Dict[str, Any]]]):
             return []
 
         def job(session):
-            got = fact_resolver.index_channel(session, documents(), subject, code)
+            # v79.19.35 (row 144): a cenni subject is no kept institute -- its chapter's name-matched articles, as before
+            got = fact_resolver.index_channel(session, documents(), subject, code, whole_chapter=False)
             found = (got[0] if isinstance(got, tuple) else got) or []
             article_text.fill_texts(session, found)
             return found

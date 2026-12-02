@@ -58,6 +58,7 @@ def test_the_procedural_articles_of_the_view_stay_citable():
 
 
 def test_the_writer_reads_the_view(monkeypatch):
+    monkeypatch.setenv("GATES_LEGACY", "true")      # v79.19.35: the writer's withholding, restored (tests/test_v79_19_35)
     seen = {}
 
     def call(messages, max_tokens):

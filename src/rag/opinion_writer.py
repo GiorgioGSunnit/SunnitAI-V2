@@ -85,6 +85,8 @@ GRADE2_NEAR = 5
 # them of the Codice del consumo by its two lines
 LAW_ROAD_CAP = 3
 CODES = ("c.c.", "c.p.", "c.p.c.", "c.p.p.", "c.p.a.")      # family_gate._ORDINARY_CODES
+# v79.19.35 (gates, GATES_LEGACY off): a live record graded 1 or ungraded handed over too, its status
+OTHER_STATUS = {1: "grado 1", None: "non graduato"}
 GRADE2_ROADS = {"law": "legge di una linea", "near": "vicino a una linea", "offence": "reato identificato",
                 "rito": "procedura del rito",          # v79.19.15 (item 2): an article of the case's rito
                 "fit": "confermato dal giudizio di applicabilità"}     # v79.19.15 (Part B): a verified «sì»
@@ -136,6 +138,11 @@ PENAL_RITI = ("penale", "penale_gdp")
 _CONTRACT_TYPES: Dict[str, Any] = {}
 
 CASE_HEADING = "CASO"
+# v79.19.35 (row 128, the PM's case A): the engine's own questions on the facts the case does not state (state
+# «questions», still open) -- built and never shown in one-message mode (OPEN_POINTS_MAX 0); now handed to the writer
+QUESTIONS_LEAD = ("PUNTI DA CHIARIRE CON IL CLIENTE (domande formulate sui fatti che il caso non indica: riportale nel "
+                  "parere come punti da verificare, senza presumerne la risposta)")
+QUESTIONS_MAX = 4
 ARTICLES_HEADING = "TESTI DEGLI ARTICOLI"
 STATUS_LEAD = "STATO"                       # v79.19.20: each article's status line
 ELEMENTS_LEAD = "ELEMENTI"                  # a line's elements, by esito and S-id
@@ -263,7 +270,11 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
     the guards of applicability.counts_for_no -- grade 3 never out, so the general part neither; a grade-2 record judged
     only when a road would hand it over. v79.19.15 (release): a verified «no» only, never a procedure article
     (procedure_article), which no «sì» hands over either. v79.19.32 (2): «legge di una linea» capped at LAW_ROAD_CAP
-    articles of the law per line, grade 3 first (law_road_cap; the rest logged "law_road_capped")."""
+    articles of the law per line, grade 3 first (law_road_cap; the rest logged "law_road_capped"). v79.19.35 (gates,
+    feature_flags.gates_legacy off): a grade-2 record no road hands over is handed over all the same (the fit judging it,
+    the law-road cap still withholding), and the live records graded 1 or ungraded too ("other", after the grade 2) --
+    the .34 run: the «no road» rule withheld a required lead in 6 case-runs, the grade-1 / ungraded rule in 1."""
+    legacy = feature_flags.gates_legacy()
     records = state.get("records") or {}
     keys_of = {_key(label): label for label in records}
     out: Dict[str, Any] = {"lines": [], "general_part": [], "grade3": [], "grade2": [], "grade2_why": {},
@@ -315,7 +326,7 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
         # v79.19.15 (item 1): the road first -- the fit judges what would reach the writer (a record no road hands over
         # is withheld by the road rule, never the fit's removal); release: a procedure article never judged
         road = grade2_road(label, rec, anchors, charged)
-        if road and judge.rejects(label, 2, road, rec):
+        if (road or not legacy) and judge.rejects(label, 2, road, rec):
             given.append(label)
             continue
         roads[label] = road
@@ -325,12 +336,21 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
         if label in capped:
             road = ""
         road = road or (GRADE2_ROADS["fit"] if judge.confirms(label, rec) else "")
-        if road:
+        if road or (not legacy and label not in capped):        # v79.19.35 (gates): no road needed
             out["grade2"].append(label)
-            out["grade2_why"][label] = road
+            if road:
+                out["grade2_why"][label] = road
             given.append(label)
         else:
             out["grade2_withheld"].append(label)
+    if not legacy:              # v79.19.35 (gates): the live records graded 1 or ungraded, the fit judging them
+        out["other"] = []
+        for label, rec in records.items():
+            if not isinstance(rec, dict) or rec.get("dropped") or label in given or rec.get("grade") in (2, 3):
+                continue
+            given.append(label)
+            if not judge.rejects(label, rec.get("grade"), rec=rec):
+                out["other"].append(label)
     if gp_withheld:                     # v79.19.15 (Part A): present when it holds one
         out["general_part_withheld"] = gp_withheld
     if capped:                          # v79.19.32 (2): present when it holds one
@@ -544,7 +564,7 @@ def article_labels(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) ->
     79.19.9: 2 or 3), each once. v79.19.10 (item 2): after the lines, an accused's general-part articles of the page's
     section (general_part_labels, a dropped record too), so the uncited-article check keeps a sentence citing one."""
     m = material(state, verified)
-    return m["lines"] + m.get("contract_type", []) + m["general_part"] + m["grade3"] + m["grade2"]
+    return m["lines"] + m.get("contract_type", []) + m["general_part"] + m["grade3"] + m["grade2"] + m.get("other", [])
 
 
 def article_texts(labels: Sequence[str], rows: Sequence[Dict[str, Any]], records: Dict[str, Any]
@@ -588,6 +608,15 @@ def reserve_rows(state: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 QUESTIONS_LEAD = "Domande poste"       # v79.19.16: the line under the case text when a quesito came in pieces
+
+
+def engine_questions(state: Dict[str, Any]) -> List[str]:
+    """v79.19.35 (row 128): the engine's questions still open (state «questions» not «answered»), each once, at most
+    QUESTIONS_MAX, in their order."""
+    answered = set((state or {}).get("answered") or {})
+    out = [" ".join(str(q.get("text") or "").split()) for q in (state or {}).get("questions") or []
+           if isinstance(q, dict) and q.get("id") not in answered]
+    return list(dict.fromkeys(x for x in out if x))[:QUESTIONS_MAX]
 
 
 def questions_line(state: Dict[str, Any]) -> str:
@@ -647,6 +676,8 @@ def status_line(label: str, given: Dict[str, Any], verified: Optional[Dict[str, 
         return "parte generale"
     if label in (given.get("grade3") or []):
         return "grado 3"
+    if label in (given.get("other") or []):         # v79.19.35 (gates)
+        return OTHER_STATUS.get(((state or {}).get("records") or {}).get(label, {}).get("grade"), OTHER_STATUS[None])
     why = (given.get("grade2_why") or {}).get(label) or ""
     if why == GRADE2_ROADS["rito"]:
         return "rito"
@@ -666,7 +697,13 @@ def element_lines(verified: Optional[Dict[str, Any]], label: str) -> List[str]:
             continue
         esito = str(e.get("esito") or "da_provare")
         ids = [str(x) for x in e.get("cita_fatti") or []] if esito != "da_provare" else []
-        text = " ".join(str(e.get("elemento") or e.get("testo") or "").split())[:ELEMENT_CHARS]
+        text = " ".join(str(e.get("elemento") or e.get("testo") or "").split())
+        lead = ""
+        if e.get("ruling"):         # v79.19.35 (row 140): a ruling's element -- its estremi outside the cap
+            from .analysis_step import RULING_ELEMENT_LEAD
+            lead = f"({RULING_ELEMENT_LEAD}: {e['ruling']}) "
+            text = text[len(lead):] if text.startswith(lead) else text
+        text = lead + text[:ELEMENT_CHARS]
         out.append(f"- {text}: {ESITI.get(esito, esito.replace('_', ' '))}" + (f" ({', '.join(ids)})" if ids else ""))
     return out
 
@@ -699,6 +736,18 @@ def given_rulings(texts: Sequence[Dict[str, Any]]) -> List[str]:
                               for p in t.get("passages") or [] if p.get("estremi")))
 
 
+def source_passages(texts: Sequence[Dict[str, Any]]) -> Dict[str, str]:
+    """v79.19.35 (row 138): {estremi: the passage (or passages, joined) given with it} of the rulings given as
+    sources."""
+    out: Dict[str, List[str]] = {}
+    for t in texts:
+        if t.get("sources") and t.get("text"):
+            for p in t.get("passages") or []:
+                if p.get("estremi") and p.get("text"):
+                    out.setdefault(p["estremi"], []).append(str(p["text"]))
+    return {k: " ".join(v) for k, v in out.items()}
+
+
 def article_block(t: Dict[str, Any]) -> str:
     """One article in the writer's message: its heading, its status line (v79.19.20), a line's elements, the text, the
     checked rulings' passages."""
@@ -720,12 +769,15 @@ def article_block(t: Dict[str, Any]) -> str:
 
 
 def human_message(case: str, texts: Sequence[Dict[str, Any]], rendered: str, questions: str = "",
-                  reference: str = "") -> str:
+                  reference: str = "", open_questions: Sequence[str] = ()) -> str:
     """The writer's message: the case (v79.19.16: with questions_line's line under it, when given; v79.19.30: the
     case's reference date, REFERENCE_LEAD), the article texts (v79.19.20: each with its status line, a line's elements,
-    the checked passages -- article_block), the procedural profiles."""
+    the checked passages -- article_block), the procedural profiles. v79.19.35 (row 128): open_questions -- the
+    engine's questions (engine_questions) under QUESTIONS_LEAD, after the case."""
     parts = [f"{CASE_HEADING}:\n{(case or '').strip()}" + (f"\n{questions.strip()}" if (questions or "").strip() else "")
              + (f"\n\n{REFERENCE_LEAD}: {reference}" if reference else "")]
+    if open_questions:
+        parts.append(f"{QUESTIONS_LEAD}:\n" + "\n".join(f"- {q}" for q in open_questions))
     given = [t for t in texts if t.get("text")]
     if given:
         blocks = [article_block(t) for t in given]
@@ -821,7 +873,7 @@ def writer_rendered(rendered: str, labels: Sequence[str], records: Dict[str, Any
 
 def empty_log() -> Dict[str, Any]:
     return {"articles_removed": [], "rulings_stripped": [], "terms_flagged": [], "terms_unmarked_by_known": [],
-            "facts_contested": [], "date_removed": [], "bare_marks": []}
+            "facts_contested": [], "date_removed": [], "bare_marks": [], "rulings_ungrounded": []}
 
 
 # --- v79.19.30: the dates -- the case's reference date given to the writer; a date the prose states that neither the
@@ -899,6 +951,7 @@ def without_dates(sentence: str, dates: Sequence[str]) -> str:
     for d in dates:
         rx = re.compile(_DATE_LEAD + r"\*{0,2}\s*" + re.escape(d) + r"\*{0,2}(?:\s*\([^)]*\))?", re.IGNORECASE)
         out = rx.sub(" ", out, count=1)
+    out = re.sub(r"[,;:]\s*\)", ")", out)          # v79.19.35: «(Cass. …, n. 87/2026, )» -> «(… n. 87/2026)»
     out = re.sub(r"\(\s*\)", "", out)
     out = re.sub(r"\s+([,.;:])", r"\1", re.sub(r"\s{2,}", " ", out)).strip()
     out = re.sub(r"[,;:]+\s*([.;:]?)$", r"\1", out).strip()
@@ -942,7 +995,8 @@ def reference_date(state: Dict[str, Any]) -> str:
 
 
 def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Dict[str, Any]], known: str = "",
-           dated: str = "", rulings: Sequence[str] = ()) -> Tuple[str, Dict[str, Any]]:
+           dated: str = "", rulings: Sequence[str] = (), passages: Optional[Dict[str, str]] = None
+           ) -> Tuple[str, Dict[str, Any]]:
     """The four code checks on the prose: (the text as printed, {"articles_removed": [...], "rulings_stripped": [...],
     "terms_flagged": [...], "terms_unmarked_by_known": [...], "facts_contested": [...]}). v79.19.10 (item 1):
     terms_unmarked_by_known {terms, sentence} -- the terms absent from the rendered section that the known text (the
@@ -952,9 +1006,11 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
     dropped (without_dates), a month and year too; repeated marks made one, a mark left alone
     dropped ("bare_marks"). v79.19.33: rulings -- the estremi of the rulings given as sources: a citation of one of
     them stays (rulings.cites_ruling), every other is stripped as before; "rulings_cited" (present when rulings are
-    given) the given ones the prose cites."""
+    given) the given ones the prose cites. v79.19.35 (row 138): passages -- {estremi: the passage given with it}: a citation of
+    a given ruling whose sentence shares no content with its passage (rulings.grounded) is stripped too, logged in
+    "rulings_ungrounded" {estremi, sentence}."""
     from . import citations
-    from .rulings import cites_ruling
+    from .rulings import cites_ruling, grounded
     # 28 Nov review (row 115): the articles the rendered procedural section names are citable too; a term the case
     # text or a given article states word for word (known) is not marked
     allowed = {_key(x) for x in given} | {_key(citations.label(r)) for r in citations.article_refs(rendered or "")}
@@ -985,6 +1041,10 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
 
             def ruling(m: "re.Match[str]") -> str:
                 hit = next((e for e in rulings or () if cites_ruling(m.group(0), e)), "")
+                if hit and (passages or {}).get(hit) and not grounded(sentence.replace(m.group(0), " "),
+                                                                      passages[hit]):
+                    log["rulings_ungrounded"].append({"estremi": hit, "sentence": sentence[:200]})   # row 138
+                    return ""
                 if hit:                     # v79.19.33: a ruling given as a source stays
                     return m.group(0)
                 log["rulings_stripped"].append(m.group(0).strip())
@@ -1057,10 +1117,12 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     given_material = material(state, verified)          # v79.19.12 (item 2): lines + grade 3, grade 2 withheld
     # v79.19.13: and the grade-2 records a road hands over (article_labels' order)
     labels = (given_material["lines"] + given_material.get("contract_type", []) + given_material["general_part"]
-              + given_material["grade3"] + given_material["grade2"])         # v79.19.28: the contract type's
+              + given_material["grade3"] + given_material["grade2"]          # v79.19.28: the contract type's
+              + given_material.get("other", []))                            # v79.19.35 (gates)
     # v79.19.10 (item 2): a general-part article's row may be in the reserve only (general_part_grading reads both);
     # v79.19.13: a grade-2 record's too
-    road_rows = given_material["grade2"] + given_material.get("contract_type", [])      # v79.19.28: and the type's
+    road_rows = given_material["grade2"] + given_material.get("contract_type", []) \
+        + given_material.get("other", [])      # v79.19.28: and the type's; v79.19.35: the grade-1 / ungraded
     wanted = {_key(x) for x in general_part_labels(verified)} | {_key(x) for x in road_rows}
     have = {_row_key(r) for r in rows or [] if r.get("_article")}
     extra = [r for r in reserve_rows(state) if r.get("_article") and _row_key(r) in wanted - have]
@@ -1075,7 +1137,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     given = [t["label"] for t in texts if t.get("text")]
     rendered = writer_rendered(rendered, labels, records)      # 29 Nov review (row 119)
     reference = reference_date(state)                         # v79.19.30
-    human = human_message(case, texts, rendered, questions_line(state), reference)   # v79.19.16: «Domande poste: …»
+    asked = engine_questions(state)                       # v79.19.35 (row 128)
+    human = human_message(case, texts, rendered, questions_line(state), reference, asked)   # v79.19.16: «Domande poste»
     sources = given_rulings(texts)                 # v79.19.33: the checked rulings given as sources
     parts = civil_parts(verified)                  # v79.19.34: a civil matter beside the penal one
     system = system_text(bool(sources), two_parts=bool(parts))
@@ -1107,8 +1170,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     dated = f"{case}\n{rendered}\n{reference}"           # v79.19.30: a date only from the case, the block, the reference
     if sources:                                         # v79.19.33: and a given ruling's own date and year
         dated += "\n" + "\n".join(sources)
-    text, log = checks(raw, given, rendered, verified, known=known, dated=dated, rulings=sources) if raw.strip() \
-        else ("", empty_log())
+    text, log = checks(raw, given, rendered, verified, known=known, dated=dated, rulings=sources,
+                       passages=source_passages(texts)) if raw.strip() else ("", empty_log())
     # v79.19.30: an offence the block makes d'ufficio by a proved condition is never «a querela» in the prose
     log["procedibilita_fixed"] = []
     if text and state.get("offence_procedure"):
@@ -1120,12 +1183,17 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
            "seconds": round(time.time() - t0, 1), "error": error, "prompt_chars": len(system) + len(human),
            "max_tokens": MAX_TOKENS, "material_chars": material_chars, "omitted": omitted, "call_s": call_s}
     out["reference_date"] = reference
+    if asked:                           # v79.19.35 (row 128): the engine's questions the writer was given
+        out["questions_given"] = asked
     if parts:                           # v79.19.34: the opinion in two parts, the civil matter's lines
         out["parts"] = [{"matter": p.get("matter"), "pretesa": p.get("pretesa") or "",
                          "lines": line_labels({"analysis": p.get("analysis") or {}})} for p in parts]
     if sources:                         # v79.19.33: the rulings given as sources, and those the prose cites
         out["rulings_given"] = sources
         out["rulings_cited"] = list(log.get("rulings_cited") or [])
+        if log.get("rulings_ungrounded"):           # v79.19.35 (row 138)
+            from .verbose_logger import vlog
+            vlog("rulings_ungrounded", {"rulings": log["rulings_ungrounded"]})
     if claims is not None:              # v79.19.30: the claims, their check, the sentences no kept claim holds
         claims["unmatched"] = flagged
         claims["unsupported"] = claims_first.unsupported(text)     # v79.19.30: the «Sulle fonti disponibili …» sentences

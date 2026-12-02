@@ -90,8 +90,10 @@ def test_a_no_failing_its_own_check_is_unverified_and_never_a_removal():
     # a «sì» failing a check, and a «no» failing another one, keep the states they had
     assert ap.no_check_failed({"fit": "si", "reason": "cita_fatti mancante"}) == {}
     assert ap.no_check_failed({"fit": "no", "reason": "fatto inesistente: S9"}) == {}
-    for reason in ("perché mancante", "contenuto non nei periodi citati, nei fatti o nella nota: locatore"):
-        assert ap.no_check_failed({"fit": "no", "reason": reason})["state"] == ap.STATE_UNVERIFIED
+    assert ap.no_check_failed({"fit": "no", "reason": "perché mancante"})["state"] == ap.STATE_UNVERIFIED
+    # v79.19.35: «contenuto non nei periodi citati» is no failed check of a «no» (tests/test_v79_19_35.py)
+    assert ap.no_check_failed({"fit": "no", "reason": "contenuto non nei periodi citati, nei fatti o nella nota: "
+                                                      "locatore"}) == {}
 
 
 def test_the_summary_line_says_the_fit_s_timeouts():

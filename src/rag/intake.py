@@ -54,6 +54,7 @@ UNKNOWN = "sconosciuto"
 OUT_OF_CORPUS = ("tributario", "fallimentare")
 CASE_DELIVERABLES = ("parere", "atto")
 RULE, MODEL, DEFAULT = "rule", "model", "default"
+CIVIL_REREAD_ROLES = ("imputato", "indagato")     # v79.19.35 (row 123): no client's role on a civil rito
 FRAME = "frame"             # v79.14.0: a field the verified case frame decided (case_frame.FRAME_HOW)
 FIELDS = ("deliverable", "rito", "role", "stage")
 
@@ -2145,6 +2146,14 @@ def _resolve(result: Optional[Dict[str, Any]], analysis: Dict[str, Any]) -> Opti
     family = families[0] if families else ""
     if out.get("rito") == UNKNOWN and family in ("civile", "penale", "amministrativo"):
         out["rito"] = family
+    # v79.19.35 (row 123, the PM's case A): an accused's penal role on a civil rito is no reading of the client --
+    # «Assumi la difesa di Leonardo» in a civil case was read «imputato» (the client's role stems none: the distinctive
+    # link demoted the prohibition the counterparty breached); read again below as a role nobody gave
+    if out.get("role") in CIVIL_REREAD_ROLES and out["confidence"].get("role") not in (RULE, FRAME):
+        from . import posture
+        if posture.family(str(out.get("rito") or "")) == "civile":
+            out["role_reread"] = out["role"]
+            out["role"] = UNKNOWN
     if out.get("role") == UNKNOWN:
         facts = ((analysis or {}).get("fact_signals") or {}).get("facts") or {}
         side = fact_signals.client_side(str(facts.get("client_side") or (analysis or {}).get("parte_assistita") or ""))

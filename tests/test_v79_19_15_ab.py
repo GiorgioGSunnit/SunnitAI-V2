@@ -7,6 +7,8 @@ import os
 import sys
 from pathlib import Path
 
+import pytest
+
 for key, value in (("NEO4J_URI", "bolt://x"), ("NEO4J_USER", "n"), ("NEO4J_PASSWORD", "x"), ("LLM_API_KEY", "k"),
                    ("OPENAI_API_KEY", "k"), ("EMBEDDING_PROVIDER", "openai"), ("EMBEDDING_API_KEY", "k")):
     os.environ.setdefault(key, value)
@@ -23,6 +25,13 @@ RCS = "Riti Civili Semplificati 2026"
 
 def _rec(grade, *kept):
     return {"grade": grade, "dropped": None, "rubrica": "", "kept": [f"grado {grade}", *kept]}
+
+
+@pytest.fixture(autouse=True)
+def _gates_legacy(monkeypatch):
+    """v79.19.35: this module pins the writer's grade-2 roads (the «no road» withholding) -- GATES_LEGACY restores
+    them (the default, without them: tests/test_v79_19_35.py)."""
+    monkeypatch.setenv("GATES_LEGACY", "true")
 
 
 # --- Part A 2: an accused's general part at grade 3 only ---------------------------------------------------------------
