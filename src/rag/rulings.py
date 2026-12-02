@@ -23,7 +23,7 @@ Section) written by scripts/link_ruling_citations.py, which stamps Document.cite
                «orientamento prevalente» / «minoritario» with the counts, else «orientamento da verificare» with the
                rulings listed.
   6. §5        section_text: the rulings by article, the orientations, the lawyer's pronunce di riferimento
-               (landmark_rulings), the fixed CORPUS_LINE.
+               (landmark_rulings), the corpus line (v79.19.35: corpus_line, from the years of the rulings printed).
 
 The registry (registry_block) is the material of the thesis call, the objections call and the norms writer, whose rule
 flips from «Non citare pronunce» to WRITER_RULE; lawyer_method's ruling check drops any ruling not in it (v71).
@@ -52,7 +52,12 @@ REASONING_FLAG = "RULINGS_REASONING"
 PRINCIPIO_CHARS = 400
 SECTIONS_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data",
                              "ruling_sections.json")
-CORPUS_LINE = "Corpus giurisprudenziale disponibile: Cassazione 2025–2026."
+# v79.19.35 (Flav, the 79.19.33 review): the corpus line from the rulings the section prints -- each court with the span
+# of their numbers' years (n. 1234/2025: 2025; never their dates, untraced: PRINT_DATES), corpus_line; before: the fixed
+# «Cassazione 2025–2026», printed under 2024 rulings
+CORPUS_LEAD = "Corpus giurisprudenziale disponibile"
+CORPUS_NONE = "nessuna pronuncia citata"
+CORPUS_COURTS = (("Cass.", "Cassazione"), ("Corte cost.", "Corte costituzionale"), ("Cons. Stato", "Consiglio di Stato"))
 PASSAGE_LABEL = "passaggio della motivazione"
 REGISTRY_TITLE = "REGISTRO DELLE PRONUNCE"
 WRITER_RULE = " Cita solo le pronunce del REGISTRO DELLE PRONUNCE, con gli estremi indicati."
@@ -1551,10 +1556,34 @@ def _by_article(title: str, kept: Sequence[Dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+_YEAR_OF_NUMBER_RE = re.compile(r"\bn\.\s*\d+/((?:19|20)\d{2})\b")
+
+
+def corpus_line(estremi: Sequence[str]) -> str:
+    """v79.19.35: «Corpus giurisprudenziale disponibile: Cassazione 2023–2026.» -- per court (CORPUS_COURTS, in the
+    order first printed; another court «altre corti»), the first and last year of the rulings' numbers; none: CORPUS_NONE."""
+    years: Dict[str, set] = {}
+    for e in estremi or ():
+        m = _YEAR_OF_NUMBER_RE.search(str(e or ""))
+        if m:
+            court = next((name for prefix, name in CORPUS_COURTS if str(e).startswith(prefix)), "altre corti")
+            years.setdefault(court, set()).add(int(m.group(1)))
+    spans = [f"{court} {min(y)}" + (f"–{max(y)}" if max(y) > min(y) else "") for court, y in years.items()]
+    return f"{CORPUS_LEAD}: {', '.join(spans) if spans else CORPUS_NONE}."
+
+
+def printed_estremi(record: Dict[str, Any]) -> List[str]:
+    """v79.19.35: the estremi section_text prints -- the kept rulings, the orientations' listed rulings, the lawyer's."""
+    out = [r.get("estremi") or "" for r in record.get("kept") or []]
+    out += [x for o in record.get("orientations") or [] if o.get("status") != "prevalente" for x in o.get("rulings") or []]
+    out += [x.get("estremi") or "" for items in (record.get("landmarks") or {}).values() for x in items]
+    return [x for x in out if x]
+
+
 def section_text(record: Dict[str, Any], points: Optional[List[str]] = None,
                  used: Optional[Sequence[str]] = None) -> str:
     """§5, rendered by the code: the rulings by article, the orientations, the lawyer's pronunce di riferimento, the
-    fixed corpus line. points: «Orientamento sul punto: …» for each point to verify (for §10). v79.19.33: used (the
+    corpus line (v79.19.35: corpus_line, from the years of the rulings it prints). points: «Orientamento sul punto: …» for each point to verify (for §10). v79.19.33: used (the
     estremi of the rulings the prose cites, rulings_used) -- «Pronunce sulle norme applicate» holds those only, the
     other kept rulings under «Altre pronunce»; None: every kept ruling under the first title, as before."""
     parts = []
@@ -1579,7 +1608,7 @@ def section_text(record: Dict[str, Any], points: Optional[List[str]] = None,
     marks = landmark_lines(record.get("landmarks") or {})
     if marks:
         parts.append(SECTION_TITLES["landmarks"] + "\n\n" + "\n".join(marks))
-    parts.append(CORPUS_LINE)
+    parts.append(corpus_line(printed_estremi(record)))      # v79.19.35
     return "\n\n".join(parts)
 
 
@@ -1652,7 +1681,8 @@ def section_lines_ok(section: str) -> List[str]:
     bad = []
     for ln in (section or "").split("\n"):
         s = ln.strip()
-        if not s or s in SECTION_TITLES.values() or s in (CORPUS_LINE, NO_RULINGS_LINE) or re.match(r"^Art\. .+:$", s):
+        if not s or s in SECTION_TITLES.values() or s == NO_RULINGS_LINE or s.startswith(CORPUS_LEAD + ": ") or \
+                re.match(r"^Art\. .+:$", s):
             continue
         if re.match(r"^- Cass\. (?:pen|civ)\., ", s) or re.match(r"^- «.+» \(art\. [^)]+\): ", s) or \
                 re.match(r"^- art\. [^:]+: .+ — .+", s):

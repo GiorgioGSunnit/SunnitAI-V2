@@ -151,7 +151,9 @@ def test_the_first_read_takes_the_chapter_from_the_index_channel(fetched, logged
     assert [r["_article"][0] for r in rows] == ["901", "902", "903", "905", "904"]
     assert {r["_first_read_channel"] for r in rows} == {"indice"}
     assert [r["_article"][0] for r in rows if r.get("_chapter_candidate")] == ["905", "904"]
-    assert log["hits"]["delega di fiducia"] == ["901 c.c.", "902 c.c.", "903 c.c.", "905 c.c.", "904 c.c."]
+    # v79.19.35 (Flav, any channel): a chapter's other article is a candidate, never the institution's hit
+    assert log["hits"]["delega di fiducia"] == ["901 c.c.", "902 c.c.", "903 c.c."]
+    assert log["chapter"] == {"delega di fiducia": ["905 c.c.", "904 c.c."]}
 
 
 def test_the_reranker_orders_the_chapters_articles_under_the_unchanged_cap(fetched, logged):

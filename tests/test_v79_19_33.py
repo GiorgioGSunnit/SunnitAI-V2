@@ -151,7 +151,8 @@ def test_pronunce_prints_the_rulings_the_prose_used_and_the_rest_under_altre_pro
     text = rulings.section_text(rec, used=used)
     first, rest = text.split(rulings.SECTION_TITLES["others"])
     assert first.startswith(rulings.SECTION_TITLES["rulings"]) and "4321/2025" in first and "87/2026" not in first
-    assert "87/2026" in rest and rest.rstrip().endswith(rulings.CORPUS_LINE)
+    # v79.19.35: the corpus line spans the years of the rulings printed, those of both titles
+    assert "87/2026" in rest and rest.rstrip().endswith("Corpus giurisprudenziale disponibile: Cassazione 2025–2026.")
     none = rulings.section_text(rec, used=[])
     assert rulings.SECTION_TITLES["rulings"] not in none and rulings.SECTION_TITLES["others"] in none
     assert rulings.section_text(rec) == rulings.section_text(rec, used=None)      # as before

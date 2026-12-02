@@ -87,6 +87,32 @@ LAW_ROAD_CAP = 3
 CODES = ("c.c.", "c.p.", "c.p.c.", "c.p.p.", "c.p.a.")      # family_gate._ORDINARY_CODES
 # v79.19.35 (gates, GATES_LEGACY off): a live record graded 1 or ungraded handed over too, its status
 OTHER_STATUS = {1: "grado 1", None: "non graduato"}
+# v79.19.35 (Flav, the no-road rule): a grade-2 record no road hands over goes only among the NO_ROAD_TOP_N first by the
+# round-1 reranker's place (the record's "rerank"; else its fused rank, "fused_rank"; else the records' order), the rest
+# withheld. The .34 outputs (no reranker score kept: the fused rank instead), 112 case-runs, 23 key / 1182 noise the
+# rule withheld: N 2 -> 11 key / 210 noise, 3 -> 14 / 315, 5 -> 17 / 515, 8 -> 20 / 767 (required leads 3, 4, 4, 5 of 6)
+NO_ROAD_TOP_N = 3
+
+
+def no_road_top_n() -> int:
+    """env NO_ROAD_TOP_N (0: none), else NO_ROAD_TOP_N."""
+    try:
+        return max(0, int(os.getenv("NO_ROAD_TOP_N", str(NO_ROAD_TOP_N))))
+    except ValueError:
+        return NO_ROAD_TOP_N
+
+
+def no_road_order(labels: Sequence[str], records: Dict[str, Any]) -> List[str]:
+    """The labels by the reranker's place (a record with none after every placed one), then the fused rank, then the
+    records' order."""
+    place = {label: i for i, label in enumerate(records)}
+
+    def rank(label: str) -> tuple:
+        rec = records.get(label) or {}
+        rr, fr = rec.get("rerank"), rec.get("fused_rank")
+        return (rr if isinstance(rr, (int, float)) else float("inf"),
+                fr if isinstance(fr, (int, float)) else float("inf"), place.get(label, len(place)))
+    return sorted(labels, key=rank)
 GRADE2_ROADS = {"law": "legge di una linea", "near": "vicino a una linea", "offence": "reato identificato",
                 "rito": "procedura del rito",          # v79.19.15 (item 2): an article of the case's rito
                 "fit": "confermato dal giudizio di applicabilità"}     # v79.19.15 (Part B): a verified «sì»
@@ -273,7 +299,9 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
     articles of the law per line, grade 3 first (law_road_cap; the rest logged "law_road_capped"). v79.19.35 (gates,
     feature_flags.gates_legacy off): a grade-2 record no road hands over is handed over all the same (the fit judging it,
     the law-road cap still withholding), and the live records graded 1 or ungraded too ("other", after the grade 2) --
-    the .34 run: the «no road» rule withheld a required lead in 6 case-runs, the grade-1 / ungraded rule in 1."""
+    the .34 run: the «no road» rule withheld a required lead in 6 case-runs, the grade-1 / ungraded rule in 1. Flav, 2
+    Dec: a grade-2 record with no road only among the first NO_ROAD_TOP_N by the reranker's place (no_road_order; the
+    others in grade2_withheld; logged "no_road_top" {n, kept, withheld, by})."""
     legacy = feature_flags.gates_legacy()
     records = state.get("records") or {}
     keys_of = {_key(label): label for label in records}
@@ -331,18 +359,29 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
             continue
         roads[label] = road
     capped = law_road_cap(roads, records, out["lines"], out["grade3"])      # v79.19.32 (2)
+    final: Dict[str, str] = {}
     for label, road in roads.items():
         rec = records[label]
         if label in capped:
             road = ""
-        road = road or (GRADE2_ROADS["fit"] if judge.confirms(label, rec) else "")
-        if road or (not legacy and label not in capped):        # v79.19.35 (gates): no road needed
+        final[label] = road or (GRADE2_ROADS["fit"] if judge.confirms(label, rec) else "")
+    # v79.19.35 (gates, Flav): no road -- only the NO_ROAD_TOP_N first by the reranker's place
+    no_road = [label for label, road in final.items() if not road and label not in capped]
+    top = set(no_road_order(no_road, records)[:no_road_top_n()]) if not legacy else set()
+    for label, road in final.items():
+        if road or label in top:
             out["grade2"].append(label)
             if road:
                 out["grade2_why"][label] = road
             given.append(label)
         else:
             out["grade2_withheld"].append(label)
+    if no_road and not legacy:
+        ordered = no_road_order(no_road, records)
+        out["no_road_top"] = {"n": no_road_top_n(), "kept": [x for x in ordered if x in top],
+                              "withheld": [x for x in ordered if x not in top],
+                              "by": next((k for k in ("rerank", "fused_rank") if any(
+                                  isinstance((records.get(x) or {}).get(k), (int, float)) for x in no_road)), "order")}
     if not legacy:              # v79.19.35 (gates): the live records graded 1 or ungraded, the fit judging them
         out["other"] = []
         for label, rec in records.items():

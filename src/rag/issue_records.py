@@ -489,6 +489,12 @@ def build(topics: Sequence[Dict[str, Any]], rows: Sequence[Dict[str, Any]], anal
     (own_rubrica; rubriche: the store's headings by label), never its topic's."""
     from .interactive_flow import _key, _parse_label, _topic_refs
     by_key = {_key(r["_article"]): r for r in rows or [] if r.get("_article")}
+    places: Dict[Tuple[str, str], Dict[str, Any]] = {}      # v79.19.35 (Flav): the reranker's place, the fused rank
+    for r in rows or []:
+        for tag, field in (("_rerank", "rerank"), ("_fused_rank", "fused_rank")):
+            if r.get("_article") and isinstance(r.get(tag), (int, float)):
+                have = places.setdefault(_key(r["_article"]), {})
+                have[field] = min(have.get(field, r[tag]), r[tag])
     out: Dict[str, Dict[str, Any]] = {}
     from . import comma_material
     by_grade: List[str] = []            # v79.19.9 (A, row 107): the records writable by their grade alone
@@ -540,6 +546,7 @@ def build(topics: Sequence[Dict[str, Any]], rows: Sequence[Dict[str, Any]], anal
                           "linked": "", "answer": {}}
             if frags:
                 out[label]["fragments"] = frags
+            out[label].update(places.get(_key(ref)) or {})          # v79.19.35: opinion_writer.no_road_order
             path = element_path(row, out[label]["requisites"], line, line_why) if split else None
             if path:                                                # v79.11 (6): ELEMENT_SCHEMAS only
                 out[label]["element_path"] = path

@@ -135,7 +135,8 @@ def test_the_step_aside_prose_prints_the_rulings_of_the_articles_it_cites(monkey
     assert rulings.SECTION_TITLES["rulings"] in out and "Cass. civ., Sez. 2, n. 101/2025" in out
     norms = out.index("**2. Norme e giurisprudenza**")
     assert norms < out.index(rulings.SECTION_TITLES["rulings"]) < out.index("**3. Profili processuali e termini**")
-    assert rulings.CORPUS_LINE in out and state["rulings_record"]["kept"][0]["id"] == "X9"
+    assert rulings.corpus_line(rulings.printed_estremi(state["rulings_record"])) in out    # v79.19.35: computed
+    assert rulings.CORPUS_LEAD + ": Cassazione 2025." in out and state["rulings_record"]["kept"][0]["id"] == "X9"
 
 
 def test_the_step_aside_prose_runs_the_grounded_rule_check(monkeypatch):

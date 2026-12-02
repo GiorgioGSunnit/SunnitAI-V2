@@ -37,7 +37,7 @@ the kept (core / related / text) and the refused with the reason.
 import logging
 import os
 import re
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -552,3 +552,80 @@ def index_channel(session, documents: List[Dict[str, Any]], name: str, codice: s
         if row.get("_article") and row["_article"][0] in added:
             row["_chapter_candidate"] = unit
     return rows, log
+
+
+# v79.19.35 (row 144, Flav: «by any channel»): an institution whose resolved articles of a code all sit in one chapter
+# (a CHAPTER_LEVELS unit of the code's institutions index) brings every other article of that chapter -- whichever
+# channel resolved it (the first read's rubrica, text or index channel; the case analysis' institution, fact and rule
+# resolutions) -- each row tagged _chapter_candidate (the chapter's name) and _chapter_of (the institution): the
+# round-1 reranker's candidates, never graded first (GRADE_CAP unchanged). Articles in two chapters, or in none, or a
+# code with no index: nothing. The PM's fraud case: «rapporto di rappresentanza» resolving to 1387, 1388, 1393 c.c.
+# (Capo «Della rappresentanza», 1387-1400) brings 1398 «Rappresentanza senza potere».
+_CHAPTER_OF: Dict[str, Dict[str, Dict[str, Any]]] = {}
+
+
+def _article_key(number: Any) -> str:
+    return re.sub(r"[\s\-]+", "-", str(number or "").strip().lower())
+
+
+def chapter_entry(code: str, numbers: Sequence[Any], index: Optional[List[Dict[str, Any]]] = None
+                  ) -> Optional[Dict[str, Any]]:
+    """The chapter (CHAPTER_LEVELS) of the code's institutions index holding every one of the numbers, else None."""
+    if index is None:
+        key = code_slug(code)
+        if key not in _CHAPTER_OF:
+            _CHAPTER_OF[key] = {}
+            for entry in load_index(code) or []:
+                if str(entry.get("level") or "") in CHAPTER_LEVELS:
+                    for a in entry.get("articles") or []:
+                        _CHAPTER_OF[key].setdefault(_article_key(a), entry)
+        chapter_of = _CHAPTER_OF[key]
+    else:
+        chapter_of = {}
+        for entry in index:
+            if str(entry.get("level") or "") in CHAPTER_LEVELS:
+                for a in entry.get("articles") or []:
+                    chapter_of.setdefault(_article_key(a), entry)
+    found = {id(chapter_of.get(_article_key(n))): chapter_of.get(_article_key(n)) for n in numbers or ()}
+    return next(iter(found.values())) if len(found) == 1 else None
+
+
+def chapter_rows(session, rows: Sequence[Dict[str, Any]], institution: str, channel: str = "",
+                 index_of: Optional[Callable[[str], Optional[List[Dict[str, Any]]]]] = None,
+                 fetch: Optional[Callable[..., Dict[Tuple[str, str], List[Dict[str, Any]]]]] = None
+                 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """(rows, logs): per code of the rows' articles, the rest of the one chapter holding them all (chapter_entry), read
+    at once (article_text.fetch_many: index_of / fetch replace the index and the graph, tests); logged
+    institution_chapter_candidates {institution, channel, code, chapter, resolved, added}."""
+    from . import article_text
+    by_code: Dict[str, List[Dict[str, Any]]] = {}
+    for r in rows or []:
+        ref, doc = r.get("_article"), (r.get("d") or {}).get("id")
+        if ref and doc and not r.get("_chapter_candidate"):
+            by_code.setdefault(str(ref[1]), []).append(r)
+    out: List[Dict[str, Any]] = []
+    logs: List[Dict[str, Any]] = []
+    for code, mine in by_code.items():
+        numbers = list(dict.fromkeys(str(r["_article"][0]) for r in mine))
+        entry = chapter_entry(code, numbers, index_of(code) if index_of else None)
+        if not entry:
+            continue
+        have = {_article_key(n) for n in numbers} | {_article_key(r["_article"][0]) for r in rows or []
+                                                     if r.get("_article") and str(r["_article"][1]) == code}
+        added = [str(a) for a in dict.fromkeys(entry.get("articles") or []) if _article_key(a) not in have]
+        if not added:
+            continue
+        doc = mine[0]["d"]["id"]
+        got = (fetch or article_text.fetch_many)(session, [(doc, a) for a in added])
+        unit = entry.get("rubricated") or entry.get("name")
+        brought = []
+        for a in added:
+            for row in got.get((doc, a)) or []:
+                out.append({**row, "_article": (a, code), "_chapter_candidate": unit, "_chapter_of": institution})
+                if a not in brought:
+                    brought.append(a)
+        log = {"institution": institution, "channel": channel, "code": code, "chapter": unit,
+               "resolved": [f"{n} {code}" for n in numbers], "added": [f"{n} {code}" for n in brought]}
+        logs.append(log)
+        _log("institution_chapter_candidates", log)
+    return out, logs

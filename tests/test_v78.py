@@ -223,7 +223,9 @@ def test_three_with_a_majority_make_a_prevailing_and_a_minority_line():
     line = rulings.orientation_line(o)
     assert "orientamento prevalente: elemento integrato (2 pronunce su 3); orientamento minoritario: elemento non " \
            "integrato (1 su 3)" in line
-    assert rulings.section_text(record).rstrip().endswith(rulings.CORPUS_LINE)
+    # v79.19.35: the corpus line from the years of the rulings printed
+    assert rulings.section_text(record).rstrip().endswith(rulings.corpus_line(rulings.printed_estremi(record)))
+    assert rulings.section_text(record).rstrip().split("\n")[-1].startswith(rulings.CORPUS_LEAD + ": Cassazione ")
 
 
 def test_fewer_than_three_is_an_orientation_to_verify_with_the_rulings_listed():

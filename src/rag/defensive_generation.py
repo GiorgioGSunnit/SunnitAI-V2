@@ -4270,6 +4270,7 @@ def _select_articles_fusion(session, driver, database: str, facts: str, request:
         if key not in have:
             have.add(key)
             article_rows.append(row)
+    article_rows += chapter_candidates(article_rows, v2.get("chapter_rows") or [])     # v79.19.35 (row 144)
     vlog("evidence_tiers", evidence_tiers.annotate(article_rows, set(named) | set(keep), fact_resolved, heading_exact))
 
     return {"first_rulings": v2["first_rulings"], "similar": v2["similar"], "keep": keep,
@@ -4283,16 +4284,26 @@ def _institution_reads(documents: List[Dict[str, Any]], q: Dict[str, Any], istit
     """v60b: job(session) -> an institution's graph reads, as _select_articles_v2's loop made them one after another:
     {"v2": fact_resolver.resolve(...)} or {"error"} for a fact institution under FACT_ISSUES_RESOLVER_V2, else
     {"resolved": _resolve_institution(...)} and, for a fact rule's institution, {"kept"}: fact_signals.keep_resolved,
-    else -- none kept, the rule has ranges -- _pick_in_rule_ranges."""
+    else -- none kept, the rule has ranges -- _pick_in_rule_ranges. v79.19.35 (row 144): {"chapter"}: the rows the
+    institution's articles bring when they all sit in one chapter (fact_resolver.chapter_rows)."""
     from . import fact_issues
+
+    from . import fact_resolver
+
+    def chapter(own, rows, channel):    # v79.19.35 (row 144): the one chapter's other articles, any channel
+        try:
+            return fact_resolver.chapter_rows(own, rows, str(istituto.get("nome") or ""), channel)[0]
+        except Exception as exc:          # noqa: BLE001 -- no chapter is no candidate
+            logger.info("chapter rows failed for %r: %s", istituto.get("nome"), exc)
+            return []
 
     def job(own):
         if istituto.get("fonte") == fact_issues.FONTE and fact_v2:
-            from . import fact_resolver
             try:
-                return {"v2": fact_resolver.resolve(own, documents, istituto)}
+                got = fact_resolver.resolve(own, documents, istituto)
             except Exception as exc:          # noqa: BLE001 -- handled in the loop, as before
                 return {"error": exc}
+            return {"v2": got, "chapter": chapter(own, got[0] if isinstance(got, tuple) else got, "fatto")}
         resolved = _resolve_institution(own, documents, istituto, q.get("parole_chiave"))
         out = {"resolved": resolved}
         if istituto.get("fonte"):
@@ -4301,6 +4312,8 @@ def _institution_reads(documents: List[Dict[str, Any]], q: Dict[str, Any], istit
             if not kept and istituto.get("ranges"):
                 kept = _pick_in_rule_ranges(own, documents, istituto, q.get("parole_chiave"))
             out["kept"] = kept
+        out["chapter"] = chapter(own, out["kept"] if istituto.get("fonte") else resolved,
+                                 "regola" if istituto.get("fonte") else "istituto")
         return out
     return job
 
@@ -4352,6 +4365,7 @@ def _select_articles_v2(session, driver, database: str, facts: str, request: str
         analysis["fact_institutions"] = []
     analysis["rule_institutions"] = []
     pairs = [(q, istituto) for q in analysis.get("questioni", []) for istituto in q.get("istituti") or []]
+    chapter_more: List[Dict[str, Any]] = []         # v79.19.35 (row 144): after the cap and the broadening
     reads = graph_parallel(driver, database, [_institution_reads(documents, q, istituto, fact_v2)
                                               for q, istituto in pairs])
     read_at = iter(reads) if reads else None
@@ -4426,6 +4440,7 @@ def _select_articles_v2(session, driver, database: str, facts: str, request: str
                 row["_question"] = index
                 row["_source"] = CASE_ANALYSIS_SOURCE
                 added.append(row)
+            chapter_more += [r for r in read.get("chapter") or [] if r.get("_article")]     # v79.19.35 (row 144)
 
     # A fired rule's required articles (fact_signal_rules.yaml, requires): read by number if the searches missed them.
     _mark("select:v2_required")
@@ -4481,9 +4496,23 @@ def _select_articles_v2(session, driver, database: str, facts: str, request: str
     for row in article_rows:
         if row.get("_article") in central_matched:
             row["_central"] = True
+    chapter = chapter_candidates(article_rows, chapter_more)
     return {**base, "selected": base["selected"] + added_articles, "heading_matched": heading_matched,
-            "article_rows": article_rows, "institutions_resolved": added_articles, "central_matched": central_matched,
-            "heading_exact": heading_exact, "fact_resolved": list(dict.fromkeys(fact_resolved))}
+            "article_rows": article_rows + chapter, "institutions_resolved": added_articles,
+            "central_matched": central_matched, "heading_exact": heading_exact,
+            "fact_resolved": list(dict.fromkeys(fact_resolved)), "chapter_rows": chapter}
+
+
+def chapter_candidates(article_rows: Sequence[Dict[str, Any]], more: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """v79.19.35 (row 144): the chapter rows (fact_resolver.chapter_rows) no row already holds, each article once, tagged
+    _source CASE_ANALYSIS_SOURCE -- appended last: no question, no tier, no broadening; the reranker orders them."""
+    have = {r.get("_article") for r in article_rows or [] if r.get("_article")}
+    out = []
+    for row in more or []:
+        if row.get("_article") and row["_article"] not in have:
+            have.add(row["_article"])
+            out.append({**row, "_source": CASE_ANALYSIS_SOURCE})
+    return out
 
 
 def _label_of(row: Dict[str, Any]) -> str:

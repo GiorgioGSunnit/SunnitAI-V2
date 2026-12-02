@@ -8332,7 +8332,7 @@ def structure_checks(answer: str, cell: Optional[Dict[str, str]] = None) -> List
             "no esito pieno / parziale / contenimento")
     from . import rulings as rulings_mod
     orient = by.get(title("orientamenti")) or ""
-    registry_layout = rulings_mod.CORPUS_LINE in orient         # v78: §5 the registry's (rulings.section_text)
+    registry_layout = rulings_mod.CORPUS_LEAD + ": " in orient      # v78: §5 the registry's (rulings.section_text)
     body = "\n".join(("" if registry_layout else
                       re.sub(rf"(?m)^- [^\n]*: {ORIENTATION_TO_VERIFY}$|^{ORIENTATION_TO_VERIFY}$", "", x))
                      if t == title("orientamenti") else x for t, x in secs if t != title("verificare"))

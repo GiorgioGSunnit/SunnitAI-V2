@@ -853,7 +853,7 @@ LAW_SEARCH_WORKERS = 6          # v79.19.29 (C1): the leggi speciali's per-law r
 def first_read_search(driver, database: str, documents: List[Dict[str, Any]], institutions: Sequence[Any],
                       codes: Sequence[str], session=None, resolve=None, text_search=None, index_search=None,
                       user_text: Optional[str] = None, concept_fetch=None, laws: Sequence[Dict[str, Any]] = (),
-                      text_many=None) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+                      text_many=None, chapter=None) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """(rows, log): each institution searched in each code (fact_resolver.resolve; jobs on their own graph sessions,
     serially on session without a driver) -- v60e: its rubricated name first, then its own wording, then the nouns of
     its hypothesis sentence, the first that finds rows -- each row tagged _first_read (the institution) and
@@ -875,11 +875,14 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
     documents no rubrica found (text_many: fact_resolver.text_channel_docs); rows tagged as the codes' (_first_read_code
     the document's name); log "laws": [names], "laws_hits": {institution: [labels]}. v79.19.29 (C1): with a driver, the
     leggi speciali's per-law rubrica searches LAW_SEARCH_WORKERS (6) at a time beside the codes' jobs (light_parallel),
-    then each institution's text channel -- the rows, tries and order light_job gives one law after another."""
+    then each institution's text channel -- the rows, tries and order light_job gives one law after another.
+    v79.19.35 (row 144): a code's hits all in one chapter bring its other articles (fact_resolver.chapter_rows; chapter
+    replaces it, tests), channel «capo», tagged _chapter_candidate -- never a hit; log "chapter": {institution: [labels]}."""
     from . import cenni, defensive_generation as dg, fact_resolver, topic_groups
     resolve = resolve or fact_resolver.resolve
     text_search = text_search or fact_resolver.text_channel
     index_search = index_search or fact_resolver.index_channel
+    chapter = chapter or fact_resolver.chapter_rows
     searches = [{"name": x, "rubricated": "", "claim": ""} if isinstance(x, str) else dict(x) for x in institutions]
     by_concept: Dict[str, List[Tuple[str, str]]] = {}
     for item in searches:
@@ -911,6 +914,11 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
                 kept.append((query, how))
         return kept
 
+    def with_chapter(own, found, inst):         # v79.19.35 (row 144): any channel -- the one chapter's other articles
+        more = _isolated("chapter_rows", lambda: chapter(own, found, inst, found[0].get("_first_read_channel", "")),
+                         ([], [])) or ([], [])
+        return found + [{**r, "_first_read_channel": "capo"} for r in more[0]]
+
     def job_for(item, code):
         def job(own):
             tried = []
@@ -920,7 +928,8 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
                 found = (got[0] if isinstance(got, tuple) else got) or []
                 tried.append([query, how, code, len(found)])
                 if found:
-                    return [{**r, "_first_read_channel": "rubrica"} for r in found], tried
+                    return with_chapter(own, [{**r, "_first_read_channel": "rubrica"} for r in found], item["name"]), \
+                        tried
             query = item.get("rubricated") or item["name"]          # v60h (4): the second and third channels
             nouns = claim_nouns(item.get("claim"))
             for channel, search in (("testo", text_search), ("indice", index_search)):
@@ -932,7 +941,8 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
                 found = (got[0] if isinstance(got, tuple) else got) or []
                 tried.append([query, channel, code, len(found)])
                 if found:
-                    return [{**r, "_first_read_channel": channel} for r in found], tried
+                    return with_chapter(own, [{**r, "_first_read_channel": channel} for r in found], item["name"]), \
+                        tried
             return [], tried
         return job
     text_many = text_many or fact_resolver.text_channel_docs
@@ -1057,6 +1067,7 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
     hits: Dict[str, List[str]] = {item["name"]: [] for item in searches}
     tried: Dict[str, List[list]] = {item["name"]: [] for item in searches}
     channels: Dict[str, Dict[str, str]] = {item["name"]: {} for item in searches}
+    chapter_log: Dict[str, List[str]] = {}
     seen = set()
     civil = "c.c." in set(codes or ()) and "c.p." not in set(codes or ())      # v79.19.32: a civil case's codes
     procedural, area_log = procedural_institutions(searches, pairs, results)          # v60n: area-code priority
@@ -1077,12 +1088,17 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
             row["_first_read"], row["_first_read_code"] = inst, code
             row.setdefault("_first_read_channel", "rubrica")
             key = _key(row["_article"])
-            if _label(key) not in hits[inst]:
+            if row.get("_chapter_candidate"):           # v79.19.35 (row 144): a candidate, never the institution's hit
+                if _label(key) not in chapter_log.setdefault(inst, []):
+                    chapter_log[inst].append(_label(key))
+            elif _label(key) not in hits[inst]:
                 hits[inst].append(_label(key))
                 channels[inst][_label(key)] = row["_first_read_channel"]
             if key not in seen:
                 seen.add(key)
                 rows.append(row)
+            elif not row.get("_chapter_candidate"):     # v79.19.35: another institution's hit -- the hit's row
+                rows = [row if r.get("_chapter_candidate") and _key(r["_article"]) == key else r for r in rows]
     laws_hits: Dict[str, List[str]] = {}
     for item, got in zip(searches, light_results):      # v79.19.11 (item 2): the leggi speciali's, after the codes'
         inst = item["name"]
@@ -1121,7 +1137,7 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
                   "concepts": concepts_log,
                   "rubricated": {s["name"]: s.get("rubricated") for s in searches if s.get("rubricated")},
                   "codes": list(codes), "hits": hits, "tried": tried, "channels": channels,
-                  "laws": [d["name"] for d in light], "laws_hits": laws_hits,
+                  "laws": [d["name"] for d in light], "laws_hits": laws_hits, "chapter": chapter_log,
                   "procedural": sorted(procedural | {s.get("rubricated") for s in searches
                                                      if s["name"] in procedural and s.get("rubricated")}),
                   "area_code": area_log}
@@ -1778,14 +1794,17 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                 added = []
                 for row in found_rows:
                     key = _key(row["_article"])
+                    if row.get("_chapter_candidate"):   # v79.19.35 (row 144): a chapter's other articles -- the
+                        if key not in have:             # reranker's candidates under the cap, never graded first
+                            have[key] = row
+                            added.append(row)
+                        continue
                     if key in have:         # already a candidate: tagged, and graded outside the cap too
                         have[key].setdefault("_first_read", row["_first_read"])
                         have[key].setdefault("_first_read_code", row["_first_read_code"])
                         have[key].setdefault("_first_read_channel", row.get("_first_read_channel"))
                     else:
                         added.append(row)
-                    if row.get("_chapter_candidate"):   # v79.19.35 (row 144): a chapter's other articles -- the
-                        continue                        # reranker's candidates under the cap, never graded first
                     must.append(f"{row['_article'][0]} {row['_article'][1]}")
                     for r in article_rows:
                         if r.get("_article") and _key(r["_article"]) == key:
@@ -2093,6 +2112,9 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             held = _isolated("cap_anchors", lambda: cap_anchors(article_rows, pre, anchor_keep), []) or []   # v79.10.4
             reranked = _isolated("rerank_candidates", lambda: rerank_candidates(                      # v79.19.25
                 article_rows, case, keep_now, held), None) if rerank_candidates_enabled() else None
+            for r in article_rows if reranked else ():      # v79.19.35 (Flav): the place, kept on the records
+                if r.get("_article") and _key(r["_article"]) in reranked:   # (opinion_writer.no_road_order)
+                    r["_rerank"] = reranked[_key(r["_article"])]
             capped_rows, cap_log = grade_cap(article_rows, keep_now, anchors=held, reranked=reranked)     # (D2)
             article_rows = demote_instead("grade_funnel", article_rows, capped_rows, out)        # v79.19.1 (item 6a)
             track_gates("grade_cap", article_rows)
