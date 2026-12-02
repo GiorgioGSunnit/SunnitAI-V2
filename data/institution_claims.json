@@ -1,5 +1,5 @@
 {
- "_about": "v79.19.32 (institution_claim): the claim article(s) of a civil, labour or administrative frame's verified institution (case_frame's «istituto», kept only when its quoted sentence is in the text) -- Flav's list of 2 Dec. The first entry whose «patterns» (regular expressions, case-insensitive) match the institution's «testo» names its «articles», in order (the more specific entries first: «usucapione di servitù» before «usucapione», the administrative «annullamento» before the civil, «nullità» and «annullamento» last); those among the fitted norms are the line candidates ahead of any other, the way posture.choose_charge sets the charge in a penal case (src/rag/analysis_step.py: institution_claim, claim_lines). An article of the never-lead list (data/remedy_articles.json: 1218, 1453, 2043 …) leads only through this rule -- the frame's verified institution -- never by grade. Never for a penal frame, never when the frame's own text names its addebito / domanda article. A special law's article is matched by its number and its law (src/rag/special_laws.law_of: «18 L. 300/1970» is «18 Statuto dei Lavoratori 2026»). «riconoscimento / disconoscimento → 269, 243-bis» is read as two entries (disconoscimento 243-bis, riconoscimento 269).",
+ "_about": "v79.19.32 (institution_claim): the claim article(s) of a civil, labour or administrative frame's verified institution (case_frame's «istituto», kept only when its quoted sentence is in the text) -- Flav's list of 2 Dec. The first entry whose «patterns» (regular expressions, case-insensitive) match the institution's «testo» names its «articles», in order (the more specific entries first: «usucapione di servitù» before «usucapione», the administrative «annullamento» before the civil, «nullità» and «annullamento» last); those among the fitted norms are the line candidates ahead of any other, the way posture.choose_charge sets the charge in a penal case (src/rag/analysis_step.py: institution_claim, claim_lines). An article of the never-lead list (data/remedy_articles.json: 1218, 1453, 2043 …) leads only through this rule -- the frame's verified institution -- never by grade. Never for a penal frame, never when the frame's own text names its addebito / domanda article. A special law's article is matched by its number and its law (src/rag/special_laws.law_of: «18 L. 300/1970» is «18 Statuto dei Lavoratori 2026»). «riconoscimento / disconoscimento → 269, 243-bis» is read as two entries (disconoscimento 243-bis, riconoscimento 269). An entry with «context» matches only when one of those patterns is also found somewhere in the frame (its parties, quotes and fields, src/rag/analysis_step.py: frame_text): a «delibera assembleare» is the condominium's 1137 in a frame that names a condominium or its millesimi, the company's 2377 only in a frame that names a company, its members or its accounts (the 2 Dec measure: cond_delibera and mm_condominio had claimed 2377 c.c.).",
  "institutions": [
   {
    "name": "destinazione del padre di famiglia",
@@ -314,6 +314,22 @@
    ]
   },
   {
+   "name": "impugnazione delibera condominiale (quadro condominiale)",
+   "patterns": [
+    "\\bdelib\\w*\\s+assemblear",
+    "\\bdeliberazion\\w*\\s+assemblear",
+    "\\bimpugnazion\\w*\\b[^.;]{0,30}\\bdelib"
+   ],
+   "context": [
+    "\\bcondomin",
+    "\\bcondòmin",
+    "\\bmillesim"
+   ],
+   "articles": [
+    "1137 c.c."
+   ]
+  },
+  {
    "name": "ripartizione spese condominiali",
    "patterns": [
     "\\bripartizion\\w*\\b[^.;]{0,30}\\bspes",
@@ -332,6 +348,16 @@
    ],
    "articles": [
     "2377 c.c."
+   ],
+   "context": [
+    "\\bsociet",
+    "\\bsoci[oa]?\\b",
+    "\\bs\\.?\\s?r\\.?\\s?l\\b",
+    "\\bs\\.?\\s?p\\.?\\s?a\\b",
+    "\\bbilanci",
+    "\\bazionist",
+    "\\bcapitale\\s+sociale",
+    "\\bquot[ae]\\s+social"
    ]
   },
   {

@@ -266,14 +266,28 @@ def institution_claims() -> List[Dict[str, Any]]:
 def claim_entry(frame: Dict[str, Any], charge: str = "") -> Tuple[str, Optional[Dict[str, Any]]]:
     """v79.19.32: (the verified institution's «testo», the register entry that names it) -- for a frame that is not
     penal (penal_frame), its «istituto» (verified: case_frame keeps one only when its quoted sentence is in the text)
-    matched by the first entry of institution_claims whose pattern finds its «testo»; ("", None) else."""
+    matched by the first entry of institution_claims whose pattern finds its «testo» -- and, for an entry with
+    «context», one of those patterns is found in the frame's whole text (frame_text); ("", None) else."""
     f = frame or {}
     ist = f.get("istituto")
     testo = _flat(ist.get("testo") if isinstance(ist, dict) else ist)
     if not testo or penal_frame(f, charge):
         return testo, None
-    return testo, next((e for e in institution_claims() if any(re.search(p, testo, re.IGNORECASE)
-                                                               for p in e.get("patterns") or [])), None)
+    whole = frame_text(f)
+    return testo, next((e for e in institution_claims()
+                        if any(re.search(p, testo, re.IGNORECASE) for p in e.get("patterns") or [])
+                        and (not e.get("context")
+                             or any(re.search(p, whole, re.IGNORECASE) for p in e["context"]))), None)
+
+
+def frame_text(value: Any) -> str:
+    """v79.19.32: every string of the frame (its parties, quotes, fields), one line -- the context an entry of
+    institution_claims may ask for (a «delibera assembleare» is the condominium's in a frame that names a condominium)."""
+    if isinstance(value, dict):
+        return " ".join(frame_text(v) for v in value.values())
+    if isinstance(value, (list, tuple)):
+        return " ".join(frame_text(v) for v in value)
+    return _flat(value) if isinstance(value, str) else ""
 
 
 def claim_article(label: Any, wanted: Any) -> bool:

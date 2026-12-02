@@ -73,7 +73,7 @@ def test_the_verified_institution_names_its_claim_article():
     assert claim == {"istituto": "destinazione del padre di famiglia", "entry": "destinazione del padre di famiglia",
                      "quote": QUOTE, "articles": ["1062 c.c."], "not_fitted": [], "via_rule": []}
     names = {e["name"]: e["articles"] for e in A.institution_claims()}
-    assert len(names) == 68 and names["usucapione di servitù"] == ["1061 c.c.", "1158 c.c."]
+    assert len(names) == 69 and names["usucapione di servitù"] == ["1061 c.c.", "1158 c.c."]
     assert names["licenziamento illegittimo"] == ["18 L. 300/1970", "3 d.lgs. 23/2015", "2 L. 604/1966"]
 
 
@@ -96,6 +96,25 @@ def test_the_verified_institution_names_its_claim_article():
 def test_the_register_takes_the_more_specific_institution_first(istituto, entry):
     frame = {**FRAME, "istituto": {"testo": istituto, "citazione": QUOTE}}
     assert A.claim_entry(frame)[1]["name"] == entry
+
+
+def test_a_resolution_is_the_condominium_s_or_the_company_s_by_the_frame_s_own_words():
+    # the 2 Dec measure: «delibera assembleare» of a condominium had claimed 2377 c.c. (the company's resolution)
+    condo = {**FRAME, "parti": [{"nome": "condomini", "ruolo_nel_fatto": "", "lato": "controparte"}],
+             "rito": {"valore": "civile", "intake": "civile",
+                      "citazione": ["Sono proprietaria di un appartamento in un condominio di dodici unità."]},
+             "istituto": {"testo": "delibera assembleare", "citazione": ["All'assemblea del 6 ottobre 2026..."]}}
+    assert A.claim_entry(condo)[1]["articles"] == ["1137 c.c."]
+    millesimi = {**condo, "parti": [], "rito": None,
+                 "istituto": {"testo": "deliberazione assembleare e sua impugnabilità",
+                              "citazione": ["L'assemblea ha deliberato, con il voto di un terzo dei millesimi."]}}
+    assert A.claim_entry(millesimi)[1]["articles"] == ["1137 c.c."]
+    company = {**FRAME, "parti": [{"nome": "socio al 30%", "ruolo_nel_fatto": "socio al 30% di una srl di Parma",
+                                   "lato": "cliente"}],
+               "istituto": {"testo": "impugnazione di delibera", "citazione": ["la delibera che ha approvato il bilancio"]}}
+    assert A.claim_entry(company)[1]["articles"] == ["2377 c.c."]
+    neither = {**FRAME, "istituto": {"testo": "delibera assembleare", "citazione": QUOTE}}
+    assert A.claim_entry(neither)[1] is None
 
 
 def test_a_special_law_s_article_by_its_number_and_its_law():
