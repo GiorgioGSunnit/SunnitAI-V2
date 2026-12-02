@@ -426,3 +426,49 @@ def test_the_car_lent_and_not_returned_claims_1809_without_the_word_comodato():
     civ = [m for m in A.frame_matters(frame, " ".join(car)) if m["matter"] == "civile"]
     assert civ == [{"matter": "civile", "pretesa": "riavere l'automobile", "entry": "restituzione",
                     "articles": ["1809 c.c."], "contract": "comodato"}]
+
+
+# --- when the step fails: the settled charge first (Flav, 2 Dec) --------------------------------------------------------
+
+ART_640 = ("Chiunque, con artifizi o raggiri, inducendo taluno in errore, procura a sé o ad altri un ingiusto profitto "
+           "con altrui danno, è punito con la reclusione.")
+
+
+def _car_inp(settled="646 c.p."):
+    norms = [T._norm("640 c.p.", ART_640, "Truffa", ["artifizi o raggiri"], "T")] + CAR_NORMS
+    inp = A.make_input(CAR_FRAME, norms, T._sents(CAR), CAR_FRAME["quesiti"], client="Marco Neri",
+                       client_roles=["persona offesa"])
+    inp["settled_charge"] = settled
+    return inp
+
+
+def test_when_the_step_fails_the_settled_charge_leads_and_the_graded_articles_only_without_one(monkeypatch):
+    logged = []
+    monkeypatch.setattr(A, "_log", lambda event, data: logged.append((event, data)))
+    for status in ("malformed", "timeout", "failed"):
+        line = A.view({"status": status}, _car_inp())["analysis"]["linea_principale"]
+        assert line["articolo"] == "646 c.p." and line["regola"] == A.SETTLED_RULE and line["stato"] == A.FRAME_LINE
+    assert ("analysis_step_fallback", {"status": "failed", "by": A.SETTLED_RULE, "settled_charge": "646 c.p.",
+                                       "article": "646 c.p."}) in logged
+    # no settled charge, or one that is no record: the graded articles, as before (640 c.p., the first fitted norm)
+    assert A.view({"status": "malformed"}, _car_inp(""))["analysis"]["linea_principale"]["articolo"] == "640 c.p."
+    assert A.view({"status": "malformed"}, _car_inp("624 c.p."))["analysis"]["linea_principale"]["articolo"] == "640 c.p."
+    # the step not run at all: as before
+    assert A.view({"status": A.NO_INPUT}, _car_inp())["analysis"]["linea_principale"]["articolo"] == "640 c.p."
+
+
+def test_the_civil_part_s_settled_article_is_its_pretesa_s_claim_article():
+    inp = _car_inp()
+    civ = A.civil_input(inp, A.frame_matters(inp["frame"], " ".join(CAR)))
+    assert civ["settled_charge"] == "1809 c.c."
+    assert A.view({"status": "malformed"}, civ)["analysis"]["linea_principale"]["articolo"] == "1809 c.c."
+
+
+def test_a_reply_with_no_json_is_kept_whole_with_its_prompt():
+    prose = "Ecco la mia analisi del caso: la linea principale è l'appropriazione indebita. " * 40
+    res = A.analyse(_car_inp(), call=T._Model(prose, prose))
+    assert res["status"] == A.MALFORMED and [c["status"] for c in res["calls"]] == ["malformed", "malformed"]
+    first = res["calls"][0]
+    assert first["reply"] == prose.strip() or first["reply"] == prose
+    assert first["reply_chars"] == len(first["reply"]) and first["reply_chars"] > 2000      # no longer cut at 2000
+    assert first["prompt_chars"] > 1000 and [m["role"] for m in first["prompt"]][:1] == ["system"]

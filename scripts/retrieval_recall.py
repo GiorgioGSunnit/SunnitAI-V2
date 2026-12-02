@@ -657,8 +657,12 @@ def writer_view(held: Dict[str, Any], reached: bool, O: Any) -> Dict[str, Any]:
                                                  "analysis_reasked", "analysis_institution_claim",
                                                  "analysis_fallback_skipped_reason")},
                                 **({"civil": {"status": (step.get("civil") or {}).get("status"),
-                                              "error": str((step.get("civil") or {}).get("error") or "")[:200]}}
-                                   if step.get("civil") else {})}
+                                              "error": str((step.get("civil") or {}).get("error") or "")[:200],
+                                              "malformed": [c for c in (step.get("civil") or {}).get("calls") or []
+                                                            if c.get("status") == "malformed"]}}
+                                   if step.get("civil") else {}),
+                                # v79.19.34: each no-JSON call kept whole (reply, raw, finish reason, budget, prompt)
+                                "malformed": [c for c in step.get("calls") or [] if c.get("status") == "malformed"]}
     taken = ((verified or {}).get("analysis") or {}).get("element_from_ruling") if isinstance(verified, dict) else None
     if taken:                           # v79.19.33: the lines' elements the step drew from a checked ruling
         out["element_from_ruling"] = list(taken)

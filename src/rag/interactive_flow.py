@@ -9573,7 +9573,8 @@ def analysis_step_run(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                 "analysis": analysis_step.view(res_c, civ_inp)["analysis"]}
         v["parts"] = [part]
         state["analysis_step"]["civil"] = _jsonable({**{k: res_c.get(k) for k in ("status", "error", "analysis",
-                                                                                 "counters", "seconds", "rejected")},
+                                                                                 "counters", "seconds", "rejected",
+                                                                                 "calls")},
                                                      "pretesa": part["pretesa"]})
         _log("analysis_step_civil", {"pretesa": part["pretesa"], "status": part["status"],
                                      "lines": [str((part["analysis"].get(k) or {}).get("articolo") or "")

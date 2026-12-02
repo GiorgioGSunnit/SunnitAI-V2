@@ -450,7 +450,8 @@ def civil_input(inp: Dict[str, Any], matters: Sequence[Dict[str, Any]]) -> Optio
     civ = make_input(civil_view(inp.get("frame")), norms, inp.get("sentences") or [], inp.get("questions") or [],
                      inp.get("client") or "", inp.get("client_roles") or [], ())
     civ["graded"] = [g for g in inp.get("graded") or [] if civil_norm(g.get("article"))]
-    civ["aliases"], civ["settled_charge"] = {}, ""
+    # v79.19.34: the civil part's settled article -- its pretesa's claim article (settled_line, when its step fails)
+    civ["aliases"], civ["settled_charge"] = {}, next(iter((civ.get("institution_claim") or {}).get("articles") or []), "")
     return civ
 
 
@@ -1199,6 +1200,26 @@ def fitted_fallback(inp: Dict[str, Any], skip: Sequence[str] = ()) -> Optional[D
             "cita_norma": [], "stato": FIT_LINE, "fit": str(n.get("fit") or "")}
 
 
+SETTLED_RULE = "settled_charge"         # v79.19.34: the step failed -- the settled charge leads (settled_line)
+
+
+def settled_line(inp: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """v79.19.34: the step failed (no reply, no JSON, timed out) -- the settled charge (posture.choose_charge's, the
+    input's «settled_charge»; the civil part's: its pretesa's claim article) leads when it is one of the records (a
+    fitted norm), its elements da provare: stato FRAME_LINE, «regola» SETTLED_RULE, tesi FALLBACK_TESI on its rubrica;
+    None when there is none -- then fitted_fallback (the graded articles), as before."""
+    settled = str(inp.get("settled_charge") or "")
+    label = resolve(settled, [str(n.get("article")) for n in inp.get("norms") or [] if n.get("article")]) \
+        if settled else None
+    if not label:
+        return None
+    n = next(x for x in inp.get("norms") or [] if str(x.get("article")) == label)
+    tesi = FALLBACK_TESI["penale" if penal_frame(inp.get("frame"), label) else "civile"]
+    return {"articolo": label, "elemento_in_gioco": None, "elemento_id": None, "eid": None,
+            "tesi": tesi.format(rubrica=_stop(n.get("rubrica") or f"art. {label}")), "cita_fatti": [],
+            "cita_norma": [], "stato": FRAME_LINE, "regola": SETTLED_RULE, "fit": str(n.get("fit") or "")}
+
+
 def older_issues(state: Dict[str, Any], sentences: Sequence[Dict[str, Any]] = ()) -> List[str]:
     """v79.15.1 (item 2): the older frame's (CASE_FRAME_ENABLED, defensive_generation: state["analysis"]["frame"])
     central_issue_candidates' names -- that frame verifies no field, so a name counts only when every content word of
@@ -1416,10 +1437,20 @@ def call_once(messages: List[Any], call: Optional[Callable[[List[Any], Dict[str,
                 "prompt": _prompt_log(messages), "partial_reply": ""}
     pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="analysis_step")
     partial: List[str] = []
+    meta: Dict[str, Any] = {}
     ctx = contextvars.copy_context()
     ctx.run(_PARTIAL.set, partial)
+
+    def run_call() -> str:          # v79.19.34: the model's own account of its reply (ai_chat.last_reply, this thread)
+        out = (call or _default_call)(messages, request_kwargs())
+        if call is None:
+            from . import ai_chat
+            meta.update(raw=getattr(ai_chat.last_reply, "raw", None),
+                        finish_reason=getattr(ai_chat.last_reply, "finish_reason", None),
+                        max_tokens=getattr(ai_chat.last_reply, "max_tokens", None))
+        return out
     try:
-        fut = pool.submit(ctx.run, call or _default_call, messages, request_kwargs())
+        fut = pool.submit(ctx.run, run_call)
         done, _ = _wait([fut], timeout=budget)
         if fut not in done:
             def late(f, t0=started, n=attempt):
@@ -1443,8 +1474,13 @@ def call_once(messages: List[Any], call: Optional[Callable[[List[Any], Dict[str,
     try:
         data = parse_reply(reply)
     except Exception as exc:        # noqa: BLE001
-        return {"status": MALFORMED, "reply": str(reply or "")[:2000], "data": None,
-                "seconds": round(time.time() - started, 3), "error": str(exc)[:300]}
+        # v79.19.34: the reply kept whole, with the raw text (its reasoning, when the model sent one), the finish
+        # reason, the reply budget and the prompt -- what says why it holds no JSON object
+        return {"status": MALFORMED, "reply": str(reply or ""), "data": None,
+                "seconds": round(time.time() - started, 3), "error": str(exc)[:300],
+                "raw": meta.get("raw"), "finish_reason": meta.get("finish_reason"),
+                "max_tokens": meta.get("max_tokens"), "prompt": _prompt_log(messages),
+                "prompt_chars": sum(len(str(getattr(m, "content", "") or "")) for m in messages)}
     return {"status": OK, "reply": str(reply or ""), "data": data, "seconds": round(time.time() - started, 3),
             "error": ""}
 
@@ -2292,6 +2328,12 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
 
     def logged(attempt: int, got: Dict[str, Any]) -> Dict[str, Any]:     # v79.19.1 (item 2): the calls log entry
         entry = {"attempt": attempt, "status": got["status"], "seconds": got["seconds"], "error": got["error"]}
+        if got["status"] == MALFORMED:          # v79.19.34: the no-JSON reply and what it came with, kept in full
+            entry.update({k: got.get(k) for k in ("reply", "raw", "finish_reason", "max_tokens", "prompt",
+                                                  "prompt_chars")})
+            entry["reply_chars"] = len(str(got.get("reply") or ""))
+            _log("analysis_step_malformed", {k: entry.get(k) for k in ("attempt", "reply_chars", "finish_reason",
+                                                                        "max_tokens", "prompt_chars")})
         if got["status"] == TIMEOUT:            # the timed-out call's prompt and partial reply, kept in full
             entry["prompt"] = got.get("prompt") or []
             entry["partial_reply"] = got.get("partial_reply") or ""
@@ -2455,8 +2497,14 @@ def view(result: Optional[Dict[str, Any]], inp: Optional[Dict[str, Any]]) -> Dic
     inp = inp or {}
     analysis = result.get("analysis") if result.get("status") == OK else None
     if not isinstance(analysis, dict):
-        # v79.19.0 (item 6): the step not run or failed -- still never «da determinare» while a fitted article exists
-        analysis = {"linea_principale": fitted_fallback(inp) or undetermined_line(), "linea_subordinata": None,
+        # v79.19.0 (item 6): the step not run or failed -- still never «da determinare» while a fitted article exists;
+        # v79.19.34: the settled charge first (settled_line), the graded articles only without one
+        lead = settled_line(inp) if result.get("status") not in (None, NO_INPUT, OFF) else None
+        if result.get("status") not in (None, NO_INPUT, OFF):
+            _log("analysis_step_fallback", {"status": result.get("status"), "by": SETTLED_RULE if lead else "fitted",
+                                            "settled_charge": str(inp.get("settled_charge") or ""),
+                                            "article": (lead or fitted_fallback(inp) or {}).get("articolo") or ""})
+        analysis = {"linea_principale": lead or fitted_fallback(inp) or undetermined_line(), "linea_subordinata": None,
                     "elementi": {},
                     "affermazioni_di_diritto": [], "rimedi": [n["article"] for n in inp.get("norms") or []
                                                               if n.get("remedy")],
