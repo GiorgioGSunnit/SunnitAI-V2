@@ -298,3 +298,50 @@ def test_the_section_closes_on_the_line_of_its_own_rulings_never_the_fixed_span(
     empty = rulings.section_text({"kept": [], "landmarks": {}})
     assert empty.endswith("Corpus giurisprudenziale disponibile: nessuna pronuncia citata.")
     assert rulings.section_lines_ok(empty) == []
+
+
+# --- the measure's instruments (GATES_SHADOW, the recall's new fields, the writer's call once) --------------------------
+
+from src.rag import feature_flags  # noqa: E402
+
+
+def test_a_removed_gate_s_shadow_names_what_it_would_withhold_and_applies_nothing():
+    rows = [{"_article": ("901", "c.c.")}, {"_article": ("902", "c.c.")}, {"_article": ("903", "c.c."), "_co_cited": 1},
+            {"_article": ("904", "c.c."), "_claim": 1}]
+    out = {}
+    flow.shadow_gate("matter_gate", rows, rows[:1], out)
+    flow.shadow_gate("matter_gate", rows, rows[:1], out)                          # once each
+    assert out == {"gates_shadow": {"matter_gate": ["902 c.c."]}} and len(rows) == 4
+    assert feature_flags.GATES_SHADOW_FLAG == "GATES_SHADOW" and feature_flags.gates_shadow() is False
+
+
+def test_round_one_carries_the_shadows_the_reranker_s_places_and_the_chapter_pulls():
+    src = (ROOT / "src" / "rag" / "interactive_flow.py").read_text(encoding="utf-8")
+    assert 'shadow = case_first and not legacy and feature_flags.gates_shadow()' in src
+    for name in ("matter_gate", "general_part_gate", "family_gate"):
+        assert f'shadow_gate("{name}"' in src
+    assert 'out.setdefault("gates_shadow", {})["distinctive_link"]' in src
+    assert 'out["rerank_positions"] = {_label(k): p for k, p in reranked.items()}' in src
+    assert src.count('out.setdefault("chapter_pulls", {})') == 2
+    assert "chapter" in flow.found_by({"_chapter_candidate": "Della delega di fiducia"})
+
+
+def test_the_recall_keeps_the_measure_s_fields_and_makes_the_writer_s_call_once(monkeypatch):
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import retrieval_recall as R
+    view = R.round1_view({"rerank_positions": {"901 c.c.": 0}, "gates_shadow": {"family_gate": ["902 c.c."]},
+                          "gates_removed": ["matter_gate"], "chapter_pulls": {"first_read": {"x": ["903 c.c."]}}})
+    assert view["rerank_positions"] == {"901 c.c.": 0} and view["gates_shadow"] == {"family_gate": ["902 c.c."]}
+    assert view["gates_removed"] == ["matter_gate"] and view["chapter_pulls"]["first_read"] == {"x": ["903 c.c."]}
+    calls = []
+
+    def real_write(state, verified, *a, **k):
+        calls.append(O._default_call)
+        return {"text": "Parere.", "seconds": 3.0, "call_s": 2.5, "rulings_given": ["Cass. civ., Sez. 2, n. 1/2025"],
+                "rulings_cited": [], "checks": {"rulings_ungrounded": [{"ruling": "x"}], "rulings_stripped": [],
+                                                "articles_removed": ["2043 c.c."]}}
+    stub = O._default_call
+    got = R.writer_once(real_write, "REAL", {}, None, (), {})
+    assert calls == ["REAL"] and O._default_call is stub
+    assert got["checks"]["rulings_ungrounded"] == 1 and got["checks_detail"]["articles_removed"] == ["2043 c.c."]
+    assert got["rulings_given"] == ["Cass. civ., Sez. 2, n. 1/2025"] and got["text"] == "Parere."

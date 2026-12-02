@@ -456,7 +456,9 @@ class GraphBackend:
         def write(state, verified, *a, **k):
             held.update(state=state, verified=verified)
             held["rendered"] = str((a[2] if len(a) > 2 else k.get("rendered")) or "")      # v79.19.30
-            if WRITER_AB["on"]:         # v79.19.29 (D): the real call, thinking on and off, before the stop
+            if WRITER_AB["on"] and WRITER_AB.get("once"):     # v79.19.35: the real call, once, before the stop
+                held["call"] = writer_once(real_write, real_call, state, verified, a, k)
+            elif WRITER_AB["on"]:       # v79.19.29 (D): the real call, thinking on and off, before the stop
                 held["ab"] = writer_ab(real_write, real_call, state, verified, a, k)
             return real_write(state, verified, *a, **k)
 
@@ -569,13 +571,20 @@ def round1_view(state: Dict[str, Any]) -> Dict[str, Any]:
             "co_cited_anchors": dict(state.get("co_cited_anchors") or {}),
             # v79.19.32 (3): the matter map's grade floor -- the matters, each raised row with the grader's grade (and
             # the distinctive link's demotion beside it), the rows it held
-            "map_floor": dict(state.get("map_floor") or {})}
+            "map_floor": dict(state.get("map_floor") or {}),
+            # v79.19.35 (the measure): every candidate's reranker place, the removed gates' would-be removals
+            # (GATES_SHADOW), the chapter pulls (row 144)
+            "rerank_positions": dict(state.get("rerank_positions") or {}),
+            "gates_removed": list(state.get("gates_removed") or []),
+            "gates_shadow": dict(state.get("gates_shadow") or {}),
+            "gates_shadow_distinctive_s": state.get("gates_shadow_distinctive_s"),
+            "chapter_pulls": dict(state.get("chapter_pulls") or {})}
 
 
 _GIVEN_RE = re.compile(r"^ARTICOLO: (.+?)(?: — .*)?$", re.MULTILINE)
 
 
-WRITER_AB: Dict[str, Any] = {"on": False, "n": 0, "flag": "WRITER_THINKING"}    # v79.19.29 (D): --writer-ab
+WRITER_AB: Dict[str, Any] = {"on": False, "n": 0, "flag": "WRITER_THINKING", "once": False}    # --writer-ab, -call
 
 
 def writer_ab(real_write: Callable, real_call: Callable, state: Dict[str, Any], verified: Any, a: tuple,
@@ -595,30 +604,7 @@ def writer_ab(real_write: Callable, real_call: Callable, state: Dict[str, Any], 
         for setting in order:
             os.environ[flag] = setting
             r = real_write(state, verified, *a, **k)
-            got = {"s": r.get("seconds"), "call_s": r.get("call_s"), "chars": len(r.get("text") or ""),
-                   "raw_chars": len(r.get("raw") or ""), "error": r.get("error") or "",
-                   "checks": {name: len(v) for name, v in (r.get("checks") or {}).items() if isinstance(v, list)}}
-            got["text"] = r.get("text") or ""       # v79.19.30: the prose, either way (the error classes read it)
-            claims = r.get("claims")
-            if claims:                  # v79.19.30
-                got["claims"] = {"total": claims.get("total"), "kept": claims.get("kept"),
-                                 "struck": claims.get("struck") or [], "unmatched": claims.get("unmatched") or [],
-                                 "claims_call_s": claims.get("claims_call_s"), "prose_call_s": claims.get("prose_call_s"),
-                                 "sources": claims.get("sources"),
-                                 "reply_chars": claims.get("reply_chars"), "max_tokens": claims.get("max_tokens"),
-                                 # v79.19.30: the cap, what no claim covered, the «Sulle fonti disponibili …»
-                                 # sentences, the loop guard, the kept claims and the texts the claims cite
-                                 **{k: claims.get(k) for k in ("read", "uncovered", "unsupported", "loop_guard",
-                                                               "sources_cited", "verdicts", "judge_s", "deduped",
-                                                               "prose_tokens")},          # v79.19.31: the judges
-                                 "kept_claims": [{k: c.get(k) for k in ("id", "kind", "text", "source", "domanda",
-                                                                         "share")} for c in claims.get("kept_claims") or []]}
-            elif r.get("claims_fallback"):      # the claims call cut or failed: the single call wrote it
-                got["claims_fallback"] = r["claims_fallback"]
-            got["reference_date"] = r.get("reference_date") or ""          # v79.19.30
-            got["rulings_given"] = list(r.get("rulings_given") or [])        # v79.19.33: the sources given, the
-            got["rulings_cited"] = list(r.get("rulings_cited") or [])        # ones the prose cites
-            out["on" if setting == "true" else "off"] = got
+            out["on" if setting == "true" else "off"] = written(r)
     finally:
         O._default_call = stub
         if before is None:
@@ -626,6 +612,52 @@ def writer_ab(real_write: Callable, real_call: Callable, state: Dict[str, Any], 
         else:
             os.environ[flag] = before
     return out
+
+
+def writer_once(real_write: Callable, real_call: Callable, state: Dict[str, Any], verified: Any, a: tuple,
+                k: Dict[str, Any]) -> Dict[str, Any]:
+    """v79.19.35 (--writer-call): the writer's real call once, as the answer makes it -- written()'s fields and the
+    checks' detail (the rulings stripped and ungrounded, the articles removed)."""
+    from src.rag import opinion_writer as O
+    stub = O._default_call
+    try:
+        O._default_call = real_call
+        r = real_write(state, verified, *a, **k)
+    finally:
+        O._default_call = stub
+    got = written(r)
+    got["checks_detail"] = {name: (r.get("checks") or {}).get(name) or [] for name in (
+        "rulings_ungrounded", "rulings_stripped", "articles_removed")}
+    got["questions_given"] = list(r.get("questions_given") or [])
+    return got
+
+
+def written(r: Dict[str, Any]) -> Dict[str, Any]:
+    """One writer call's view (writer_ab's each side, writer_once)."""
+    got = {"s": r.get("seconds"), "call_s": r.get("call_s"), "chars": len(r.get("text") or ""),
+           "raw_chars": len(r.get("raw") or ""), "error": r.get("error") or "",
+           "checks": {name: len(v) for name, v in (r.get("checks") or {}).items() if isinstance(v, list)}}
+    got["text"] = r.get("text") or ""       # v79.19.30: the prose, either way (the error classes read it)
+    claims = r.get("claims")
+    if claims:                  # v79.19.30
+        got["claims"] = {"total": claims.get("total"), "kept": claims.get("kept"),
+                         "struck": claims.get("struck") or [], "unmatched": claims.get("unmatched") or [],
+                         "claims_call_s": claims.get("claims_call_s"), "prose_call_s": claims.get("prose_call_s"),
+                         "sources": claims.get("sources"),
+                         "reply_chars": claims.get("reply_chars"), "max_tokens": claims.get("max_tokens"),
+                         # v79.19.30: the cap, what no claim covered, the «Sulle fonti disponibili …»
+                         # sentences, the loop guard, the kept claims and the texts the claims cite
+                         **{k: claims.get(k) for k in ("read", "uncovered", "unsupported", "loop_guard",
+                                                       "sources_cited", "verdicts", "judge_s", "deduped",
+                                                       "prose_tokens")},          # v79.19.31: the judges
+                         "kept_claims": [{k: c.get(k) for k in ("id", "kind", "text", "source", "domanda",
+                                                                 "share")} for c in claims.get("kept_claims") or []]}
+    elif r.get("claims_fallback"):      # the claims call cut or failed: the single call wrote it
+        got["claims_fallback"] = r["claims_fallback"]
+    got["reference_date"] = r.get("reference_date") or ""          # v79.19.30
+    got["rulings_given"] = list(r.get("rulings_given") or [])        # v79.19.33: the sources given, the
+    got["rulings_cited"] = list(r.get("rulings_cited") or [])        # ones the prose cites
+    return got
 
 
 def writer_view(held: Dict[str, Any], reached: bool, O: Any) -> Dict[str, Any]:
@@ -674,6 +706,8 @@ def writer_view(held: Dict[str, Any], reached: bool, O: Any) -> Dict[str, Any]:
                         for p in verified.get("parts") or [] if isinstance(p, dict)]
     if held.get("ab"):                  # v79.19.29 (D): the writer's A/B
         out["ab"] = held["ab"]
+    if held.get("call"):                # v79.19.35: the writer's real call, once
+        out["call"] = held["call"]
     out["rendered"] = held.get("rendered") or ""        # v79.19.30: the procedural block the writer was given
     if state:                           # v79.19.15 (Part A): the frame's charges, each record's kept reasons
         try:
@@ -694,6 +728,16 @@ def writer_view(held: Dict[str, Any], reached: bool, O: Any) -> Dict[str, Any]:
             from src.rag import rulings
             out["rulings_check"] = dict(state["rulings_check"])
             out["writer_passages"] = sum(len(v) for v in rulings.writer_passages(state.get("rulings_record")).values())
+            # v79.19.35: the passages themselves, and the sentences each filter dropped (row 139's among them)
+            out["passages"] = rulings.writer_passages(state.get("rulings_record"))
+        record_log = ((state.get("rulings_record") or {}).get("log") or {}) if isinstance(
+            state.get("rulings_record"), dict) else {}
+        if record_log.get("articles"):
+            totals: Dict[str, int] = {}
+            for art in record_log["articles"].values():
+                for f, n in ((art or {}).get("filters") or {}).items():
+                    totals[f] = totals.get(f, 0) + int(n or 0)
+            out["rulings_filters"] = totals
         if state.get("co_cited_lines") is not None:     # v79.19.20 (item 4): the verified lines' co-cited anchors
             out["co_cited_lines"] = list(state["co_cited_lines"])
     if held.get("fit"):                 # v79.19.15 (Part B): every fit verdict, the flow's counters; the inputs apart
@@ -823,7 +867,8 @@ def run_case(case: Dict[str, Any], backend: Any, round1: bool = True, writer: bo
                                                        "graded_round1", "stages_s", "analysis_s",
                                                        "topic_own_family", "frame_query", "graded",
                                                        "grade3_cited", "retrieved_by", "co_cited_anchors",
-                                                       "map_floor")
+                                                       "map_floor", "rerank_positions", "gates_removed",
+                                                       "gates_shadow", "gates_shadow_distinctive_s", "chapter_pulls")
                                 if k in r1}}
             if r1.get("writer") is not None:        # v79.19.12 (item 6): at the writer
                 out["round1"]["writer"] = at_writer(r1["writer"], want)
@@ -875,7 +920,8 @@ def at_writer(w: Dict[str, Any], want: Dict[Tuple[str, str], str]) -> Dict[str, 
             **{k: w[k] for k in ("rendered", "procedibilita") if k in w},     # v79.19.30: the block, its querela
             **{k: w[k] for k in ("institution_claim",) if k in w},           # v79.19.32
             **{k: w[k] for k in ("element_from_ruling",) if k in w},         # v79.19.33
-            **{k: w[k] for k in ("frame_matters", "parts", "analysis_step") if k in w}}       # v79.19.34
+            **{k: w[k] for k in ("frame_matters", "parts", "analysis_step") if k in w},       # v79.19.34
+            **{k: w[k] for k in ("call", "passages", "rulings_filters") if k in w}}           # v79.19.35
 
 
 def co_cited_view(lead_log: Dict[str, Any], line_logs: Sequence[Dict[str, Any]], expected: Sequence[str],
@@ -1182,6 +1228,8 @@ def main(argv: Optional[Sequence[str]] = None, backend: Any = None) -> Dict[str,
                     "writer's call not made)")
     ap.add_argument("--writer-ab", action="store_true", help="v79.19.29 (D): with --writer, the writer's real call "
                     "made twice on the same material -- WRITER_THINKING on and off -- its seconds and checks kept")
+    ap.add_argument("--writer-call", action="store_true", help="v79.19.35: with --writer, the writer's real call made "
+                    "once, as the answer makes it -- its seconds, checks (the rulings ungrounded), rulings given and cited")
     ap.add_argument("--ab-flag", default="WRITER_THINKING", help="v79.19.30: the flag --writer-ab turns on and off "
                     "(CLAIMS_FIRST: the claims path)")
     ap.add_argument("--head", default="", help="a line for the report's title")
@@ -1193,6 +1241,9 @@ def main(argv: Optional[Sequence[str]] = None, backend: Any = None) -> Dict[str,
     if args.writer_ab:                  # v79.19.29 (D): the A/B is made at the writer
         args.writer = True
         WRITER_AB.update(on=True, n=0, flag=args.ab_flag)
+    elif args.writer_call:              # v79.19.35: the real call, once
+        args.writer = True
+        WRITER_AB.update(on=True, n=0, once=True)
     if args.from_json:
         with open(args.from_json, encoding="utf-8") as fh:
             results = json.load(fh)["results"]

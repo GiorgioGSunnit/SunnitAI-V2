@@ -810,3 +810,13 @@ GATES_LEGACY_FLAG = "GATES_LEGACY"
 
 def gates_legacy() -> bool:
     return enabled(GATES_LEGACY_FLAG)
+
+
+# v79.19.35 (the measure): with the gates removed, what each removed round-1 gate would have withheld -- computed on
+# copies, never applied (interactive_flow «gates_shadow»); the distinctive link's shadow makes its calls. Default off;
+# deleted with GATES_LEGACY after the measure.
+GATES_SHADOW_FLAG = "GATES_SHADOW"
+
+
+def gates_shadow() -> bool:
+    return enabled(GATES_SHADOW_FLAG)

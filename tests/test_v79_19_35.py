@@ -346,9 +346,11 @@ def test_the_round_one_gates_run_only_under_gates_legacy():
     src = (ROOT / "src" / "rag" / "interactive_flow.py").read_text(encoding="utf-8")
     assert flow.GATES_REMOVED == ("matter_gate", "general_part_gate", "family_gate", "distinctive_link")
     at = src.index("legacy = feature_flags.gates_legacy()")
-    assert at < src.index("if case_first and legacy:   # v79.6 (item 6)") < src.index("topic_groups.matter_gate(")
-    assert src.index("if case_first and legacy:   # v79.19.35 (gates): the general-part gate") < \
-        src.index("cenni.general_part_gate(article_rows")
+    matter = src.index("if case_first and legacy:   # v79.6 (item 6)")
+    assert at < matter < src.index("demote_instead(\"matter_gate\"", matter)
+    assert "matter_log, every=True, held=held_scope)" in src[matter:matter + 1200]
+    general = src.index("if case_first and legacy:   # v79.19.35 (gates): the general-part gate")
+    assert "kept_general, general_out = cenni.general_part_gate(article_rows" in src[general:general + 1500]
     assert "if legacy else ()                   # v79.19.35 (gates): the family gate" in src
     assert src.index("if case_first and graded is not None and legacy:") < src.index("issue_records.demote_contradicted(")
     flags = (ROOT / "src" / "rag" / "feature_flags.py").read_text(encoding="utf-8")

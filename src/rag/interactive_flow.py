@@ -1593,6 +1593,17 @@ def keep_co_cited(before: Sequence[Dict[str, Any]], after: Sequence[Dict[str, An
     return list(after) + back
 
 
+def shadow_gate(name: str, before: Sequence[Dict[str, Any]], kept: Sequence[Dict[str, Any]], out: Dict[str, Any]
+                ) -> None:
+    """v79.19.35 (the measure, GATES_SHADOW): a removed gate's would-be removals (before minus kept, by identity; the
+    co-cited and claim rows it gives back aside), never applied -- out["gates_shadow"][name] their labels."""
+    ids = {id(r) for r in kept or []}
+    gone = [_label(_key(r["_article"])) for r in before or [] if r.get("_article") and id(r) not in ids
+            and not (r.get("_co_cited") or r.get("_claim"))]
+    have = out.setdefault("gates_shadow", {}).setdefault(name, [])
+    have += [x for x in dict.fromkeys(gone) if x not in have]
+
+
 def co_cited_keep(rows: Sequence[Dict[str, Any]], must: Sequence[str], gate_of: Dict[str, str],
                   out: Dict[str, Any]) -> List[str]:
     """v79.19.20 (item 4): must with the co-cited anchors still candidates after the gates (grading_keep: graded first,
@@ -1743,6 +1754,13 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
         picked = dg._add_method_candidates(session, graph, NEO4J_DATABASE, analysis, picked, store=store_)
         stage_meter.mark("regime_candidates")
         picked = dg._add_regime_candidates(session, graph, NEO4J_DATABASE, analysis, picked, store=store_)
+        pulled = {}             # v79.19.35 (row 144): the case analysis' chapter pulls
+        for r in picked.get("article_rows") or []:
+            if r.get("_chapter_candidate") and r.get("_article"):
+                pulled.setdefault(f"{r.get('_chapter_of') or ''} -> {r['_chapter_candidate']}", []).append(
+                    _label(_key(r["_article"])))
+        if pulled:
+            out.setdefault("chapter_pulls", {})["case_analysis"] = pulled
         stage_meter.mark("regime_rows")
         regime_rows = dg._regime_rows(session, graph, NEO4J_DATABASE, analysis, store=store_)
         stage_meter.mark("tiers_gates")
@@ -1814,6 +1832,8 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                 article_rows = list(article_rows) + added
                 _isolated("retrieved_by", lambda: note_found(retrieved_by, found_rows, every))     # v79.19.17
                 search_log = {**search_log, "new": len(added), "s": round(time.time() - t_search, 1)}
+                if search_log.get("chapter"):       # v79.19.35 (row 144): the first read's chapter pulls
+                    out.setdefault("chapter_pulls", {})["first_read"] = dict(search_log["chapter"])
                 _log("first_read_search", {"documents": {k: v for k, v in order.items() if k != "laws"} | {
                     "laws": [d.get("name") for d in order.get("laws") or []]},
                     "hits": search_log.get("hits") or {}, "seconds": search_log["s"]})
@@ -1908,6 +1928,12 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
         legacy = feature_flags.gates_legacy()
         if not legacy:
             out["gates_removed"] = list(GATES_REMOVED)
+        shadow = case_first and not legacy and feature_flags.gates_shadow()      # v79.19.35 (the measure)
+        if shadow:
+            from . import topic_groups
+            named_labels = [_label(_key(r)) for r in dg._refs_in(case) if len(r) == 2]
+            _isolated("matter_gate_shadow", lambda: shadow_gate("matter_gate", article_rows, topic_groups.matter_gate(
+                article_rows, list(anchor_keep) + list(must) + named_labels, {}, every=True, held=held_scope), out))
         if case_first and legacy:   # v79.6 (item 6): a keyword hit outside the case's matters, every book, before grading
             from . import topic_groups
             matter_log: Dict[str, Any] = {}
@@ -1930,6 +1956,14 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             from . import cenni                       # named ones aside (cenni: its own roads into the norms section)
             named_keys = {_key(r) for r in dg._refs_in(case) if len(r) == 2}
             out["defence_gate"] = defence_ranked(article_rows, top)  # v79 (D1): before the gate drops them
+        if shadow:              # v79.19.35 (the measure): the general-part gate's would-be removals
+            def general_shadow():
+                evid = general_part_evidenced(article_rows + regime_rows) if accused else {}
+                exempt_ = cenni.querela_title if penal_case(frame_matter, analysis) else None
+                kept_, _ = cenni.general_part_gate(article_rows, named_keys, evid.__contains__ if accused else None,
+                                                   [], exempt_)
+                shadow_gate("general_part_gate", article_rows, kept_, out)
+            _isolated("general_part_gate_shadow", general_shadow)
         if case_first and legacy:   # v79.19.35 (gates): the general-part gate only under GATES_LEGACY
             # v79.19.12 (item 4): an accused in a penal frame -- the defence set stays, to the records and the grading;
             # v79.19.14 (c): every general-part article a stage found for the case (the 79.19.8 list no more);
@@ -2041,6 +2075,12 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
         fam_dropped_rows: List[Dict[str, Any]] = list(special_dropped_rows)
         family_parts = (("retrieval", "article_rows"), ("regimes", "regime_rows"), ("altri profili", "outside")) \
             if legacy else ()                   # v79.19.35 (gates): the family gate only under GATES_LEGACY
+        if shadow:              # v79.19.35 (the measure): the family gate's would-be removals of the retrieval's rows
+            def family_shadow():
+                got_ = family_gate.gate(article_rows, fam_ctx, named_keys, "retrieval", [], [])
+                if got_ is not None:
+                    shadow_gate("family_gate", article_rows, got_[0], out)
+            _isolated("family_gate_shadow", family_shadow)
         for name, part in family_parts:
             rows_now = {"article_rows": article_rows, "regime_rows": regime_rows, "outside": outside}[part]
             call_overrides: List[Dict[str, Any]] = []
@@ -2115,6 +2155,8 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             for r in article_rows if reranked else ():      # v79.19.35 (Flav): the place, kept on the records
                 if r.get("_article") and _key(r["_article"]) in reranked:   # (opinion_writer.no_road_order)
                     r["_rerank"] = reranked[_key(r["_article"])]
+            if reranked:                # v79.19.35 (the measure): every candidate's place
+                out["rerank_positions"] = {_label(k): p for k, p in reranked.items()}
             capped_rows, cap_log = grade_cap(article_rows, keep_now, anchors=held, reranked=reranked)     # (D2)
             article_rows = demote_instead("grade_funnel", article_rows, capped_rows, out)        # v79.19.1 (item 6a)
             track_gates("grade_cap", article_rows)
@@ -2206,6 +2248,17 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                 article_rows, case, analysis, keep=named), {}) or {}
             out["grading"]["distinctive"] = dict(out["distinctive"])     # v60m: each demotion with why, for the sim
             _log("distinctive_link", out["distinctive"], out["distinctive"].get("ms"))
+        elif shadow and graded is not None:     # v79.19.35 (the measure): the demotion on copies, its calls made
+            from . import issue_records
+            stage_meter.mark("distinctive_shadow")
+            copies = [dict(r) for r in article_rows]
+            named = [issue_records._label(r) for r in dg._refs_in(case)]
+            dlog = _isolated("distinctive_shadow", lambda: issue_records.demote_contradicted(
+                copies, case, analysis, keep=named), {}) or {}
+            out.setdefault("gates_shadow", {})["distinctive_link"] = [
+                _label(_key(c["_article"])) for c, r in zip(copies, article_rows)
+                if c.get("_article") and c.get("_grade") == 1 and isinstance(r.get("_grade"), int) and r["_grade"] >= 2]
+            out["gates_shadow_distinctive_s"] = round(float(dlog.get("ms") or 0) / 1000, 1)
         if graded is not None:
             # v79.19.32: the matter map's grade floor -- an approved entry article with 3 or more co-citing rulings for a
             # matter the case names is graded 2 at least (the grader's grade kept beside it); a record, never a road to
@@ -10207,6 +10260,8 @@ def found_by(row: Dict[str, Any]) -> List[str]:
     if row.get("_first_read"):
         channel = row.get("_first_read_channel")
         out.append(f"first_read·{channel}" if channel else "first_read")
+    if row.get("_chapter_candidate"):       # v79.19.35 (row 144): a chapter pull's
+        out.append("chapter")
     if row.get("_frame_query"):
         out.append("frame_query")
     if row.get("_rule_anchor"):
