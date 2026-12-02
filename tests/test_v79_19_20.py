@@ -108,10 +108,11 @@ def test_the_writer_rulings_and_the_printed_section_are_the_checked_record(monke
     assert built == [["1136 c.c.", "1137 c.c."]] and "S4" not in seen["human"]      # the assumption is no fact
     assert state["rulings_record"] is checked and [r["id"] for r in checked["kept"]] == ["g1"]
     assert list(checked["landmarks"]) == ["1136 c.c."] and state["rulings_check"]["kept"][1]["kind"] == "landmark"
-    assert rulings.writer_passages(checked) == {
+    assert rulings.writer_passages(checked) == {      # v79.19.33: each with its estremi
         "1137 c.c.": [{"text": "Il condomino assente può impugnare la delibera entro trenta giorni dalla comunicazione.",
-                       "frase": "S3"}],
-        "1136 c.c.": [{"text": "Le maggioranze si calcolano sui presenti e sui millesimi.", "frase": "S2"}]}
+                       "frase": "S3", "estremi": "Cass. civ., Sez. II, n. 1001/2025"}],
+        "1136 c.c.": [{"text": "Le maggioranze si calcolano sui presenti e sui millesimi.", "frase": "S2",
+                       "estremi": "Cass. S.U. n. 9/2025"}]}
     assert rulings.writer_passages(record()) == {}                  # a record the check has not seen: nothing
     part = rulings.cited_part(checked, ["1137 c.c."])
     assert [r["id"] for r in part["kept"]] == ["g1"] and part["landmarks"] == {}
@@ -177,6 +178,7 @@ def test_each_article_has_its_status_line_and_a_line_its_elements():
 
 
 def test_the_writer_message_carries_the_verdicts_and_the_checked_passages(monkeypatch):
+    monkeypatch.setenv("RULINGS_REASONING", "false")        # v79.19.33: the flag off -- 79.19.20's message
     rows = [{"_article": ("1137", "c.c."), "s": {"plain_text": "Contro le deliberazioni contrarie alla legge ogni "
                                                                "condomino assente può adire l'autorità giudiziaria.",
                                                  "titolo_articolo": "Impugnazione delle deliberazioni"}},
@@ -377,7 +379,7 @@ def test_each_verified_line_its_anchors_graded_and_judged_at_the_answer(monkeypa
     assert sorted(r["_article"][0] for r in added) == ["1102", "1108", "1117"]      # 1117: its row read, no text held
     assert len(state["rows"]) == 3
     src = __import__("inspect").getsource(flow._write_answer)
-    assert src.index("line_anchors(") < src.index("writer_rulings(state, verified, all_rows, case)")
+    assert src.index("line_anchors(") < src.index("writer_rulings_after_step(state, verified, all_rows, case)")
 
 
 def test_the_recall_reads_the_co_cited_set_against_the_key_articles():

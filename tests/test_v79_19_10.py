@@ -153,7 +153,9 @@ def test_flag_on_skips_the_method_and_write_stages_and_keeps_rendered_and_the_ru
     assert f"**5. {ptw.SECTION_TITLES[4]}**\n\nRENDERED BLOCK" in answer               # rendered
     checked = rulings.check_against_case(_record(), [("S1", "x")],
                                          lambda m, t: '[{"id": "R1", "riguarda": "sì", "frase": "S1"}]')[0]
-    assert rulings.section_text(checked) in answer and "Cass. pen., Sez. II, n. 1111/2024" in answer  # the rulings
+    # v79.19.33: the prose cites no ruling -- the checked one under «Altre pronunce»
+    assert rulings.section_text(checked, used=[]) in answer and "Cass. pen., Sez. II, n. 1111/2024" in answer
+    assert rulings.SECTION_TITLES["others"] in answer and rulings.SECTION_TITLES["rulings"] not in answer
     assert state.get("rulings_record") == checked and state["rulings_check"]["kept"][0]["frase"] == "S1"
     assert "Cass. n. 123/2020" not in answer and "entro 90 giorni dalla conoscenza del fatto. [da verificare]" in answer
     skipped = [d for e, d, _ in run["events"] if e == "interactive_opinion_page_skipped"]

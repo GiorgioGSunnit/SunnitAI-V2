@@ -140,6 +140,14 @@ ARTICLES_HEADING = "TESTI DEGLI ARTICOLI"
 STATUS_LEAD = "STATO"                       # v79.19.20: each article's status line
 ELEMENTS_LEAD = "ELEMENTI"                  # a line's elements, by esito and S-id
 PASSAGES_LEAD = "GIURISPRUDENZA SUI FATTI DEL CASO (principi, senza estremi)"     # the checked rulings' passages
+# v79.19.33 (RULINGS_REASONING): the checked rulings as sources -- each with its estremi and its principio (at most
+# rulings.PRINCIPIO_CHARS) under the article it supports; the rail on rulings and the rule on arguing from them
+SOURCES_LEAD = "PRONUNCE SUI FATTI DEL CASO (principio ed estremi; le sole citabili)"
+NO_RULINGS_RAIL = "Non citare sentenze né numeri di sentenze."
+RULINGS_RAIL = ("Cita solo le pronunce riportate sotto gli articoli, con i loro estremi; non citarne altre né altri "
+                "numeri di sentenze.")
+RULINGS_REASONING_RULE = ("Dove una pronuncia tra le fonti enuncia il principio applicabile, argomenta la linea su quel "
+                          "principio, citandola con i suoi estremi.")
 ESITI = {"provato": "provato", "contestato": "contestato", "da_provare": "da provare", "escluso": "escluso"}
 WEAK_FIT_STATES = ("verified_weak", "unverified")       # applicability.STATE_WEAK, STATE_UNVERIFIED
 CONTESTED_FITS = ("no", "dipende")                      # applicability.NO, DIPENDE
@@ -148,6 +156,14 @@ ELEMENT_CHARS = 160
 
 def enabled() -> bool:
     return feature_flags.enabled(FLAG)
+
+
+def system_text(rulings_given: bool) -> str:
+    """v79.19.33: the system text -- SYSTEM; with checked rulings given as sources (RULINGS_REASONING), the rail «Non
+    citare sentenze …» replaced by RULINGS_RAIL and RULINGS_REASONING_RULE."""
+    if not rulings_given:
+        return SYSTEM
+    return SYSTEM.replace(NO_RULINGS_RAIL, f"{RULINGS_RAIL}\n{RULINGS_REASONING_RULE}", 1)
 
 
 _UNTHINKING = threading.local()          # v79.19.30: the loop guard's retry -- this thread's call without thinking
@@ -636,6 +652,7 @@ def annotate(texts: Sequence[Dict[str, Any]], given: Dict[str, Any], verified: O
     from . import rulings
     passages = rulings.writer_passages(state.get("rulings_record")) if state.get("rulings_check") is not None else {}
     by_key = {_key(k): v for k, v in passages.items()}
+    sources = rulings.reasoning()           # v79.19.33: the passages as sources, with their estremi
     out = []
     for t in texts:
         label = t["label"]
@@ -644,8 +661,16 @@ def annotate(texts: Sequence[Dict[str, Any]], given: Dict[str, Any], verified: O
             extra["elements"] = element_lines(verified, label)
         if by_key.get(_key(label)):
             extra["passages"] = by_key[_key(label)]
+            if sources:
+                extra["sources"] = True
         out.append({**t, **extra})
     return out
+
+
+def given_rulings(texts: Sequence[Dict[str, Any]]) -> List[str]:
+    """v79.19.33: the estremi of the rulings the message gives as sources (annotate's «sources»), in its order."""
+    return list(dict.fromkeys(p["estremi"] for t in texts if t.get("sources") and t.get("text")
+                              for p in t.get("passages") or [] if p.get("estremi")))
 
 
 def article_block(t: Dict[str, Any]) -> str:
@@ -657,7 +682,12 @@ def article_block(t: Dict[str, Any]) -> str:
     if t.get("elements"):
         out += f"\n{ELEMENTS_LEAD}:\n" + "\n".join(t["elements"])
     out += f"\n{t['text']}"
-    if t.get("passages"):
+    if t.get("passages") and t.get("sources"):          # v79.19.33: each with its estremi, the principio capped
+        from .rulings import principio
+        out += f"\n{SOURCES_LEAD}:\n" + "\n".join(
+            f"- {p.get('estremi') or ''}: «{principio(p['text'])}»" + (f" (riguarda {p['frase']})" if p.get("frase")
+                                                                         else "") for p in t["passages"])
+    elif t.get("passages"):
         out += f"\n{PASSAGES_LEAD}:\n" + "\n".join(
             f"- «{p['text']}»" + (f" (riguarda {p['frase']})" if p.get("frase") else "") for p in t["passages"])
     return out
@@ -697,7 +727,10 @@ _TERM_RE = re.compile(
 _UNPROVEN_RE = re.compile(r"\bda\s+provare\b|\bnon\s+risulta\b|\ballegazion[ei]\b", re.IGNORECASE)
 # v79.19.30: never before a «[da verificare]» -- the mark is its sentence's; split from it, it outlived the sentence a
 # check removed (the 1 Dec claims-on prose: bare «[da verificare]» lines, two marks on one sentence)
+# v79.19.33: never after «Sez.» either -- «Cass. civ., Sez. II, n. …» was cut in two at «Sez. II», so check 2 never
+# saw a ruling cited in full (the corpus's own form) and let it through
 _SENT_SPLIT = re.compile(r"(?:(?<!\bn\.)(?<!\bart\.)(?<!\bartt\.)(?<!\bco\.)(?<!\bd\.lgs\.)(?<!\bd\.P\.R\.)(?<!\bd\.l\.)"
+                         r"(?<!\bSez\.)(?<!\bsez\.)"
                          r"(?<!\bL\.)(?<!\bCass\.)(?<!\bsent\.)(?<!\bord\.)(?<!\bD\.Lgs\.)(?<!\bD\.lgs\.)(?<!\bD\.L\.)"
                          r"(?<!\bD\.P\.R\.)(?<!\bd\.P\.R\.)(?<!\bD\.M\.)(?<!\bl\.)(?<=[.!?;])\s+(?!\[da verificare\])"
                          r"|(?<=\[da verificare\])\s+)(?=[A-ZÀ-ÖØ-Ý«\"“(\[*\d-])")
@@ -883,7 +916,7 @@ def reference_date(state: Dict[str, Any]) -> str:
 
 
 def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Dict[str, Any]], known: str = "",
-           dated: str = "") -> Tuple[str, Dict[str, Any]]:
+           dated: str = "", rulings: Sequence[str] = ()) -> Tuple[str, Dict[str, Any]]:
     """The four code checks on the prose: (the text as printed, {"articles_removed": [...], "rulings_stripped": [...],
     "terms_flagged": [...], "terms_unmarked_by_known": [...], "facts_contested": [...]}). v79.19.10 (item 1):
     terms_unmarked_by_known {terms, sentence} -- the terms absent from the rendered section that the known text (the
@@ -891,8 +924,11 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
     rendered section, the reference date; known and rendered when not given) -- one it does not have flagged and
     counted in "date_removed" {dates, sentence, now} -- v79.19.31: taken out, the sentence rewritten without it or
     dropped (without_dates), a month and year too; repeated marks made one, a mark left alone
-    dropped ("bare_marks")."""
+    dropped ("bare_marks"). v79.19.33: rulings -- the estremi of the rulings given as sources: a citation of one of
+    them stays (rulings.cites_ruling), every other is stripped as before; "rulings_cited" (present when rulings are
+    given) the given ones the prose cites."""
     from . import citations
+    from .rulings import cites_ruling
     # 28 Nov review (row 115): the articles the rendered procedural section names are citable too; a term the case
     # text or a given article states word for word (known) is not marked
     allowed = {_key(x) for x in given} | {_key(citations.label(r)) for r in citations.article_refs(rendered or "")}
@@ -900,6 +936,8 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
     known_norm = _norm(known)
     ctx = date_context(dated or f"{known or ''}\n{rendered or ''}")
     log: Dict[str, Any] = empty_log()
+    if rulings:
+        log["rulings_cited"] = []
     facts = proven_facts(verified)
     out_paragraphs: List[str] = []
     text = re.sub(rf"(?:{re.escape(VERIFY_MARK)}\s*){{2,}}", VERIFY_MARK + " ", text or "")
@@ -918,9 +956,17 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                 log["articles_removed"].append({"articles": list(dict.fromkeys(outside)), "sentence": sentence[:200]})
                 continue
             stripped = sentence
-            for m in list(_RULING_RE.finditer(sentence)):
+
+            def ruling(m: "re.Match[str]") -> str:
+                hit = next((e for e in rulings or () if cites_ruling(m.group(0), e)), "")
+                if hit:                     # v79.19.33: a ruling given as a source stays
+                    return m.group(0)
                 log["rulings_stripped"].append(m.group(0).strip())
-            stripped = _RULING_RE.sub("", stripped)
+                return ""
+            stripped = _RULING_RE.sub(ruling, stripped)
+            for e in rulings or ():
+                if cites_ruling(stripped, e) and e not in log["rulings_cited"]:
+                    log["rulings_cited"].append(e)
             stripped = re.sub(r"\(\s*\)", "", stripped)
             stripped = re.sub(r"\s+([,.;:])", r"\1", re.sub(r"\s{2,}", " ", stripped)).strip()
             # v79.19.31: a date neither the case nor the block nor the reference date has is removed -- the sentence
@@ -1004,12 +1050,14 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     rendered = writer_rendered(rendered, labels, records)      # 29 Nov review (row 119)
     reference = reference_date(state)                         # v79.19.30
     human = human_message(case, texts, rendered, questions_line(state), reference)   # v79.19.16: «Domande poste: …»
-    messages = [SystemMessage(content=SYSTEM), HumanMessage(content=human)]
+    sources = given_rulings(texts)                 # v79.19.33: the checked rulings given as sources
+    system = system_text(bool(sources))
+    messages = [SystemMessage(content=system), HumanMessage(content=human)]
     raw, error = "", ""
     material_chars = sum(int(t.get("chars") or 0) for t in texts)
     omitted = [t["label"] for t in texts if t.get("omitted") == "total"]
     logger.info("opinion_writer: %d articles, %d characters of article text (cap %d), %d in the message%s",
-                len(given), material_chars, TOTAL_CHARS, len(SYSTEM) + len(human),
+                len(given), material_chars, TOTAL_CHARS, len(system) + len(human),
                 f"; left out by the total: {', '.join(omitted)}" if omitted else "")
     t_call = time.time()
     fell_back: Dict[str, Any] = {}
@@ -1030,18 +1078,24 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         raw, flagged = claims_first.unmatched(raw, claims["kept_claims"], srcs_of_claims)
     known = case + "\n" + "\n".join(str(t.get("text") or "") for t in texts)
     dated = f"{case}\n{rendered}\n{reference}"           # v79.19.30: a date only from the case, the block, the reference
-    text, log = checks(raw, given, rendered, verified, known=known, dated=dated) if raw.strip() else ("", empty_log())
+    if sources:                                         # v79.19.33: and a given ruling's own date and year
+        dated += "\n" + "\n".join(sources)
+    text, log = checks(raw, given, rendered, verified, known=known, dated=dated, rulings=sources) if raw.strip() \
+        else ("", empty_log())
     # v79.19.30: an offence the block makes d'ufficio by a proved condition is never «a querela» in the prose
     log["procedibilita_fixed"] = []
     if text and state.get("offence_procedure"):
         from . import procedural_facts
         text = procedural_facts.reconcile_prose(text, state["offence_procedure"], log["procedibilita_fixed"])
     out = {"text": text, "raw": raw, "articles": given, "lines": line_labels(verified), "material": given_material,
-           "texts": [{k: v for k, v in t.items() if k not in ("text", "elements", "passages")} for t in texts],
+           "texts": [{k: v for k, v in t.items() if k not in ("text", "elements", "passages", "sources")} for t in texts],
            "checks": log,
-           "seconds": round(time.time() - t0, 1), "error": error, "prompt_chars": len(SYSTEM) + len(human),
+           "seconds": round(time.time() - t0, 1), "error": error, "prompt_chars": len(system) + len(human),
            "max_tokens": MAX_TOKENS, "material_chars": material_chars, "omitted": omitted, "call_s": call_s}
     out["reference_date"] = reference
+    if sources:                         # v79.19.33: the rulings given as sources, and those the prose cites
+        out["rulings_given"] = sources
+        out["rulings_cited"] = list(log.get("rulings_cited") or [])
     if claims is not None:              # v79.19.30: the claims, their check, the sentences no kept claim holds
         claims["unmatched"] = flagged
         claims["unsupported"] = claims_first.unsupported(text)     # v79.19.30: the «Sulle fonti disponibili …» sentences

@@ -794,7 +794,7 @@ def make_input(frame: Optional[Dict[str, Any]], norms: Sequence[Dict[str, Any]],
                 continue
             el = {"id": str(e.get("id") or ""), "testo": _flat(e.get("testo") or e.get("text")),
                   "eid": element_id(label, len(elements) + 1)}
-            for k in ("schema_kind", "special"):
+            for k in ("schema_kind", "special", "ruling"):        # v79.19.33: «ruling», a kept ruling's rule
                 if _flat(e.get(k)):
                     el[k] = _flat(e.get(k))
             el["eccezione"], el["eccezione_fonte"] = exception_of(el, periods)
@@ -846,6 +846,9 @@ def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
                                     if (kinds.get(str(e.get("id"))) or {}).get(k)})
                          for e in n.get("elements") or []]          # v79.15.1: the schema's own element kind
         norms.append(n)
+    for n in norms:                 # v79.19.33 (RULINGS_REASONING): a kept ruling's rule an element of its article
+        n["elements"] = list(n.get("elements") or []) + ruling_elements(state).get(flow._key(flow._parse_label(
+            n["article"])), [])
     sents = state.get("sentences") or flow.case_sentences(state)
     questions = list(frame.get("quesiti") or []) or flow.asked_questions(state)
     client = (frame.get("cliente") or {}).get("nome") or (state.get("client") or {}).get("name") or ""
@@ -873,6 +876,43 @@ def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
     out["settled_charge"] = str((state.get("charge") or {}).get("article") or "") if isinstance(state.get("charge"),
                                                                                               dict) else ""
     return out
+
+
+RULING_ELEMENT_LEAD = "giurisprudenza"
+# v79.19.33: the step's rule on an element drawn from a ruling (build_messages adds it when one is in the input)
+RULING_ELEMENT_RULE = ("- Un elemento che inizia con «(giurisprudenza: …)» è il principio di una pronuncia già "
+                       "verificata sui fatti del caso: puoi usarlo come elemento della linea, con i fatti che lo provano "
+                       "o lo contestano. Non citare altre pronunce.")
+
+
+def ruling_elements(state: Dict[str, Any]) -> Dict[Tuple[str, str], List[Dict[str, Any]]]:
+    """v79.19.33 (RULINGS_REASONING): {article key: [element]} -- each passage the rulings check kept before the step
+    (interactive_flow.step_rulings: the check's log «before_step») as an element of its article: {"id": «giur<n>»,
+    "testo": «(giurisprudenza: <estremi>) <principio>» (rulings.principio), "ruling": the estremi}; {} with the flag
+    off or no such check."""
+    from . import interactive_flow as flow, rulings
+    check = state.get("rulings_check")
+    if not (rulings.reasoning() and isinstance(check, dict) and check.get("before_step")):
+        return {}
+    out: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+    n = 0
+    for label, passages in rulings.writer_passages(state.get("rulings_record")).items():
+        for p in passages:
+            if not p.get("estremi") or not _flat(p.get("text")):
+                continue
+            n += 1
+            out.setdefault(flow._key(flow._parse_label(label)), []).append(
+                {"id": f"giur{n}", "testo": f"({RULING_ELEMENT_LEAD}: {p['estremi']}) {rulings.principio(p['text'])}",
+                 "ruling": p["estremi"]})
+    return out
+
+
+def from_rulings(elements: Dict[str, List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    """v79.19.33: the lines' elements drawn from a ruling that the step took -- a verdict read from its reply (never
+    an element it left out) -- [{"article", "ruling", "sids", "esito", "eid"}]."""
+    return [{"article": label, "ruling": e["ruling"], "sids": list(e.get("cita_fatti") or []),
+             "esito": e.get("esito"), "eid": e.get("eid")}
+            for label, els in (elements or {}).items() for e in els or [] if e.get("ruling")]
 
 
 def account_records(result: Dict[str, Any], inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], int]:
@@ -1039,7 +1079,10 @@ def build_messages(inp: Dict[str, Any]) -> List[Any]:
                                                           for n in inp.get("norms") or []))
     qs = inp.get("questions") or []
     parts.append(f"{labels['questions']}:\n" + ("\n".join(f"- {q}" for q in qs) if qs else labels["none"]))
-    return [SystemMessage(content=prompt_system()), HumanMessage(content="\n\n".join(parts))]
+    system = prompt_system()
+    if any(e.get("ruling") for n in inp.get("norms") or [] for e in n.get("elements") or []):
+        system += "\n" + RULING_ELEMENT_RULE       # v79.19.33: an element drawn from a checked ruling
+    return [SystemMessage(content=system), HumanMessage(content="\n\n".join(parts))]
 
 
 def block_sizes(inp: Dict[str, Any]) -> Dict[str, Any]:
@@ -1623,11 +1666,14 @@ def _elements_for(label: str, inp: Dict[str, Any], m: Dict[str, Any], items: Lis
                 continue
             got[element["eid"]] = {**_verify_element(it, element, inp, m, counters), "eid": element["eid"],
                                    "eccezione": bool(element.get("eccezione")),
-                                   "eccezione_fonte": element.get("eccezione_fonte") or ""}
+                                   "eccezione_fonte": element.get("eccezione_fonte") or "",
+                                   **({"ruling": element["ruling"]} if element.get("ruling") else {})}   # v79.19.33
     out = []
     for e in norm.get("elements") or []:
         if e["eid"] in got:
             out.append(got[e["eid"]])
+            continue
+        if e.get("ruling"):         # v79.19.33: a ruling's rule the step did not take is no element of the line
             continue
         if not all_open:
             counters["analysis_element_missing"] += 1
@@ -1929,6 +1975,7 @@ def finish(checked: Dict[str, Any], inp: Dict[str, Any]) -> Dict[str, Any]:
     counters["objections_from_allegations"] = sum(1 for o in objections if o["fonte"] == "allegazione")
     counters["objections_from_exceptions"] = sum(1 for o in objections if o["fonte"] == "eccezione")
     return {"linea_principale": principale, "linea_subordinata": subordinata, "elementi": elements,
+            "element_from_ruling": from_rulings(elements),          # v79.19.33
             "affermazioni_di_diritto": _law_statements(checked.get("reply") or {}, m, counters),
             "rimedi": [n["article"] for n in inp.get("norms") or [] if n.get("remedy")],
             "frame_charge": charge, "frame_charge_missing": bool(frame_label), "contractual": inp.get("contractual"),

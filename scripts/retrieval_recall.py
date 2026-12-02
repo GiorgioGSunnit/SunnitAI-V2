@@ -605,6 +605,8 @@ def writer_ab(real_write: Callable, real_call: Callable, state: Dict[str, Any], 
             elif r.get("claims_fallback"):      # the claims call cut or failed: the single call wrote it
                 got["claims_fallback"] = r["claims_fallback"]
             got["reference_date"] = r.get("reference_date") or ""          # v79.19.30
+            got["rulings_given"] = list(r.get("rulings_given") or [])        # v79.19.33: the sources given, the
+            got["rulings_cited"] = list(r.get("rulings_cited") or [])        # ones the prose cites
             out["on" if setting == "true" else "off"] = got
     finally:
         O._default_call = stub
@@ -635,6 +637,9 @@ def writer_view(held: Dict[str, Any], reached: bool, O: Any) -> Dict[str, Any]:
     claim = ((verified or {}).get("analysis") or {}).get("institution_claim") if isinstance(verified, dict) else None
     if claim:                           # v79.19.32: the verified institution's claim article and what it moved
         out["institution_claim"] = dict(claim)
+    taken = ((verified or {}).get("analysis") or {}).get("element_from_ruling") if isinstance(verified, dict) else None
+    if taken:                           # v79.19.33: the lines' elements the step drew from a checked ruling
+        out["element_from_ruling"] = list(taken)
     if held.get("ab"):                  # v79.19.29 (D): the writer's A/B
         out["ab"] = held["ab"]
     out["rendered"] = held.get("rendered") or ""        # v79.19.30: the procedural block the writer was given
@@ -836,7 +841,8 @@ def at_writer(w: Dict[str, Any], want: Dict[Tuple[str, str], str]) -> Dict[str, 
             # results (79.19.29 D, 79.19.30's claims) were made and dropped
             **{k: w[k] for k in ("ab",) if k in w},
             **{k: w[k] for k in ("rendered", "procedibilita") if k in w},     # v79.19.30: the block, its querela
-            **{k: w[k] for k in ("institution_claim",) if k in w}}           # v79.19.32
+            **{k: w[k] for k in ("institution_claim",) if k in w},           # v79.19.32
+            **{k: w[k] for k in ("element_from_ruling",) if k in w}}         # v79.19.33
 
 
 def co_cited_view(lead_log: Dict[str, Any], line_logs: Sequence[Dict[str, Any]], expected: Sequence[str],

@@ -45,6 +45,11 @@ from . import feature_flags
 logger = logging.getLogger(__name__)
 
 FLAG = "RULINGS_RECORD"
+# v79.19.33: rulings as reasoning -- a kept ruling goes to the writer as a source (its principio, PRINCIPIO_CHARS at
+# most, and its estremi, under its article), the analysis step may take its rule as an element, and «Pronunce» prints
+# the rulings the prose used (the rest under «Altre pronunce»). Default on; off: 79.19.32 as it was.
+REASONING_FLAG = "RULINGS_REASONING"
+PRINCIPIO_CHARS = 400
 SECTIONS_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data",
                              "ruling_sections.json")
 CORPUS_LINE = "Corpus giurisprudenziale disponibile: Cassazione 2025–2026."
@@ -67,7 +72,8 @@ FOR, AGAINST, NEUTRAL = "a favore", "contro", "neutro"
 
 # v79 (E2): the reader never sees «registro» -- «Pronunce sulle norme applicate»
 SECTION_TITLES = {"rulings": "**Pronunce sulle norme applicate**", "orientations": "**Orientamenti sui punti controversi**",
-                  "landmarks": "**Pronunce di riferimento indicate dal consulente**"}
+                  "landmarks": "**Pronunce di riferimento indicate dal consulente**",
+                  "others": "**Altre pronunce**"}           # v79.19.33: the checked rulings the prose did not use
 NO_RULINGS_LINE = "Nessuna pronuncia del corpus cita le norme applicate."
 PREVALENT = ("orientamento prevalente: elemento {side} ({n} pronunce su {tot}); orientamento minoritario: elemento "
              "{other} ({m} su {tot})")
@@ -152,6 +158,11 @@ _LINK_SYSTEM = (    # my draft (v78): the linking call -- one per answer, every 
 
 def enabled() -> bool:
     return feature_flags.enabled(FLAG)
+
+
+def reasoning() -> bool:
+    """v79.19.33: RULINGS_REASONING, default true."""
+    return feature_flags.enabled(REASONING_FLAG, default=True)
 
 
 def _log(event: str, data: Any, duration_ms: Optional[float] = None) -> None:
@@ -1443,18 +1454,31 @@ def landmark_lines(landmarks: Dict[str, List[Dict[str, str]]]) -> List[str]:
             for x in items]
 
 
-def section_text(record: Dict[str, Any], points: Optional[List[str]] = None) -> str:
+def _by_article(title: str, kept: Sequence[Dict[str, Any]]) -> str:
+    lines = [title]
+    for label in dict.fromkeys(r["article"] for r in kept):
+        lines.append(f"\nArt. {label}:")
+        lines += [ruling_line(r) for r in kept if r["article"] == label]
+    return "\n".join(lines)
+
+
+def section_text(record: Dict[str, Any], points: Optional[List[str]] = None,
+                 used: Optional[Sequence[str]] = None) -> str:
     """§5, rendered by the code: the rulings by article, the orientations, the lawyer's pronunce di riferimento, the
-    fixed corpus line. points: «Orientamento sul punto: …» for each point to verify (for §10)."""
+    fixed corpus line. points: «Orientamento sul punto: …» for each point to verify (for §10). v79.19.33: used (the
+    estremi of the rulings the prose cites, rulings_used) -- «Pronunce sulle norme applicate» holds those only, the
+    other kept rulings under «Altre pronunce»; None: every kept ruling under the first title, as before."""
     parts = []
     kept = record.get("kept") or []
-    if kept:
-        lines = [SECTION_TITLES["rulings"]]
-        for label in dict.fromkeys(r["article"] for r in kept):
-            mine = [r for r in kept if r["article"] == label]
-            lines.append(f"\nArt. {label}:")
-            lines += [ruling_line(r) for r in mine]
-        parts.append("\n".join(lines))
+    if kept and used is not None:
+        mine = [r for r in kept if r.get("estremi") in set(used)]
+        rest = [r for r in kept if r.get("estremi") not in set(used)]
+        if mine:
+            parts.append(_by_article(SECTION_TITLES["rulings"], mine))
+        if rest:
+            parts.append(_by_article(SECTION_TITLES["others"], rest))
+    elif kept:
+        parts.append(_by_article(SECTION_TITLES["rulings"], kept))
     else:       # v79.19.20: a checked record whose every passage the check dropped says so
         parts.append(CHECKED_NONE_LINE if record.get("checked") and record.get("checked_dropped") else NO_RULINGS_LINE)
     orients = record.get("orientations") or []
@@ -1676,15 +1700,61 @@ def cited_part(record: Dict[str, Any], cited: Sequence[str]) -> Dict[str, Any]:
 
 
 def writer_passages(record: Optional[Dict[str, Any]]) -> Dict[str, List[Dict[str, str]]]:
-    """{article: [{"text": the passage, "frase": its S-id}]} -- a checked record's passages, for the writer's message
-    under each article ({} for a record the check has not seen)."""
+    """{article: [{"text": the passage, "frase": its S-id, "estremi": v79.19.33, the ruling's reference (reference)}]}
+    -- a checked record's passages, for the writer's message under each article ({} for a record the check has not
+    seen)."""
     if not record or not record.get("checked"):
         return {}
     out: Dict[str, List[Dict[str, str]]] = {}
     for r in record.get("kept") or []:
         if r.get("passage"):
-            out.setdefault(str(r["article"]), []).append({"text": printed(r["passage"]), "frase": r.get("frase") or ""})
+            out.setdefault(str(r["article"]), []).append({"text": printed(r["passage"]), "frase": r.get("frase") or "",
+                                                          "estremi": reference(r)})
     for label, marks in (record.get("landmarks") or {}).items():
         for x in marks or []:
-            out.setdefault(str(label), []).append({"text": _plain(x.get("principio")), "frase": x.get("frase") or ""})
+            out.setdefault(str(label), []).append({"text": _plain(x.get("principio")), "frase": x.get("frase") or "",
+                                                   "estremi": reference(x)})
     return out
+
+
+def principio(text: str, cap: int = PRINCIPIO_CHARS) -> str:
+    """v79.19.33: a passage as the writer and the analysis step get it -- at most cap characters, cut at a word with
+    «…» after it."""
+    t = " ".join(str(text or "").split())
+    if len(t) <= cap:
+        return t
+    cut = t[:cap - 1].rsplit(" ", 1)[0].rstrip(" ,;:")
+    return f"{cut}…"
+
+
+_NUMBER_YEAR_RE = re.compile(r"\bn\.\s*(\d+)\s*/\s*(\d{4})\b")
+
+
+def number_year(estremi: str) -> Optional[Tuple[str, str]]:
+    """v79.19.33: (number, year) of a ruling's estremi («Cass. civ., Sez. II, n. 1001/2025» -> ("1001", "2025"))."""
+    m = _NUMBER_YEAR_RE.search(str(estremi or ""))
+    return (m.group(1), m.group(2)) if m else None
+
+
+def cites_ruling(text: str, estremi: str) -> bool:
+    """v79.19.33: the text cites this ruling -- its number with its year («1001/2025», «1001/25», «n. 1001 del
+    2025»)."""
+    ny = number_year(estremi)
+    if not ny:
+        return False
+    n, y = ny
+    return bool(re.search(rf"(?<![\d/]){n}\s*(?:/\s*(?:{y}|{y[2:]})(?!\d)|del(?:l'anno)?\s+{y}\b)", text or ""))
+
+
+def rulings_used(record: Optional[Dict[str, Any]], text: str) -> List[str]:
+    """v79.19.33: the estremi of the checked record's rulings (kept and landmarks) the text cites, in the record's
+    order."""
+    out: List[str] = []
+    for r in (record or {}).get("kept") or []:
+        if r.get("estremi") and cites_ruling(text, r["estremi"]):
+            out.append(r["estremi"])
+    for marks in ((record or {}).get("landmarks") or {}).values():
+        for x in marks or []:
+            if x.get("estremi") and cites_ruling(text, x["estremi"]):
+                out.append(x["estremi"])
+    return list(dict.fromkeys(out))

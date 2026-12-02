@@ -7585,7 +7585,11 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     # records as decomposed and linked; its view decides the method's §1, §4's tables, §6, §9, the counts and the
     # answers' line (None: the flag off -- 79.14.3's rendering; no records: the step has no input, «da determinare»)
     verified = None
+    state.pop("rulings_check", None)        # v79.19.33: the check may run before the step (step_rulings)
     if analysis_flag():
+        if opinion_flag():          # v79.19.33 (RULINGS_REASONING): the rulings on the step's likely lines, checked
+            mark("rulings_check")   # against the case before it -- a kept one's rule an element the step may take
+            _isolated("rulings_before_step", lambda: step_rulings(state, all_rows, case))
         mark("analysis_step")
         from . import analysis_step         # a step that raised: the leading line «da determinare», never the old one
         verified = _isolated("analysis_step", lambda: analysis_step_run(state), None) or analysis_step.view(None, None)
@@ -7596,7 +7600,6 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     state.pop("opinion_writer", None)
     state.pop("opinion_text", None)
     state.pop("page_text", None)
-    state.pop("rulings_check", None)
     state.pop("co_cited_lines", None)
     if opinion_flag():
         from . import opinion_writer
@@ -7604,7 +7607,8 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
         all_rows = list(all_rows) + list(_isolated("co_cited_lines", lambda: line_anchors(
             state, verified, posture, all_rows, dead), []) or [])
         mark("rulings_check")       # v79.19.20: the rulings checked against the case, before the writer and the section
-        _isolated("rulings_check", lambda: writer_rulings(state, verified, all_rows, case))
+        # v79.19.33: the material's articles the check before the step did not see (else, as before, all of them)
+        _isolated("rulings_check", lambda: writer_rulings_after_step(state, verified, all_rows, case))
         mark("opinion_writer")
         state["opinion_writer"] = _isolated("opinion_writer", lambda: opinion_writer.write(
             state, verified, all_rows, case, rendered or ""), None)
@@ -8677,19 +8681,24 @@ STEP_ASIDE_NO_CANDIDATE = {"id": "step_aside", "contesta": []}     # v79.12.1: n
 
 
 def writer_rulings(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Sequence[Dict[str, Any]], case: str,
-                   build: Optional[Callable] = None, call: Optional[Callable] = None) -> Optional[Dict[str, Any]]:
+                   build: Optional[Callable] = None, call: Optional[Callable] = None,
+                   labels: Optional[Sequence[str]] = None) -> Optional[Dict[str, Any]]:
     """v79.19.20 (OPINION_WRITER, RULINGS_RECORD): the rulings record of the writer's material articles (its roads:
     opinion_writer.material) built as step_aside_answer builds its own (rulings_record; build: tests), then checked
     against the case (rulings.check_against_case: one batched call, the case's sentences by S-id -- state «sentences»,
     the system's assumptions never --): state["rulings_record"] the checked record (the writer's passages, and the
     section's: step_aside_answer prints its part the prose cites), state["rulings_check"] the log, logged
-    rulings_check {kept, dropped, orientations_dropped, calls, s, error}. RULINGS_RECORD off: nothing."""
+    rulings_check {kept, dropped, orientations_dropped, calls, s, error}. RULINGS_RECORD off: nothing. v79.19.33:
+    labels -- these articles in place of the material's (step_rulings, writer_rulings_after_step); the log's
+    «articles» the articles checked."""
     from . import opinion_writer, rulings as rulings_mod
     if not rulings_mod.enabled():
         return None
-    m = opinion_writer.material(state, verified)
-    labels = list(dict.fromkeys(m["lines"] + m.get("contract_type", []) + m["general_part"] + m["grade3"]
-                                + m["grade2"]))         # v79.19.28: the contract type's defining article too
+    if labels is None:
+        m = opinion_writer.material(state, verified)
+        labels = list(dict.fromkeys(m["lines"] + m.get("contract_type", []) + m["general_part"] + m["grade3"]
+                                    + m["grade2"]))         # v79.19.28: the contract type's defining article too
+    labels = list(labels)
     records = state.get("records") or {}
     chosen = {k: records[k] for k in labels if isinstance(records.get(k), dict)}
     record: Dict[str, Any] = {"kept": [], "orientations": [], "landmarks": {}, "log": {}}
@@ -8700,9 +8709,85 @@ def writer_rulings(state: Dict[str, Any], verified: Optional[Dict[str, Any]], ro
     sentences = [(str(x["id"]), str(x.get("text") or "")) for x in state.get("sentences") or []
                  if isinstance(x, dict) and x.get("id") and x.get("source") != "sistema"]
     checked, log = rulings_mod.check_against_case(record, sentences, call)
+    log["articles"] = labels
     state["rulings_record"], state["rulings_check"] = checked, log
-    _log("rulings_check", {**log, "articles": labels})
+    _log("rulings_check", log)
     return checked
+
+
+def step_ruling_labels(state: Dict[str, Any]) -> List[str]:
+    """v79.19.33: the articles whose rulings are checked before the analysis step -- the step's likely lines: the live
+    records (not dropped, not taken out by the fit) graded 3, the settled charge's (posture.choose_charge) and the
+    frame's verified institution's claim articles (analysis_step.claim_entry) among the live records."""
+    from . import analysis_step, case_frame
+    records = state.get("records") or {}
+    removed = fit_removed_keys(state)
+    live = [label for label, rec in records.items() if isinstance(rec, dict) and not rec.get("dropped")
+            and _key(_parse_label(label)) not in removed]
+    held = case_frame.held(state)
+    frame = case_frame._frame(held) if held else {}
+    charge = str((state.get("charge") or {}).get("article") or "") if isinstance(state.get("charge"), dict) else ""
+    _, entry = analysis_step.claim_entry(frame, charge)
+    wanted = [label for label in live if (charge and analysis_step.same_article(label, charge))
+              or any(analysis_step.claim_article(label, a) for a in (entry or {}).get("articles") or [])]
+    return list(dict.fromkeys([label for label in live if records[label].get("grade") == 3] + wanted))
+
+
+def step_rulings(state: Dict[str, Any], rows: Sequence[Dict[str, Any]], case: str, build: Optional[Callable] = None,
+                 call: Optional[Callable] = None) -> Optional[Dict[str, Any]]:
+    """v79.19.33 (RULINGS_REASONING, OPINION_WRITER): the rulings of the step's likely lines (step_ruling_labels)
+    built and checked against the case before the analysis step (writer_rulings on those articles) -- the step reads
+    the kept ones as elements (analysis_step.ruling_elements); the log marked «before_step». Off, RULINGS_RECORD off
+    or no such article: nothing (the check runs after the step on the material, as before)."""
+    from . import rulings as rulings_mod
+    if not (rulings_mod.enabled() and rulings_mod.reasoning()):
+        return None
+    labels = step_ruling_labels(state)
+    if not labels:
+        return None
+    checked = writer_rulings(state, None, rows, case, build=build, call=call, labels=labels)
+    if state.get("rulings_check") is not None:
+        state["rulings_check"]["before_step"] = True
+    return checked
+
+
+def writer_rulings_after_step(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Sequence[Dict[str, Any]],
+                              case: str, build: Optional[Callable] = None, call: Optional[Callable] = None
+                              ) -> Optional[Dict[str, Any]]:
+    """v79.19.33: the rulings check for the writer -- no check before the step: writer_rulings as before (the
+    material's articles); else the material's articles that check did not see, checked now (their own build and
+    call) and merged into its record and log (kept and landmarks joined; «after_step» the articles checked now);
+    none left: its record as it is."""
+    from . import opinion_writer
+    pre = state.get("rulings_check")
+    if not (isinstance(pre, dict) and pre.get("before_step")):
+        return writer_rulings(state, verified, rows, case, build=build, call=call)
+    m = opinion_writer.material(state, verified)
+    labels = list(dict.fromkeys(m["lines"] + m.get("contract_type", []) + m["general_part"] + m["grade3"]
+                                + m["grade2"]))
+    seen = {_key(_parse_label(x)) for x in pre.get("articles") or []}
+    rest = [x for x in labels if _key(_parse_label(x)) not in seen]
+    before = state.get("rulings_record") or {}
+    if not rest:
+        return before
+    after = writer_rulings(state, verified, rows, case, build=build, call=call, labels=rest) or {}
+    log = state.get("rulings_check") or {}
+    marks = {k: list(v) for k, v in (before.get("landmarks") or {}).items()}
+    for k, v in (after.get("landmarks") or {}).items():
+        marks.setdefault(k, []).extend(v)
+    record = {**before, "kept": list(before.get("kept") or []) + list(after.get("kept") or []), "landmarks": marks,
+              "orientations": [], "checked": True,
+              "checked_dropped": int(before.get("checked_dropped") or 0) + int(after.get("checked_dropped") or 0)}
+    merged = {"kept": list(pre.get("kept") or []) + list(log.get("kept") or []),
+              "dropped": list(pre.get("dropped") or []) + list(log.get("dropped") or []),
+              "calls": int(pre.get("calls") or 0) + int(log.get("calls") or 0),
+              "s": round(float(pre.get("s") or 0) + float(log.get("s") or 0), 2),
+              "error": "; ".join(x for x in (pre.get("error"), log.get("error")) if x),
+              "orientations_dropped": int(pre.get("orientations_dropped") or 0) + int(log.get("orientations_dropped")
+                                                                                      or 0),
+              "articles": list(pre.get("articles") or []) + rest, "before_step": True, "after_step": rest}
+    state["rulings_record"], state["rulings_check"] = record, merged
+    return record
 
 
 CO_CITED_LINE_WHY = "citato con la linea {lead} dalle sentenze"       # v79.19.20 (item 4): a line anchor's record
@@ -9036,8 +9121,21 @@ def step_aside_answer(state: Dict[str, Any], draft: str, rows: Sequence[Dict[str
     records = state.get("records") or {}
     cited = step_aside_cited(state, draft)
     record = None
+    used: Optional[List[str]] = None
     checked = state.get("rulings_record") if state.get("rulings_check") is not None else None
-    if checked is not None:     # v79.19.20: the writer's checked record -- no ruling the check has not seen
+    if checked is not None and rulings_mod.reasoning():
+        # v79.19.33: the rulings the prose used (by their number and year), wherever their article; the other kept
+        # rulings on the articles it cites -- «Pronunce» the first, «Altre pronunce» the rest (section_text's used)
+        used = rulings_mod.rulings_used(checked, draft)
+        part = rulings_mod.cited_part(checked, cited)
+        record = {**part, "kept": [r for r in checked.get("kept") or [] if r.get("estremi") in used
+                                   or r.get("article") in set(cited)],
+                  "landmarks": {k: v for k, v in (checked.get("landmarks") or {}).items()
+                                if k in set(cited) or any(x.get("estremi") in used for x in v or [])}}
+        if not record["kept"] and not record["landmarks"] and not cited:
+            record = None
+        state["rulings_record"] = record or rulings_mod.cited_part(checked, [])
+    elif checked is not None:   # v79.19.20: the writer's checked record -- no ruling the check has not seen
         record = rulings_mod.cited_part(checked, cited) if cited else None
         state["rulings_record"] = record or rulings_mod.cited_part(checked, [])     # what is printed, as before
     elif cited and rulings_mod.enabled():
@@ -9059,7 +9157,7 @@ def step_aside_answer(state: Dict[str, Any], draft: str, rows: Sequence[Dict[str
         merge_removals(state, [e for e in ledger.entries if e["kind"] in ("removed", "rewritten")])
         draft = answer_ledger.rejoin(draft, after)
     if record is not None:
-        section = rulings_mod.section_text(record)
+        section = rulings_mod.section_text(record, used=used)        # v79.19.33: used None -- as before
         parts = answer_ledger.sections_of(draft)
         norms = ptw.SECTION_TITLES[2]
         if any(t == norms for t, _ in parts):
@@ -9073,7 +9171,8 @@ def step_aside_answer(state: Dict[str, Any], draft: str, rows: Sequence[Dict[str
                                "article": str(state.get("method_refused_article") or ""),
                                "why": dict(state.get("method_refused_why") or {}),
                                "cited": cited, "own": own, "kept": len((record or {}).get("kept") or []),
-                               "rule_statements_removed": rules_log})
+                               "rule_statements_removed": rules_log,
+                               **({"rulings_used": used} if used is not None else {})})      # v79.19.33
     return draft
 
 
@@ -9354,6 +9453,8 @@ def analysis_step_run(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     except Exception:           # noqa: BLE001 -- run() reads it again and returns the failure, logged
         inp = None
     result = analysis_step.run(state, inp=inp, started=t0)
+    for taken in ((result.get("analysis") or {}).get("element_from_ruling") or []):      # v79.19.33
+        _log("element_from_ruling", {k: taken.get(k) for k in ("article", "ruling", "sids", "esito", "eid")})
     state["analysis_step"] = _jsonable({k: result.get(k) for k in ("status", "error", "analysis", "counters",
                                                                    "prompt_hash", "seconds", "calls", "reasons",
                                                                    "rejected")})
