@@ -382,6 +382,10 @@ TEXT_TOP = 8
 TEXT_KEPT = 3
 INDEX_KEPT = 3
 CHAPTER_LEVELS = ("CAPO",)
+# v79.19.35 (Flav, the bound): a chapter of more than CHAPTER_MAX_ARTICLES articles is never pulled whole -- only the
+# Sezione (SECTION_LEVELS) inside it holding every resolved article, else nothing (pulled_unit)
+CHAPTER_MAX_ARTICLES = 40
+SECTION_LEVELS = ("SEZIONE",)
 INDEX_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data")
 _INDEX: Dict[str, Optional[List[Dict[str, Any]]]] = {}
 _LEVEL_RANK = {"ARTICOLO": 0, "PARAGRAFO": 1, "SEZIONE": 2, "CAPO": 3, "TITOLO": 4, "PARTE": 5, "LIBRO": 6}
@@ -507,7 +511,9 @@ def index_channel(session, documents: List[Dict[str, Any]], name: str, codice: s
     """(rows, log): channel 3 -- the code's institutions index: the unit whose name holds _need of the name's specific
     words (the most, then the narrowest unit), its articles whose rubrica shares one of them, else its first; at most
     INDEX_KEPT. v79.19.35 (row 144): a chapter (CHAPTER_LEVELS) -- those, then every other article of it
-    (_chapter_candidate; log «chapter», logged institution_chapter_candidates); whole_chapter=False: as before (cenni)."""
+    (_chapter_candidate; log «chapter», logged institution_chapter_candidates); whole_chapter=False: as before (cenni).
+    The bound: a chapter of more than CHAPTER_MAX_ARTICLES -- the Sezione inside it holding those, else none of its
+    others (log «chapter_bound»)."""
     words = _words_of(name, nouns)
     log: Dict[str, Any] = {"channel": "indice", "query": name, "words": sorted(words), "kept": []}
     if words and not words - _stems(RUBRICA_STOPLIST):      # v65: generic legal words never match alone
@@ -539,18 +545,26 @@ def index_channel(session, documents: List[Dict[str, Any]], name: str, codice: s
     numbers = (named or articles)[:INDEX_KEPT]
     unit = entry.get("rubricated") or entry.get("name")
     added: List[str] = []
+    pulled_name = unit
     if whole_chapter and str(entry.get("level") or "") in CHAPTER_LEVELS:       # v79.19.35 (row 144): the whole chapter
-        added = [a for a in dict.fromkeys(named + articles) if a not in numbers]
-        log["chapter"] = {"unit": unit, "name_matched": [f"{n} {code}" for n in numbers],
-                          "added": [f"{n} {code}" for n in added]}
-        _log("institution_chapter_candidates", {"institution": name, "code": code, "chapter": unit,
-                                                "name_matched": log["chapter"]["name_matched"],
-                                                "added": log["chapter"]["added"]})
+        pull = entry if len(set(articles)) <= CHAPTER_MAX_ARTICLES else _section_within(entry, numbers, entries)
+        if pull is None:                    # the bound: a large chapter, its picks in no one Sezione
+            log["chapter_bound"] = {"unit": unit, "articles": len(set(articles)), "max": CHAPTER_MAX_ARTICLES}
+        else:
+            inside = [str(a) for a in pull.get("articles") or []]
+            pulled_name = pull.get("rubricated") or pull.get("name")
+            added = [a for a in dict.fromkeys([a for a in named if a in inside] + inside) if a not in numbers]
+            log["chapter"] = {"unit": pulled_name, "level": pull.get("level"),
+                              "name_matched": [f"{n} {code}" for n in numbers], "added": [f"{n} {code}" for n in added]}
+            _log("institution_chapter_candidates", {"institution": name, "code": code, "chapter": pulled_name,
+                                                    "level": pull.get("level"),
+                                                    "name_matched": log["chapter"]["name_matched"],
+                                                    "added": log["chapter"]["added"]})
     log.update(unit=unit, level=entry.get("level"), kept=[f"{n} {code}" for n in numbers + added])
     rows = _rows_for(session, doc, code, numbers + added)
     for row in rows:
         if row.get("_article") and row["_article"][0] in added:
-            row["_chapter_candidate"] = unit
+            row["_chapter_candidate"] = pulled_name
     return rows, log
 
 
@@ -560,42 +574,70 @@ def index_channel(session, documents: List[Dict[str, Any]], name: str, codice: s
 # resolutions) -- each row tagged _chapter_candidate (the chapter's name) and _chapter_of (the institution): the
 # round-1 reranker's candidates, never graded first (GRADE_CAP unchanged). Articles in two chapters, or in none, or a
 # code with no index: nothing. The PM's fraud case: «rapporto di rappresentanza» resolving to 1387, 1388, 1393 c.c.
-# (Capo «Della rappresentanza», 1387-1400) brings 1398 «Rappresentanza senza potere».
-_CHAPTER_OF: Dict[str, Dict[str, Dict[str, Any]]] = {}
+# (Capo «Della rappresentanza», 1387-1400) brings 1398 «Rappresentanza senza potere». The bound (Flav): a chapter of
+# more than CHAPTER_MAX_ARTICLES articles -- only the Sezione holding them all (pulled_unit; the s.p.a.'s Capo is ~130).
+_UNIT_OF: Dict[Tuple[str, Tuple[str, ...]], Dict[str, Dict[str, Any]]] = {}
 
 
 def _article_key(number: Any) -> str:
     return re.sub(r"[\s\-]+", "-", str(number or "").strip().lower())
 
 
+def _units_by_article(entries: Sequence[Dict[str, Any]], levels: Sequence[str]) -> Dict[str, Dict[str, Any]]:
+    out: Dict[str, Dict[str, Any]] = {}
+    for entry in entries or []:
+        if str(entry.get("level") or "") in levels:
+            for a in entry.get("articles") or []:
+                out.setdefault(_article_key(a), entry)
+    return out
+
+
+def unit_holding(code: str, numbers: Sequence[Any], levels: Sequence[str],
+                 index: Optional[List[Dict[str, Any]]] = None) -> Optional[Dict[str, Any]]:
+    """The unit of those levels in the code's institutions index holding every one of the numbers, else None."""
+    if index is None:
+        key = (code_slug(code), tuple(levels))
+        if key not in _UNIT_OF:
+            _UNIT_OF[key] = _units_by_article(load_index(code) or [], levels)
+        unit_of = _UNIT_OF[key]
+    else:
+        unit_of = _units_by_article(index, levels)
+    found = {id(unit_of.get(_article_key(n))): unit_of.get(_article_key(n)) for n in numbers or ()}
+    return next(iter(found.values())) if len(found) == 1 else None
+
+
 def chapter_entry(code: str, numbers: Sequence[Any], index: Optional[List[Dict[str, Any]]] = None
                   ) -> Optional[Dict[str, Any]]:
     """The chapter (CHAPTER_LEVELS) of the code's institutions index holding every one of the numbers, else None."""
-    if index is None:
-        key = code_slug(code)
-        if key not in _CHAPTER_OF:
-            _CHAPTER_OF[key] = {}
-            for entry in load_index(code) or []:
-                if str(entry.get("level") or "") in CHAPTER_LEVELS:
-                    for a in entry.get("articles") or []:
-                        _CHAPTER_OF[key].setdefault(_article_key(a), entry)
-        chapter_of = _CHAPTER_OF[key]
-    else:
-        chapter_of = {}
-        for entry in index:
-            if str(entry.get("level") or "") in CHAPTER_LEVELS:
-                for a in entry.get("articles") or []:
-                    chapter_of.setdefault(_article_key(a), entry)
-    found = {id(chapter_of.get(_article_key(n))): chapter_of.get(_article_key(n)) for n in numbers or ()}
-    return next(iter(found.values())) if len(found) == 1 else None
+    return unit_holding(code, numbers, CHAPTER_LEVELS, index)
+
+
+def _section_within(chapter: Dict[str, Any], numbers: Sequence[Any], index: Optional[List[Dict[str, Any]]],
+                    code: str = "") -> Optional[Dict[str, Any]]:
+    """The Sezione (SECTION_LEVELS) inside the chapter holding every one of the numbers, else None."""
+    section = unit_holding(code, numbers, SECTION_LEVELS, index)
+    inside = {_article_key(a) for a in chapter.get("articles") or []}
+    return section if section and {_article_key(a) for a in section.get("articles") or []} <= inside else None
+
+
+def pulled_unit(code: str, numbers: Sequence[Any], index: Optional[List[Dict[str, Any]]] = None
+                ) -> Optional[Dict[str, Any]]:
+    """v79.19.35 (Flav, the bound): the one chapter holding every number when it has at most CHAPTER_MAX_ARTICLES
+    articles; a larger one: the Sezione inside it holding every number; else None."""
+    chapter = chapter_entry(code, numbers, index)
+    if chapter is None:
+        return None
+    if len({_article_key(a) for a in chapter.get("articles") or []}) <= CHAPTER_MAX_ARTICLES:
+        return chapter
+    return _section_within(chapter, numbers, index, code)
 
 
 def chapter_rows(session, rows: Sequence[Dict[str, Any]], institution: str, channel: str = "",
                  index_of: Optional[Callable[[str], Optional[List[Dict[str, Any]]]]] = None,
                  fetch: Optional[Callable[..., Dict[Tuple[str, str], List[Dict[str, Any]]]]] = None
                  ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """(rows, logs): per code of the rows' articles, the rest of the one chapter holding them all (chapter_entry), read
-    at once (article_text.fetch_many: index_of / fetch replace the index and the graph, tests); logged
+    """(rows, logs): per code of the rows' articles, the rest of the one chapter holding them all -- a chapter of more
+    than CHAPTER_MAX_ARTICLES: of its Sezione holding them all (pulled_unit) -- read at once (article_text.fetch_many: index_of / fetch replace the index and the graph, tests); logged
     institution_chapter_candidates {institution, channel, code, chapter, resolved, added}."""
     from . import article_text
     by_code: Dict[str, List[Dict[str, Any]]] = {}
@@ -607,7 +649,7 @@ def chapter_rows(session, rows: Sequence[Dict[str, Any]], institution: str, chan
     logs: List[Dict[str, Any]] = []
     for code, mine in by_code.items():
         numbers = list(dict.fromkeys(str(r["_article"][0]) for r in mine))
-        entry = chapter_entry(code, numbers, index_of(code) if index_of else None)
+        entry = pulled_unit(code, numbers, index_of(code) if index_of else None)       # the bound
         if not entry:
             continue
         have = {_article_key(n) for n in numbers} | {_article_key(r["_article"][0]) for r in rows or []
@@ -625,7 +667,8 @@ def chapter_rows(session, rows: Sequence[Dict[str, Any]], institution: str, chan
                 if a not in brought:
                     brought.append(a)
         log = {"institution": institution, "channel": channel, "code": code, "chapter": unit,
-               "resolved": [f"{n} {code}" for n in numbers], "added": [f"{n} {code}" for n in brought]}
+               "level": entry.get("level"), "resolved": [f"{n} {code}" for n in numbers],
+               "added": [f"{n} {code}" for n in brought]}
         logs.append(log)
         _log("institution_chapter_candidates", log)
     return out, logs

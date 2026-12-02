@@ -156,9 +156,57 @@ def test_an_institution_resolved_by_its_rubrica_brings_the_rest_of_its_chapter(f
     assert {r["_chapter_of"] for r in rows} == {"delega di fiducia"}
     assert fetch.asked == [[("cc", "904"), ("cc", "905")]]                          # one read for the chapter
     assert logs == [{"institution": "delega di fiducia", "channel": "rubrica", "code": "c.c.",
-                     "chapter": "Della delega di fiducia", "resolved": ["901 c.c.", "902 c.c.", "903 c.c."],
-                     "added": ["904 c.c.", "905 c.c."]}]
+                     "chapter": "Della delega di fiducia", "level": "CAPO",
+                     "resolved": ["901 c.c.", "902 c.c.", "903 c.c."], "added": ["904 c.c.", "905 c.c."]}]
     assert logged == [("institution_chapter_candidates", logs[0])]
+
+
+# the bound (Flav): a chapter of more than CHAPTER_MAX_ARTICLES -- only the Sezione holding every resolved article
+BIG = {"name": "Della società fiduciaria", "rubricated": "Della società fiduciaria", "level": "CAPO",
+       "articles": [str(n) for n in range(3001, 3046)]}                                         # 45 articles
+BIG_S1 = {"name": "Dell'assemblea fiduciaria", "level": "SEZIONE", "articles": [str(n) for n in range(3001, 3011)]}
+BIG_S2 = {"name": "Degli amministratori fiduciari", "level": "SEZIONE", "articles": [str(n) for n in range(3011, 3021)]}
+BIG_INDEX = [BIG, BIG_S1, BIG_S2]
+
+
+def test_a_chapter_of_forty_articles_at_most_is_pulled_whole():
+    assert fr.CHAPTER_MAX_ARTICLES == 40
+    forty = {"name": "Capo di quaranta", "level": "CAPO", "articles": [str(n) for n in range(4001, 4041)]}
+    assert fr.pulled_unit("c.c.", ["4001", "4039"], [forty]) is forty
+    assert fr.pulled_unit("c.c.", ["901", "903"], INDEX) is CHAPTER
+    one_more = {**forty, "articles": forty["articles"] + ["4041"]}
+    assert fr.pulled_unit("c.c.", ["4001", "4039"], [one_more]) is None                 # 41, and no Sezione
+
+
+def test_a_larger_chapter_brings_only_the_sezione_of_the_resolved_articles(fetch, logged):
+    assert fr.pulled_unit("c.c.", ["3003", "3007"], BIG_INDEX) is BIG_S1
+    assert fr.pulled_unit("c.c.", ["3003", "3012"], BIG_INDEX) is None                  # two Sezioni: nothing
+    assert fr.pulled_unit("c.c.", ["3030"], BIG_INDEX) is None                          # in no Sezione: nothing
+    rows, logs = fr.chapter_rows(None, [_row("3003"), _row("3007")], "assemblea fiduciaria", "testo",
+                                 index_of=lambda code: BIG_INDEX, fetch=fetch)
+    assert [r["_article"][0] for r in rows] == [str(n) for n in range(3001, 3011) if n not in (3003, 3007)]
+    assert {r["_chapter_candidate"] for r in rows} == {"Dell'assemblea fiduciaria"}
+    assert logs[0]["level"] == "SEZIONE" and logs[0]["chapter"] == "Dell'assemblea fiduciaria"
+    assert fr.chapter_rows(None, [_row("3003"), _row("3012")], "x", index_of=lambda code: BIG_INDEX,
+                           fetch=fetch) == ([], [])
+
+
+def test_the_index_channel_keeps_the_bound_too(monkeypatch, logged):
+    rubriche = {str(n): f"Rubrica {n}" for n in range(3001, 3046)}
+    rubriche.update({"3004": "Convocazione della società fiduciaria", "3005": "Quorum della società fiduciaria"})
+    big = {**BIG, "rubriche": rubriche}
+    monkeypatch.setattr(fr, "_rows_for", lambda session, doc, code, numbers: [
+        {"_article": (n, code), "s": {"titolo_articolo": rubriche.get(n, "")}} for n in numbers])
+    rows, log = fr.index_channel(None, [{"id": "cc", "name": "Codice Civile 2026"}], "società fiduciaria", "c.c.",
+                                 index=[big, BIG_S1, BIG_S2])
+    assert [r["_article"][0] for r in rows][:2] == ["3004", "3005"]
+    assert {r["_article"][0] for r in rows} == {str(n) for n in range(3001, 3011)}       # the Sezione, not the 45
+    assert log["chapter"]["level"] == "SEZIONE" and log["chapter"]["unit"] == "Dell'assemblea fiduciaria"
+    split = {**big, "rubriche": {**rubriche, "3012": "Revoca della società fiduciaria"}}
+    rows, log = fr.index_channel(None, [{"id": "cc", "name": "Codice Civile 2026"}], "società fiduciaria", "c.c.",
+                                 index=[split, BIG_S1, BIG_S2])
+    assert [r["_article"][0] for r in rows] == ["3004", "3005", "3012"] and "chapter" not in log
+    assert log["chapter_bound"] == {"unit": "Della società fiduciaria", "articles": 45, "max": 40}
 
 
 def test_articles_of_two_chapters_or_of_a_code_without_an_index_bring_nothing(fetch, logged):

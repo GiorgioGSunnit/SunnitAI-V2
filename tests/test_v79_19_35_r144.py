@@ -70,13 +70,13 @@ def test_a_kept_institute_resolving_to_a_chapter_brings_every_article_of_the_cha
     assert numbers == ["901", "902", "903", "905", "904"]
     assert not fr._words_of("delega di fiducia") & fr._stems(RUBRICHE["904"])
     assert log["level"] == "CAPO" and log["unit"] == "Della delega di fiducia"
-    assert log["chapter"] == {"unit": "Della delega di fiducia", "name_matched": ["901 c.c.", "902 c.c.", "903 c.c."],
-                              "added": ["905 c.c.", "904 c.c."]}
+    assert log["chapter"] == {"unit": "Della delega di fiducia", "level": "CAPO",
+                              "name_matched": ["901 c.c.", "902 c.c.", "903 c.c."], "added": ["905 c.c.", "904 c.c."]}
     assert log["kept"] == [f"{n} c.c." for n in numbers]
     assert {r["_article"][0]: r.get("_chapter_candidate") for r in rows} == {
         "901": None, "902": None, "903": None, "905": "Della delega di fiducia", "904": "Della delega di fiducia"}
     assert logged == [("institution_chapter_candidates", {
-        "institution": "delega di fiducia", "code": "c.c.", "chapter": "Della delega di fiducia",
+        "institution": "delega di fiducia", "code": "c.c.", "chapter": "Della delega di fiducia", "level": "CAPO",
         "name_matched": ["901 c.c.", "902 c.c.", "903 c.c."], "added": ["905 c.c.", "904 c.c."]})]
     assert fetched == [["901", "902", "903", "905", "904"]]          # one read, every article of the chapter
 
