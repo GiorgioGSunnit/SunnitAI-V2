@@ -68,8 +68,9 @@ def test_the_consumer_code_with_a_consumer_in_the_frame():
     frame = {"frame": {"parti": [{"nome": "il venditore", "ruolo_nel_fatto": "venditore dello smartphone",
                                   "lato": "controparte"}],
                        "ruolo": {"valore": "ricorrente", "perche": "«Che diritti ho e dove posso fare causa?»"}}}
-    consumer = I.frame_consumer(frame)
+    consumer = I.frame_consumer(frame, "Ho comprato online uno smartphone.")
     assert consumer == "cliente: acquirente di il venditore (venditore)"
+    assert I.frame_consumer(frame) == ""                # no sale channel in the text: no consumer inferred
     got = F.decide("", "Codice del Consumo 2026", F.context("Ho comprato online uno smartphone.", consumer_party=consumer),
                    number="128")
     assert got["ok"] and got["by"] == F.CONSUMER_RULE + consumer
@@ -79,6 +80,28 @@ def test_the_consumer_code_with_a_consumer_in_the_frame():
     assert I.frame_consumer(b2b) == "" and I.frame_consumer({}) == ""
     said = {"frame": {"parti": [{"nome": "Anna", "ruolo_nel_fatto": "consumatrice", "lato": "cliente"}]}}
     assert I.frame_consumer(said) == "Anna: consumatrice"
+
+
+def test_no_consumer_inferred_without_a_sale_channel_or_with_a_private_seller_or_a_business_use():
+    # the 2 Dec measure: the frame said only «venditore della barca a vela», the text «da un privato»
+    frame = {"frame": {"parti": [{"nome": "Bruno Galli", "ruolo_nel_fatto": "venditore della barca a vela",
+                                  "lato": "controparte"}],
+                       "ruolo": {"valore": "ricorrente", "perche": "«Posso restituire la barca e riavere il prezzo?»"}}}
+    assert I.frame_consumer(frame, "Ho comprato una barca in un negozio di nautica.") == \
+        "cliente: acquirente di Bruno Galli (venditore)"
+    for text in ("Ho comprato online da un privato, Bruno Galli, una barca a vela usata.",
+                 "Una vendita tra privati, conclusa online.", "Il venditore è un privato: l'annuncio era su un sito.",
+                 "Ho comprato in un negozio un forno per la mia pizzeria.", "Ho comprato da un rivenditore un forno.",
+                 "Con un rogito di giugno ho comprato un appartamento."):
+        assert I.frame_consumer(frame, text) == ""
+    assert I.frame_consumer(frame, "Sono un privato e ho comprato una barca da un concessionario.") != ""
+    shop_owner = {"frame": {"parti": [{"nome": "Luca Neri", "ruolo_nel_fatto": "responsabile del punto vendita",
+                                       "lato": "controparte"}], "rito": {"valore": "civile"}}}
+    assert I.frame_consumer(shop_owner, "Sono il titolare di un negozio di elettronica.") == ""
+    penal = {"frame": {**frame["frame"], "rito": {"valore": "penale"}}}
+    assert I.frame_consumer(penal, "Ho comprato una barca in un negozio di nautica.") == ""
+    said = {"frame": {"parti": [{"nome": "Anna", "ruolo_nel_fatto": "consumatrice", "lato": "cliente"}]}}
+    assert I.frame_consumer(said, "Ho comprato da un privato.") == "Anna: consumatrice"
 
 
 def test_the_querela_title_goes_on_to_grading_in_a_penal_case():

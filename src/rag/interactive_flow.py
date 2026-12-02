@@ -653,6 +653,24 @@ _SELLER_RE = re.compile(r"\b(?:vendit\w*|negozi\w*|sito\b|e-commerce|fornitor\w*
                         r"agenzia|tour\s+operator|vettore|professionist\w*)", re.IGNORECASE)
 _BUSINESS_CLIENT_RE = re.compile(r"\b(?:impres\w*|societ\w*|aziend\w*|ditta|professionist\w*|partita\s+iva|"
                                  r"commerciant\w*|imprenditor\w*|s\.r\.l\.|s\.p\.a\.|srl|spa)\b", re.IGNORECASE)
+# v79.19.32: a seller the case calls private -- no professional on the other side, no consumer contract (the 2 Dec
+# measure: «Ho comprato da un privato, Bruno Galli, una barca» had the frame's «venditore della barca» admit the Codice
+# del consumo in 4 of 4 runs and lead the line with it; 1495 c.c. graded 1 in 3 of them)
+_PRIVATE_SELLER_RE = re.compile(r"\bda\s+(?:un|una)\s+privat[oa]\b|\b(?:tra|fra)\s+privati\b|"
+                                r"\bvenditor\w*\s+(?:è\s+)?(?:un\s+|una\s+)?privat[oa]\b|\bprivat[oa]\s+venditor",
+                                re.IGNORECASE)
+# v79.19.32: a consumer sale's channel in the case's own words (a shop, a website, a dealer, a carrier ...) -- the inferred
+# buyer is a consumer only with one of these; the 2 Dec replay of the frame-only inference: 15 of 59 frames, one of them
+# a consumer contract (house sales, bank loans, a supplier's injunction, the Agenzia delle entrate, a penal case)
+_CONSUMER_CHANNEL_RE = re.compile(r"\bon-?line\b|\bsu\s+internet\b|\b(?:da|su|sul|nel|in)\s+(?:un\s+)?sito\b|"
+                                  r"\be-commerce\b|\b(?:da|in|nel|presso)\s+(?:un\s+)?negozio\b|\bconcessionari\w*|"
+                                  r"\bcentro\s+commerciale\b|\bsupermercat\w*|\bcompagnia\s+aerea\b|"
+                                  r"\boperatore\s+telefonic\w*|\btour\s+operator\b|\bagenzia\s+(?:di\s+)?viaggi\b",
+                                  re.IGNORECASE)
+# the client's own business in the case's words («per la mia pizzeria»)
+_BUSINESS_USE_RE = re.compile(r"\bper\s+(?:la\s+mia|il\s+mio|la\s+nostra|il\s+nostro)\s+(?:pizzeri\w*|ristorant\w*|bar\b|"
+                              r"negozi\w*|attivit\w*|aziend\w*|ditt\w*|impres\w*|studio\b|officin\w*|albergo\b|"
+                              r"hotel\b|laboratori\w*|societ\w*)|\bsono\s+(?:il|la)\s+titolare\b", re.IGNORECASE)
 
 
 def penal_case(frame_matter: str, analysis: Optional[Dict[str, Any]] = None) -> bool:
@@ -685,11 +703,16 @@ def area_code_kept(found: Sequence[Dict[str, Any]], inst: str, civil: bool, area
     return kept
 
 
-def frame_consumer(frame: Optional[Dict[str, Any]]) -> str:
+def frame_consumer(frame: Optional[Dict[str, Any]], text: str = "") -> str:
     """v79.19.32: the frame's consumer party, as the signal that names it, "" with none -- a party or the client's role
     said to be a consumer («Mario Rossi: consumatore»); else a counterparty that sells or supplies («il venditore:
-    venditore») to a client the frame never describes as a business («cliente: acquirente di il venditore»)."""
+    venditore») to a client the frame never describes as a business («cliente: acquirente di il venditore»), only when
+    the case's text names a consumer sale's channel (online, a website, a shop, a dealer: _CONSUMER_CHANNEL_RE) and
+    neither calls the seller private («da un privato», «tra privati») nor puts the purchase to the client's business
+    («per la mia pizzeria», «sono il titolare»); never for a penal frame."""
     f = (frame or {}).get("frame") if isinstance((frame or {}).get("frame"), dict) else {}
+    if str((f.get("rito") or {}).get("valore") or "").startswith("penale"):
+        return ""                               # a penal frame: no consumer contract to admit
     parties = [p for p in f.get("parti") or [] if isinstance(p, dict)]
     role = f.get("ruolo") or {}
     client_words = " ".join([str(role.get("valore") or ""), str(role.get("perche") or "")]
@@ -701,7 +724,9 @@ def frame_consumer(frame: Optional[Dict[str, Any]]) -> str:
             return f"{p.get('nome') or 'una parte'}: {m.group(0)}"
     if _CONSUMER_RE.search(client_words):
         return "cliente: consumatore"
-    if _BUSINESS_CLIENT_RE.search(client_words):
+    text = str(text or "")
+    if _BUSINESS_CLIENT_RE.search(client_words) or _PRIVATE_SELLER_RE.search(text) or _BUSINESS_USE_RE.search(text) \
+            or not _CONSUMER_CHANNEL_RE.search(text):
         return ""
     for p in parties:
         if str(p.get("lato") or "") == "controparte":
@@ -2535,7 +2560,7 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
         queries = _isolated("frame_queries", lambda: frame_queries(frame), []) or []    # v79.19.15 (item 5)
         lead = _isolated("co_cited_lead", lambda: co_cited_lead_of(frame), "") or ""      # v79.19.20 (item 4)
         parties = _isolated("frame_parties", lambda: frame_party_names(frame), []) or []     # v79.19.29 (E)
-        consumer = _isolated("frame_consumer", lambda: frame_consumer(frame), "") or ""      # v79.19.32
+        consumer = _isolated("frame_consumer", lambda: frame_consumer(frame, f"{text} {request}"), "") or ""   # v79.19.32
         found = _analysed_and_retrieved(text, request, lang, analysis, t0, meter, pending,
                                         frame_matter=verified_matter(frame),     # v79.19.11 (items 2, 3)
                                         **({"accused": True} if defence.get("accused") else {}),
