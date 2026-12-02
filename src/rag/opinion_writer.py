@@ -148,6 +148,11 @@ RULINGS_RAIL = ("Cita solo le pronunce riportate sotto gli articoli, con i loro 
                 "numeri di sentenze.")
 RULINGS_REASONING_RULE = ("Dove una pronuncia tra le fonti enuncia il principio applicabile, argomenta la linea su quel "
                           "principio, citandola con i suoi estremi.")
+# v79.19.34: a civil matter beside the penal one -- the opinion in two parts, each on its own line
+TWO_PARTS_RULE = ("Il caso ha un profilo penale e uno civile: scrivi il parere in due parti, A) il profilo penale, "
+                  "argomentato sulla linea segnata come principale, e B) il profilo civile, argomentato sulla linea "
+                  "segnata come civile; ciascuna con la sua qualificazione, la sua linea, le risposte che la riguardano "
+                  "e i suoi rischi.")
 ESITI = {"provato": "provato", "contestato": "contestato", "da_provare": "da provare", "escluso": "escluso"}
 WEAK_FIT_STATES = ("verified_weak", "unverified")       # applicability.STATE_WEAK, STATE_UNVERIFIED
 CONTESTED_FITS = ("no", "dipende")                      # applicability.NO, DIPENDE
@@ -158,12 +163,12 @@ def enabled() -> bool:
     return feature_flags.enabled(FLAG)
 
 
-def system_text(rulings_given: bool) -> str:
+def system_text(rulings_given: bool, two_parts: bool = False) -> str:
     """v79.19.33: the system text -- SYSTEM; with checked rulings given as sources (RULINGS_REASONING), the rail «Non
-    citare sentenze …» replaced by RULINGS_RAIL and RULINGS_REASONING_RULE."""
-    if not rulings_given:
-        return SYSTEM
-    return SYSTEM.replace(NO_RULINGS_RAIL, f"{RULINGS_RAIL}\n{RULINGS_REASONING_RULE}", 1)
+    citare sentenze …» replaced by RULINGS_RAIL and RULINGS_REASONING_RULE. v79.19.34: two_parts -- a civil matter
+    beside the penal one (civil_parts): TWO_PARTS_RULE after it."""
+    out = SYSTEM if not rulings_given else SYSTEM.replace(NO_RULINGS_RAIL, f"{RULINGS_RAIL}\n{RULINGS_REASONING_RULE}", 1)
+    return f"{out}\n{TWO_PARTS_RULE}" if two_parts else out
 
 
 _UNTHINKING = threading.local()          # v79.19.30: the loop guard's retry -- this thread's call without thinking
@@ -204,15 +209,34 @@ def _key(label: str) -> Tuple[str, str]:
     return key_(_parse_label(label))
 
 
-def line_labels(verified: Optional[Dict[str, Any]]) -> List[str]:
-    """The step's verified lines' articles, leading first ([] without a verified view)."""
-    a = ((verified or {}).get("analysis") or {}) if isinstance(verified, dict) else {}
-    out = []
-    for kind in ("linea_principale", "linea_subordinata"):
-        x = a.get(kind) or {}
-        if isinstance(x, dict) and x.get("articolo"):
-            out.append(str(x["articolo"]))
+def _analyses(verified: Optional[Dict[str, Any]]) -> List[Tuple[str, Dict[str, Any]]]:
+    """v79.19.34: (the part's word, its analysis) -- the step's own ("", the view's «analysis»), then each matter's
+    part of its own (its «matter»: «civile»)."""
+    if not isinstance(verified, dict):
+        return []
+    out = [("", verified.get("analysis") or {})]
+    out += [(str(p.get("matter") or ""), p.get("analysis") or {}) for p in verified.get("parts") or []
+            if isinstance(p, dict) and isinstance(p.get("analysis"), dict)]
     return out
+
+
+def line_labels(verified: Optional[Dict[str, Any]]) -> List[str]:
+    """The step's verified lines' articles, leading first ([] without a verified view). v79.19.34: then each matter
+    part's lines (the civil matter beside a penal one), each label once."""
+    out = []
+    for _, a in _analyses(verified):
+        for kind in ("linea_principale", "linea_subordinata"):
+            x = a.get(kind) or {}
+            if isinstance(x, dict) and x.get("articolo") and str(x["articolo"]) not in out:
+                out.append(str(x["articolo"]))
+    return out
+
+
+def civil_parts(verified: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """v79.19.34: the view's matter parts that hold a line (the civil matter's beside a penal one)."""
+    return [p for p in (verified or {}).get("parts") or [] if isinstance(p, dict)
+            and ((p.get("analysis") or {}).get("linea_principale") or {}).get("articolo")] \
+        if isinstance(verified, dict) else []
 
 
 def general_part_labels(verified: Optional[Dict[str, Any]]) -> List[str]:
@@ -583,12 +607,13 @@ def questions_line(state: Dict[str, Any]) -> str:
 
 
 def _line_of(verified: Optional[Dict[str, Any]], label: str) -> Tuple[str, Dict[str, Any]]:
-    """(«principale» / «subordinata», the line) when label is one of the step's lines, else ("", {})."""
-    a = ((verified or {}).get("analysis") or {}) if isinstance(verified, dict) else {}
-    for kind, word in (("linea_principale", "principale"), ("linea_subordinata", "subordinata")):
-        x = a.get(kind) or {}
-        if isinstance(x, dict) and x.get("articolo") and _key(str(x["articolo"])) == _key(label):
-            return word, x
+    """(«principale» / «subordinata», the line) when label is one of the step's lines, else ("", {}). v79.19.34: a
+    matter part's line -- «civile» / «civile, subordinata»."""
+    for part, a in _analyses(verified):
+        for kind, word in (("linea_principale", "principale"), ("linea_subordinata", "subordinata")):
+            x = a.get(kind) or {}
+            if isinstance(x, dict) and x.get("articolo") and _key(str(x["articolo"])) == _key(label):
+                return (word if not part else part if word == "principale" else f"{part}, {word}"), x
     return "", {}
 
 
@@ -631,9 +656,10 @@ def status_line(label: str, given: Dict[str, Any], verified: Optional[Dict[str, 
 
 
 def element_lines(verified: Optional[Dict[str, Any]], label: str) -> List[str]:
-    """v79.19.20: a line's elements as the step verified them -- «- <element>: provato (S2, S4)», «… : da provare»."""
-    a = ((verified or {}).get("analysis") or {}) if isinstance(verified, dict) else {}
-    items = next((v for k, v in (a.get("elementi") or {}).items() if _key(str(k)) == _key(label)), None) or []
+    """v79.19.20: a line's elements as the step verified them -- «- <element>: provato (S2, S4)», «… : da provare».
+    v79.19.34: a matter part's line its part's."""
+    items = next((v for _, a in _analyses(verified) for k, v in (a.get("elementi") or {}).items()
+                  if _key(str(k)) == _key(label)), None) or []
     out = []
     for e in items:
         if not isinstance(e, dict):
@@ -1051,7 +1077,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     reference = reference_date(state)                         # v79.19.30
     human = human_message(case, texts, rendered, questions_line(state), reference)   # v79.19.16: «Domande poste: …»
     sources = given_rulings(texts)                 # v79.19.33: the checked rulings given as sources
-    system = system_text(bool(sources))
+    parts = civil_parts(verified)                  # v79.19.34: a civil matter beside the penal one
+    system = system_text(bool(sources), two_parts=bool(parts))
     messages = [SystemMessage(content=system), HumanMessage(content=human)]
     raw, error = "", ""
     material_chars = sum(int(t.get("chars") or 0) for t in texts)
@@ -1093,6 +1120,9 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
            "seconds": round(time.time() - t0, 1), "error": error, "prompt_chars": len(system) + len(human),
            "max_tokens": MAX_TOKENS, "material_chars": material_chars, "omitted": omitted, "call_s": call_s}
     out["reference_date"] = reference
+    if parts:                           # v79.19.34: the opinion in two parts, the civil matter's lines
+        out["parts"] = [{"matter": p.get("matter"), "pretesa": p.get("pretesa") or "",
+                         "lines": line_labels({"analysis": p.get("analysis") or {}})} for p in parts]
     if sources:                         # v79.19.33: the rulings given as sources, and those the prose cites
         out["rulings_given"] = sources
         out["rulings_cited"] = list(log.get("rulings_cited") or [])

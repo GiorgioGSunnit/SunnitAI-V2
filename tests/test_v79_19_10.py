@@ -350,8 +350,9 @@ class StubBackend:
 
 def test_the_recall_script_runs_with_the_graph_stubbed(tmp_path, capsys):
     import retrieval_recall as R
-    assert len(R.CASES) == 21 and all(3 <= len(c["expected"]) <= 5 for c in R.CASES)        # v79.19.15: + six
+    assert len(R.CASES) == 22 and all(3 <= len(c["expected"]) <= 5 for c in R.CASES)        # v79.19.15: + six
     assert [c["id"] for c in R.CASES if c.get("set") == R.SET_30] == ["civ_appalto_diffida", "pen_dipendente_vendita"]
+    assert [c["id"] for c in R.CASES if c.get("set") == R.SET_34] == ["pen_auto_prestata"]     # v79.19.34
     twelve = [c for c in R.CASES if not c.get("set")]                          # v79.19.28: + the appalto, its own set
     assert [c["id"] for c in R.CASES if c.get("set") == R.SET_28] == ["civ_appalto_in_corso"]
     assert len(twelve) == 12 and sum(len(c["expected"]) for c in twelve) == 51

@@ -126,7 +126,7 @@ def test_with_the_flag_three_calls_the_prose_from_the_claims_the_judge_kept(monk
                                    "eseguite."]
     assert "eseguite. [da verificare]" in out["text"] and "pattuite. [da verificare]" not in out["text"]
     line = answer_log.summary_line(CASE, {"opinion_writer": out})
-    assert " | claims: kept 3 of 7, struck 4, unmatched 1 | seconds:" in line
+    assert " | claims: kept 3 of 7, struck 4, unmatched 1 | fit timeouts: - | seconds:" in line
 
 
 def test_a_failed_or_empty_claims_call_falls_back_to_the_single_call(monkeypatch):

@@ -602,6 +602,28 @@ def co_cited_lead_of(frame: Optional[Dict[str, Any]]) -> str:
     return case_frame.charge_label(frame) or ""
 
 
+def matters_areas(analysis: Dict[str, Any], frame: Optional[Dict[str, Any]], text: str) -> List[str]:
+    """v79.19.34: a civil pretesa beside a penal frame (analysis_step.frame_matters on the request's frame) -- the
+    civil area joins the case's areas (the analysis' frame «areas»), so the area gate (frame_families), the first read's
+    codes (area_codes) and the topics read the civil code too; logged frame_matters_round1 {matters, areas before /
+    after}. Returns the areas (unchanged without such a matter)."""
+    from . import analysis_step, fact_signals
+    f = (frame or {}).get("frame") if isinstance(frame, dict) else None
+    matters = analysis_step.frame_matters(f, text) if isinstance(f, dict) else []
+    before = list(_areas(analysis))
+    after = list(before)
+    if {"penale", "civile"} <= {m.get("matter") for m in matters} and \
+            "civile" not in {fact_signals.family(a) for a in before}:
+        after = before + ["civile"]
+        if isinstance(analysis.get("frame"), dict):
+            analysis["frame"]["areas"] = after
+        else:
+            analysis["frame"] = {"areas": after}
+    if len(matters) > 1:
+        _log("frame_matters_round1", {"matters": matters, "areas_before": before, "areas_after": after})
+    return after
+
+
 def verified_matter(frame: Optional[Dict[str, Any]]) -> str:
     """v79.19.11 (items 2, 3): the case frame's verified rito (case_frame: «valore» is set only when its quote is found
     in the text); "" without one."""
@@ -2561,6 +2583,7 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
         lead = _isolated("co_cited_lead", lambda: co_cited_lead_of(frame), "") or ""      # v79.19.20 (item 4)
         parties = _isolated("frame_parties", lambda: frame_party_names(frame), []) or []     # v79.19.29 (E)
         consumer = _isolated("frame_consumer", lambda: frame_consumer(frame, f"{text} {request}"), "") or ""   # v79.19.32
+        _isolated("matters_areas", lambda: matters_areas(analysis, frame, f"{text} {request}"))          # v79.19.34
         found = _analysed_and_retrieved(text, request, lang, analysis, t0, meter, pending,
                                         frame_matter=verified_matter(frame),     # v79.19.11 (items 2, 3)
                                         **({"accused": True} if defence.get("accused") else {}),
@@ -8727,7 +8750,8 @@ def step_ruling_labels(state: Dict[str, Any]) -> List[str]:
     held = case_frame.held(state)
     frame = case_frame._frame(held) if held else {}
     charge = str((state.get("charge") or {}).get("article") or "") if isinstance(state.get("charge"), dict) else ""
-    _, entry = analysis_step.claim_entry(frame, charge)
+    text = " ".join(str(x.get("text") or "") for x in state.get("sentences") or [] if isinstance(x, dict))
+    entry = analysis_step.claim_of(frame, charge, text, analysis_step.is_contractual(frame)).get("entry")   # v79.19.34
     wanted = [label for label in live if (charge and analysis_step.same_article(label, charge))
               or any(analysis_step.claim_article(label, a) for a in (entry or {}).get("articles") or [])]
     return list(dict.fromkeys([label for label in live if records[label].get("grade") == 3] + wanted))
@@ -9452,6 +9476,20 @@ def analysis_step_run(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         inp: Optional[Dict[str, Any]] = analysis_step.inputs(state)
     except Exception:           # noqa: BLE001 -- run() reads it again and returns the failure, logged
         inp = None
+    # v79.19.34: the case's matters (analysis_step.frame_matters) -- a civil pretesa beside a penal frame gets the step
+    # of its own on the frame's civil view (civil_input), beside the penal one
+    text = " ".join(str(s.get("text") or "") for s in (inp or {}).get("sentences") or [])
+    matters = _isolated("frame_matters", lambda: analysis_step.frame_matters((inp or {}).get("frame"), text), []) or []
+    state["frame_matters"] = matters
+    _log("frame_matters", {"matters": matters})
+    civ_inp = _isolated("civil_input", lambda: analysis_step.civil_input(inp or {}, matters), None) if inp else None
+    civil = None
+    if civ_inp is not None:
+        import contextvars
+        from concurrent.futures import ThreadPoolExecutor
+        pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="analysis_civil")
+        civil = pool.submit(contextvars.copy_context().run, analysis_step.analyse, civ_inp)
+        pool.shutdown(wait=False)
     result = analysis_step.run(state, inp=inp, started=t0)
     for taken in ((result.get("analysis") or {}).get("element_from_ruling") or []):      # v79.19.33
         _log("element_from_ruling", {k: taken.get(k) for k in ("article", "ruling", "sids", "esito", "eid")})
@@ -9463,7 +9501,21 @@ def analysis_step_run(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         counters[k] = (result.get("counters") or {}).get(k, 0)
     for k in analysis_step.RENDER_COUNTERS:
         counters[k] = 0
-    return analysis_step.view(result, inp)
+    v = analysis_step.view(result, inp)
+    v["frame_matters"] = matters
+    if civil is not None:       # v79.19.34: the civil matter's step -- its lines a part of their own
+        res_c = _isolated("analysis_step_civil", lambda: civil.result(), None) or {}
+        matter = next((m for m in matters if m.get("matter") == "civile"), {})
+        part = {"matter": "civile", "pretesa": matter.get("pretesa") or "", "status": res_c.get("status") or "failed",
+                "analysis": analysis_step.view(res_c, civ_inp)["analysis"]}
+        v["parts"] = [part]
+        state["analysis_step"]["civil"] = _jsonable({**{k: res_c.get(k) for k in ("status", "error", "analysis",
+                                                                                 "counters", "seconds", "rejected")},
+                                                     "pretesa": part["pretesa"]})
+        _log("analysis_step_civil", {"pretesa": part["pretesa"], "status": part["status"],
+                                     "lines": [str((part["analysis"].get(k) or {}).get("articolo") or "")
+                                               for k in analysis_step.LINE_KINDS]})
+    return v
 
 
 def legacy_plan_logged(state: Dict[str, Any], contexts: Sequence[Optional[Dict[str, Any]]]) -> None:

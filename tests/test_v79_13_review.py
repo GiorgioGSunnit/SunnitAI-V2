@@ -237,9 +237,12 @@ def test_a_late_call_gives_its_place_to_the_next_which_has_its_own_deadline(monk
     norms = [dict(RISSA, article=f"{600 + i} c.p.") for i in range(36)]     # 5 batches, 4 at once
     t0 = time.time()
     res = ap.judge(norms, FACTS_RISSA, "imputato", call=slow)
-    assert res["counters"]["fit_timeouts"] == 5 and 0.95 <= time.time() - t0 < 1.4
-    assert len(started) == 5 and started[-1] - min(started) >= 0.45      # the fifth once a place was free
+    # v79.19.34: each timed-out call retried once with half its material -- 10 halves, 4 at once, cut at 0.5 s each
+    assert res["counters"]["fit_timeouts"] == 5 and 2.4 <= time.time() - t0 < 2.9
+    assert res["counters"]["fit_retried_calls"] == 10 and res["counters"]["fit_retry_timeouts"] == 10
+    assert len(started) == 15 and started[4] - min(started) >= 0.45      # the fifth once a place was free
     assert all(c["deadline_s"] == 0.5 and c["seconds"] >= 0.5 for c in res["timing"]["calls"])
+    assert [c.get("retry", False) for c in res["timing"]["calls"]] == [False] * 5 + [True] * 10
 
 
 # --- 3. the flow ------------------------------------------------------------------------------------------------------

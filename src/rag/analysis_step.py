@@ -263,6 +263,187 @@ def institution_claims() -> List[Dict[str, Any]]:
         return list(json.load(f).get("institutions") or [])
 
 
+@lru_cache(maxsize=1)
+def pretesa_claims() -> List[Dict[str, Any]]:
+    """v79.19.34: data/institution_claims.json «pretese» -- the second key, {name, patterns, articles?, when?,
+    by_contract?, contractual?, rito?}, in order."""
+    with open(INSTITUTION_CLAIMS_FILE, encoding="utf-8") as f:
+        return list(json.load(f).get("pretese") or [])
+
+
+def _penal_label(label: Any) -> bool:
+    try:
+        return _cf().is_penal(_cf().parse_article(label))
+    except Exception:           # noqa: BLE001
+        return False
+
+
+def frame_pretese(frame: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """v79.19.34: the frame's verified pretese -- each «addebiti» item (else the one «addebito_o_domanda») whose article
+    is no penal provision: {"testo": its descrizione, else its frase; "quote": its citazione, else its frase;
+    "articolo"} (case_frame keeps an item only when its frase is in the text, a descrizione only in the text's
+    words)."""
+    f = frame or {}
+    items = f.get("addebiti") or ([f["addebito_o_domanda"]] if isinstance(f.get("addebito_o_domanda"), dict) else [])
+    out = []
+    for a in items:
+        if not isinstance(a, dict) or (a.get("articolo") and _penal_label(a["articolo"])):
+            continue
+        testo = _flat(a.get("descrizione")) or _flat(a.get("frase"))
+        if testo:
+            out.append({"testo": testo, "quote": a.get("citazione") or a.get("frase") or "",
+                        "articolo": str(a.get("articolo") or "")})
+    return out
+
+
+def resolve_pretesa(entry: Dict[str, Any], frame: Optional[Dict[str, Any]], text: str = "",
+                    contractual: bool = False) -> Optional[Dict[str, Any]]:
+    """v79.19.34: a «pretese» entry's articles for this case -- {"name", "articles", "contract"?}; None when one of its
+    conditions fails: «rito» (the frame's verified rito), «contractual» (is_contractual), «by_contract» (the contract
+    the frame's words, else the case's text, name: opinion_writer.type_named -- none of the entry's contracts: None);
+    «when» adds an article whose patterns the case's text or the frame match."""
+    f = frame or {}
+    rito = str((f.get("rito") or {}).get("valore") or (f.get("rito") or {}).get("intake") or "") \
+        if isinstance(f.get("rito"), dict) else ""
+    if entry.get("rito") and rito not in entry["rito"]:
+        return None
+    if "contractual" in entry and bool(entry["contractual"]) != bool(contractual):
+        return None
+    words = f"{frame_text(f)} {text or ''}"
+    arts = list(entry.get("articles") or [])
+    out: Dict[str, Any] = {"name": entry["name"]}
+    if entry.get("by_contract"):
+        from . import opinion_writer
+        t = opinion_writer.type_named(frame_text(f)) or opinion_writer.type_named(text or "")
+        got = (entry["by_contract"] or {}).get(str((t or {}).get("name") or ""))
+        if not got:
+            return None
+        arts += list(got)
+        out["contract"] = t["name"]
+    for art, pats in (entry.get("when") or {}).items():
+        if any(re.search(p, words, re.IGNORECASE) for p in pats or []):
+            arts.append(art)
+    out["articles"] = list(dict.fromkeys(arts))
+    return out if out["articles"] else None
+
+
+def pretesa_entry(frame: Optional[Dict[str, Any]], text: str = "", contractual: bool = False
+                  ) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
+    """v79.19.34: (the verified pretesa read -- frame_pretese's item --, the resolved «pretese» entry that names it):
+    the frame's pretese in order, each against the entries in order; ({}, None) when none matches."""
+    for p in frame_pretese(frame):
+        for e in pretesa_claims():
+            if any(re.search(pat, p["testo"], re.IGNORECASE) for pat in e.get("patterns") or []):
+                got = resolve_pretesa(e, frame, text, contractual)
+                if got:
+                    return p, got
+    return {}, None
+
+
+def claim_of(frame: Optional[Dict[str, Any]], charge: str = "", text: str = "", contractual: bool = False
+             ) -> Dict[str, Any]:
+    """v79.19.34: the claim the frame names, by its first key -- the verified istituto (claim_entry: «key» istituto),
+    else the verified pretesa / domanda (pretesa_entry: «key» pretesa) -- {"key", "istituto", "pretesa", "quote",
+    "entry"}; {} for a penal frame or when neither names one."""
+    testo, entry = claim_entry(frame or {}, charge)
+    if entry is not None:
+        ist = (frame or {}).get("istituto")
+        quote = (ist.get("citazione") or ist.get("frase") or "") if isinstance(ist, dict) else ""
+        return {"key": "istituto", "istituto": testo, "pretesa": "", "quote": quote, "entry": entry}
+    if penal_frame(frame or {}, charge):
+        return {}
+    p, got = pretesa_entry(frame, text, contractual)
+    if got is None:
+        return {}
+    return {"key": "pretesa", "istituto": testo, "pretesa": p["testo"], "quote": p["quote"], "entry": got}
+
+
+# --- v79.19.34: more than one matter per case -------------------------------------------------------------------------
+# A penal frame may hold a civil pretesa beside the crime (the restitution or the damages that follow it): the penal
+# matter and the civil matter each run the map, the floor and the claim rule; the step gets a penal line and a civil
+# line (civil_part: the step again on the frame's civil view), the opinion two parts. Logged frame_matters.
+CIVIL_VIEW_WHY = "la pretesa civile accanto al reato"
+VICTIM_ROLES = ("persona offesa", "parte offesa", "querelante", "denunciante", "parte civile", "vittima")
+ACCUSED_ROLES = ("indagato", "indagata", "imputato", "imputata", "querelato", "querelata")
+CIVIL_EXCLUDED_CODES = ("cpp",)             # a civil line is never on the c.p.p. (nor on a penal provision)
+
+
+def _quesiti_texts(frame: Dict[str, Any]) -> List[str]:
+    return [_flat(q.get("testo") or q.get("text") or q.get("domanda")) if isinstance(q, dict) else _flat(q)
+            for q in frame.get("quesiti") or []]
+
+
+def civil_view(frame: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """v79.19.34: a penal frame read as its civil matter's -- rito civile (CIVIL_VIEW_WHY), its civil pretese the
+    addebiti (frame_pretese, their article dropped when penal; none: the quesiti a «pretese» entry's patterns match, as
+    descrizione and frase), no istituto (the penal one is not the civil claim's), the client's procedural role in civil
+    words: an accused (ACCUSED_ROLES) «convenuto», a victim (VICTIM_ROLES) «attore»."""
+    f = dict(frame or {})
+    items = [{"articolo": p["articolo"] or None, "descrizione": p["testo"], "frase": p["testo"],
+              "citazione": p["quote"]} for p in frame_pretese(frame)]
+    if not items:
+        pats = [x for e in pretesa_claims() for x in e.get("patterns") or []]
+        items = [{"articolo": None, "descrizione": q, "frase": q, "citazione": [q]} for q in _quesiti_texts(f)
+                 if q and any(re.search(x, q, re.IGNORECASE) for x in pats)]
+    f["addebiti"] = items
+    f["addebito_o_domanda"] = items[0] if items else None
+    f["istituto"] = None
+    f["rito"] = {"valore": "civile", "intake": "civile", "perche": CIVIL_VIEW_WHY}
+    role = dict(f.get("ruolo") or {}) if isinstance(f.get("ruolo"), dict) else {}
+    said = fold(" ".join(str(role.get(k) or "") for k in ("valore", "intake")))
+    if any(fold(w) in said for w in ACCUSED_ROLES):
+        f["ruolo"] = {**role, "valore": "convenuto", "intake": "convenuto"}
+    elif any(fold(w) in said for w in VICTIM_ROLES):
+        f["ruolo"] = {**role, "valore": "attore", "intake": "attore"}
+    return f
+
+
+def frame_matters(frame: Optional[Dict[str, Any]], text: str = "") -> List[Dict[str, Any]]:
+    """v79.19.34: the matters the verified frame holds, each its own -- a frame that is not penal: one, its rito's
+    ({"matter": the rito, else «civile»}); a penal frame: {"matter": «penale», "charge"} and, when its civil view
+    (civil_view) holds a pretesa a «pretese» entry names (claim_of, key pretesa), the civil matter {"matter": «civile»,
+    "pretesa", "entry", "articles", "contract"?}. [] without a frame."""
+    f = frame or {}
+    if not f:
+        return []
+    rito = f.get("rito") if isinstance(f.get("rito"), dict) else {}
+    if not penal_frame(f, str((f.get("addebito_o_domanda") or {}).get("articolo") or "")
+                       if isinstance(f.get("addebito_o_domanda"), dict) else ""):
+        return [{"matter": str(rito.get("valore") or rito.get("intake") or "civile")}]
+    charge = f.get("addebito_o_domanda") if isinstance(f.get("addebito_o_domanda"), dict) else {}
+    out: List[Dict[str, Any]] = [{"matter": "penale", "charge": str(charge.get("articolo") or "")}]
+    view_ = civil_view(f)
+    got = claim_of(view_, "", text, is_contractual(view_))
+    if got.get("key") == "pretesa":
+        e = got["entry"]
+        out.append({"matter": "civile", "pretesa": got["pretesa"], "entry": e["name"], "articles": list(e["articles"]),
+                    **({"contract": e["contract"]} if e.get("contract") else {})})
+    return out
+
+
+def civil_norm(label: Any) -> bool:
+    """v79.19.34: a norm the civil line may stand on -- no penal provision (case_frame.is_penal), not the c.p.p."""
+    return not _penal_label(label) and art_parts(label)[1] not in CIVIL_EXCLUDED_CODES
+
+
+def civil_input(inp: Dict[str, Any], matters: Sequence[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """v79.19.34: the step's input for the civil matter beside a penal one -- the frame's civil view (civil_view), the
+    fitted norms civil_norm keeps, the same facts, questions, client and role words (make_input: the pretesa's claim
+    article leads by institution_claim, key pretesa); None without a civil matter beside a penal one or without a
+    civil norm."""
+    kinds = {m.get("matter") for m in matters or []}
+    if not {"penale", "civile"} <= kinds:
+        return None
+    norms = [n for n in inp.get("norms") or [] if civil_norm(n.get("article"))]
+    if not norms:
+        return None
+    civ = make_input(civil_view(inp.get("frame")), norms, inp.get("sentences") or [], inp.get("questions") or [],
+                     inp.get("client") or "", inp.get("client_roles") or [], ())
+    civ["graded"] = [g for g in inp.get("graded") or [] if civil_norm(g.get("article"))]
+    civ["aliases"], civ["settled_charge"] = {}, ""
+    return civ
+
+
 def claim_entry(frame: Dict[str, Any], charge: str = "") -> Tuple[str, Optional[Dict[str, Any]]]:
     """v79.19.32: (the verified institution's «testo», the register entry that names it) -- for a frame that is not
     penal (penal_frame), its «istituto» (verified: case_frame keeps one only when its quoted sentence is in the text)
@@ -310,19 +491,23 @@ def claims_entry_article(label: Any, entry: Optional[Dict[str, Any]]) -> bool:
 
 
 def institution_claim(frame: Dict[str, Any], norms: Sequence[Dict[str, Any]], charge: str = "",
-                      contractual: bool = False) -> Dict[str, Any]:
+                      contractual: bool = False, text: str = "") -> Dict[str, Any]:
     """v79.19.32 (institution_claim): the claim of a verified institution -- the register entry claim_entry finds ->
     {"istituto", "entry", "quote" (the quoted sentence that verified the institution), "articles" (the entry's articles
     among the fitted norms, by the norms' labels, in the entry's order), "not_fitted", "via_rule" (those of them in the
     never-lead list, data/remedy_articles.json: they lead only through this rule -- make_input lifts their «remedy» --,
-    never by grade)}; {} when the frame is penal, holds no verified institution or no entry names it."""
-    testo, entry = claim_entry(frame, charge)
-    if entry is None:
+    never by grade)}; {} when the frame is penal, holds no verified institution or no entry names it. v79.19.34: the
+    second key -- with no entry for the istituto, the frame's verified pretesa / domanda (claim_of, text: the case's
+    sentences): «key» says which fired (istituto | pretesa), «pretesa» the pretesa read, «contract» the contract its
+    entry read."""
+    got = claim_of(frame, charge, text, contractual)
+    if not got:
         return {}
-    ist = (frame or {}).get("istituto")
-    quote = (ist.get("citazione") or ist.get("frase") or "") if isinstance(ist, dict) else ""
-    out: Dict[str, Any] = {"istituto": testo, "entry": entry["name"], "quote": quote, "articles": [],
-                           "not_fitted": [], "via_rule": []}
+    entry = got["entry"]
+    out: Dict[str, Any] = {"istituto": got["istituto"], "entry": entry["name"], "quote": got["quote"], "articles": [],
+                           "not_fitted": [], "via_rule": [], "key": got["key"],
+                           **({"pretesa": got["pretesa"]} if got["key"] == "pretesa" else {}),
+                           **({"contract": entry["contract"]} if entry.get("contract") else {})}
     for art in entry.get("articles") or []:
         n = next((x for x in norms if claim_article(x["article"], art)), None)
         if n is None:
@@ -781,7 +966,9 @@ def make_input(frame: Optional[Dict[str, Any]], norms: Sequence[Dict[str, Any]],
     # v79.19.12 (item 4): an accused's general-part set (in_defence_set) are records now -- never a line; v79.19.14 (c):
     # every general-part article
     accused = side == SIDE_DEFENCE and penal_frame(f, charge or charge_hyp)
-    _, entry = claim_entry(f, charge or charge_hyp)     # v79.19.32: a never-lead article leads through its institution
+    text = " ".join(_flat(s.get("text")) for s in sentences or [] if isinstance(s, dict))      # v79.19.34
+    entry = claim_of(f, charge or charge_hyp, text, contractual).get("entry")    # v79.19.32: a never-lead article
+    #                                                         leads through its institution (v79.19.34: or its pretesa)
     out_norms = []
     for n in norms or []:
         label = str(n.get("article") or "").strip()
@@ -815,7 +1002,7 @@ def make_input(frame: Optional[Dict[str, Any]], norms: Sequence[Dict[str, Any]],
             "charge": charge, "charge_hypothesis": charge_hyp, "contractual": contractual,
             "claimant": side == SIDE_CLAIMANT,
             "side": side, "side_why": side_why, "issues": named_issues(f, older_issues),
-            "institution_claim": institution_claim(f, out_norms, charge or charge_hyp, contractual)}     # v79.19.32
+            "institution_claim": institution_claim(f, out_norms, charge or charge_hyp, contractual, text)}  # v79.19.32
 
 
 def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
@@ -1563,8 +1750,10 @@ def verify(reply: Dict[str, Any], inp: Dict[str, Any]) -> Dict[str, Any]:
     claim = inp.get("institution_claim") or {}         # v79.19.32 (institution_claim): its article leads
     if claim.get("articles") and not charge and not any(
             same_article((lines.get("linea_principale") or {}).get("articolo"), a) for a in claim["articles"]):
-        reasons.append(f"l'istituto del quadro («{claim['istituto']}») poggia su "
-                       f"{', '.join('art. ' + a for a in claim['articles'])}: uno di questi è la linea principale")
+        what = (f"la domanda del quadro («{claim['pretesa']}»)" if claim.get("key") == "pretesa"
+                else f"l'istituto del quadro («{claim['istituto']}»)")           # v79.19.34: the key that fired
+        reasons.append(f"{what} poggia su {', '.join('art. ' + a for a in claim['articles'])}: uno di questi è la "
+                       f"linea principale")
     return {"lines": lines, "rejected": rejected, "reasons": reasons, "charge_missing": missing,
             "reply": reply if isinstance(reply, dict) else {}, "counters": counters, "raised": raised}
 
@@ -2026,7 +2215,7 @@ def claim_lines(principale: Optional[Dict[str, Any]], subordinata: Optional[Dict
         tesi = FALLBACK_TESI["civile"].format(rubrica=_stop(n["rubrica"])) if n.get("rubrica") else ""
         principale, subordinata = ({"articolo": n["article"], "elemento_in_gioco": None, "elemento_id": None,
                                     "eid": None, "tesi": tesi, "cita_fatti": [], "cita_norma": [],
-                                    "stato": FALLBACK_LINE, "nome": claim["istituto"],
+                                    "stato": FALLBACK_LINE, "nome": claim.get("pretesa") or claim["istituto"],
                                     "regola": INSTITUTION_CLAIM_RULE}, real or subordinata)
         log.update(outcome="led", article=n["article"])
     if log["outcome"] in ("swapped", "led"):

@@ -106,7 +106,9 @@ COUNTERS = ("fit_judged", "fit_si", "fit_no", "fit_dipende", "fit_unverified", "
             "fit_calls", "fit_failed_calls", "fit_timeouts",
             "fit_no_verified",                                     # v79.14.2 (A)
             "fit_unverified_ids", "fit_no_unverified_ids",         # v79.15.0 (item 3)
-            "fit_state_verified", "fit_state_weak", "fit_state_unverified")      # v79.19.15 (Part B)
+            "fit_state_verified", "fit_state_weak", "fit_state_unverified",      # v79.19.15 (Part B)
+            "fit_retried_calls", "fit_retry_recovered", "fit_retry_timeouts",    # v79.19.34: a timed-out call retried
+            "fit_no_check_failed")                  # v79.19.34: a «no» failing its own check -- unverified
 REMOVED_REASON = "removed: fit no (verified)"         # v79.14.2 (A): the removal's «applicability_fit_discard» reason
 SI, NO, DIPENDE = "si", "no", "dipende"
 ASSUMED = "assunto"     # v79.15.0 (item 3): issue_records.ASSUNTO -- the system's assumption, never a fact cited
@@ -638,6 +640,10 @@ def verify(item: Any, norm: Dict[str, Any], facts: Sequence[Dict[str, Any]], cas
 # 79.15.0's string checks (verify: the cited periods' grounding, «perché mancante», «contenuto non nei periodi citati»)
 # stay for the page's path and its printed effects; they no longer decide what the writer's judge counts.
 STATE_VERIFIED, STATE_WEAK, STATE_UNVERIFIED, STATE_SKIPPED = "verified", "verified_weak", "unverified", "skipped"
+# v79.19.34: a «no» whose own check failed on these (verify's reasons) is unverified -- never a removal, whatever its
+# ids say (a «no» «verified» by its perché's six words with no fact cited had removed 27 / 28 L. 392/1978)
+CHECK_FAILURES = ("cita_fatti mancante", "contenuto non nei periodi citati", "perché mancante")
+CHECK_FAILED = "verifica"
 CONTRADICTS = "contraddice il fatto nominato"           # 79.15.0's reason (verify, (c) the facts' polarity)
 QUOTE_MIN_WORDS = 6
 _ART_LEAD_RE = re.compile(r"^\s*(?:art(?:icolo|t)?\.?)\s*", re.IGNORECASE)
@@ -724,6 +730,26 @@ def verdict_state(item: Any, norm: Dict[str, Any], facts: Sequence[Dict[str, Any
     why = (f"cita_fatti: fatto inesistente: {', '.join(unknown[:6])}" if unknown else "cita_fatti mancante") + \
         f"; {why}"
     return {"state": STATE_WEAK, "failing": "cita_fatti+perche", "why": why, "quote": False}
+
+
+def no_check_failed(rec: Dict[str, Any]) -> Dict[str, Any]:
+    """v79.19.34: a «no» whose reason (verify) is one of CHECK_FAILURES -- {"state": unverified, "failing": «verifica»,
+    "why": the reason}; else {}."""
+    reason = str(rec.get("reason") or "")
+    if _canon_fit(rec.get("fit")) == NO and any(reason.startswith(x) for x in CHECK_FAILURES):
+        return {"state": STATE_UNVERIFIED, "failing": CHECK_FAILED, "why": reason}
+    return {}
+
+
+def half_jobs(group: Sequence[int], caps: Sequence[int]) -> List[Tuple[List[int], List[int]]]:
+    """v79.19.34: a timed-out call's retry, with half its material -- its norms in two halves (each its own call, each
+    norm's bound as before); one norm: the same norm at half its bound (never below CALL_FLOOR_CHARS). [(the norms'
+    indices, their bounds)]."""
+    g, c = list(group), list(caps)
+    if len(g) > 1:
+        k = (len(g) + 1) // 2
+        return [(g[:k], c[:k]), (g[k:], c[k:])]
+    return [(g, [max(CALL_FLOOR_CHARS, x // 2) for x in c])]
 
 
 def second_judge(result: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
@@ -1037,28 +1063,61 @@ def judge(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, Any]], role
                 capped["norms_cut"] += list(cut)
         jobs = [(lambda g=g, j=j: call_batch([norms[i] for i in g], facts, role, call, frame_context, caps_of[j]))
                 for j, g in enumerate(groups)]
-        for j, (g, res) in enumerate(zip(groups, calls_each_timed(jobs, workers, deadline))):
+        first = calls_each_timed(jobs, workers, deadline)
+        # v79.19.34: a timed-out call retried once with half its material (half_jobs) before its norms count as
+        # unverified -- the halves' items read back into the call's own order; a half not back in time is a timeout
+        retry = [(j, part) for j, res in enumerate(first) if res["status"] == "timeout"
+                 for part in half_jobs(groups[j], caps_of[j])]
+        retried_calls: List[Dict[str, Any]] = []
+        for j in {j for j, _ in retry}:
+            first[j] = {**first[j], "retried": True}
+        if retry:
+            again = calls_each_timed([(lambda part=part: call_batch([norms[i] for i in part[0]], facts, role, call,
+                                                                   frame_context, part[1])) for _, part in retry],
+                                     workers, deadline)
+            for (j, (part, _caps)), res in zip(retry, again):
+                counters["fit_retried_calls"] += 1
+                counters["fit_retry_timeouts"] += int(res["status"] == "timeout")
+                retried_calls.append({"batch": j, "retry": True, "norms": len(part),
+                                      "seconds": round(res["seconds"], 3), "status": res["status"],
+                                      "error": res["error"], "deadline_s": deadline, "chars": res.get("chars")})
+                if res["status"] != "ok":
+                    continue
+                got = first[j]
+                if got["status"] == "timeout":
+                    got = first[j] = {**got, "status": "ok", "items": {}}
+                for k, i in enumerate(part):
+                    if res["items"].get(k) is not None:
+                        got["items"][groups[j].index(i)] = res["items"][k]
+                        counters["fit_retry_recovered"] += 1
+        for j, (g, res) in enumerate(zip(groups, first)):
             counters["fit_calls"] += 1
-            counters["fit_timeouts"] += int(res["status"] == "timeout")
+            counters["fit_timeouts"] += int(res["status"] == "timeout" or bool(res.get("retried")))
             if res["status"] in ("failed", "timeout"):
                 counters["fit_failed_calls"] += 1
             if res["status"] != "ok":
                 logger.warning("applicability: batch %d (%d norms) %s: %s", j, len(g), res["status"], res["error"])
             calls.append({"batch": j, "norms": len(g), "seconds": round(res["seconds"], 3),
-                          "status": res["status"], "error": res["error"], "deadline_s": deadline,
-                          "chars": res.get("chars"), "chars_cut": sum(cut_of[j].values()),
-                          "norms_cut": sorted(cut_of[j])})
+                          "status": "timeout" if res.get("retried") else res["status"], "error": res["error"],
+                          "deadline_s": deadline, "chars": res.get("chars"), "chars_cut": sum(cut_of[j].values()),
+                          "norms_cut": sorted(cut_of[j]), **({"retried": True} if res.get("retried") else {})})
             for k, i in enumerate(g):
                 item = res["items"].get(k)
                 if item is None:
                     rec = _record(norms[i])
-                    rec["reason"] = {"ok": "giudizio mancante nella risposta", "malformed": "risposta non JSON",
-                                     "failed": "chiamata fallita", "timeout": "chiamata oltre il tempo"}[res["status"]]
+                    rec["reason"] = "chiamata oltre il tempo, anche ripetuta" if res.get("retried") else \
+                        {"ok": "giudizio mancante nella risposta", "malformed": "risposta non JSON",
+                         "failed": "chiamata fallita", "timeout": "chiamata oltre il tempo"}[res["status"]]
                     rec.update(verdict_state(None, norms[i], facts, case_text, missing=rec["reason"]))
                 else:
                     rec = verify(item, norms[i], facts, case_text)
                     rec.update(verdict_state(item, norms[i], facts, case_text))     # v79.19.15 (Part B)
+                    failed = no_check_failed(rec)                                   # v79.19.34
+                    if failed and rec.get("state") != STATE_UNVERIFIED:
+                        counters["fit_no_check_failed"] += 1
+                        rec.update(failed)
                 records[i] = rec
+        calls += retried_calls                     # v79.19.34: the retries after the calls they repeat
     sent = set(sendable)
     states: List[Dict[str, Any]] = []
     by_failing: Dict[str, int] = {}
@@ -1132,7 +1191,8 @@ FLOW_COUNTERS = ("fit_judged", "fit_si", "fit_no", "fit_dipende", "fit_unverifie
                  "fit_kept_named", "fit_added_content_in_effects", "fit_seconds",
                  "fit_no_verified", "fit_removed",                                 # v79.14.2 (A)
                  "fit_unverified_ids", "fit_no_unverified_ids", "fit_protected_kept",   # v79.15.0 (item 3)
-                 "fit_state_verified", "fit_state_weak", "fit_state_unverified")      # v79.19.15 (Part B)
+                 "fit_state_verified", "fit_state_weak", "fit_state_unverified",      # v79.19.15 (Part B)
+                 "fit_retried_calls", "fit_retry_recovered", "fit_retry_timeouts", "fit_no_check_failed")  # v79.19.34
 
 
 def _quoted(parts: Iterable[Any]) -> str:

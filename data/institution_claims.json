@@ -1,5 +1,5 @@
 {
- "_about": "v79.19.32 (institution_claim): the claim article(s) of a civil, labour or administrative frame's verified institution (case_frame's «istituto», kept only when its quoted sentence is in the text) -- Flav's list of 2 Dec. The first entry whose «patterns» (regular expressions, case-insensitive) match the institution's «testo» names its «articles», in order (the more specific entries first: «usucapione di servitù» before «usucapione», the administrative «annullamento» before the civil, «nullità» and «annullamento» last); those among the fitted norms are the line candidates ahead of any other, the way posture.choose_charge sets the charge in a penal case (src/rag/analysis_step.py: institution_claim, claim_lines). An article of the never-lead list (data/remedy_articles.json: 1218, 1453, 2043 …) leads only through this rule -- the frame's verified institution -- never by grade. Never for a penal frame, never when the frame's own text names its addebito / domanda article. A special law's article is matched by its number and its law (src/rag/special_laws.law_of: «18 L. 300/1970» is «18 Statuto dei Lavoratori 2026»). «riconoscimento / disconoscimento → 269, 243-bis» is read as two entries (disconoscimento 243-bis, riconoscimento 269). An entry with «context» matches only when one of those patterns is also found somewhere in the frame (its parties, quotes and fields, src/rag/analysis_step.py: frame_text): a «delibera assembleare» is the condominium's 1137 in a frame that names a condominium or its millesimi, the company's 2377 only in a frame that names a company, its members or its accounts (the 2 Dec measure: cond_delibera and mm_condominio had claimed 2377 c.c.).",
+ "_about": "v79.19.32 (institution_claim): the claim article(s) of a civil, labour or administrative frame's verified institution (case_frame's «istituto», kept only when its quoted sentence is in the text) -- Flav's list of 2 Dec. The first entry whose «patterns» (regular expressions, case-insensitive) match the institution's «testo» names its «articles», in order (the more specific entries first: «usucapione di servitù» before «usucapione», the administrative «annullamento» before the civil, «nullità» and «annullamento» last); those among the fitted norms are the line candidates ahead of any other, the way posture.choose_charge sets the charge in a penal case (src/rag/analysis_step.py: institution_claim, claim_lines). An article of the never-lead list (data/remedy_articles.json: 1218, 1453, 2043 …) leads only through this rule -- the frame's verified institution -- never by grade. Never for a penal frame, never when the frame's own text names its addebito / domanda article. A special law's article is matched by its number and its law (src/rag/special_laws.law_of: «18 L. 300/1970» is «18 Statuto dei Lavoratori 2026»). «riconoscimento / disconoscimento → 269, 243-bis» is read as two entries (disconoscimento 243-bis, riconoscimento 269). An entry with «context» matches only when one of those patterns is also found somewhere in the frame (its parties, quotes and fields, src/rag/analysis_step.py: frame_text): a «delibera assembleare» is the condominium's 1137 in a frame that names a condominium or its millesimi, the company's 2377 only in a frame that names a company, its members or its accounts (the 2 Dec measure: cond_delibera and mm_condominio had claimed 2377 c.c.). v79.19.34: «pretese» -- the second key, the frame's verified pretesa / domanda (case_frame's «addebito_o_domanda» items: their «descrizione», else their «frase»), read only when no «institutions» entry names the istituto (or the frame has none): the first entry whose «patterns» match names its «articles»; «when» {article: [patterns]} adds an article when the case's text (its sentences and the frame) matches one («clausola risolutiva espressa» -> 1456, «termine essenziale» -> 1457); «by_contract» {contract type name (data/contract_types.json): [articles]} -- the articles of the contract the frame or the case names (an entry naming none of its contracts names nothing); «contractual» true / false -- only in a contractual / non-contractual frame (analysis_step.is_contractual); «rito» -- only in a frame of that rito. The log says which key fired (institution_claim «key»: istituto | pretesa). In a penal frame a civil pretesa is the case's civil matter (analysis_step.frame_matters).",
  "institutions": [
   {
    "name": "destinazione del padre di famiglia",
@@ -699,6 +699,143 @@
    ],
    "articles": [
     "1427 c.c."
+   ]
+  }
+ ],
+ "pretese": [
+  {
+   "name": "risoluzione",
+   "patterns": [
+    "\\brisoluzion",
+    "\\brisolver\\w*\\s+(?:il|del)\\s+contratt",
+    "\\bsciogli\\w*\\s+(?:il|dal)\\s+contratt",
+    "\\bdiffida\\s+ad\\s+adempier"
+   ],
+   "articles": [
+    "1453 c.c.",
+    "1454 c.c."
+   ],
+   "when": {
+    "1456 c.c.": [
+     "\\bclausola\\s+risolutiva",
+     "\\brisoluzione\\s+di\\s+diritto\\s+per\\s+clausola"
+    ],
+    "1457 c.c.": [
+     "\\btermine\\s+essenziale",
+     "\\bessenziale\\s+il\\s+termine"
+    ]
+   }
+  },
+  {
+   "name": "riduzione del prezzo / eliminazione dei vizi",
+   "patterns": [
+    "\\briduzione\\s+del\\s+prezzo",
+    "\\beliminazion\\w*\\s+dei\\s+(?:vizi|difetti)",
+    "\\belimin\\w*\\s+i\\s+(?:vizi|difetti)"
+   ],
+   "by_contract": {
+    "appalto": [
+     "1668 c.c."
+    ],
+    "vendita": [
+     "1492 c.c."
+    ]
+   }
+  },
+  {
+   "name": "restituzione",
+   "patterns": [
+    "\\brestitu",
+    "\\briconsegn",
+    "\\briavere\\b",
+    "\\bridare\\b",
+    "\\brendere\\s+(?:l['’]|il|la|le|i|gli)\\b"
+   ],
+   "by_contract": {
+    "comodato": [
+     "1809 c.c."
+    ],
+    "deposito": [
+     "1771 c.c."
+    ],
+    "mutuo": [
+     "1813 c.c."
+    ],
+    "locazione": [
+     "1590 c.c."
+    ]
+   }
+  },
+  {
+   "name": "rilascio",
+   "patterns": [
+    "\\brilascio\\b",
+    "\\bsfratt",
+    "\\bliberar\\w*\\s+(?:l['’]\\s*immobil|l['’]\\s*appartament|i\\s+local|il\\s+local)"
+   ],
+   "articles": [
+    "1591 c.c.",
+    "658 c.p.c."
+   ]
+  },
+  {
+   "name": "reintegrazione",
+   "patterns": [
+    "\\breintegr"
+   ],
+   "articles": [
+    "18 L. 300/1970"
+   ]
+  },
+  {
+   "name": "annullamento (atto amministrativo)",
+   "patterns": [
+    "\\bannullament",
+    "\\bannullar"
+   ],
+   "rito": [
+    "amministrativo"
+   ],
+   "articles": [
+    "21-octies L. 241/1990",
+    "21-nonies L. 241/1990"
+   ]
+  },
+  {
+   "name": "risarcimento contrattuale",
+   "patterns": [
+    "\\brisarciment",
+    "\\b(?:ristoro|rimborso)\\s+(?:dei|del)\\s+dann",
+    "\\bdann[oi]\\s+(?:subit|patit|material|moral|patrimonial|non\\s+patrimonial|biologic|esistenzial)"
+   ],
+   "contractual": true,
+   "articles": [
+    "1218 c.c.",
+    "1223 c.c."
+   ]
+  },
+  {
+   "name": "risarcimento extracontrattuale",
+   "patterns": [
+    "\\brisarciment",
+    "\\b(?:ristoro|rimborso)\\s+(?:dei|del)\\s+dann",
+    "\\bdann[oi]\\s+(?:subit|patit|material|moral|patrimonial|non\\s+patrimonial|biologic|esistenzial)"
+   ],
+   "contractual": false,
+   "articles": [
+    "2043 c.c."
+   ]
+  },
+  {
+   "name": "adempimento",
+   "patterns": [
+    "\\badempiment",
+    "\\besecuzione\\s+(?:in\\s+forma\\s+)?specifica",
+    "\\badempier\\w*"
+   ],
+   "articles": [
+    "1453 c.c.",
+    "2932 c.c."
    ]
   }
  ]

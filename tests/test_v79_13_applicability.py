@@ -326,8 +326,9 @@ def test_deadline_cuts_a_slow_batch(monkeypatch):
         return _reply()
     t0 = time.time()
     res = ap.judge([RISSA], FACTS_RISSA, "imputato", call=slow)
-    assert time.time() - t0 < 0.9
-    assert res["counters"]["fit_timeouts"] == 1 and res["judgments"][0]["reason"] == "chiamata oltre il tempo"
+    assert time.time() - t0 < 0.9               # v79.19.34: the retry (half the material) cut at its own 0.2 s too
+    assert res["counters"]["fit_timeouts"] == 1 and res["counters"]["fit_retried_calls"] == 1
+    assert res["judgments"][0]["reason"] == "chiamata oltre il tempo, anche ripetuta"
 
 
 # --- 1. the call ---------------------------------------------------------------------------------------------------

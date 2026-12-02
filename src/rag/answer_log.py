@@ -212,7 +212,22 @@ def summary_line(message: Any, state: Optional[Dict[str, Any]]) -> str:
     return (f"Query: {query_text(message)} | retrieved: {_n(retrieved)} | graded 2+: {_n(graded_2plus(state))} | "
             f"at the writer: {', '.join(handed) or '-'} | withheld: {', '.join(held) or '-'} | "
             f"writer checks: {writer_checks(state) if state else '-'}{said} | "
+            f"fit timeouts: {fit_timeouts(state) if state else '-'} | "
             f"seconds: round1 {_n(r1)}, writer {_n(writer)}.")
+
+
+def fit_timeouts(state: Dict[str, Any]) -> str:
+    """v79.19.34: the fit's timed-out calls this answer, «T (retried R, recovered V, still out U)» -- the calls that
+    timed out, the half-material calls their retry made, the verdicts those brought back, the halves out again; «-»
+    when the fit did not run."""
+    c = state.get("block_counters") or {}
+    if "fit_calls" not in c:
+        return "-"
+    t = int(c.get("fit_timeouts") or 0)
+    if not t:
+        return "0"
+    return (f"{t} (retried {int(c.get('fit_retried_calls') or 0)}, recovered {int(c.get('fit_retry_recovered') or 0)}, "
+            f"still out {int(c.get('fit_retry_timeouts') or 0)})")
 
 
 def log_summary(session_id: Any, message: Any, state: Optional[Dict[str, Any]] = None) -> str:

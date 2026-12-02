@@ -1,7 +1,7 @@
 """v79.19.18, on v79.19.17: the answer's log -- [sid=<session>] on every pipeline log line of an answer (verbose_logger's
 lines, every logging record, the thread pools' tasks), and one summary line at the end of every answer:
 Query: <first 100 chars> | retrieved: N | graded 2+: N | at the writer: art. … (grade/road) | withheld: art. …
-(reason) | writer checks: removed N, flagged N | seconds: round1 N, writer N. Logging only. Synthetic fixtures only
+(reason) | writer checks: removed N, flagged N | fit timeouts: T (retried R, recovered V, still out U) | seconds: round1 N, writer N. Logging only. Synthetic fixtures only
 (invented names and facts); no model, no graph, no database.
 """
 
@@ -59,7 +59,7 @@ WANT = (f"Query: {' '.join(QUERY.split())[:100]} | retrieved: 7 | graded 2+: 6 |
         "at the writer: art. 1137 c.c. (3/line), art. 21 c.c. (3/grade 3), "
         "art. 1136 c.c. (2/confermato dal giudizio di applicabilità) | "
         "withheld: art. 2377 c.c. (fit no), art. 1123 c.c. (grade 2, no road), art. 702 c.p.c. (size limit) | "
-        "writer checks: removed 1, flagged 2 | seconds: round1 141.2, writer 61.4.")
+        "writer checks: removed 1, flagged 2 | fit timeouts: - | seconds: round1 141.2, writer 61.4.")
 
 
 def test_the_summary_line_of_a_case_first_answer():
@@ -74,10 +74,10 @@ def test_the_summary_line_without_the_opinion_writer_and_without_a_state():
          "timings": {"round1_s": 50.0, "writer_s": 20.5}}
     assert AL.summary_line("Domanda breve", s) == (
         "Query: Domanda breve | retrieved: 1 | graded 2+: 1 | at the writer: art. 1137 c.c. (3/record) | "
-        "withheld: art. 1124 c.c. (non scrivibile) | writer checks: - | seconds: round1 50.0, writer 20.5.")
+        "withheld: art. 1124 c.c. (non scrivibile) | writer checks: - | fit timeouts: - | seconds: round1 50.0, writer 20.5.")
     assert AL.summary_line("Che cos'è l'usucapione?", None) == (
         "Query: Che cos'è l'usucapione? | retrieved: - | graded 2+: - | at the writer: - | withheld: - | "
-        "writer checks: - | seconds: round1 -, writer -.")
+        "writer checks: - | fit timeouts: - | seconds: round1 -, writer -.")
     assert AL.seconds({"timings": {"analysis_s": 40.0, "retrieval_s": 100.0}}) == (140.0, None)
 
 
@@ -148,4 +148,4 @@ def test_one_summary_line_at_the_end_of_every_answer(monkeypatch, capsys):
     lines = [x for x in capsys.readouterr().out.splitlines() if "Query: " in x]
     assert lines == [f"[sid={SID}] {WANT}",
                      "[sid=s-2] Query: Che cos'è l'usucapione? | retrieved: - | graded 2+: - | at the writer: - | "
-                     "withheld: - | writer checks: - | seconds: round1 -, writer -."]
+                     "withheld: - | writer checks: - | fit timeouts: - | seconds: round1 -, writer -."]

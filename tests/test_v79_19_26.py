@@ -122,15 +122,17 @@ def test_the_fit_s_calls_each_with_the_deadline_of_its_own(judges):
 @pytest.mark.parametrize("setting", ["true", None])
 def test_a_late_fit_call_is_cut_at_its_own_deadline_and_the_next_still_goes(judges, setting):
     """One at a time: 2 calls of 1 s against 0.2 s each -- the first cut at 0.2 s, the second sent then and cut at
-    0.4 s. At once: both sent at 0, both cut at 0.2 s. Never a call held past its own deadline."""
+    0.4 s. At once: both sent at 0, both cut at 0.2 s. Never a call held past its own deadline. v79.19.34: each then
+    retried once with half its material (two calls of 4 norms each, cut at 0.2 s too): one at a time 4 more x 0.2 s,
+    at once 2 x 0.2 s."""
     if setting:
         judges.setenv(FLAG, setting)
     t0 = time.time()
     res, seen = _fit(judges, 0.2, 1.0, 16)
     took = time.time() - t0
-    assert res["counters"]["fit_timeouts"] == 2 and seen.calls == 2
+    assert res["counters"]["fit_timeouts"] == 2 and seen.calls == 6 and res["counters"]["fit_retried_calls"] == 4
     assert all(c["status"] == "timeout" and 0.2 <= c["seconds"] < 0.35 for c in res["timing"]["calls"])
-    assert (0.4 <= took < 0.7) if setting else (0.2 <= took < 0.4)
+    assert (1.2 <= took < 1.6) if setting else (0.6 <= took < 0.9)
 
 
 def test_calls_each_timed_keeps_the_jobs_order_and_never_waits_for_an_abandoned_call():

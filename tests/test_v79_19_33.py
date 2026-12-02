@@ -296,5 +296,5 @@ def test_the_flow_logs_each_element_drawn_from_a_ruling(monkeypatch):
                                  "eid": "A1062cc:E4"}]}, "counters": {}})
     monkeypatch.setattr(A, "view", lambda result, inp: {})
     flow.analysis_step_run({})
-    assert logged == [("element_from_ruling", {"article": "1062 c.c.", "ruling": R1, "sids": ["S2"], "esito": "provato",
-                                               "eid": "A1062cc:E4"})]
+    assert [x for x in logged if x[0] == "element_from_ruling"] == [("element_from_ruling", {
+        "article": "1062 c.c.", "ruling": R1, "sids": ["S2"], "esito": "provato", "eid": "A1062cc:E4"})]

@@ -252,10 +252,21 @@ CASES: List[Dict[str, Any]] = [
              "prescrive?",
      "expected": {"646 c.p.": [COMMON_NAME], "61 c.p.": [], "649-bis c.p.": [BIS], "124 c.p.": [],
                   "2119 c.c.": []}},
+    # v79.19.34: the analogue of the 2 Dec live car case (set SET_34) -- a penal matter and the civil pretesa beside it,
+    # the loan never named «comodato» (contract_types: a thing lent that is not money): the lines must be 646 c.p. and
+    # 1809 c.c. (the restitution of the comodato); the appalto analogue is civ_appalto_diffida (1453 / 1454)
+    {"id": "pen_auto_prestata", "area": "penale", "set": "v79.19.34",
+     "text": "Il 3 novembre ho prestato la mia automobile, una Fiat Panda, al mio vicino di casa Davide Russo, che "
+             "doveva restituirmela dopo due settimane, il 17 novembre. Non me l'ha restituita, non risponde più al "
+             "telefono e ho scoperto da un annuncio online che il 20 novembre l'ha venduta a un rivenditore di auto "
+             "usate di Rimini per 6.000 euro. Ha commesso un reato e posso denunciarlo? Entro quando? Come faccio a "
+             "riavere l'automobile o almeno il suo valore?",
+     "expected": {"646 c.p.": [COMMON_NAME], "124 c.p.": [], "1803 c.c.": [], "1809 c.c.": []}},
 ]
 NEW_SET = "new6"            # v79.19.15 (item 3): the six cases reported apart from the twelve (the 51 key articles)
 SET_28 = "v79.19.28"        # v79.19.28: the appalto in execution, apart from the twelve and the six
 SET_30 = "v79.19.30"        # v79.19.30: the claims-first analogues (an appalto with a diffida, an employee's sales)
+SET_34 = "v79.19.34"        # v79.19.34: the car lent and sold (a crime and the restitution beside it)
 
 
 # --- labels -----------------------------------------------------------------------------------------------------------
@@ -640,6 +651,12 @@ def writer_view(held: Dict[str, Any], reached: bool, O: Any) -> Dict[str, Any]:
     taken = ((verified or {}).get("analysis") or {}).get("element_from_ruling") if isinstance(verified, dict) else None
     if taken:                           # v79.19.33: the lines' elements the step drew from a checked ruling
         out["element_from_ruling"] = list(taken)
+    if isinstance(verified, dict) and verified.get("frame_matters"):     # v79.19.34: the case's matters, and the
+        out["frame_matters"] = list(verified["frame_matters"])            # civil part's lines beside the penal ones
+        out["parts"] = [{"matter": p.get("matter"), "pretesa": p.get("pretesa") or "",
+                         "lines": O.line_labels({"analysis": p.get("analysis") or {}}),
+                         "claim": dict((p.get("analysis") or {}).get("institution_claim") or {})}
+                        for p in verified.get("parts") or [] if isinstance(p, dict)]
     if held.get("ab"):                  # v79.19.29 (D): the writer's A/B
         out["ab"] = held["ab"]
     out["rendered"] = held.get("rendered") or ""        # v79.19.30: the procedural block the writer was given
@@ -842,7 +859,8 @@ def at_writer(w: Dict[str, Any], want: Dict[Tuple[str, str], str]) -> Dict[str, 
             **{k: w[k] for k in ("ab",) if k in w},
             **{k: w[k] for k in ("rendered", "procedibilita") if k in w},     # v79.19.30: the block, its querela
             **{k: w[k] for k in ("institution_claim",) if k in w},           # v79.19.32
-            **{k: w[k] for k in ("element_from_ruling",) if k in w}}         # v79.19.33
+            **{k: w[k] for k in ("element_from_ruling",) if k in w},         # v79.19.33
+            **{k: w[k] for k in ("frame_matters", "parts") if k in w}}       # v79.19.34
 
 
 def co_cited_view(lead_log: Dict[str, Any], line_logs: Sequence[Dict[str, Any]], expected: Sequence[str],
