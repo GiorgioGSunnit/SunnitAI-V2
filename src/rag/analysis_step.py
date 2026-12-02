@@ -363,6 +363,7 @@ def claim_of(frame: Optional[Dict[str, Any]], charge: str = "", text: str = "", 
 # matter and the civil matter each run the map, the floor and the claim rule; the step gets a penal line and a civil
 # line (civil_part: the step again on the frame's civil view), the opinion two parts. Logged frame_matters.
 CIVIL_VIEW_WHY = "la pretesa civile accanto al reato"
+UNKNOWN_RITI = ("sconosciuto", "altro", "non determinato", "non_determinato")   # a rito the frame could not verify
 VICTIM_ROLES = ("persona offesa", "parte offesa", "querelante", "denunciante", "parte civile", "vittima")
 ACCUSED_ROLES = ("indagato", "indagata", "imputato", "imputata", "querelato", "querelata")
 CIVIL_EXCLUDED_CODES = ("cpp",)             # a civil line is never on the c.p.p. (nor on a penal provision)
@@ -413,9 +414,13 @@ def frame_matters(frame: Optional[Dict[str, Any]], text: str = "", charge: str =
     rito = f.get("rito") if isinstance(f.get("rito"), dict) else {}
     own = f.get("addebito_o_domanda") if isinstance(f.get("addebito_o_domanda"), dict) else {}
     named = str(own.get("articolo") or charge or "")
-    penal = penal_frame(f, named) or (penal_hint and not (rito.get("valore") or rito.get("intake")) and not named)
+    value = str(rito.get("valore") or rito.get("intake") or "")
+    if value and value not in UNKNOWN_RITI:         # a verified rito decides
+        penal = value in _cf().PENAL_RITI
+    else:                                           # unverified («sconosciuto»): the charge, else the case's areas
+        penal = _penal_label(named) if named else penal_hint
     if not penal:
-        return [{"matter": str(rito.get("valore") or rito.get("intake") or "civile")}]
+        return [{"matter": value if value and value not in UNKNOWN_RITI else "civile"}]
     out: List[Dict[str, Any]] = [{"matter": "penale", "charge": named}]
     view_ = civil_view(f)
     got = claim_of(view_, "", text, is_contractual(view_))

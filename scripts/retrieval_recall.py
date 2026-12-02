@@ -648,6 +648,17 @@ def writer_view(held: Dict[str, Any], reached: bool, O: Any) -> Dict[str, Any]:
     claim = ((verified or {}).get("analysis") or {}).get("institution_claim") if isinstance(verified, dict) else None
     if claim:                           # v79.19.32: the verified institution's claim article and what it moved
         out["institution_claim"] = dict(claim)
+    step = (state or {}).get("analysis_step") if isinstance((state or {}).get("analysis_step"), dict) else {}
+    if step:                            # v79.19.34: the step's status and how its lines came (a fallback says why)
+        out["analysis_step"] = {"status": step.get("status"), "error": str(step.get("error") or "")[:200],
+                                "counters": {k: v for k, v in (step.get("counters") or {}).items()
+                                             if k.startswith("analysis_line_") or k in (
+                                                 "analysis_calls", "analysis_timeouts", "analysis_failed",
+                                                 "analysis_reasked", "analysis_institution_claim",
+                                                 "analysis_fallback_skipped_reason")},
+                                **({"civil": {"status": (step.get("civil") or {}).get("status"),
+                                              "error": str((step.get("civil") or {}).get("error") or "")[:200]}}
+                                   if step.get("civil") else {})}
     taken = ((verified or {}).get("analysis") or {}).get("element_from_ruling") if isinstance(verified, dict) else None
     if taken:                           # v79.19.33: the lines' elements the step drew from a checked ruling
         out["element_from_ruling"] = list(taken)
@@ -860,7 +871,7 @@ def at_writer(w: Dict[str, Any], want: Dict[Tuple[str, str], str]) -> Dict[str, 
             **{k: w[k] for k in ("rendered", "procedibilita") if k in w},     # v79.19.30: the block, its querela
             **{k: w[k] for k in ("institution_claim",) if k in w},           # v79.19.32
             **{k: w[k] for k in ("element_from_ruling",) if k in w},         # v79.19.33
-            **{k: w[k] for k in ("frame_matters", "parts") if k in w}}       # v79.19.34
+            **{k: w[k] for k in ("frame_matters", "parts", "analysis_step") if k in w}}       # v79.19.34
 
 
 def co_cited_view(lead_log: Dict[str, Any], line_logs: Sequence[Dict[str, Any]], expected: Sequence[str],

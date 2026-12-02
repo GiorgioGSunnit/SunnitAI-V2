@@ -301,6 +301,11 @@ def test_a_frame_whose_rito_is_unverified_is_penal_by_its_settled_charge_or_the_
     assert [m["matter"] for m in A.frame_matters(loose, text, penal_hint=True)] == ["penale", "civile"]
     civil = {**loose, "rito": {"valore": "civile"}}
     assert [m["matter"] for m in A.frame_matters(civil, text, penal_hint=True)] == ["civile"]    # a verified rito wins
+    # the 2 Dec re-run: the frame's rito «sconosciuto» -- unverified, so the settled charge (624 c.p. there) decides
+    unknown = {**loose, "rito": {"valore": "sconosciuto", "intake": "sconosciuto"}}
+    assert [m["matter"] for m in A.frame_matters(unknown, text, charge="624 c.p.")] == ["penale", "civile"]
+    assert [m["matter"] for m in A.frame_matters(unknown, text, penal_hint=True)] == ["penale", "civile"]
+    assert A.frame_matters(unknown, text) == [{"matter": "civile"}]
 
 
 def test_the_claim_articles_are_round_one_candidates_kept_graded_first_and_floored():
