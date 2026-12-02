@@ -802,9 +802,9 @@ def enabled(name: str, default: bool = False) -> bool:
 
 
 # v79.19.35 (Flav, 2 Dec): the gates the .34 full run showed redundant (the noise they removed mostly below the grade
-# cap: the matter gate, the general-part gate) or harmful (a required lead removed: the family gate, the distinctive-link
-# demotion, the writer's grade-2 «no road» and its grade-1 / ungraded withholding) -- removed; GATES_LEGACY=true restores
-# them all, default off. The switch is deleted after the measure.
+# cap: the matter gate) or harmful (a required lead removed: the family gate, the distinctive-link demotion, the
+# writer's grade-2 «no road») -- removed; GATES_LEGACY=true restores them, default off. v79.19.35.1: the general-part
+# gate and the writer's grade-1 / ungraded withholding back on, outside this switch. Deleted after the measure.
 GATES_LEGACY_FLAG = "GATES_LEGACY"
 
 

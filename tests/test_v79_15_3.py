@@ -56,7 +56,7 @@ def _civil_reply(esito, cf_=("S4",), tesi="Lucia Ferri può esigere il doppio de
 # --- 1. the tesi rendered by the code ---------------------------------------------------------------------------------
 
 def test_the_prompt_is_unchanged():
-    assert A.prompt_hash() == "b69eefcd0577"
+    assert A.prompt_hash() == "b522aa09854e"          # v79.19.35.1: the shorter reply (ids only); was b69eefcd0577
 
 
 @pytest.mark.parametrize("esito,cf_,want", [

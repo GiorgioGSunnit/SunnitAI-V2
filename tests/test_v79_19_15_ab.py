@@ -46,7 +46,8 @@ def test_the_general_part_goes_to_the_writer_at_grade_3_only_and_by_no_other_roa
     assert m["lines"] == ["582 c.p."] and m["general_part"] == ["52 c.p."]
     assert m["general_part_withheld"] == ["55 c.p.", "133 c.p."]
     assert m["grade2"] == [] and "55 c.p." not in m["grade2_withheld"]      # 55: three from 52, still not given
-    assert O.article_labels(state, verified) == ["582 c.p.", "52 c.p."]
+    # v79.19.35.1 (Flav, the tiers): the general part below grade 3 handed over among the «Possibili»
+    assert O.article_labels(state, verified) == ["582 c.p.", "52 c.p.", "55 c.p.", "133 c.p."]
     assert state["records"]["55 c.p."]["grade"] == 2                       # the records unchanged
 
 

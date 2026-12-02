@@ -1978,12 +1978,30 @@ def _law_statements(reply: Dict[str, Any], m: Dict[str, Any], counters: Dict[str
       - its tokens (tokens(): the Q&A filter's own) are grounded in the cited periods' text: at least the data's
         «law_statements.overlap» (0.6) of the statement's tokens among the periods' tokens, the denominator the
         statement's tokens (law_statements_ungrounded) -- a statement adding what the cited text does not say is not
-        verified by it."""
+        verified by it.
+    v79.19.35.1 (the shorter reply): an item that is a period's id alone («A1490cc.1») is that period's own text, kept
+    when the id exists; at most «law_statements.max» (3) such ids, each once (the .35 replies cut at 3000 tokens spent
+    5-7k characters restating the articles' texts here, two of three in a loop)."""
     from .citations import article_refs
     need = float((config().get("law_statements") or {}).get("overlap") or 0.6)
+    most = int((config().get("law_statements") or {}).get("max") or 3)
     out = []
     raw = reply.get("affermazioni_di_diritto")
+    ids_only = [x for x in dict.fromkeys(_flat(i) for i in raw if isinstance(i, str))] if isinstance(raw, list) else []
+    for i in ids_only[:most]:
+        if i not in m["all_periods"]:
+            counters["analysis_bad_aid"] += 1
+            counters["law_statements_dropped"] += 1
+            continue
+        text = str((m["periods"][m["all_periods"][i]].get(i) or {}).get("text") or "")
+        if not text:
+            counters["law_statements_dropped"] += 1
+            continue
+        counters["law_statements_kept"] += 1
+        out.append({"testo": _flat(text), "cita_norma": [i], "articoli": [m["all_periods"][i]]})
     for it in raw if isinstance(raw, list) else []:
+        if isinstance(it, str):
+            continue
         testo = _flat(it.get("testo")) if isinstance(it, dict) else ""
         ids = _ids(it.get("cita_norma")) if isinstance(it, dict) else []
         bad = [i for i in ids if i not in m["all_periods"]]

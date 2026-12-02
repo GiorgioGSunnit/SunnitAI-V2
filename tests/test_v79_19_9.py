@@ -194,7 +194,8 @@ def test_flag_on_the_opinion_is_the_answer_checked_the_page_kept(monkeypatch, tm
     assert seen["system"].startswith("Sei un avvocato italiano con lunga esperienza.")
     # v79.19.20 (moved pin): the rails, then the two rules (verdicts, qualification)
     assert '"Profili processuali (calcolati)" riportato sotto, senza aggiungerne altri.\n' in seen["system"]
-    assert seen["system"].endswith(O.QUALIFICATION_RULE + "\n" + O.CONTRACT_TYPE_RULE + "\n" + O.RESOLUTION_RULE)
+    assert seen["system"].endswith(O.QUALIFICATION_RULE + "\n" + O.CONTRACT_TYPE_RULE + "\n" + O.RESOLUTION_RULE
+                                   + "\n" + O.TIERS_RULE)         # v79.19.35.1
     human = seen["human"]
     assert human.startswith("CASO:\n" + P.TEXT)
     assert human.index("ARTICOLO: 646 c.p.") < human.index("ARTICOLO: 62-bis c.p.")
@@ -285,7 +286,7 @@ def test_the_flag_is_registered_and_the_prompt_is_the_row_112_text():
     assert O.SYSTEM_ROW_112.startswith("Sei un avvocato italiano con lunga esperienza.")
     assert O.SYSTEM_ROW_112.endswith("Massimo 1.200 parole.")
     assert O.SYSTEM == O.SYSTEM_ROW_112 + "\n" + O.SYSTEM_RAILS + "\n" + O.DATES_RULE + "\n" + O.VERDICTS_RULE + \
-        "\n" + O.QUALIFICATION_RULE + "\n" + O.CONTRACT_TYPE_RULE + "\n" + O.RESOLUTION_RULE and \
+        "\n" + O.QUALIFICATION_RULE + "\n" + O.CONTRACT_TYPE_RULE + "\n" + O.RESOLUTION_RULE + "\n" + O.TIERS_RULE and \
         O.SYSTEM_RAILS.count("\n") == 2         # v79.19.20 (moved pin): the two rules; v79.19.28: the two rails;
     #                                             v79.19.30: the dates rule after the rails
     docs = (ROOT / "docs" / "FLAGS.md").read_text(encoding="utf-8")

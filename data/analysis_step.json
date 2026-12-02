@@ -299,8 +299,9 @@
     "Rispondi con:",
     "- \"linea_principale\": {\"articolo\": l'articolo come ti è dato, \"elemento_in_gioco\": l'id di un elemento del suo schema (A<articolo>:E<n>), \"tesi\": UNA sola frase, \"cita_fatti\": [id dei fatti], \"cita_norma\": [id dei periodi di quell'articolo]};",
     "- \"linea_subordinata\": la stessa forma, oppure null;",
-    "- \"elementi\": per l'articolo della linea principale e per quello della subordinata, per ogni elemento del suo schema: {\"articolo\": l'articolo, \"elemento\": l'id dell'elemento (A<articolo>:E<n>), \"esito\": \"provato\" | \"contestato\" | \"da_provare\" | \"escluso\", \"cita_fatti\": [id dei fatti], \"parte_che_afferma\": il nome di una parte del quadro, oppure null};",
-    "- \"affermazioni_di_diritto\": per ogni affermazione su ciò che una norma prevede: {\"testo\": UNA sola frase, \"cita_norma\": [id dei periodi]}.",
+    "- \"elementi\": per l'articolo della linea principale e per quello della subordinata, per ogni elemento del suo schema: {\"elemento\": l'id dell'elemento (A<articolo>:E<n>), \"esito\": \"provato\" | \"contestato\" | \"da_provare\" | \"escluso\", \"cita_fatti\": [id dei fatti]}, con \"parte_che_afferma\" (il nome di una parte del quadro) solo se l'esito è \"contestato\";",
+    "- \"affermazioni_di_diritto\": al più 3 id di periodi (A<articolo>.<n>) che dicono ciò che la norma della linea prevede, senza testo.",
+    "Non riscrivere il testo delle norme, degli elementi o dei passaggi: solo gli id.",
     "",
     "Regole:",
     "- La linea è l'articolo su cui il caso si decide. L'addebito o la domanda del quadro, quando c'è, è la linea principale o la subordinata.",
@@ -312,7 +313,7 @@
     "- Usa solo gli id dati. Non citare altre norme né la giurisprudenza.",
     "",
     "Rispondi SOLO con un oggetto JSON, senza testo prima o dopo:",
-    "{\"linea_principale\": {\"articolo\": \"...\", \"elemento_in_gioco\": \"<id elemento>\", \"tesi\": \"...\", \"cita_fatti\": [\"S1\"], \"cita_norma\": [\"<id periodo>\"]}, \"linea_subordinata\": null, \"elementi\": [{\"articolo\": \"...\", \"elemento\": \"<id elemento>\", \"esito\": \"da_provare\", \"cita_fatti\": [], \"parte_che_afferma\": null}], \"affermazioni_di_diritto\": [{\"testo\": \"...\", \"cita_norma\": [\"<id periodo>\"]}]}"
+    "{\"linea_principale\": {\"articolo\": \"...\", \"elemento_in_gioco\": \"<id elemento>\", \"tesi\": \"...\", \"cita_fatti\": [\"S1\"], \"cita_norma\": [\"<id periodo>\"]}, \"linea_subordinata\": null, \"elementi\": [{\"elemento\": \"<id elemento>\", \"esito\": \"da_provare\", \"cita_fatti\": []}], \"affermazioni_di_diritto\": [\"<id periodo>\"]}"
   ],
   "qa_statements": {
     "verbs": [
@@ -463,7 +464,8 @@
     ]
   },
   "law_statements": {
-    "overlap": 0.6
+    "overlap": 0.6,
+    "max": 3
   },
   "prose_review": {
     "anaphoric_openers": [

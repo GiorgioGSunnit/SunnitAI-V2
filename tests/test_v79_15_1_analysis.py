@@ -84,7 +84,7 @@ def test_the_prompt_numbers_every_articles_elements_by_id():
     assert [e["eid"] for e in inp["norms"][0]["elements"]] == ["A640cp:E1", "A640cp:E2", "A640cp:E3"]
     system = A.prompt_system()
     assert "A<articolo>:E<n>" in system and "copiato esattamente" not in system
-    assert A.prompt_hash() == "b69eefcd0577"
+    assert A.prompt_hash() == "b522aa09854e"          # v79.19.35.1: the shorter reply
     assert "analysis_bad_eid" in A.COUNTERS and "analysis_element_not_verbatim" not in A.COUNTERS
 
 

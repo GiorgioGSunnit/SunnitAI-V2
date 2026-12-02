@@ -325,14 +325,13 @@ def _material_state():
             "applicability": {"verdicts": {"1458 c.c.": {"fit": "no", "state": "verified"}}}}
 
 
-def test_the_writer_gets_every_live_record_but_a_verified_no_without_the_legacy_gates():
+def test_the_writer_gets_the_no_road_grade_2_but_never_a_verified_no_nor_grade_1_without_the_legacy_gates():
     assert feature_flags.gates_legacy() is False
     m = O.material(_material_state(), None)
     assert m["grade3"] == ["1453 c.c."] and m["grade2"] == ["1460 c.c."] and m["grade2_withheld"] == []
-    assert m["other"] == ["2043 c.c.", "1176 c.c."] and m["fit_rejected"] == ["1458 c.c."]
-    assert O.article_labels(_material_state(), None) == ["1453 c.c.", "1460 c.c.", "2043 c.c.", "1176 c.c."]
-    assert O.status_line("2043 c.c.", m, None, _material_state()) == "grado 1"
-    assert O.status_line("1176 c.c.", m, None, _material_state()) == "non graduato"
+    assert m["fit_rejected"] == ["1458 c.c."]
+    # v79.19.35.1 (Flav): the grade-1 / ungraded records withheld again, whatever GATES_LEGACY
+    assert "other" not in m and O.article_labels(_material_state(), None) == ["1453 c.c.", "1460 c.c."]
 
 
 def test_gates_legacy_restores_the_writer_s_withholding(monkeypatch):
@@ -344,12 +343,13 @@ def test_gates_legacy_restores_the_writer_s_withholding(monkeypatch):
 
 def test_the_round_one_gates_run_only_under_gates_legacy():
     src = (ROOT / "src" / "rag" / "interactive_flow.py").read_text(encoding="utf-8")
-    assert flow.GATES_REMOVED == ("matter_gate", "general_part_gate", "family_gate", "distinctive_link")
+    assert flow.GATES_REMOVED == ("matter_gate", "family_gate", "distinctive_link")     # v79.19.35.1
     at = src.index("legacy = feature_flags.gates_legacy()")
     matter = src.index("if case_first and legacy:   # v79.6 (item 6)")
     assert at < matter < src.index("demote_instead(\"matter_gate\"", matter)
     assert "matter_log, every=True, held=held_scope)" in src[matter:matter + 1200]
-    general = src.index("if case_first and legacy:   # v79.19.35 (gates): the general-part gate")
+    # v79.19.35.1 (Flav): the general-part gate back on, whatever GATES_LEGACY
+    general = src.index("if case_first:              # v79.19.35.1 (Flav): the general-part gate back on")
     assert "kept_general, general_out = cenni.general_part_gate(article_rows" in src[general:general + 1500]
     assert "if legacy else ()                   # v79.19.35 (gates): the family gate" in src
     assert src.index("if case_first and graded is not None and legacy:") < src.index("issue_records.demote_contradicted(")

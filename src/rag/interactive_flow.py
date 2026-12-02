@@ -1497,7 +1497,7 @@ def rito_procedure_rows(session, documents: List[Dict[str, Any]], store, rows: L
 # inside the cap, their rows kept past a topic's TOPIC_ARTICLES. CO_CITED_GATES: the gates they pass.
 CO_CITED_GATES = ("area_gate", "capo_gate", "code_scope_gate", "matter_gate")
 # v79.19.35 (gates): the gates GATES_LEGACY restores (feature_flags.gates_legacy); the writer's two in opinion_writer
-GATES_REMOVED = ("matter_gate", "general_part_gate", "family_gate", "distinctive_link")
+GATES_REMOVED = ("matter_gate", "family_gate", "distinctive_link")     # v79.19.35.1: the general-part gate back on
 
 
 def co_cited_rows(session, documents: List[Dict[str, Any]], store, rows: List[Dict[str, Any]], lead: str,
@@ -1931,7 +1931,9 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
         legacy = feature_flags.gates_legacy()
         if not legacy:
             out["gates_removed"] = list(GATES_REMOVED)
-        shadow = case_first and not legacy and feature_flags.gates_shadow()      # v79.19.35 (the measure)
+        # v79.19.35 (the measure): the removed gates' would-be removals -- v79.19.35.1 (Flav: saved every run): the matter
+        # and family gates' (no call) whenever they are removed; the distinctive link's (its calls) under GATES_SHADOW
+        shadow = case_first and not legacy
         if shadow:
             from . import topic_groups
             named_labels = [_label(_key(r)) for r in dg._refs_in(case) if len(r) == 2]
@@ -1959,15 +1961,7 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             from . import cenni                       # named ones aside (cenni: its own roads into the norms section)
             named_keys = {_key(r) for r in dg._refs_in(case) if len(r) == 2}
             out["defence_gate"] = defence_ranked(article_rows, top)  # v79 (D1): before the gate drops them
-        if shadow:              # v79.19.35 (the measure): the general-part gate's would-be removals
-            def general_shadow():
-                evid = general_part_evidenced(article_rows + regime_rows) if accused else {}
-                exempt_ = cenni.querela_title if penal_case(frame_matter, analysis) else None
-                kept_, _ = cenni.general_part_gate(article_rows, named_keys, evid.__contains__ if accused else None,
-                                                   [], exempt_)
-                shadow_gate("general_part_gate", article_rows, kept_, out)
-            _isolated("general_part_gate_shadow", general_shadow)
-        if case_first and legacy:   # v79.19.35 (gates): the general-part gate only under GATES_LEGACY
+        if case_first:              # v79.19.35.1 (Flav): the general-part gate back on, whatever GATES_LEGACY
             # v79.19.12 (item 4): an accused in a penal frame -- the defence set stays, to the records and the grading;
             # v79.19.14 (c): every general-part article a stage found for the case (the 79.19.8 list no more);
             # v79.19.15 (item 3): only those the rulings map or the first read brought, never the vector search alone
@@ -2251,7 +2245,7 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                 article_rows, case, analysis, keep=named), {}) or {}
             out["grading"]["distinctive"] = dict(out["distinctive"])     # v60m: each demotion with why, for the sim
             _log("distinctive_link", out["distinctive"], out["distinctive"].get("ms"))
-        elif shadow and graded is not None:     # v79.19.35 (the measure): the demotion on copies, its calls made
+        elif shadow and graded is not None and feature_flags.gates_shadow():    # the demotion on copies, its calls
             from . import issue_records
             stage_meter.mark("distinctive_shadow")
             copies = [dict(r) for r in article_rows]

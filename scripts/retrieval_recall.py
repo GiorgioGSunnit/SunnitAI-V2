@@ -655,6 +655,7 @@ def written(r: Dict[str, Any]) -> Dict[str, Any]:
     elif r.get("claims_fallback"):      # the claims call cut or failed: the single call wrote it
         got["claims_fallback"] = r["claims_fallback"]
     got["reference_date"] = r.get("reference_date") or ""          # v79.19.30
+    got["cited_tiers"] = dict(r.get("writer_cited_tiers") or {})      # v79.19.35.1: each cited article's group
     got["rulings_given"] = list(r.get("rulings_given") or [])        # v79.19.33: the sources given, the
     got["rulings_cited"] = list(r.get("rulings_cited") or [])        # ones the prose cites
     return got
@@ -691,10 +692,16 @@ def writer_view(held: Dict[str, Any], reached: bool, O: Any) -> Dict[str, Any]:
                                 **({"civil": {"status": (step.get("civil") or {}).get("status"),
                                               "error": str((step.get("civil") or {}).get("error") or "")[:200],
                                               "malformed": [c for c in (step.get("civil") or {}).get("calls") or []
-                                                            if c.get("status") == "malformed"]}}
+                                                            if c.get("status") == "malformed"],
+                                              "failed": [c for c in (step.get("civil") or {}).get("calls") or []
+                                                         if c.get("status") not in ("ok", "malformed")]}}
                                    if step.get("civil") else {}),
                                 # v79.19.34: each no-JSON call kept whole (reply, raw, finish reason, budget, prompt)
-                                "malformed": [c for c in step.get("calls") or [] if c.get("status") == "malformed"]}
+                                "malformed": [c for c in step.get("calls") or [] if c.get("status") == "malformed"],
+                                # v79.19.35.1: every other call that failed -- a timed-out one with its prompt
+                                # (scripts/step_replay.py replays them)
+                                "failed": [c for c in step.get("calls") or []
+                                           if c.get("status") not in ("ok", "malformed")]}
     taken = ((verified or {}).get("analysis") or {}).get("element_from_ruling") if isinstance(verified, dict) else None
     if taken:                           # v79.19.33: the lines' elements the step drew from a checked ruling
         out["element_from_ruling"] = list(taken)

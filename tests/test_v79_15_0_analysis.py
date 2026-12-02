@@ -240,7 +240,7 @@ def test_the_prompt_is_the_datas_with_the_verified_frame_the_facts_the_norms_and
     inp = _penal()
     system, human = [m.content for m in A.build_messages(inp)]
     assert system == A.prompt_system() and "linea_principale" in system and "affermazioni_di_diritto" in system
-    assert len(A.prompt_hash()) == 12 and A.prompt_hash() == "b69eefcd0577"      # v79.15.1: elements by id
+    assert len(A.prompt_hash()) == 12 and A.prompt_hash() == "b522aa09854e"      # v79.15.1: elements by id; v79.19.35.1: ids only
     assert human.startswith("QUADRO DEL CASO (verificato):\nCliente: Paolo Sarti\nRuolo del cliente: imputato/indagato")
     assert "Addebito o domanda: 640 c.p.; truffa" in human and "- Giulia Neri (controparte; acquirente)" in human
     assert "S3 [certo] Secondo la Procura" in human and "S8 [certo] L'indagato dichiara" in human

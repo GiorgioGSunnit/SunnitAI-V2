@@ -42,14 +42,14 @@ def _no_road_state():
                         "1605 c.c.": {"grade": 2, "rerank": 5, "fused_rank": 2}}}
 
 
-def test_only_the_reranker_s_first_three_no_road_records_reach_the_writer():
-    assert O.NO_ROAD_TOP_N == 3 and O.no_road_top_n() == 3
+def test_only_the_reranker_s_first_two_no_road_records_reach_the_writer():
+    assert O.NO_ROAD_TOP_N == 2 and O.no_road_top_n() == 2         # v79.19.35.1: 3 -> 2
     m = O.material(_no_road_state(), None)
     assert m["grade3"] == ["1453 c.c."]
-    assert m["grade2"] == ["1302 c.c.", "1403 c.c.", "1605 c.c."]          # the records' order among the kept
-    assert m["grade2_withheld"] == ["1201 c.c.", "1504 c.c."]
-    assert m["no_road_top"] == {"n": 3, "kept": ["1302 c.c.", "1605 c.c.", "1403 c.c."],
-                                "withheld": ["1201 c.c.", "1504 c.c."], "by": "rerank"}
+    assert m["grade2"] == ["1302 c.c.", "1605 c.c."]                # the records' order among the kept
+    assert m["grade2_withheld"] == ["1201 c.c.", "1403 c.c.", "1504 c.c."]
+    assert m["no_road_top"] == {"n": 2, "kept": ["1302 c.c.", "1605 c.c."],
+                                "withheld": ["1403 c.c.", "1201 c.c.", "1504 c.c."], "by": "rerank"}
     assert "1201 c.c." not in O.article_labels(_no_road_state(), None)
 
 
@@ -60,14 +60,15 @@ def test_no_road_top_n_from_the_environment(monkeypatch):
     m = O.material(_no_road_state(), None)
     assert m["grade2"] == [] and len(m["grade2_withheld"]) == 5
     monkeypatch.setenv("NO_ROAD_TOP_N", "tutti")                         # not a number: the default
-    assert len(O.material(_no_road_state(), None)["grade2"]) == 3
+    assert len(O.material(_no_road_state(), None)["grade2"]) == 2
 
 
 def test_without_a_reranker_place_the_fused_rank_then_the_records_order():
     state = {"records": {"1201 c.c.": {"grade": 2}, "1302 c.c.": {"grade": 2, "fused_rank": 9},
                          "1403 c.c.": {"grade": 2}, "1504 c.c.": {"grade": 2, "fused_rank": 4}}}
     m = O.material(state, None)
-    assert m["no_road_top"]["kept"] == ["1504 c.c.", "1302 c.c.", "1201 c.c."] and m["no_road_top"]["by"] == "fused_rank"
+    assert m["no_road_top"]["kept"] == ["1504 c.c.", "1302 c.c."] and m["no_road_top"]["by"] == "fused_rank"
+    assert m["no_road_top"]["withheld"] == ["1201 c.c.", "1403 c.c."]
     assert O.no_road_order(["1403 c.c.", "1201 c.c."], {"1201 c.c.": {}, "1403 c.c.": {}}) == ["1201 c.c.", "1403 c.c."]
 
 
@@ -78,7 +79,7 @@ def test_a_record_with_a_road_is_never_counted_among_the_n():
     m = O.material(state, verified)
     assert "1454 c.c." in m["grade2"] and m["grade2_why"]["1454 c.c."] == O.GRADE2_ROADS["near"]
     assert "1454 c.c." not in m["no_road_top"]["kept"] + m["no_road_top"]["withheld"]
-    assert len(m["no_road_top"]["kept"]) == 3
+    assert len(m["no_road_top"]["kept"]) == 2
 
 
 def test_gates_legacy_withholds_every_no_road_record(monkeypatch):
@@ -317,9 +318,13 @@ def test_a_removed_gate_s_shadow_names_what_it_would_withhold_and_applies_nothin
 
 def test_round_one_carries_the_shadows_the_reranker_s_places_and_the_chapter_pulls():
     src = (ROOT / "src" / "rag" / "interactive_flow.py").read_text(encoding="utf-8")
-    assert 'shadow = case_first and not legacy and feature_flags.gates_shadow()' in src
-    for name in ("matter_gate", "general_part_gate", "family_gate"):
+    # v79.19.35.1: the matter and family shadows whenever those gates are removed; the distinctive one (its calls)
+    # under GATES_SHADOW; the general-part gate back on (no shadow)
+    assert "shadow = case_first and not legacy\n" in src
+    for name in ("matter_gate", "family_gate"):
         assert f'shadow_gate("{name}"' in src
+    assert 'shadow_gate("general_part_gate"' not in src
+    assert "elif shadow and graded is not None and feature_flags.gates_shadow():" in src
     assert 'out.setdefault("gates_shadow", {})["distinctive_link"]' in src
     assert 'out["rerank_positions"] = {_label(k): p for k, p in reranked.items()}' in src
     assert src.count('out.setdefault("chapter_pulls", {})') == 2

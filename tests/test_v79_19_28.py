@@ -54,7 +54,8 @@ def test_the_two_rails_close_the_system_text_word_for_word():
                                     "vendita: 1470 c.c.), mai con l'articolo del rimedio")
     assert O.RESOLUTION_RULE == ("Nella risoluzione di un contratto parzialmente eseguito, la restituzione è al netto del "
                                  "valore delle prestazioni ricevute; distingui danno emergente e lucro cessante.")
-    assert O.SYSTEM.endswith(O.QUALIFICATION_RULE + "\n" + O.CONTRACT_TYPE_RULE + "\n" + O.RESOLUTION_RULE)
+    assert O.SYSTEM.endswith(O.QUALIFICATION_RULE + "\n" + O.CONTRACT_TYPE_RULE + "\n" + O.RESOLUTION_RULE
+                             + "\n" + O.TIERS_RULE)               # v79.19.35.1: the tiers' rule after the two rails
 
 
 def test_the_map_is_data_and_agrees_with_the_capo_table():
