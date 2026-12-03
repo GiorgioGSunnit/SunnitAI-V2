@@ -284,6 +284,19 @@ def test_a_linea_on_a_verified_no_is_refused_retried_once_then_read_as_esclusa(e
     assert [(d["outcome"], d["perche"]) for e, d in events if e == "line_over_fit_no"] == [
         ("refused", "Il risultato era pattuito."), ("esclusa", "Il risultato era pattuito.")]
     assert res["counters"]["line_step_over_fit_no"] == 2
+    # the retry's message names the refusal in one line; the system text and the rest of the input unchanged
+    line = "C2 ha giudizio «no» verificato: può essere al più «subordinata»; scegli un'altra «linea»"
+    first, second = seen[0][0], seen[1][0]
+    assert second[0].content == first[0].content == L.prompt_system()
+    assert second[1].content == first[1].content + "\n\n" + line and line not in first[1].content
+    assert res["line_step"]["retry_note"] == line and L.config()["labels"]["retry_fit_no"].startswith("{id} ha giudizio")
+
+
+def test_a_retry_for_any_other_failure_resends_the_same_input():
+    call, seen = T36._replies("nessun JSON", json.dumps([{"id": "C1", "ruolo": "linea", "perché": "x"}]))
+    res = L.analyse(_no_inp(), call=call)
+    assert len(seen) == 2 and seen[1][0][1].content == seen[0][0][1].content and res["line_step"]["retry_note"] == ""
+    assert L.retry_messages(seen[0][0], [{"id": "C2", "outcome": "subordinata"}]) == (list(seen[0][0]), "")
 
 
 def test_a_retry_with_no_other_linea_fails_and_the_lead_is_never_the_verified_no(events):

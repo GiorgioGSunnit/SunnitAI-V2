@@ -61,7 +61,8 @@ E. v79.19.36.2 (Flav, 3 Dec). The «addebito definito» slot only on a penal fra
    Addendum (Flav, 3 Dec): a «no» not verified reads «no (non verificato); motivo: …». A norm the fit verifiably said
    «no» to is a candidate (C, by its road; never a listed record nor a «difesa» one) with its reason; the step may give
    it «subordinata» only -- a «linea» on it refused and retried once (FitNoLine), the retry's read as «esclusa»; a
-   failed step's lead is never one (fallback_candidate); row 125 unchanged. Each such item logged «line_over_fit_no»
+   failed step's lead is never one (fallback_candidate); row 125 unchanged. The retry after such a refusal ends its
+   message with one line naming the candidate (retry_messages, label «retry_fit_no»; trace «retry_note»). Each such item logged «line_over_fit_no»
    {id, article, ruolo, outcome, fit_reason, perche}, counted line_step_over_fit_no, kept in the trace.
 """
 from __future__ import annotations
@@ -468,6 +469,20 @@ def build_messages(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others:
     return [SystemMessage(content=prompt_system()), HumanMessage(content=human_text(inp, cands, others, defences))]
 
 
+def retry_messages(messages: Sequence[Any], over: Sequence[Dict[str, Any]]) -> Tuple[List[Any], str]:
+    """v79.19.36.2 (addendum): (the retry's messages, the line added) -- after a «linea» refused on a verified «no»
+    (over: the attempts' «line_over_fit_no», its outcome «refused»), the human message ends with one line naming it
+    (label «retry_fit_no»); the same messages and "" otherwise."""
+    refused = next((r for r in reversed(list(over)) if r.get("outcome") == "refused"), None)
+    if refused is None or not messages:
+        return list(messages), ""
+    from langchain_core.messages import HumanMessage
+    note = str((config().get("labels") or {}).get("retry_fit_no") or
+               "{id} ha giudizio «no» verificato: può essere al più «subordinata»; scegli un'altra «linea»").format(
+        id=refused["id"])
+    return list(messages[:-1]) + [HumanMessage(content=f"{messages[-1].content}\n\n{note}")], note
+
+
 _OPEN_FENCE_RE = re.compile(r"^```(?:json)?\s*", re.IGNORECASE)
 
 
@@ -787,6 +802,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
                              "side": str(inp.get("side") or ""), "accused": accused(inp)})
     calls: List[Dict[str, Any]] = []
     status, error, analysis, got = A.NO_INPUT, "", None, None
+    retry_note = ""
     if cands:
         messages = build_messages(inp, cands, others, defences)
         kwargs = request_kwargs()
@@ -806,8 +822,10 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
             remaining = deadline - (time.time() - t0)
             if remaining > 0:
                 counters["analysis_retried"] = counters["line_step_retried"] = 1
-                # v79.19.36.2 (addendum): the retry reads a «linea» on a verified «no» as «esclusa»
-                again = A.call_once(messages, call, remaining, attempt=2, kwargs=kwargs, parse=parse_for(False))
+                # v79.19.36.2 (addendum): the retry reads a «linea» on a verified «no» as «esclusa»; after such a
+                # refusal its message says so in one line (retry_messages)
+                again_messages, retry_note = retry_messages(messages, over)
+                again = A.call_once(again_messages, call, remaining, attempt=2, kwargs=kwargs, parse=parse_for(False))
                 calls.append(_entry(2, again))
                 first = again
         status, error = first["status"], first["error"]
@@ -851,7 +869,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
              "subordinates": [x.get("articolo") for x in (analysis or {}).get(A.SUBORDINATES) or []],
              "truncated": bool((got or {}).get("truncated")), "ignored": (got or {}).get("ignored") or [],
              "subs_dropped": (got or {}).get("subs_dropped") or [],
-             "over_fit_no": list(over) if cands else [],                                      # v79.19.36.2
+             "over_fit_no": list(over) if cands else [], "retry_note": retry_note,           # v79.19.36.2
              "fallback": bool(counters["line_step_fallback"]), "tokens_out": counters["line_step_tokens_out"],
              "reserve_s": deadline, "prompt_hash": prompt_hash(), **candidate_order(inp)}     # v79.19.36.2
     result = {"status": status, "error": error, "analysis": analysis, "counters": counters,
@@ -866,7 +884,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
                        "subordinate": trace["subordinate"], "subordinates": trace["subordinates"],
                        "truncated": trace["truncated"], "fallback": trace["fallback"],
                        "subs_dropped": trace["subs_dropped"], "defence": trace["defence"],
-                       "over_fit_no": trace["over_fit_no"],
+                       "over_fit_no": trace["over_fit_no"], "retry_note": trace["retry_note"],
                        "defence_ignored": trace["defence_ignored"],
                        "roles": [{k: r[k] for k in ("id", "article", "ruolo", "perche")} for r in trace["roles"]],
                        "bad_ids": trace["bad_ids"], "read_ids": trace["read_ids"], "tokens_out": trace["tokens_out"],
