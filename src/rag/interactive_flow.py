@@ -175,7 +175,10 @@ def grade3_cited_log(logs: Any) -> Dict[str, Any]:
 
 
 def _isolated(step: str, run: Callable[[], Any], default: Any = None) -> Any:
-    """run(), or default on any exception -- logged with its full traceback (interactive_step_failed)."""
+    """run(), or default on any exception -- logged with its full traceback (interactive_step_failed). v79.19.36 (E):
+    the step's name the traced graph queries carry while it runs (stage_meter.STEP)."""
+    from .stage_meter import STEP
+    token = STEP.set(step)
     try:
         return run()
     except Exception as exc:
@@ -183,6 +186,8 @@ def _isolated(step: str, run: Callable[[], Any], default: Any = None) -> Any:
         _log("step_failed", {"step": step, "error": f"{type(exc).__name__}: {exc}"[:500],
                              "traceback": traceback.format_exc()[-4000:]})
         return default
+    finally:
+        STEP.reset(token)
 
 
 # --- the state, in the session ---------------------------------------------------------------------------------------
@@ -850,6 +855,9 @@ def case_families(read: Optional[Dict[str, Any]], frame_matter: str = "") -> Lis
 LAW_SEARCH_WORKERS = 6          # v79.19.29 (C1): the leggi speciali's per-law rubrica searches at once
 
 
+FIRST_READ_CHAPTER_PULL = False     # v79.19.36 (F): the first read pulls no Capo / Sezione (row 144: the case analysis')
+
+
 def first_read_search(driver, database: str, documents: List[Dict[str, Any]], institutions: Sequence[Any],
                       codes: Sequence[str], session=None, resolve=None, text_search=None, index_search=None,
                       user_text: Optional[str] = None, concept_fetch=None, laws: Sequence[Dict[str, Any]] = (),
@@ -877,7 +885,11 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
     leggi speciali's per-law rubrica searches LAW_SEARCH_WORKERS (6) at a time beside the codes' jobs (light_parallel),
     then each institution's text channel -- the rows, tries and order light_job gives one law after another.
     v79.19.35 (row 144): a code's hits all in one chapter bring its other articles (fact_resolver.chapter_rows; chapter
-    replaces it, tests), channel «capo», tagged _chapter_candidate -- never a hit; log "chapter": {institution: [labels]}."""
+    replaces it, tests), channel «capo», tagged _chapter_candidate -- never a hit; log "chapter": {institution: [labels]}.
+    v79.19.36 (F, Flav): no pull from the first read (FIRST_READ_CHAPTER_PULL off) -- only the case analysis'
+    resolutions (institution, fact, rule: defensive_generation.chapter_candidates) pull a chapter; Leonardo's query: the
+    first read's «via di fatto» and «proprietà» pulled the labour Capo, the rescissione, the affitto and the forme degli
+    atti (113 articles)."""
     from . import cenni, defensive_generation as dg, fact_resolver, topic_groups
     resolve = resolve or fact_resolver.resolve
     text_search = text_search or fact_resolver.text_channel
@@ -914,7 +926,9 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
                 kept.append((query, how))
         return kept
 
-    def with_chapter(own, found, inst):         # v79.19.35 (row 144): any channel -- the one chapter's other articles
+    def with_chapter(own, found, inst):         # v79.19.35 (row 144): any channel -- the one chapter's other articles;
+        if not FIRST_READ_CHAPTER_PULL:         # v79.19.36 (F): none from the first read -- the case analysis' only
+            return found
         more = _isolated("chapter_rows", lambda: chapter(own, found, inst, found[0].get("_first_read_channel", "")),
                          ([], [])) or ([], [])
         return found + [{**r, "_first_read_channel": "capo"} for r in more[0]]
@@ -2783,8 +2797,11 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
                  ) -> Dict[str, Any]:
     """Step 1: the analysis object, as a new state (TOPICS_OFFERED is set by round1). v79.14.0: frame -- the request's
     case frame (CASE_FRAME): its institution the first read's first (frame_institution), its client the read's."""
-    from . import case_read, defensive_generation as dg, render_computed, stage_meter
+    from . import case_read, defensive_generation as dg, line_step, render_computed, stage_meter
     t0 = time.time()
+    reserve = line_step.reserve_log() if line_step.enabled() else None     # v79.19.36 (C): the step's seconds
+    if reserve:                                                             # reserved before retrieval runs
+        _log("step_reserve", reserve)
     pending = case_read.start(text, request, lang) if case_first_enabled() else None     # v60 (A): beside the rest
     framed_client = str((((frame or {}).get("frame") or {}).get("cliente") or {}).get("nome") or "")
     if pending is not None and frame_institution(frame):
@@ -2813,6 +2830,10 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
     t1, t2 = found.pop("_t1"), found.pop("_t2")
     round1_stages = meter.as_log()
     _log("retrieval", round1_stages)
+    if reserve:                 # v79.19.36 (C): what retrieval took against its budget (the answer's target less the
+        reserve = {**reserve, "retrieval_s": round(t2 - t0, 1),                                  # step's reserve)
+                   "over_budget": round(t2 - t0, 1) > reserve["retrieval_budget_s"]}
+        _log("retrieval_budget", reserve)
     read = pending.result() if pending is not None else {}
     unanchored: List[Dict[str, Any]] = []
     read_side = ""
@@ -2877,7 +2898,9 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
         "timings": {"analysis_s": round(t1 - t0, 1), "retrieval_s": round(t2 - t1, 1),
                     "round1_stages": {k: v for k, v in round1_stages.items() if k.endswith("_s")},
                     "round1_llm": round1_stages.get("total_llm"),                   # v79.8 (A5)
-                    "graded_round1": (found.get("grading") or {}).get("graded")},
+                    "graded_round1": (found.get("grading") or {}).get("graded"),
+                    **({"step_reserve": reserve} if reserve else {}),              # v79.19.36 (C)
+                    **({f"{k}": v for k, v in round1_stages.items() if k.endswith("_queries")})},   # (E)
         "grade_funnel": _jsonable(found.get("grade_funnel") or {}),
         "rito_procedure": _jsonable(found.get("rito_procedure") or {}),           # v79.19.14 (d)
         "frame_query": _jsonable(found.get("frame_query") or {}),                 # v79.19.15 (item 5)
@@ -9742,15 +9765,18 @@ def analysis_step_run(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if civ_inp is not None:
         import contextvars
         from concurrent.futures import ThreadPoolExecutor
+        from . import line_step             # v79.19.36: the civil part's line decided the same way
         pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="analysis_civil")
-        civil = pool.submit(contextvars.copy_context().run, analysis_step.analyse, civ_inp)
+        civil = pool.submit(contextvars.copy_context().run,
+                            line_step.analyse if line_step.enabled() else analysis_step.analyse, civ_inp)
         pool.shutdown(wait=False)
     result = analysis_step.run(state, inp=inp, started=t0)
     for taken in ((result.get("analysis") or {}).get("element_from_ruling") or []):      # v79.19.33
         _log("element_from_ruling", {k: taken.get(k) for k in ("article", "ruling", "sids", "esito", "eid")})
     state["analysis_step"] = _jsonable({k: result.get(k) for k in ("status", "error", "analysis", "counters",
                                                                    "prompt_hash", "seconds", "calls", "reasons",
-                                                                   "rejected")})
+                                                                   "rejected", "line_step") if k in result
+                                        or k != "line_step"})
     counters = state.setdefault("block_counters", {})
     for k in analysis_step.COUNTERS:
         counters[k] = (result.get("counters") or {}).get(k, 0)
@@ -9766,7 +9792,7 @@ def analysis_step_run(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         v["parts"] = [part]
         state["analysis_step"]["civil"] = _jsonable({**{k: res_c.get(k) for k in ("status", "error", "analysis",
                                                                                  "counters", "seconds", "rejected",
-                                                                                 "calls")},
+                                                                                 "calls", "line_step")},
                                                      "pretesa": part["pretesa"]})
         _log("analysis_step_civil", {"pretesa": part["pretesa"], "status": part["status"],
                                      "lines": [str((part["analysis"].get(k) or {}).get("articolo") or "")

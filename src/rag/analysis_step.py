@@ -216,6 +216,8 @@ COUNTERS = COUNTERS + ("analysis_retried",)
 COUNTERS = COUNTERS + ("analysis_institution_claim",)
 # v79.19.35 (row 125): a line on a norm the fit verifiably said «no» to, rejected (_verify_line)
 COUNTERS = COUNTERS + ("analysis_line_fit_no",)
+from .line_step import COUNTERS as _LINE_COUNTERS     # noqa: E402 -- v79.19.36: the line step's, in block_counters
+COUNTERS = COUNTERS + _LINE_COUNTERS
 INSTITUTION_CLAIM_RULE = "institution_claim"
 OK, FAILED, MALFORMED, TIMEOUT, NO_INPUT, OFF = "ok", "failed", "malformed", "timeout", "no_input", "off"
 LINE_KINDS = ("linea_principale", "linea_subordinata")
@@ -454,6 +456,7 @@ def civil_input(inp: Dict[str, Any], matters: Sequence[Dict[str, Any]]) -> Optio
     civ["graded"] = [g for g in inp.get("graded") or [] if civil_norm(g.get("article"))]
     # v79.19.34: the civil part's settled article -- its pretesa's claim article (settled_line, when its step fails)
     civ["aliases"], civ["settled_charge"] = {}, next(iter((civ.get("institution_claim") or {}).get("articles") or []), "")
+    civ["places"], civ["contract_type"] = dict(inp.get("places") or {}), dict(inp.get("contract_type") or {})   # .36
     return civ
 
 
@@ -1078,6 +1081,16 @@ def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
     # fires only when the step's first line is it
     out["settled_charge"] = str((state.get("charge") or {}).get("article") or "") if isinstance(state.get("charge"),
                                                                                               dict) else ""
+    # v79.19.36 (line_step): each live record's grade and reranker place, and the frame's contract type -- the line
+    # candidates' order and their fourth road
+    out["places"] = {str(label): {k: rec.get(k) for k in ("grade", "rerank", "fused_rank")}
+                     for label, rec in (state.get("records") or {}).items()
+                     if isinstance(rec, dict) and not rec.get("dropped")}
+    try:
+        from . import opinion_writer
+        out["contract_type"] = opinion_writer.contract_type(state) or {}
+    except Exception:           # noqa: BLE001 -- no type read: no such candidate
+        out["contract_type"] = {}
     return out
 
 
@@ -1454,12 +1467,15 @@ def _prompt_log(messages: Sequence[Any]) -> List[Dict[str, str]]:
 
 
 def call_once(messages: List[Any], call: Optional[Callable[[List[Any], Dict[str, Any]], str]],
-              budget: float, attempt: int = 0) -> Dict[str, Any]:
+              budget: float, attempt: int = 0, kwargs: Optional[Dict[str, Any]] = None,
+              parse: Optional[Callable[[Any], Any]] = None) -> Dict[str, Any]:
     """One call on a worker thread, waited at most budget seconds: {"status": ok | failed | timeout | malformed,
     "reply" (the text), "data" (the parsed object), "seconds", "error"}. A call not back in time is abandoned (its pool
     shut down without waiting); never raises. v79.19.1 (item 2): a timed-out call's entry carries «prompt» (the
     messages) and «partial_reply» (what the stream had returned: _PARTIAL); its late reply, if it ever lands, is
-    logged «analysis_step_late_reply» (nothing reads it)."""
+    logged «analysis_step_late_reply» (nothing reads it). v79.19.36 (line_step): kwargs / parse -- another step's bind
+    kwargs and reader (default request_kwargs, parse_reply; parse's ValueError: «malformed»); the reply's output
+    tokens kept («tokens_in» / «tokens_out», ai_chat.last_reply)."""
     started = time.time()
     if budget <= 0:
         return {"status": TIMEOUT, "reply": "", "data": None, "seconds": 0.0, "error": "nessun tempo residuo",
@@ -1471,12 +1487,14 @@ def call_once(messages: List[Any], call: Optional[Callable[[List[Any], Dict[str,
     ctx.run(_PARTIAL.set, partial)
 
     def run_call() -> str:          # v79.19.34: the model's own account of its reply (ai_chat.last_reply, this thread)
-        out = (call or _default_call)(messages, request_kwargs())
+        out = (call or _default_call)(messages, kwargs if kwargs is not None else request_kwargs())
         if call is None:
             from . import ai_chat
             meta.update(raw=getattr(ai_chat.last_reply, "raw", None),
                         finish_reason=getattr(ai_chat.last_reply, "finish_reason", None),
-                        max_tokens=getattr(ai_chat.last_reply, "max_tokens", None))
+                        max_tokens=getattr(ai_chat.last_reply, "max_tokens", None),
+                        tokens_in=getattr(ai_chat.last_reply, "tokens_in", None),
+                        tokens_out=getattr(ai_chat.last_reply, "tokens_out", None))
         return out
     try:
         fut = pool.submit(ctx.run, run_call)
@@ -1500,8 +1518,9 @@ def call_once(messages: List[Any], call: Optional[Callable[[List[Any], Dict[str,
                     "error": f"{type(exc).__name__}: {exc}"[:300]}
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
+    tokens = {k: meta[k] for k in ("tokens_in", "tokens_out") if meta.get(k) is not None}
     try:
-        data = parse_reply(reply)
+        data = (parse or parse_reply)(reply)
     except Exception as exc:        # noqa: BLE001
         # v79.19.34: the reply kept whole, with the raw text (its reasoning, when the model sent one), the finish
         # reason, the reply budget and the prompt -- what says why it holds no JSON object
@@ -1509,9 +1528,9 @@ def call_once(messages: List[Any], call: Optional[Callable[[List[Any], Dict[str,
                 "seconds": round(time.time() - started, 3), "error": str(exc)[:300],
                 "raw": meta.get("raw"), "finish_reason": meta.get("finish_reason"),
                 "max_tokens": meta.get("max_tokens"), "prompt": _prompt_log(messages),
-                "prompt_chars": sum(len(str(getattr(m, "content", "") or "")) for m in messages)}
+                "prompt_chars": sum(len(str(getattr(m, "content", "") or "")) for m in messages), **tokens}
     return {"status": OK, "reply": str(reply or ""), "data": data, "seconds": round(time.time() - started, 3),
-            "error": ""}
+            "error": "", **tokens}
 
 
 # --- who asserts a sentence -------------------------------------------------------------------------------------------
@@ -2496,6 +2515,9 @@ def run(state: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, Any
                  | {"fallback_skipped_reason": SKIP_STEP_FAILED}
                  | {k: result[k] for k in ("error", "seconds", "calls", "counters")} | {"lines": [], "rejected": []})
             return result
+    from . import line_step                 # v79.19.36: the line decision, rebuilt (LINE_STEP, default on)
+    if line_step.enabled():
+        return line_step.analyse(inp, call=call, started=t0)
     return analyse(inp, call=call, started=t0)
 
 
@@ -2546,7 +2568,8 @@ def view(result: Optional[Dict[str, Any]], inp: Optional[Dict[str, Any]]) -> Dic
     fitted norms in the remedy / general-part set], "statements" (the verified affermazioni_di_diritto)}."""
     result = result or {}
     inp = inp or {}
-    analysis = result.get("analysis") if result.get("status") == OK else None
+    # v79.19.36 (line_step): its analysis stands whatever its call's status -- a failed call's is candidate 1's
+    analysis = result.get("analysis") if result.get("status") == OK or result.get("line_step") else None
     if not isinstance(analysis, dict):
         # v79.19.0 (item 6): the step not run or failed -- still never «da determinare» while a fitted article exists;
         # v79.19.34: the settled charge first (settled_line), the graded articles only without one

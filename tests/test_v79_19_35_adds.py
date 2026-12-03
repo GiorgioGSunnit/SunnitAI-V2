@@ -219,6 +219,7 @@ def test_articles_of_two_chapters_or_of_a_code_without_an_index_bring_nothing(fe
 
 
 def test_the_first_read_s_rubrica_channel_brings_the_chapter_as_candidates_never_hits(fetch, logged, monkeypatch):
+    monkeypatch.setattr(flow, "FIRST_READ_CHAPTER_PULL", True)      # v79.19.36 (F): off by default -- the mechanism
     def chapter(own, rows, inst, channel=""):
         return fr.chapter_rows(own, rows, inst, channel, index_of=lambda code: INDEX, fetch=fetch)
     rows, log = flow.first_read_search(

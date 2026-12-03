@@ -268,6 +268,10 @@ def _reply_text(response, max_tokens: Optional[int] = None) -> str:
     raw = response.content or ""
     finish = (getattr(response, "response_metadata", None) or {}).get("finish_reason")
     last_reply.raw, last_reply.finish_reason, last_reply.max_tokens = raw, finish, max_tokens
+    try:                    # v79.19.36: the reply's tokens as the server counted them (the line step logs them)
+        last_reply.tokens_in, last_reply.tokens_out = _usage(response)
+    except Exception:       # noqa: BLE001
+        last_reply.tokens_in = last_reply.tokens_out = None
     call = _caller()
     vlog("llm_call", {"call": call, "finish_reason": finish, "chars": len(raw), "max_tokens": max_tokens})
     if finish == "length":

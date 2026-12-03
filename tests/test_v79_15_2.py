@@ -33,6 +33,13 @@ from src.rag import verbose_logger  # noqa: E402
 _Model, _reply, _line = T._Model, T._reply, T._line
 
 
+@pytest.fixture(autouse=True)
+def _old_step(monkeypatch):
+    """v79.19.36: these are 79.19.35.1's step (analysis_step.analyse) -- the line step (LINE_STEP, default on) off."""
+    monkeypatch.setenv("LINE_STEP", "false")
+
+
+
 @pytest.fixture
 def sealed(monkeypatch, tmp_path):
     """The unit tests' sealing (test_v79_15_0_analysis._sealed) -- not autouse here: the end-to-end runs seal

@@ -12,10 +12,20 @@ complete (finish_reason not «length»), the JSON parsed (analysis_step.parse_re
 «articolo» as the model wrote it), the reply's characters and tokens, the seconds.
 
     run.sh scripts/step_replay.py OUT.json RECALL.json [RECALL.json ...] [--cases id,id] [--side before|after|both]
+
+v79.19.36 (--line-step): the new step (src/rag/line_step.py) replayed instead, one call per case: a saved line-step
+call's prompt resent as it was; a saved 79.19.35 prompt (the old step's) read back into the step's input (line_input:
+the facts, the questions and the norms the prompt sent, the frame, the charge, the records' grades, the reranker's
+places and the contract type the recall result kept beside it -- the norms' text only where the prompt carried it) and
+the candidates built from it (line_step.line_candidates). Reported per case: the candidates, the reply, parsed (the
+strict reader), the lead, tokens, seconds.
+
+    run.sh scripts/step_replay.py OUT.json RECALL.json [...] --line-step [--cases id,id]
 """
 import argparse
 import json
 import os
+import re
 import sys
 import time
 
@@ -76,12 +86,107 @@ def one_call(messages, call=None):
     return out
 
 
+_ARTICLE_RE = re.compile(r"^ARTICOLO: (.+?)(?: \((?:rimedio|[^)]*mai una linea)[^)]*\))?$")
+_ELEMENT_RE = re.compile(r"^- \[[^\]]+\] (.+)$")
+_PERIOD_RE = re.compile(r"^\[A[^\]]*\.\d+\] (.+)$")
+_FACT_RE = re.compile(r"^(S\d+) (?:\[[^\]]*\] )?(.+)$")
+
+
+def prompt_parts(prompt):
+    """A saved 79.19.35 prompt's user message read back: {"sentences", "questions", "norms"} -- norms [{article,
+    rubrica, text (its periods joined; "" when the prompt omitted them), elements [{id, testo}]}]."""
+    from src.rag import analysis_step as A
+    labels = A.config()["labels"]
+    user = next((m.get("content") or "" for m in prompt if m.get("role") == "user"), "")
+    out = {"sentences": [], "questions": [], "norms": []}
+    section, norm = "", None
+    for line in user.splitlines():
+        line = line.rstrip()
+        if line.startswith(labels["facts"] + ":"):
+            section = "facts"
+            continue
+        if line.startswith(labels["norms"] + ":"):
+            section = "norms"
+            continue
+        if line.startswith(labels["questions"] + ":"):
+            section = "questions"
+            continue
+        if section == "facts":
+            m = _FACT_RE.match(line)
+            if m:
+                out["sentences"].append({"id": m.group(1), "text": m.group(2), "source": "testo"})
+        elif section == "questions":
+            if line.startswith("- "):
+                out["questions"].append(line[2:].strip())
+        elif section == "norms":
+            m = _ARTICLE_RE.match(line)
+            if m:
+                norm = {"article": m.group(1).strip(), "rubrica": "", "text": "", "elements": []}
+                out["norms"].append(norm)
+            elif norm is not None and line.startswith("Rubrica: "):
+                norm["rubrica"] = line[len("Rubrica: "):].strip()
+            elif norm is not None and _ELEMENT_RE.match(line):
+                norm["elements"].append({"id": f"E{len(norm['elements']) + 1}",
+                                         "testo": _ELEMENT_RE.match(line).group(1)})
+            elif norm is not None and _PERIOD_RE.match(line):
+                norm["text"] = (norm["text"] + " " + _PERIOD_RE.match(line).group(1)).strip()
+    return out
+
+
+def line_input(result, prompt):
+    """The line step's input for a recall result whose saved call is a 79.19.35 prompt (prompt_parts) -- make_input on
+    the writer view's frame, then the records' grades, the reranker's places, the charge, the contract type."""
+    from src.rag import analysis_step as A
+    parts = prompt_parts(prompt)
+    w = ((result.get("round1") or {}).get("writer") or {})
+    inp = A.make_input(w.get("frame") or {}, parts["norms"], parts["sentences"], parts["questions"])
+    records = w.get("records") or {}
+    inp["graded"] = [{"article": label, "grade": g} for label, g in records.items()]
+    places = (result.get("round1") or {}).get("rerank_positions") or {}
+    inp["places"] = {label: {"grade": g, "rerank": places.get(label)} for label, g in records.items()}
+    inp["settled_charge"] = str((w.get("charge") or {}).get("article") or "")
+    inp["contract_type"] = dict((w.get("material") or {}).get("contract_type_of") or {})
+    return inp
+
+
+def line_replay(result, part, c, call=None):
+    """One line-step call on a saved call's material: {candidates, others, rebuilt, reply, parsed, roles, lead,
+    tokens_out, seconds, error}."""
+    from src.rag import line_step as L
+    from src.rag.analysis_step import call_once
+    if (next((m.get("content") for m in c["prompt"] if m.get("role") == "system"), "") or "") == L.prompt_system():
+        messages, cands, others, rebuilt = messages_of(c["prompt"]), None, None, False
+    else:
+        inp = line_input(result, c["prompt"])
+        cands, others = L.line_candidates(inp)
+        if not cands:
+            return {"rebuilt": True, "candidates": [], "error": "nessun candidato"}
+        messages, rebuilt = L.build_messages(inp, cands, others), True
+    parsed = {}
+
+    def parse(raw):
+        items = L.parse_roles(raw)
+        got = L.check_roles(items, cands, others) if cands is not None else {"roles": items}
+        parsed.update(got)
+        return got
+    got = call_once(messages, (lambda m, k: call(m, k)[0]) if call else None, L.reserve_s(), attempt=1,
+                    kwargs=L.request_kwargs(), parse=parse)
+    roles = parsed.get("roles") or []
+    lead = next((r.get("article") or r.get("id") for r in roles if r.get("ruolo") == L.LINEA), None)
+    return {"rebuilt": rebuilt, "candidates": [{k: x.get(k) for k in ("id", "article", "grade", "road", "text_chars")}
+                                               for x in cands or []],
+            "others": [x["article"] for x in others or []], "status": got["status"], "parsed": got["status"] == "ok",
+            "reply": got.get("reply"), "roles": roles, "lead": lead, "tokens_out": got.get("tokens_out"),
+            "seconds": got["seconds"], "error": got.get("error")}
+
+
 def main(argv=None, call=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
     ap.add_argument("recalls", nargs="+")
     ap.add_argument("--cases", default="")
     ap.add_argument("--side", default="both", choices=("before", "after", "both"))
+    ap.add_argument("--line-step", action="store_true", help="v79.19.36: the new step, one call per case")
     args = ap.parse_args(argv)
     from src.rag import analysis_step as A
     wanted = {x for x in args.cases.split(",") if x}
@@ -99,6 +204,13 @@ def main(argv=None, call=None):
             part, c = calls[0]
             row = {"case": r["id"], "source": os.path.basename(path), "part": part, "saved_status": c.get("status"),
                    "saved_error": c.get("error")}
+            if args.line_step:          # v79.19.36: the new step on the saved material
+                row["line_step"] = line_replay(r, part, c, call)
+                rows.append(row)
+                print(json.dumps({**{k: v for k, v in row.items() if k != "line_step"}, "line_step": {
+                    k: row["line_step"].get(k) for k in ("rebuilt", "candidates", "parsed", "lead", "tokens_out",
+                                                         "seconds", "error")}}, ensure_ascii=False), flush=True)
+                continue
             for side in ("before", "after"):
                 if args.side in (side, "both"):
                     row[side] = one_call(messages_of(c["prompt"], None if side == "before" else A.prompt_system()),
@@ -108,7 +220,9 @@ def main(argv=None, call=None):
                 "complete", "parsed", "lead", "chars", "tokens_out", "seconds", "error")}) for k, v in row.items()},
                 ensure_ascii=False), flush=True)
     with open(args.out, "w", encoding="utf-8") as fh:
-        json.dump({"prompt_hash_after": A.prompt_hash(), "rows": rows}, fh, ensure_ascii=False, indent=1)
+        from src.rag import line_step as L
+        json.dump({"prompt_hash_after": A.prompt_hash(), "line_step_hash": L.prompt_hash(), "rows": rows}, fh,
+                  ensure_ascii=False, indent=1)
     return rows
 
 

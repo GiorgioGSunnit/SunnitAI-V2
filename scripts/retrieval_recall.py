@@ -578,7 +578,11 @@ def round1_view(state: Dict[str, Any]) -> Dict[str, Any]:
             "gates_removed": list(state.get("gates_removed") or []),
             "gates_shadow": dict(state.get("gates_shadow") or {}),
             "gates_shadow_distinctive_s": state.get("gates_shadow_distinctive_s"),
-            "chapter_pulls": dict(state.get("chapter_pulls") or {})}
+            "chapter_pulls": dict(state.get("chapter_pulls") or {}),
+            # v79.19.36 (C, E): the step's reserve and the retrieval's budget; every graph query of the traced stages
+            "step_reserve": dict((state.get("timings") or {}).get("step_reserve") or {}),
+            "queries": {k[:-len("_queries")]: list(v) for k, v in (state.get("timings") or {}).items()
+                        if k.endswith("_queries") and isinstance(v, list)}}
 
 
 _GIVEN_RE = re.compile(r"^ARTICOLO: (.+?)(?: — .*)?$", re.MULTILINE)
@@ -684,13 +688,17 @@ def writer_view(held: Dict[str, Any], reached: bool, O: Any) -> Dict[str, Any]:
     step = (state or {}).get("analysis_step") if isinstance((state or {}).get("analysis_step"), dict) else {}
     if step:                            # v79.19.34: the step's status and how its lines came (a fallback says why)
         out["analysis_step"] = {"status": step.get("status"), "error": str(step.get("error") or "")[:200],
+                                # v79.19.36: the line step's candidates, roles, lead and fallback
+                                **({"line_step": step["line_step"]} if step.get("line_step") else {}),
                                 "counters": {k: v for k, v in (step.get("counters") or {}).items()
-                                             if k.startswith("analysis_line_") or k in (
+                                             if k.startswith(("analysis_line_", "line_step_")) or k in (
                                                  "analysis_calls", "analysis_timeouts", "analysis_failed",
                                                  "analysis_reasked", "analysis_institution_claim",
                                                  "analysis_fallback_skipped_reason")},
                                 **({"civil": {"status": (step.get("civil") or {}).get("status"),
                                               "error": str((step.get("civil") or {}).get("error") or "")[:200],
+                                              **({"line_step": step["civil"]["line_step"]}
+                                                 if (step.get("civil") or {}).get("line_step") else {}),
                                               "malformed": [c for c in (step.get("civil") or {}).get("calls") or []
                                                             if c.get("status") == "malformed"],
                                               "failed": [c for c in (step.get("civil") or {}).get("calls") or []
@@ -1244,6 +1252,9 @@ def main(argv: Optional[Sequence[str]] = None, backend: Any = None) -> Dict[str,
     ap.add_argument("--from-json", help="render the report of an earlier --out file (no graph, no model)")
     ap.add_argument("--case-file", help="1 Dec 2026: the cases of this json ({\"cases\": [...]}, CASES' fields) "
                     "instead of CASES -- the matter map's synthetic cases, tests/data/matter_cases.json")
+    ap.add_argument("--stability", type=int, default=1, help="v79.19.36 (D): each case run N times in a row (with "
+                    "--writer: the step's lead each time) -- per case whether the lead is identical, and the total; "
+                    "key / noise per run and over all")
     args = ap.parse_args(argv)
     if args.writer_ab:                  # v79.19.29 (D): the A/B is made at the writer
         args.writer = True
@@ -1258,7 +1269,7 @@ def main(argv: Optional[Sequence[str]] = None, backend: Any = None) -> Dict[str,
             for m in r["misses"]:
                 if m["class"] == "cut_before_rows":
                     m["cut"] = cut_reason(m, bool(r.get("round1")))
-        text = markdown(results, args.head)
+        text = markdown(results, args.head) + stability_markdown(results)
         if args.md:
             with open(args.md, "w", encoding="utf-8") as fh:
                 fh.write(text + "\n")
@@ -1273,23 +1284,73 @@ def main(argv: Optional[Sequence[str]] = None, backend: Any = None) -> Dict[str,
     backend = backend or GraphBackend()
     results = []
     fit_inputs: Dict[str, Any] = {}
+    n_runs = max(1, int(args.stability or 1))
     for case in cases:
-        results.append(run_case(case, backend, round1=not args.no_round1, writer=args.writer))
-        got = results[-1].pop("_fit_inputs", None)
-        if got is not None and args.fit_inputs:
-            fit_inputs[case["id"]] = got
-            with open(args.fit_inputs, "w", encoding="utf-8") as fh:
-                json.dump(fit_inputs, fh, ensure_ascii=False)
-        if args.out:                    # each case saved as it ends
-            with open(args.out, "w", encoding="utf-8") as fh:
-                json.dump({"summary": summary(results), "results": results}, fh, ensure_ascii=False, indent=1)
-    text = markdown(results, args.head)
+        for k in range(1, n_runs + 1):  # v79.19.36 (D): --stability N, each case N times in a row
+            results.append(run_case(case, backend, round1=not args.no_round1, writer=args.writer))
+            if n_runs > 1:
+                results[-1]["run"] = k
+            got = results[-1].pop("_fit_inputs", None)
+            if got is not None and args.fit_inputs:
+                fit_inputs[case["id"] if n_runs == 1 else f"{case['id']}#{k}"] = got
+                with open(args.fit_inputs, "w", encoding="utf-8") as fh:
+                    json.dump(fit_inputs, fh, ensure_ascii=False)
+            if args.out:                # each case saved as it ends
+                with open(args.out, "w", encoding="utf-8") as fh:
+                    json.dump(output(results), fh, ensure_ascii=False, indent=1)
+    text = markdown(results, args.head) + stability_markdown(results)
     if args.md:
         with open(args.md, "w", encoding="utf-8") as fh:
             fh.write(text + "\n")
     else:
         print(text)
-    return {"summary": summary(results), "results": results}
+    return output(results)
+
+
+def output(results: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """The JSON: the summary over every result; with --stability, each run's summary and the leads' stability."""
+    out: Dict[str, Any] = {"summary": summary(results)}
+    runs = sorted({r["run"] for r in results if r.get("run")})
+    if runs:
+        out["runs"] = {str(k): summary([r for r in results if r.get("run") == k]) for k in runs}
+        out["stability"] = stability(results)
+    out["results"] = list(results)
+    return out
+
+
+def lead_of(r: Dict[str, Any]) -> str:
+    """The step's leading line in a result (the writer view's first line), "" without one."""
+    w = (r.get("round1") or {}).get("writer") or {}
+    return str((w.get("lines") or [""])[0] or "")
+
+
+def stability(results: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """v79.19.36 (D): per case its runs' leads, whether identical (every run with the same lead, none empty) -- and the
+    total of cases with the lead identical."""
+    by_case: Dict[str, List[Dict[str, Any]]] = {}
+    for r in results:
+        if r.get("run"):
+            by_case.setdefault(r["id"], []).append(r)
+    cases = []
+    for cid, rs in by_case.items():
+        rs = sorted(rs, key=lambda x: x["run"])
+        leads = [lead_of(x) for x in rs]
+        fallbacks = [bool((((x.get("round1") or {}).get("writer") or {}).get("analysis_step") or {}).get(
+            "line_step", {}).get("fallback")) for x in rs]
+        cases.append({"id": cid, "runs": len(rs), "leads": leads, "fallbacks": fallbacks,
+                      "identical": len(set(leads)) == 1 and bool(leads[0])})
+    return {"cases": cases, "identical": sum(1 for c in cases if c["identical"]), "total": len(cases)}
+
+
+def stability_markdown(results: Sequence[Dict[str, Any]]) -> str:
+    st = stability(results)
+    if not st["cases"]:
+        return ""
+    lines = ["", f"## Stability: the lead identical in {st['identical']} of {st['total']} cases", "",
+             "| case | runs | leads | identical | fallbacks |", "|---|---|---|---|---|"]
+    lines += [f"| {c['id']} | {c['runs']} | {' / '.join(x or '—' for x in c['leads'])} | "
+              f"{'yes' if c['identical'] else 'no'} | {sum(c['fallbacks'])} |" for c in st["cases"]]
+    return "\n".join(lines) + "\n"
 
 
 if __name__ == "__main__":

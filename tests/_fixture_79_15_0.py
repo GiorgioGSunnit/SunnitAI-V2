@@ -129,6 +129,7 @@ def run(monkeypatch, tmp_path, case) -> Dict[str, Any]:
     lines, written to the run's ARTICLE_SCHEMAS_REVIEWED_FILE)."""
     for flag in FLAGS:
         monkeypatch.setenv(flag, "true")
+    monkeypatch.setenv("LINE_STEP", "false")        # v79.19.36: these fixtures answer 79.15.0's step's prompt
     for key, value in (getattr(case, "ENV", None) or {}).items():      # v79.15.1: a case's own flags
         monkeypatch.setenv(key, value)
     reviewed = getattr(case, "REVIEWED_SCHEMAS", None)                   # v79.15.1: the lawyer's schema overlay

@@ -296,6 +296,21 @@ def _count(driver, database: str) -> None:
         vlog("case_pool_vote_idf", {"ready": _computed["table"] is not None}, duration_ms=(time.time() - t0) * 1000)
 
 
+def warm(driver, database: str) -> bool:
+    """v79.19.36 (E, the boot's warm-up): the IDF ready before the first answer -- the file's read, else the CITES count
+    (case_pool_vote_idf) run now, in this thread, unless already counted or counting; True when the table is ready."""
+    path = os.getenv(IDF_FILE_ENV, "").strip()
+    if path and os.path.isfile(path):
+        return idf_table(driver, database) is not None
+    with _lock:
+        mine = _computed["table"] is None and not _computed["started"]
+        if mine:
+            _computed["started"] = True
+    if mine:
+        _count(driver, database)
+    return _computed["table"] is not None
+
+
 def idf_table(driver, database: str) -> Optional[Tuple[Dict[tuple, float], float]]:
     """(IDF table, default IDF), or None while the counts are not ready."""
     path = os.getenv(IDF_FILE_ENV, "").strip()

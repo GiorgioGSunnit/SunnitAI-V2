@@ -31,6 +31,13 @@ def _si(labels):
                                   cn=[f"A{ap.article_token(label)}.1"]) for label in labels])
 
 
+@pytest.fixture(autouse=True)
+def _old_step(monkeypatch):
+    """v79.19.36: these are 79.19.35.1's step (analysis_step.analyse) -- the line step (LINE_STEP, default on) off."""
+    monkeypatch.setenv("LINE_STEP", "false")
+
+
+
 def test_a_timed_out_call_is_retried_with_half_its_material_and_its_verdicts_read(monkeypatch):
     cfg = dict(ap.config(), deadline_s=0.8)
     monkeypatch.setattr(ap, "config", lambda: cfg)

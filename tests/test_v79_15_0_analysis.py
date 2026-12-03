@@ -39,6 +39,13 @@ from src.rag import case_frame as cf  # noqa: E402
 from src.rag import interactive_flow as flow  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _old_step(monkeypatch):
+    """v79.19.36: these are 79.19.35.1's step (analysis_step.analyse) -- the line step (LINE_STEP, default on) off."""
+    monkeypatch.setenv("LINE_STEP", "false")
+
+
+
 def _refused(*a, **k):
     raise AssertionError("no real model call or connection in a test")
 

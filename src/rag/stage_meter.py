@@ -26,13 +26,19 @@ import contextlib
 import contextvars
 import threading
 import time
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 _ACTIVE: "contextvars.ContextVar[Optional[Meter]]" = contextvars.ContextVar("stage_meter", default=None)
 _LAST: List[Optional["Meter"]] = [None]
 _LOCK = threading.Lock()
 _INSTALLED = [False]
 _LISTENERS: List[Callable[[str], None]] = []     # v79.19.22: told each mark's name (progress.on_mark)
+# v79.19.36 (E): the stages whose every graph query is logged, one line each («graph_query_timing»: its start in the
+# stage, its run and fetch seconds, the step running it, its first characters) and kept on the meter (as_log's
+# «<stage>_queries») -- Leonardo's 193 s inside rule_anchors had no timestamp to place them
+TRACED_STAGES = ("rule_anchors",)
+TRACED_QUERY_CHARS = 140
+STEP: "contextvars.ContextVar[str]" = contextvars.ContextVar("stage_meter_step", default="")     # the flow's step
 
 
 def add_listener(fn: Callable[[str], None]) -> None:
@@ -49,6 +55,7 @@ class Meter:
         self.started = time.time()
         self.t = self.started
         self.calls: List[Dict[str, Any]] = []
+        self.queries: Dict[str, List[Dict[str, Any]]] = {}      # v79.19.36 (E): a traced stage's graph queries
 
     def _bucket(self, name: str) -> Dict[str, float]:
         if name not in self.stages:
@@ -111,7 +118,18 @@ class Meter:
             out["analysis_tokens_out"] = sum(c["out"] or 0 for c in out["analysis_calls"])
         out["total_llm"], out["total_embed"], out["total_graph"] = (int(self.total("llm")), int(self.total("embed")),
                                                                     int(self.total("graph")))
+        for name, rows in self.queries.items():      # v79.19.36 (E)
+            out[f"{name}_queries"] = list(rows)
         return out
+
+    def traced(self) -> Optional[Tuple[str, float]]:
+        """(the current stage, its start) when it is one of TRACED_STAGES, else None."""
+        with _LOCK:
+            return (self.current, self.t) if self.current in TRACED_STAGES else None
+
+    def query(self, stage: str, entry: Dict[str, Any]) -> None:
+        with _LOCK:
+            self.queries.setdefault(stage, []).append(entry)
 
     @contextlib.contextmanager
     def active(self):
@@ -180,13 +198,77 @@ def count(kind: str, n: int = 1) -> None:
             pass
 
 
+class _TracedResult:
+    """v79.19.36 (E): a traced stage's query result -- its consumption (data, single, values, value, fetch, consume,
+    iteration) timed; the query's line logged once, when the result is first consumed (or at once: «at_once»)."""
+
+    _CONSUMERS = ("data", "single", "values", "value", "fetch", "consume", "to_df", "to_eager_result")
+
+    def __init__(self, inner, meter: "Meter", stage: str, entry: Dict[str, Any]):
+        self._inner, self._meter, self._stage, self._entry = inner, meter, stage, entry
+        self._done = False
+
+    def _finish(self, fetch_s: float, rows: Optional[int] = None) -> None:
+        if self._done:
+            return
+        self._done = True
+        entry = {**self._entry, "fetch_s": round(fetch_s, 3)}
+        entry["s"] = round(entry["run_s"] + entry["fetch_s"], 3)
+        if rows is not None:
+            entry["rows"] = rows
+        self._meter.query(self._stage, entry)
+        _trace_log(self._stage, entry)
+
+    def __getattr__(self, name):
+        attr = getattr(self._inner, name)
+        if name not in self._CONSUMERS or not callable(attr):
+            return attr
+
+        def timed(*args, **kwargs):
+            t0 = time.time()
+            try:
+                got = attr(*args, **kwargs)
+            finally:
+                fetch_s = time.time() - t0
+            self._finish(fetch_s, len(got) if isinstance(got, list) else None)
+            return got
+        return timed
+
+    def __iter__(self):
+        t0, n = time.time(), 0
+        try:
+            for record in self._inner:
+                n += 1
+                yield record
+        finally:
+            self._finish(time.time() - t0, n)
+
+
+def _trace_log(stage: str, entry: Dict[str, Any]) -> None:
+    try:
+        from .verbose_logger import vlog
+        vlog("graph_query_timing", {"stage": stage, **entry})
+    except Exception:       # noqa: BLE001 -- the trace never fails a query
+        pass
+
+
 class _CountedSession:
     def __init__(self, inner):
         self._inner = inner
 
     def run(self, *args, **kwargs):
         count("graph")
-        return self._inner.run(*args, **kwargs)
+        meter = current()
+        traced = meter.traced() if meter is not None else None
+        if traced is None:
+            return self._inner.run(*args, **kwargs)
+        stage, stage_t = traced                 # v79.19.36 (E): one line per graph query of a traced stage
+        t0 = time.time()
+        result = self._inner.run(*args, **kwargs)
+        query = " ".join(str(args[0] if args else kwargs.get("query") or "").split())[:TRACED_QUERY_CHARS]
+        entry = {"t": round(t0 - stage_t, 3), "at": round(t0 - meter.started, 3), "run_s": round(time.time() - t0, 3),
+                 "step": STEP.get(), "query": query}
+        return _TracedResult(result, meter, stage, entry)
 
     def __enter__(self):
         entered = self._inner.__enter__()
