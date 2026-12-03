@@ -180,7 +180,10 @@ def writer_checks(state: Dict[str, Any]) -> str:
     if not op or not isinstance(op.get("checks"), dict):
         return "-"
     checks = op["checks"]
-    return f"removed {len(checks.get('articles_removed') or [])}, flagged {len(checks.get('terms_flagged') or [])}"
+    # v79.19.37 (A): a precluded rito removed counts as removed, a pena / prescription flagged as flagged
+    removed = len(checks.get("articles_removed") or []) + len(checks.get("rito_removed") or [])
+    flagged = len(checks.get("terms_flagged") or []) + len(checks.get("pena_flagged") or [])
+    return f"removed {removed}, flagged {flagged}"
 
 
 def seconds(state: Dict[str, Any]) -> Tuple[Optional[float], Optional[float]]:

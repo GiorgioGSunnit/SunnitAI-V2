@@ -1111,6 +1111,10 @@ def blocks(analysis: Dict[str, Any], party: str = "") -> List[Tuple[str, str]]:
         trial = stage_blocks(posture, (analysis or {}).get("store_terms"), rites=(analysis or {}).get("rites"))
         out += trial
         _stage_log(posture, [t for t, _ in trial], "after today's")
+    accused = accused_rites(posture, (analysis or {}).get("rites"), out)     # v79.19.37 (A): every accused's table
+    if accused:
+        out.append(accused)
+        _stage_log(posture, [accused[0]], "the accused's rite table")
     if triggers:
         try:
             from .verbose_logger import vlog
@@ -1118,6 +1122,29 @@ def blocks(analysis: Dict[str, Any], party: str = "") -> List[Tuple[str, str]]:
         except Exception:           # noqa: BLE001 -- logging never fails the render
             pass
     return out
+
+
+RITES_TITLE = "Riti alternativi"            # as data/stage_procedure.json's penal block
+ACCUSED_ROLES = ("imputato", "indagato")
+RITES_CLOSED_STAGES = ("impugnazione", "esecuzione")
+
+
+def accused_rites(posture: Optional[Dict[str, Any]], rites: Optional[Sequence[Dict[str, Any]]],
+                  shown: Sequence[Tuple[str, str]] = ()) -> Optional[Tuple[str, str]]:
+    """v79.19.37 (A, lever 2): (RITES_TITLE, the rite table's lines) for an accused client -- a penal intake, the role
+    imputato or indagato, before the appeal -- at any stage: the charge's riti as lawyer_method.rite_stage_lines gives
+    them (admitted, possible, «da verificare sulla pena edittale», precluded with why); None when a block shown already
+    holds them (the trial's «Riti alternativi»), for any other client, or with no rito."""
+    p = posture or {}
+    if not rites or not p or str(p.get("role") or "") not in ACCUSED_ROLES or \
+            str(p.get("stage") or "") in RITES_CLOSED_STAGES or not penal_rito(p):
+        return None
+    from . import lawyer_method
+    lines = lawyer_method.rite_stage_lines(rites)
+    said = "\n".join(body for _, body in shown or [])
+    if not lines or all(x in said for x in lines):
+        return None
+    return RITES_TITLE, "\n".join(f"- {x}" for x in lines) if len(lines) > 1 else lines[0]
 
 
 def _stage_log(posture: Dict[str, Any], titles: Sequence[str], how: str) -> None:

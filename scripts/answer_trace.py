@@ -60,7 +60,8 @@ ROADS = (("lines", "line"), ("contract_type", "contract type"), ("general_part",
          ("grade2", "grade 2"))         # v79.19.28: the contract type's defining article
 CHECKS = (("articles_removed", "articles removed"), ("rulings_stripped", "rulings stripped"),
           ("terms_flagged", "terms flagged"), ("terms_unmarked_by_known", "terms unmarked (known)"),
-          ("facts_contested", "facts contested"))
+          ("facts_contested", "facts contested"),
+          ("rito_removed", "riti removed"), ("pena_flagged", "pena flagged"))      # v79.19.37 (A)
 SORTS = ("stage", "rank", "stop", "grade", "article")
 # gate_of's names the flow's own words do not say
 GATE_WORDS = {"grading": "grading prefilter (never graded)", "authority": "gate: authority (not a primary source)"}

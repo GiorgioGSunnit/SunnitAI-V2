@@ -28,6 +28,16 @@ writer view's «fit» «verdicts»: each norm's fit_check, its verified «no» -
 recall keeps no «perché») and the frame's matters it kept («frame_matters»).
 
     python scripts/step_replay.py OUT.json RECALL.json [...] --line-step --dry [--cases id,id]
+
+v79.19.37 (D, lever 3, --repeat N): can the model server repeat itself? One saved prompt (a diagnose_long dump:
+cases/<id>/llm/01_other_read.txt, the first reading) sent N times on an idle server, then N times while --load calls
+run beside it (the other dumps of the same llm folder, or --load-dumps, sent round robin by --load threads, started
+before the first measured call and stopped after the last). Each call with the step's request settings (temperature
+0, the deterministic seed, thinking off) and the dump's own max_tokens. Reported: per phase the distinct replies and
+how many equal the first idle reply; whether the idle replies and the loaded ones are the same. Identical when idle and
+different under load points at batching; different when idle, elsewhere. Runs when Flav opens the card.
+
+    python scripts/step_replay.py OUT.json --repeat 5 --dump CASE/llm/01_other_read.txt [--load 4] [--load-dumps GLOB]
 """
 import argparse
 import json
@@ -232,15 +242,116 @@ def line_replay(result, part, c, call=None):
             "seconds": got["seconds"], "error": got.get("error")}
 
 
+def read_dump(path):
+    """v79.19.37: a diagnose_long dump -- {"header" {key: value}, "system", "user", "reply"}."""
+    text = open(path, encoding="utf-8").read()
+    out = {"header": {}, "system": "", "user": "", "reply": ""}
+    head, _, rest = text.partition("===== SYSTEM =====")
+    for line in head.splitlines():
+        key, sep, value = line.partition(":")
+        if sep and key.strip():
+            out["header"][key.strip()] = value.strip()
+    system, _, rest = rest.partition("===== USER =====")
+    user, _, rest = rest.partition("===== REPLY =====")
+    out.update(system=system.strip("\n"), user=user.strip("\n"),
+               reply=rest.split("===== RAW REPLY =====")[0].strip("\n"))
+    return out
+
+
+def dump_messages(dump):
+    from langchain_core.messages import HumanMessage, SystemMessage
+    return ([SystemMessage(content=dump["system"])] if dump["system"] else []) + [HumanMessage(content=dump["user"])]
+
+
+def dump_kwargs(dump):
+    """The step's request settings (analysis_step.request_kwargs: temperature 0, the seed, thinking off) with the dump's
+    own max_tokens."""
+    from src.rag import analysis_step as A
+    out = dict(A.request_kwargs())
+    try:
+        out["max_tokens"] = int(dump["header"].get("max_tokens") or out.get("max_tokens") or 2000)
+    except ValueError:
+        pass
+    return out
+
+
+def _send(messages, kwargs, call=None):
+    """One call: (reply, seconds, error); call(messages, kwargs) -> str or (str, …) replaces the model (tests)."""
+    t0 = time.time()
+    try:
+        if call is not None:
+            got = call(messages, kwargs)
+            text = got[0] if isinstance(got, tuple) else got
+        else:
+            from src.rag import ai_chat
+            response = ai_chat.chat_model.bind(**kwargs).invoke(messages)
+            text = ai_chat._reply_text(response, kwargs.get("max_tokens"))
+        return str(text or ""), round(time.time() - t0, 1), ""
+    except Exception as exc:        # noqa: BLE001
+        return "", round(time.time() - t0, 1), f"{type(exc).__name__}: {exc}"[:300]
+
+
+def repeat(dump_path, n=5, load=4, load_paths=(), call=None, settle_s=2.0):
+    """v79.19.37 (D): the dump sent n times idle, then n times under load -- {"dump", "kwargs", "idle", "load", "summary"}
+    (each phase [{reply, seconds, error}]; summary: per phase distinct / same_as_first_idle, idle_vs_load_same, and
+    how many load calls ran)."""
+    import threading
+    dump = read_dump(dump_path)
+    messages, kwargs = dump_messages(dump), dump_kwargs(dump)
+    idle = [dict(zip(("reply", "seconds", "error"), _send(messages, kwargs, call))) for _ in range(n)]
+    others = [read_dump(p) for p in load_paths if os.path.abspath(p) != os.path.abspath(dump_path)] or [dump]
+    stop, sent = threading.Event(), []
+
+    def loader(i):
+        k = i
+        while not stop.is_set():
+            d = others[k % len(others)]
+            k += load
+            _send(dump_messages(d), dump_kwargs(d), call)
+            sent.append(1)
+    threads = [threading.Thread(target=loader, args=(i,), daemon=True) for i in range(max(0, load))]
+    for t in threads:
+        t.start()
+    if threads and settle_s:
+        time.sleep(settle_s)
+    loaded = [dict(zip(("reply", "seconds", "error"), _send(messages, kwargs, call))) for _ in range(n)]
+    stop.set()
+    for t in threads:
+        t.join(timeout=600)
+    first = idle[0]["reply"] if idle else ""
+
+    def phase(rows):
+        replies = [r["reply"] for r in rows if not r["error"]]
+        return {"calls": len(rows), "errors": sum(1 for r in rows if r["error"]), "distinct": len(set(replies)),
+                "same_as_first_idle": sum(1 for x in replies if x == first)}
+    summary = {"idle": phase(idle), "load": phase(loaded), "load_calls_beside": len(sent), "load_threads": load,
+               "idle_vs_load_same": bool(idle and loaded) and {r["reply"] for r in idle} == {r["reply"] for r in loaded}}
+    return {"dump": dump_path, "stage": dump["header"].get("stage"), "kwargs": {k: v for k, v in kwargs.items()},
+            "idle": idle, "load": loaded, "summary": summary}
+
+
 def main(argv=None, call=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
-    ap.add_argument("recalls", nargs="+")
+    ap.add_argument("recalls", nargs="*")
     ap.add_argument("--cases", default="")
     ap.add_argument("--side", default="both", choices=("before", "after", "both"))
     ap.add_argument("--line-step", action="store_true", help="v79.19.36: the new step, one call per case")
     ap.add_argument("--dry", action="store_true", help="v79.19.36.2 (with --line-step): the candidates, no call")
+    ap.add_argument("--repeat", type=int, default=0, help="v79.19.37: one saved prompt N times, idle then under load")
+    ap.add_argument("--dump", default="", help="v79.19.37 (--repeat): the saved call (a diagnose_long llm dump)")
+    ap.add_argument("--load", type=int, default=4, help="v79.19.37 (--repeat): the calls running beside it")
+    ap.add_argument("--load-dumps", default="", help="v79.19.37 (--repeat): their dumps (glob; default: the folder's)")
     args = ap.parse_args(argv)
+    if args.repeat:                     # v79.19.37 (D): the server's repeatability
+        import glob as _glob
+        paths = sorted(_glob.glob(args.load_dumps)) if args.load_dumps else \
+            sorted(_glob.glob(os.path.join(os.path.dirname(args.dump), "*.txt")))
+        got = repeat(args.dump, args.repeat, args.load, paths, call)
+        with open(args.out, "w", encoding="utf-8") as fh:
+            json.dump(got, fh, ensure_ascii=False, indent=1)
+        print(json.dumps(got["summary"], ensure_ascii=False), flush=True)
+        return got
     from src.rag import analysis_step as A
     wanted = {x for x in args.cases.split(",") if x}
     rows, seen = [], set()

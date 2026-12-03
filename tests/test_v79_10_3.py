@@ -361,13 +361,14 @@ def test_the_counters_reach_the_case_counters():
     assert out == "Il giudizio abbreviato riduce la pena."
     counters = flow.case_counters(state)
     assert counters["rites_unavailable_offered"] == 0 and counters["requalify_event_mismatch"] == 0
-    assert counters["rites_precluded"] == 2 and counters["rites_to_verify"] == 0
+    # v79.19.37 (A): 131-bis is in the table -- precluded too on a minimum of 21 years
+    assert counters["rites_precluded"] == 3 and counters["rites_to_verify"] == 0
     assert counters["requalify_refused_event"] == 1
     assert state["ledger"]["removed_by_step"].get("rites_out") == 1
     ctx = {"rites": M.rite_statuses("", "")}                       # the method's own statuses first
     flow.rites_checked(state, "Il patteggiamento è la via più rapida.", statuses, method_ctx=ctx)
-    # v79.10.7: the abbreviato too is «da verificare» on an unknown pena
-    assert state["block_counters"]["rites_to_verify"] == 3 and state["block_counters"]["rites_precluded"] == 0
+    # v79.10.7: the abbreviato too is «da verificare» on an unknown pena; v79.19.37 (A): and 131-bis
+    assert state["block_counters"]["rites_to_verify"] == 4 and state["block_counters"]["rites_precluded"] == 0
 
 
 def test_the_nightly_check_and_table_of_c():

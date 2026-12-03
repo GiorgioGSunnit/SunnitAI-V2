@@ -1445,7 +1445,10 @@ RITE_PRECLUDED = {"max": "{name}: {word}, il massimo edittale del reato contesta
                   # v79.12.7 (item 6): the computation shown, step by step (rite_computation), never only asserted
                   "min": "{name}: {word}, perché anche nel caso più favorevole la pena supera {n} anni. Calcolo: "
                          "{computation}.",
-                  "ergastolo": "{name}: {word}, il reato contestato è punito con l'ergastolo{source_paren}."}
+                  "ergastolo": "{name}: {word}, il reato contestato è punito con l'ergastolo{source_paren}.",
+                  # v79.19.37 (A, my draft): art. 131-bis c.p. -- the minimum, and the offences its co. 3 excludes
+                  "min_edittale": "{name}: {word}, il minimo edittale del reato contestato supera {n} anni.",
+                  "excluded_listed": "{name}: {word}, il reato contestato è tra quelli per cui l'{source} la esclude."}
 # v79.10.7 (my draft): the best case's words -- the minimum, the attenuanti held, the rite's third, the result
 BEST_CASE = "il minimo edittale di {low}, {attenuanti} di un terzo per il rito, scende a {best}"
 BEST_CASE_ATTENUANTI = "diminuito per {which} e"
@@ -1455,7 +1458,10 @@ BEST_CASE_NONE = "senza attenuanti integrate o da provare e diminuito"
 RITE_NAMES = {"patteggiamento": re.compile(r"\b444(?:\s+ss\.)?\s*(?:,\s*co(?:mma|\.)\s*\d+(?:-bis)?\s*,?\s*)?c\.p\.p\.|"
                                            r"\bpatteggia\w*|\bapplicazione\s+della\s+pena\s+su\s+richiesta", re.I),
               "messa_alla_prova": re.compile(r"\b168-bis\b|\b464-bis\b|\bmessa\s+alla\s+prova\b", re.I),
-              "abbreviato": re.compile(r"\b(?:giudizio|rito)\s+abbreviato\b", re.I)}
+              "abbreviato": re.compile(r"\b(?:giudizio|rito)\s+abbreviato\b", re.I),
+              # v79.19.37 (A): art. 131-bis c.p. -- not a rito, gated as one (data «riti_alternativi»)
+              "particolare_tenuita": re.compile(r"\b131-bis\b|\bparticolare\s+tenuit[àa]\b|\btenuit[àa]\s+del\s+fatto\b",
+                                                re.I)}
 # (review) a modal negation counts only on the rito's access («non può chiedere», «non può essere ammessa»), never on
 # something else the sentence says of it («che non può essere revocato»); «da verificare» only as the rito's own words
 _NOT_OFFERED_RE = re.compile(r"\bpreclus\w*|\besclus\w*|\binammissibil\w*|"
@@ -1633,6 +1639,18 @@ def _rite_gate(r: Dict[str, Any], p: Dict[str, Any], number: str, attenuanti: Se
     patteggiamento on its best case (best_case: the attenuanti the record holds, attenuanti), POSSIBLE within the
     limit, never AVAILABLE."""
     caps = ("max_edittale_years", "max_years_after_reduction")
+    if r.get("max_minimum_years") is not None:      # v79.19.37 (A): art. 131-bis c.p., on the minimum
+        if number and number in {str(x) for x in r.get("excluded_offences") or []}:
+            return PRECLUDED, "excluded_listed"
+        if not p.get("known"):
+            return TO_VERIFY_RITE, "unknown"
+        if p.get("ergastolo"):
+            return PRECLUDED, "ergastolo"
+        if p.get("pecuniary"):
+            return POSSIBLE, "pecuniary"
+        if p.get("low") is None:
+            return TO_VERIFY_RITE, "unknown"
+        return (PRECLUDED, "min_edittale") if p["low"] > float(r["max_minimum_years"]) + 1e-9 else (POSSIBLE, "pena")
     if r.get("excluded_ergastolo"):
         if not p.get("known"):
             return TO_VERIFY_RITE, "unknown"
@@ -1697,7 +1715,8 @@ def rite_statuses(pena_text: str = "", number: str = "", attenuanti: Sequence[st
             text = RITE_TO_VERIFY_LINE.format(name=name, condition=cond if _ABBREV_END_RE.search(cond) else
                                               cond.rstrip("."))        # v79.10.7: «c.p.p.» keeps its dot
         else:
-            n = r.get("max_edittale_years") if why.startswith("max") else r.get("max_years_after_reduction")
+            n = r.get("max_minimum_years") if why == "min_edittale" else \
+                r.get("max_edittale_years") if why.startswith("max") else r.get("max_years_after_reduction")
             src = str(r.get("excluded_source") or "")
             text = RITE_PRECLUDED[why].format(
                 name=name, word=str(r.get("precluded_word") or "preclusa"), n=int(n) if n is not None else "",

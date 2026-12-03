@@ -233,6 +233,10 @@ PROCEDURE_VERDICTS = {"provato": "procedibile d'ufficio (condizione provata)",  
                       "da provare": "a querela, d'ufficio se una condizione è provata"}
 PROCEDURE_UNKNOWN = "procedibilità e competenza da verificare (non lette dal testo dell'articolo)"
 PROCEDURE_FIXED = "Quanto ai profili processuali: {text}."                   # text: a writer sentence contradicting them
+# v79.19.37 (A, lever 2): no d'ufficio condition proved by a named circumstance -- what the block says (my draft, the
+# brief's words); the prescription by code (procedural_facts.prescription)
+PROCEDURE_TO_VERIFY = "procedibile a querela della persona offesa ({comma}); d'ufficio solo se {conditions}: da verificare"
+PROCEDURE_PRESCRIZIONE = "prescrizione: {text}"
 SECTION_TITLES = ("Risposta e strategia", "Norme applicate ai fatti", "Obiezioni e repliche", "Profili processuali",
                   "Conclusioni")
 OTHER_PROFILES_SECTION = "Altri profili"

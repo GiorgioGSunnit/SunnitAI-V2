@@ -591,8 +591,9 @@ def _named_commi(text: str, comma_material) -> Dict[Tuple[str, str], set]:
 def _conditions(row: Dict[str, Any]) -> List[Dict[str, Any]]:
     """v60h (1): a querela offence's d'ufficio conditions (procedural_facts: the store's, else its text) as record
     elements of their own (kind "procedibilita": linked and settled like a requisite, never a §2 requisite nor part of
-    the verdict)."""
-    from . import procedural_facts
+    the verdict). v79.19.37 (A): each with the circumstances it names («circostanze», procedural_facts.
+    named_circumstances on the row's commi) -- settle's «provato» needs one of them stated by a certain fact."""
+    from . import procedural_facts, rule_quote
     from .interactive_flow import DA_PROVARE
     facts = procedural_facts.facts_of(row)          # v79.12.3: with the schema's procedibilità block (ELEMENT_SCHEMAS)
     if not (facts and facts.get("querela")):
@@ -600,9 +601,14 @@ def _conditions(row: Dict[str, Any]) -> List[Dict[str, Any]]:
     conds = facts.get("ufficio_condizioni")
     if conds is None:
         conds = procedural_facts.from_row(row).get("ufficio_condizioni") or []
+    try:
+        commi = rule_quote.row_commi(row, suffixed=True)
+    except Exception:           # noqa: BLE001 -- a text the reader cannot split: no comma resolves
+        commi = []
     return [{"id": "", "comma": c.get("comma"), "text": c.get("text") or "", "opener": c.get("opener") or "",
              "kind": "procedibilita", "facts_status": DA_PROVARE, "status": DA_PROVARE, "why": "", "supporting": [],
-             "contradicting": [], "missing": "", "question": "", **({"rejoined": True} if c.get("rejoined") else {})}
+             "contradicting": [], "missing": "", "question": "", **({"rejoined": True} if c.get("rejoined") else {}),
+             "circostanze": procedural_facts.named_circumstances(c.get("text") or "", commi)}
             for c in rejoin_conditions(conds) if c.get("text")]
 
 
@@ -697,6 +703,29 @@ def _trigger(req: Dict[str, Any], by_id: Dict[str, Dict[str, str]]) -> Optional[
     return None
 
 
+NO_CIRCUMSTANCE_WHY = "nessuna circostanza nominata dalla condizione risulta da un fatto certo del caso"
+
+
+def circumstance_check(req: Dict[str, Any], ground: Sequence[Dict[str, Any]], status: str, why: str) -> Tuple[str, str]:
+    """v79.19.37 (A, lever 2): a d'ufficio condition «provato» keeps it only when one circumstance it names (its
+    «circostanze»: procedural_facts.named_circumstances; a record built before, its own text) is stated by one of the
+    certain supporting sentences (procedural_facts.circumstance_match) -- kept as «circostanza»; else «da provare»
+    (NO_CIRCUMSTANCE_WHY). Never the answer's words: the why stays in the record and the log."""
+    from . import procedural_facts
+    from .interactive_flow import DA_PROVARE, PROVATO
+    req.pop("circostanza", None)
+    if status != PROVATO:
+        return status, why
+    named = req.get("circostanze")
+    if named is None:
+        named = [{"label": "", "text": str(req.get("text") or "")}]
+    hit = procedural_facts.circumstance_match(named, ground)
+    if hit is None:
+        return DA_PROVARE, NO_CIRCUMSTANCE_WHY
+    req["circostanza"] = hit
+    return status, why
+
+
 def settle(req: Dict[str, Any], by_id: Dict[str, Dict[str, str]]) -> None:
     from .interactive_flow import DA_PROVARE, NON_RISULTA, PROVATO
     facts = req.get("facts_status") or req.get("status") or DA_PROVARE
@@ -746,6 +775,8 @@ def settle(req: Dict[str, Any], by_id: Dict[str, Dict[str, str]]) -> None:
     before = status                     # v79.11 (6): the status before the element's rule (grading_rule)
     if status == PROVATO:               # v79.8 (C3): every part of the condition (v79.11: element_rule's condition)
         status, why = condition_check(req, by_id, status, why)
+    if req.get("kind") == "procedibilita":      # v79.19.37 (A): «provato» only on a named circumstance a fact states
+        status, why = circumstance_check(req, ground, status, why)
     req["status"], req["why"] = status, why
     if req.get("branches"):             # v79.6 (item 4): one element with branches
         settle_branches(req, sup, sure_con)

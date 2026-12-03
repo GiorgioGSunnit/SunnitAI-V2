@@ -690,7 +690,7 @@ def test_the_store_reads_the_block_where_its_own_text_reading_is_silent(monkeypa
     assert lawyer_method.procedibility(proved, rows) == {label: "ufficio"}
     assert lawyer_method.procedibility_out(remission, lawyer_method.procedibility({label: {}}, rows), label,
                                            penal=True) == ""
-    assert "d'ufficio se il fatto è commesso di notte" in pf.procedibilita_text(facts)
+    assert "d'ufficio solo se il fatto è commesso di notte: da verificare" in pf.procedibilita_text(facts)
 
 
 def test_the_stores_own_value_wins_unless_the_schema_is_reviewed(monkeypatch, tmp_path, caplog):

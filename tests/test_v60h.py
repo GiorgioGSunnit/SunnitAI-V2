@@ -69,9 +69,9 @@ def test_each_condition_takes_its_record_status_and_the_line_follows_them():
     first, second = facts["ufficio_condizioni"]
     mixed = procedural_facts.with_statuses(facts, [{"text": second["text"], "status": "non risulta"}])
     line = procedural_facts.line("582", "Lesione personale", mixed)
-    assert "procedibile a querela della persona offesa (co. 3); d'ufficio se ricorre" in line
-    assert "(co. 2: da provare); oppure se il fatto è commesso" in line and "(co. 2: non risulta)" in line
-    assert "esito: " + C.PROCEDURE_VERDICTS["da provare"] in line
+    # v79.19.37 (A): none proved -- «a querela; d'ufficio solo se ricorre …: da verificare» (test_v79_19_37.py)
+    assert "procedibile a querela della persona offesa (co. 3); d'ufficio solo se ricorre taluna" in line
+    assert "; oppure il fatto è commesso" in line and ": da verificare;" in line and "esito" not in line
     proved = procedural_facts.with_statuses(facts, [{"text": first["text"], "status": "provato"}])
     assert proved["ufficio_esito"] == "provato" and C.PROCEDURE_VERDICTS["provato"] in procedural_facts.line(
         "582", "Lesione personale", proved)

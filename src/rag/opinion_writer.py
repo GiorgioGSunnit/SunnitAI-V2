@@ -1051,7 +1051,95 @@ def writer_rendered(rendered: str, labels: Sequence[str], records: Dict[str, Any
 
 def empty_log() -> Dict[str, Any]:
     return {"articles_removed": [], "rulings_stripped": [], "terms_flagged": [], "terms_unmarked_by_known": [],
-            "facts_contested": [], "date_removed": [], "bare_marks": [], "rulings_ungrounded": []}
+            "facts_contested": [], "date_removed": [], "bare_marks": [], "rulings_ungrounded": [],
+            "rito_removed": [], "pena_flagged": []}         # v79.19.37 (A, lever 2)
+
+
+# --- v79.19.37 (A, lever 2): the rite table and the pena the code read, against the prose ---------------------------------
+# rito_removed {rites, sentence}: a sentence proposing a rito (131-bis, the patteggiamento …) the charge's table marks
+# PRECLUDED (lawyer_method.charge_rites: state["rites"]) -- removed, as articles_removed; a sentence saying it is
+# precluded, excluded, not admitted stays (lawyer_method._offers). pena_flagged {issues, sentence}: a sentence stating
+# a pena range none of its offence's article states (procedural_facts.by_number's «pene»: every range of the text), or a
+# prescription in years neither art. 157's for that pena nor with art. 161's quarter (procedural_facts.
+# prescription_years) -- marked VERIFY_MARK, as terms_flagged. The offence: the one the sentence names (its article, or
+# its rubrica's first word); a sentence naming none is left alone, and so is a rule stated for a class of offences
+# («per i reati puniti con la reclusione fino a cinque anni»: a procedural threshold, no offence's pena). On the 48 saved
+# answers of 3 Dec the only-offence default flagged four such sentences and the rissa's pena in a 584 answer.
+_PRESCRI_RE = re.compile(r"\bprescri\w*", re.IGNORECASE)
+_CLASS_RULE_RE = re.compile(r"\b(?:reati|delitti|contravvenzioni)\s+(?:che\s+sono\s+)?punit\w*|\bper\s+i\s+(?:reati|delitti)\b|"
+                            r"\bsoglia\b|\blimite\s+(?:di|edittale)\b", re.IGNORECASE)
+_BARE_PENA_RE = re.compile(r"\b(?:la\s+)?pena\s+(?:detentiva\s+|edittale\s+)?(?=da\s|fino\s+a\s)", re.IGNORECASE)
+_RANGE_RE = re.compile(r"\b(?:reclusione|arresto)\s+(?:da\s+[^,;.]{1,40}?\s+a\s+|fino\s+a\s+|non\s+inferiore\s+a\s+)"
+                       r"[^,;.]{1,25}?\b(?:anni|anno|mesi|mese|giorni)\b", re.IGNORECASE)
+
+
+def precluded_rites(rites: Sequence[Dict[str, Any]]) -> set:
+    """The riti (lawyer_method.RITE_NAMES ids) the table marks precluded and no status admits."""
+    from . import lawyer_method as LM
+    admitted = {x.get("id") for x in rites or [] if x.get("status") in LM.ADMITTED}
+    return {x.get("id") for x in rites or [] if x.get("status") == LM.PRECLUDED and x.get("id") in LM.RITE_NAMES} \
+        - admitted
+
+
+def offers_precluded(sentence: str, rites: Sequence[Dict[str, Any]]) -> List[str]:
+    """The precluded riti a sentence proposes (lawyer_method._offers, per clause); [] for a sentence of the code's own
+    rito lines (own_rite_sentence) or one saying they are not available."""
+    from . import lawyer_method as LM
+    bad = precluded_rites(rites)
+    if not bad or not LM._offers(sentence, bad) or LM.own_rite_sentence(sentence, rites):
+        return []
+    return [k for k in sorted(bad) if LM.RITE_NAMES[k].search(sentence)]
+
+
+def _offences_named(sentence: str, offences: Dict[str, Dict[str, Any]]) -> List[str]:
+    """The offences a sentence names: «art. N», or the first word of its rubrica (its stem: «maltrattament…»)."""
+    out = []
+    for n, o in (offences or {}).items():
+        if re.search(rf"\bart(?:icolo|t)?\.?\s*{re.escape(n)}\b(?!-)", sentence, re.IGNORECASE):
+            out.append(n)
+            continue
+        first = next(iter(re.findall(r"[a-zà-ü]+", str((o or {}).get("rubrica") or "").lower())), "")
+        if len(first) >= 5 and re.search(rf"\b{re.escape(first[:max(5, len(first) - 2)])}\w*", sentence, re.IGNORECASE):
+            out.append(n)
+    return out
+
+
+def figure_issues(sentence: str, offences: Optional[Dict[str, Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    """[{kind «pena» | «prescrizione», articles, said, code}] -- the figures of a sentence its offence's text does not
+    give (see above); [] with no offence or no figure."""
+    from . import lawyer_method as LM, procedural_facts
+    which = _offences_named(sentence, offences or {})
+    if not which:
+        return []
+    out: List[Dict[str, Any]] = []
+    plain = sentence if re.search(r"\b(?:reclusione|arresto)\b", sentence, re.IGNORECASE) else \
+        _BARE_PENA_RE.sub("reclusione ", sentence)              # «con pena da quattro a nove anni»: a detention
+    said = LM.pena_of(plain) if not _CLASS_RULE_RE.search(sentence) else {}
+    if said.get("known") and said.get("high") is not None and not said.get("ergastolo") and not said.get("pecuniary"):
+        allowed = set()
+        for n in which:
+            f = (offences[n] or {}).get("facts") or {}
+            allowed |= {(LM.figure_days(lo), LM.figure_days(hi)) for lo, hi in f.get("pene") or []
+                        if lo is not None and hi is not None}
+            p = LM.pena_of(f.get("pena") or "")
+            if p.get("high") is not None and p.get("low") is not None:
+                allowed.add((LM.figure_days(p["low"]), LM.figure_days(p["high"])))
+        if allowed and (LM.figure_days(said["low"]), LM.figure_days(said["high"])) not in allowed:
+            out.append({"kind": "pena", "articles": [f"{n} c.p." for n in which],
+                        "said": [said["low"], said["high"]], "code": sorted(allowed)})
+    m = _PRESCRI_RE.search(sentence)
+    if m:
+        years = [d for d in LM.figures_in(_RANGE_RE.sub(" ", sentence[m.start():])) if d >= 360]
+        allowed_d = set()
+        for n in which:
+            y = procedural_facts.prescription_years(n, ((offences[n] or {}).get("facts") or {}).get("pena"))
+            if y:
+                allowed_d |= {LM.figure_days(y), LM.figure_days(y * 1.25)}
+        bad = [d for d in years if allowed_d and d not in allowed_d]
+        if bad:
+            out.append({"kind": "prescrizione", "articles": [f"{n} c.p." for n in which],
+                        "said": [round(d / 360, 2) for d in bad], "code": sorted(round(d / 360, 2) for d in allowed_d)})
+    return out
 
 
 # --- v79.19.30: the dates -- the case's reference date given to the writer; a date the prose states that neither the
@@ -1173,7 +1261,8 @@ def reference_date(state: Dict[str, Any]) -> str:
 
 
 def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Dict[str, Any]], known: str = "",
-           dated: str = "", rulings: Sequence[str] = (), passages: Optional[Dict[str, str]] = None
+           dated: str = "", rulings: Sequence[str] = (), passages: Optional[Dict[str, str]] = None,
+           rites: Sequence[Dict[str, Any]] = (), offences: Optional[Dict[str, Dict[str, Any]]] = None
            ) -> Tuple[str, Dict[str, Any]]:
     """The four code checks on the prose: (the text as printed, {"articles_removed": [...], "rulings_stripped": [...],
     "terms_flagged": [...], "terms_unmarked_by_known": [...], "facts_contested": [...]}). v79.19.10 (item 1):
@@ -1186,7 +1275,9 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
     them stays (rulings.cites_ruling), every other is stripped as before; "rulings_cited" (present when rulings are
     given) the given ones the prose cites. v79.19.35 (row 138): passages -- {estremi: the passage given with it}: a citation of
     a given ruling whose sentence shares no content with its passage (rulings.grounded) is stripped too, logged in
-    "rulings_ungrounded" {estremi, sentence}."""
+    "rulings_ungrounded" {estremi, sentence}. v79.19.37 (A): rites (the charge's table) -- a sentence proposing a rito it
+    marks precluded removed («rito_removed»); offences (state["offence_procedure"]) -- a pena or a prescription its
+    offence's text does not give marked («pena_flagged»)."""
     from . import citations
     from .rulings import cites_ruling, content_stems, grounded
     # 28 Nov review (row 115): the articles the rendered procedural section names are citable too; a term the case
@@ -1219,6 +1310,10 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
             outside = [citations.label(r) for r in refs if _key(citations.label(r)) not in allowed]
             if outside:
                 log["articles_removed"].append({"articles": list(dict.fromkeys(outside)), "sentence": sentence[:200]})
+                continue
+            offered = offers_precluded(sentence, rites) if rites else []
+            if offered:                 # v79.19.37 (A): a rito the table precludes is never proposed
+                log["rito_removed"].append({"rites": offered, "sentence": sentence[:200]})
                 continue
             stripped = sentence
 
@@ -1259,6 +1354,11 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
             if missing and not stripped.endswith(VERIFY_MARK):
                 log["terms_flagged"].append({"terms": list(dict.fromkeys(missing)), "sentence": stripped[:200]})
                 stripped = f"{stripped} {VERIFY_MARK}"
+            issues = figure_issues(stripped, offences) if offences else []
+            if issues:                  # v79.19.37 (A): a pena or a prescription the article does not give
+                log["pena_flagged"].append({"issues": issues, "sentence": stripped[:200]})
+                if not stripped.endswith(VERIFY_MARK):
+                    stripped = f"{stripped} {VERIFY_MARK}"
             if facts and _UNPROVEN_RE.search(stripped):
                 mine = _stems(stripped)
                 for f in facts:
@@ -1353,7 +1453,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     if sources:                                         # v79.19.33: and a given ruling's own date and year
         dated += "\n" + "\n".join(sources)
     text, log = checks(raw, given, rendered, verified, known=known, dated=dated, rulings=sources,
-                       passages=source_passages(texts)) if raw.strip() else ("", empty_log())
+                       passages=source_passages(texts), rites=state.get("rites") or (),        # v79.19.37 (A)
+                       offences=state.get("offence_procedure")) if raw.strip() else ("", empty_log())
     # v79.19.30: an offence the block makes d'ufficio by a proved condition is never «a querela» in the prose
     log["procedibilita_fixed"] = []
     if text and state.get("offence_procedure"):

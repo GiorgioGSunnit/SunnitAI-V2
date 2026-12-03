@@ -896,8 +896,26 @@ def by_number(rows: Iterable[Dict[str, Any]], code: str = "c.p.") -> Dict[str, D
                 commi = rule_quote.row_commi(row, suffixed=True)
                 found, since = termini(commi), decorrenze(commi)
                 facts = {**facts, **({"termini": found} if found else {}), **({"decorrenze": since} if since else {})}
+            if facts and code == "c.p." and str(ref[0]) not in out:     # v79.19.37 (A): every pena its text states
+                facts = {**facts, "pene": penas_of(row)}
             if facts:
                 out.setdefault(str(ref[0]), facts)
+    return out
+
+
+def penas_of(row: Dict[str, Any]) -> List[List[float]]:
+    """v79.19.37 (A): [[low, high]] in years of every detention range the row's text states (lawyer_method.pena_of on
+    each sentence) -- the writer's figure is checked against them all, the aggravated commi's too."""
+    from .lawyer_method import pena_of
+    s = row.get("s") or {}
+    text = " ".join(str(s.get("plain_text") or s.get("abstract") or "").split())
+    out: List[List[float]] = []
+    for piece in re.split(r"(?<=[.;:])\s+", text):
+        p = pena_of(piece)
+        pair = [p["low"], p["high"]] if p.get("known") and p.get("low") is not None and p.get("high") is not None \
+            else None
+        if pair and pair not in out:
+            out.append(pair)
     return out
 
 
@@ -921,7 +939,8 @@ def ufficio_verdict(statuses: Sequence[str]) -> str:
 
 def with_statuses(facts: Dict[str, Any], recorded: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     """The offence's facts with each d'ufficio condition's record status (the record's "procedibilita" entries, by
-    their text; a condition the record does not hold: da provare) and the verdict ("ufficio_esito")."""
+    their text; a condition the record does not hold: da provare) and the verdict ("ufficio_esito"). v79.19.37: the
+    named circumstance a «provato» rests on («circostanza», named_circumstances / circumstance_match) with it."""
     conds = list(facts.get("ufficio_condizioni") or [])
     if not conds:
         return facts
@@ -929,8 +948,123 @@ def with_statuses(facts: Dict[str, Any], recorded: Sequence[Dict[str, Any]]) -> 
     out = []
     for c in conds:
         r = by_text.get(" ".join(c["text"].lower().split())) or {}
-        out.append({**c, "status": r.get("status") or DA_PROVARE, "why": r.get("why") or ""})
+        out.append({**c, "status": r.get("status") or DA_PROVARE, "why": r.get("why") or "",
+                    **({"circostanza": dict(r["circostanza"])} if isinstance(r.get("circostanza"), dict) else {})})
     return {**facts, "ufficio_condizioni": out, "ufficio_esito": ufficio_verdict([c["status"] for c in out])}
+
+
+# --- v79.19.37 (A, lever 2): a d'ufficio condition is «provato» only on a named circumstance matched to a stated fact ----
+# The fraud case's 640 c.p.: «ricorra taluna delle circostanze previste dal secondo comma …» marked «provato» on a
+# sentence about the money (the link's «sostiene», a fatto certo), in 3 of 6 runs -- the block then printed «procedibile
+# d'ufficio (condizione provata)» and one answer carried the why. A condition that refers to circumstances (a comma, a
+# number) names them by the article's own list: the numbered items of the comma it names (the article's numbered items
+# when its text holds one comma), less the numbers it excepts and the items in brackets (repealed); a condition naming
+# no comma names itself. «Provato» needs one of them sharing two distinctive words (one, for a circumstance of one) with
+# a certain supporting sentence (issue_records.settle); else «da provare», printed «… d'ufficio solo se …: da
+# verificare» (procedibilita_text). The why never reaches the answer: reconcile_prose names the circumstance.
+
+_ORDINALS = {"primo": 1, "secondo": 2, "terzo": 3, "quarto": 4, "quinto": 5, "sesto": 6, "settimo": 7, "ottavo": 8,
+             "nono": 9, "decimo": 10}
+_COMMA_REF_RE = re.compile(r"\b(?:(" + "|".join(_ORDINALS) + r")\s+comma|comma\s+(\d+))\b", re.IGNORECASE)
+_NUMBER_REF_RE = re.compile(r"\bnumer[oi]\s+(\d+(?:-[a-z]+)?)", re.IGNORECASE)
+_EXCEPT_RE = re.compile(r"\b(?:a\s+eccezione|eccettuat\w*|esclus\w*|tranne)\b[^;]{0,40}?\bnumer[oi]\s+"
+                        r"((?:\d+(?:-[a-z]+)?\)?(?:\s*(?:,|e|ed)\s*)?)+)", re.IGNORECASE)
+_ITEM_RE = re.compile(r"(?:^|(?<=[\s:;\]]))(\[)?\s*(\d+(?:-[a-z]+)?)[.)]\s+(?=[a-zà-ü])")
+_FOOTNOTE_RE = re.compile(r"\s*\((?:\d{1,3}|[a-z])\)")
+_PENA_CLAUSE_RE = re.compile(r",?\s*(?:la\s+pena\s+è|è\s+punit\w*|si\s+applica\s+la\s+pena)\b[^.;:]*", re.IGNORECASE)
+# words that name no circumstance of their own (the pena, the procedure, the drafting)
+CIRCUMSTANCE_STOP = frozenset({"fatto", "comme", "perso", "offes", "circo", "previ", "comma", "numer", "artic", "delit",
+                               "reato", "reclu", "multa", "ammen", "arres", "euro", "danno", "stato", "ricor", "quand",
+                               "quere", "proce", "uffic", "punib", "pena", "anni", "mesi", "dell", "nell", "dall",
+                               "sull", "dello", "della", "delle", "degli", "nella", "nelle", "dalla", "dalle"})
+
+
+def _items(text: str) -> List[Tuple[str, str, bool]]:
+    """[(number, item text, in brackets)] of a text's numbered list («1. se …; 2. se …», «1) …»)."""
+    hits = list(_ITEM_RE.finditer(text or ""))
+    out = []
+    for i, m in enumerate(hits):
+        end = hits[i + 1].start() if i + 1 < len(hits) else len(text)
+        body = text[m.end():end]
+        bracketed = bool(m.group(1))
+        body = re.split(r"(?<=[;.])\s+(?=[A-ZÀ-Ü])", body)[0]           # the item ends with its sentence
+        out.append((m.group(2).lower(), " ".join(_FOOTNOTE_RE.sub("", body).split()).strip(" ;.]["), bracketed))
+    return out
+
+
+def named_circumstances(condition: str, commi: Sequence[Tuple[Optional[Any], str]]) -> List[Dict[str, str]]:
+    """v79.19.37: [{"label", "text"}] -- the circumstances a d'ufficio condition names (see above); [] for a reference
+    the article's text does not resolve (the condition then never «provato» by the facts alone)."""
+    cond = " ".join(str(condition or "").split())
+    refs = [_ORDINALS[m.group(1).lower()] if m.group(1) else int(m.group(2)) for m in _COMMA_REF_RE.finditer(cond)]
+    by_number = [m.group(1).lower() for m in _NUMBER_REF_RE.finditer(cond)]
+    if not refs and not by_number:
+        return [{"label": "", "text": cond}]
+    excepted = {x.lower() for m in _EXCEPT_RE.finditer(cond) for x in re.findall(r"\d+(?:-[a-z]+)?", m.group(1))}
+    texts = [(k, " ".join(str(t or "").split())) for k, t in commi or [] if str(t or "").strip()]
+    split = len(texts) > 1
+
+    def own(k: Any) -> Optional[str]:
+        return next((t for kk, t in texts if str(kk) == str(k)), None)
+    sources: List[Tuple[str, str]] = []
+    if split and refs:
+        sources = [(f"co. {k}", own(k)) for k in dict.fromkeys(refs) if own(k)]
+    elif not split and texts and refs:
+        sources = [("", texts[0][1])]                       # one comma: the article's numbered items
+    out: List[Dict[str, str]] = []
+    for where, text in sources:
+        hit = _QUERELA_RE.search(text) or _UFFICIO_RE.search(text)
+        if hit:                                             # never the condition's own sentence
+            text = text[:max(text.rfind(".", 0, hit.start()), text.rfind(";", 0, hit.start())) + 1]
+        items = [(n, t) for n, t, bracketed in _items(text) if not bracketed and n not in excepted and t]
+        if by_number and not refs:
+            items = [(n, t) for n, t in items if n in by_number]
+        if items:
+            out += [{"label": ", ".join(x for x in (where, f"n. {n}") if x), "text": t} for n, t in items]
+        elif split:
+            body = _PENA_CLAUSE_RE.sub("", text).strip(" ,;:.")
+            if body:
+                out.append({"label": where, "text": body})
+    return out
+
+
+def circumstance_stems(text: str) -> set:
+    from .issue_records import element_nouns
+    return {s for s in element_nouns(text) if s not in CIRCUMSTANCE_STOP}
+
+
+def circumstance_match(circumstances: Sequence[Dict[str, str]], sentences: Sequence[Dict[str, Any]]
+                       ) -> Optional[Dict[str, str]]:
+    """v79.19.37: the first named circumstance the sentences state -- {"label", "text", "fatto": the sentences' ids} --
+    two distinctive words shared (one, for a circumstance with one): by one sentence for a circumstance of the
+    article's list (a label), by the sentences together for the condition itself (no label: its parts may sit in two
+    facts, «con armi quando la vittima è invalida»); None."""
+    stems = [(str(s.get("id") or ""), circumstance_stems(s.get("text") or "")) for s in sentences or []]
+    for c in circumstances or []:
+        own = circumstance_stems(c.get("text") or "")
+        if not own:
+            continue
+        need = 2 if len(own) >= 2 else 1
+        hit = ""
+        if c.get("label"):
+            hit = next((sid for sid, st in stems if len(own & st) >= need), "")
+        elif len(own & set().union(*[st for _, st in stems])) >= need:
+            hit = ", ".join(sid for sid, st in stems if own & st)
+        if hit:
+            return {"label": str(c.get("label") or ""), "text": str(c.get("text") or ""), "fatto": hit}
+    return None
+
+
+def circumstance_words(circ: Optional[Dict[str, Any]], comma: str = "") -> str:
+    """The circumstance as the answer names it: «la circostanza del co. 2, n. 1 («…»)», «la circostanza «…»»; ""."""
+    if not isinstance(circ, dict) or not (circ.get("label") or circ.get("text")):
+        return ""
+    text = " ".join(str(circ.get("text") or "").split()).rstrip(" .;")
+    if len(text) > CONDITION_CHARS:
+        text = text[:CONDITION_CHARS].rsplit(" ", 1)[0] + " …"
+    where = str(circ.get("label") or "")
+    return "la circostanza" + (f" del {where}" if where and not where.startswith("art") else
+                               f" dell'{where}" if where else "") + (f" («{text}»)" if text else "")
 
 
 def _querela_comma(facts: Dict[str, Any]) -> str:
@@ -940,22 +1074,98 @@ def _querela_comma(facts: Dict[str, Any]) -> str:
     return m.group(1) if m else "testo"
 
 
+_RICORRE_RE = re.compile(r"^ricorr\w*\s+", re.IGNORECASE)
+
+
+def _only_if(condition: Dict[str, Any]) -> str:
+    """v79.19.37: a condition after «d'ufficio solo se» -- «ricorra taluna …» read «ricorre taluna …»."""
+    text = " ".join(str(condition.get("text") or "").split()).rstrip(" .;")
+    return _RICORRE_RE.sub("ricorre ", text, count=1)
+
+
 def procedibilita_text(facts: Dict[str, Any]) -> str:
     """The «procedibile …» part: with d'ufficio conditions, «a querela della persona offesa (co. N); d'ufficio se … (co.
-    M: status); oppure … — esito: …» (interaction_copy's PROCEDURE_CONDITION*); else the facts' own text."""
+    M: status); oppure … — esito: …» (interaction_copy's PROCEDURE_CONDITION*); else the facts' own text. v79.19.37
+    (A): no condition «provato» and not every one «non risulta» -- «procedibile a querela della persona offesa (co. N);
+    d'ufficio solo se ricorre …: da verificare» (PROCEDURE_TO_VERIFY); a «provato» names its circumstance."""
     from . import interaction_copy as C
     conds = facts.get("ufficio_condizioni") or []
     if not (facts.get("querela") and conds):
         return C.fill(C.PROCEDURE_PROCEDIBILITA, text=facts.get("procedibilita")) or ""
+    if (facts.get("ufficio_esito") or DA_PROVARE) == DA_PROVARE:
+        return C.fill(C.PROCEDURE_TO_VERIFY, comma=_querela_comma(facts),
+                      conditions=C.PROCEDURE_CONDITION_JOIN.join(_only_if(c) for c in conds)) or ""
     items = []
     for c in conds:
         where = c["comma"] + (f": {c['status']}" if c.get("status") else "")
+        circ = circumstance_words(c.get("circostanza")) if c.get("status") == PROVATO else ""
+        where += f", per {circ}" if circ else ""
         items.append(C.fill(C.PROCEDURE_CONDITION, condition=f"{c.get('opener') or ''} {c['text']}".strip(),
                             where=where) or c["text"])
     text = C.fill(C.PROCEDURE_CONDITIONAL, comma=_querela_comma(facts),
                   conditions=C.PROCEDURE_CONDITION_JOIN.join(items)) or ""
     verdict = C.PROCEDURE_VERDICTS.get(facts.get("ufficio_esito") or "")
     return text + (C.fill(C.PROCEDURE_VERDICT, verdict=verdict) or "" if verdict else "")
+
+
+# v79.19.37 (A, lever 2): the prescription, by code from the pena the article states (lawyer_method.pena_of) and art.
+# 157 c.p. as the graph holds it: the maximum, never less than six years for a delitto and four for a contravvenzione
+# (co. 1; the detention alone, co. 4); doubled for the offences co. 6 names whole -- 572, the delitti of Titolo VI-bis
+# (452-bis … 452-terdecies), of Sezione I, Capo III, Titolo XII (600 … 604), 609-bis, -quater, -quinquies, -octies (375
+# co. 3, 589 co. 2-3 and the art. 51 co. 3-bis / 3-quater c.p.p. offences are commi or lists the store's co. 1 pena does
+# not read); none with the ergastolo (co. 8). The interruption's quarter (art. 161, co. 2) said beside it.
+PRESCRIPTION_DOUBLED = frozenset({"572", "609-bis", "609-quater", "609-quinquies", "609-octies"})
+_DOUBLED_RANGES = ((452, ("bis", "ter", "quater", "quinquies", "sexies", "septies", "octies", "novies", "decies",
+                          "undecies", "duodecies", "terdecies")), (600, None), (601, None), (602, None), (603, None),
+                   (604, None))
+
+
+def prescription_doubled(number: str) -> bool:
+    n = " ".join(str(number or "").lower().split()).replace(" ", "-")
+    if n in PRESCRIPTION_DOUBLED:
+        return True
+    m = re.match(r"^(\d+)(?:-([a-z]+))?$", n)
+    if not m:
+        return False
+    return any(int(m.group(1)) == base and (suffixes is None or m.group(2) in suffixes) for base, suffixes in
+               _DOUBLED_RANGES)
+
+
+def years_text(years: float) -> str:
+    whole = int(years)
+    months = int(round((years - whole) * 12))
+    if months == 12:
+        whole, months = whole + 1, 0
+    out = f"{whole} anni" if whole != 1 else "1 anno"
+    return out + (f" e {months} mesi" if months > 1 else " e 1 mese" if months == 1 else "")
+
+
+def prescription_years(number: str, pena_text: Any) -> Optional[float]:
+    """v79.19.37: the years art. 157 c.p. gives the pena the text states (None: no pena read; 0.0: the ergastolo, no
+    prescription)."""
+    from .lawyer_method import pena_of
+    p = pena_of(str(pena_text or ""))
+    if not p.get("known"):
+        return None
+    if p.get("ergastolo"):
+        return 0.0
+    contravvenzione = p.get("contravvenzione") or (p.get("pecuniary") and re.search(r"\bammenda\b", str(pena_text),
+                                                                                   re.IGNORECASE))
+    years = max(float(p.get("high") or 0.0), 4.0 if contravvenzione else 6.0)
+    return years * 2 if prescription_doubled(number) else years
+
+
+def prescription(number: str, pena_text: Any) -> str:
+    """v79.19.37 (A): the prescription line's text -- «6 anni dal fatto (art. 157 c.p.); con l'interruzione non oltre 7
+    anni e 6 mesi (art. 161, co. 2, c.p., salvo recidiva)»; "" with no pena read."""
+    years = prescription_years(number, pena_text)
+    if years is None:
+        return ""
+    if years == 0.0:
+        return "il reato non si prescrive (art. 157, co. 8, c.p.)"
+    where = "art. 157, co. 6, c.p.: termini raddoppiati" if prescription_doubled(number) else "art. 157 c.p."
+    return (f"{years_text(years)} dal fatto ({where}); con l'interruzione non oltre {years_text(years * 1.25)} "
+            f"(art. 161, co. 2, c.p., salvo recidiva)")
 
 
 def line(number: str, rubrica: str, facts: Dict[str, Any], procedibilita: bool = True) -> str:
@@ -970,7 +1180,8 @@ def line(number: str, rubrica: str, facts: Dict[str, Any], procedibilita: bool =
              C.fill(C.PROCEDURE_QUERELA, term=facts.get("querela_termine"), remissione=facts.get("remissione"))
              if facts.get("querela") and procedibilita else None,
              C.fill(C.PROCEDURE_COMPETENZA, text=court(number, facts)),
-             C.fill(C.PROCEDURE_PENA, text=facts.get("pena"))]
+             C.fill(C.PROCEDURE_PENA, text=facts.get("pena")),
+             C.fill(C.PROCEDURE_PRESCRIZIONE, text=prescription(number, facts.get("pena")))]     # v79.19.37 (A)
     head, rest = parts[0], [p for p in parts[1:] if p]
     if not rest:
         rest = [C.PROCEDURE_UNKNOWN]
@@ -1130,8 +1341,10 @@ def settled_by_frame(facts: Dict[str, Any], frame: Dict[str, Any], charges: Sequ
     out, changed = [], False
     for c in conds:
         why = frame_reason(str(c.get("text") or ""), frame, charges, charge_words) if c.get("status") != PROVATO else ""
-        if why:
-            out.append({**c, "status": PROVATO, "why": why, "by": "frame"})
+        if why:                 # v79.19.37 (A): the circumstance the frame settles, named for the answer
+            label = "art. 61, n. 11 c.p." if _COND_61_11_RE.search(str(c.get("text") or "")) else "art. 625 c.p."
+            out.append({**c, "status": PROVATO, "why": why, "by": "frame",
+                        "circostanza": {"label": label, "text": "", "fatto": "quadro"}})
             changed = True
         else:
             out.append(c)
@@ -1183,11 +1396,12 @@ def reconcile_prose(text: str, offences: Dict[str, Dict[str, Any]], log: List[Di
                 name = (" ".join(str(o.get("rubrica") or "").split()) or "il reato").rstrip(" .")
                 name = name[:1].lower() + name[1:]
                 f = o.get("facts") or {}
-                if n in proved:
+                if n in proved:     # v79.19.37 (A): the circumstance it rests on -- never the record's why
                     cond = next((c for c in f.get("ufficio_condizioni") or [] if c.get("status") == PROVATO), {})
+                    circ = circumstance_words(cond.get("circostanza"))
                     parts.append(f"{name} (art. {n} c.p.) è procedibile d'ufficio: ricorre la condizione del "
-                                 f"{cond.get('comma') or 'testo'} («{str(cond.get('text') or '').rstrip(' .')}»; "
-                                 f"{cond.get('why') or 'provata'})")
+                                 f"{cond.get('comma') or 'testo'} («{str(cond.get('text') or '').rstrip(' .')}»)"
+                                 + (f", per {circ}" if circ else ""))
                 elif f.get("querela"):
                     parts.append(f"{name} (art. {n} c.p.) è procedibile a querela della persona offesa")
                 else:

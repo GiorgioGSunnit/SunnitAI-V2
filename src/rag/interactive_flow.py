@@ -7866,6 +7866,7 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     if records:                 # v60p: each covered topic's anchor earns its §2 block
         _isolated("anchor_blocks", lambda: anchor_blocks(state, topics))
     rites = _isolated("charge_rites", lambda: charge_rites(state, posture, all_rows), []) or []     # v79.10.3 (C1)
+    state["rites"] = rites              # v79.19.37 (A): the opinion's check reads the charge's table
     cap_dropped: List[Tuple[str, str]] = []
     single = single_mode(state)
     cap = SINGLE_SHOT_ARTICLES if single else TOPIC_ARTICLES          # v60k: the single-shot answer's cap
