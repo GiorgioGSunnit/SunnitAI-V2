@@ -378,7 +378,8 @@ def element_noun_hit(sentence: str, element: Dict[str, Any]) -> bool:
 FILTERS = ("rubrica", "rank_demoted", "shortlist_cut", "length", "mid_reference", "rule_verb", "procedural",
            "element_nouns", "penal_on_civil", "no_principle", "off_element", "unrelated",    # v79.7 (item 4); v79.8
            "off_institution",                                                               # v79.14.1 (item 8)
-           "party_argument", "conditional", "damaged", "article_sentence", "bracket_cut")    # v79.19.35 (row 139)
+           "party_argument", "conditional", "damaged", "article_sentence", "bracket_cut",    # v79.19.35 (row 139)
+           "quotation")                                                                     # v79.19.35.2 (row 151)
 PRESELECT_PER_ARTICLE = 30      # v79.8: the rulings per article whose text is read before the shortlist
 _INSTITUTION_SKIP = {"azione", "azioni", "diritto", "diritti", "danno", "danni", "responsabilità", "obbligo", "obblighi",
                      "effetti", "contenuto", "nozione", "disposizioni"}
@@ -506,17 +507,20 @@ def sentence_filter(sentence: str, elements: Sequence[Dict[str, Any]], article_t
     """v79.7 (item 4): the first filter a citing section's sentence fails ("" when it passes them all) -- its length,
     a start inside a reference, no rule verb, a procedural marker, none of an element's own nouns. v79.19.35 (row
     139): a party's argument or a conditional at its opening, damaged text, the article's own sentence (article_text:
-    the article's text, "" unknown)."""
+    the article's text, "" unknown). v79.19.35.2 (row 151): a sentence that is one quotation (one_quotation); damaged
+    text by damaged()."""
     lo, hi = SENTENCE_CHARS
     if not lo <= len(sentence) <= hi:
         return "length"
+    if one_quotation(sentence):
+        return "quotation"
     if not starts_clean(sentence):
         return "mid_reference"
     if _PARTY_OPENING_RE.search(sentence):
         return "party_argument"
     if _CONDITIONAL_OPENING_RE.search(sentence):
         return "conditional"
-    if _DAMAGED_RE.search(sentence):
+    if damaged(sentence):
         return "damaged"
     if article_text and article_sentence(sentence, article_text):
         return "article_sentence"
@@ -626,8 +630,68 @@ _CONDITIONAL_OPENING_RE = re.compile(r"^(?:\W*[\w'’]+\W+){0,3}?[\w'’]{2,}(?:
 _ABBREVIATIONS = ("cit", "ecc", "sig", "art", "artt", "segg", "pag", "cfr", "sez", "lett", "cost", "cod", "civ", "pen",
                   "proc", "reg", "tit", "cap", "par", "vol", "rif", "sent", "ord", "dott", "avv", "prof", "ing", "geom",
                   "rag", "succ", "mod", "nota", "nn")
+# v79.19.35.2 (row 151): a hyphen between spaces («a qualsiasi - titolo»); a word with a digit inside («13tto», «pa4gina»;
+# a number's Latin adverb is none: «612bis»)
+_LATIN_SUFFIX = (r"(?:bis|ter|quater|quinquies|sexies|septies|octies|novies|nonies|decies|undecies|duodecies|terdecies|"
+                 r"quaterdecies|quinquiesdecies|sexiesdecies|septiesdecies|octiesdecies|noviesdecies|vicies)")
 _DAMAGED_RE = re.compile(r"[a-zà-ÿ]-\s+[a-zà-ÿ]|[a-zà-ÿ]{2}[.;:!?][A-Za-zÀ-ÿ]{2}|[a-zà-ÿ]{3,}[A-ZÀ-Ý][a-zà-ÿ]{2,}|"
-                         rf"(?<![\w.'’])(?!(?:{'|'.join(_ABBREVIATIONS)})\.)[a-zà-ÿ]{{3,}}\.\s+[a-zà-ÿ]{{2,}}")
+                         rf"(?<![\w.'’])(?!(?:{'|'.join(_ABBREVIATIONS)})\.)[a-zà-ÿ]{{3,}}\.\s+[a-zà-ÿ]{{2,}}|"
+                         r"[a-zà-ÿ] - [a-zà-ÿ]|"
+                         rf"[a-zà-ÿ]\d+[a-zà-ÿ]|(?<![\w.,/-])\d+(?!{_LATIN_SUFFIX}\b)[a-zà-ÿ]{{2,}}")
+# v79.19.35.2 (row 151): a bare number inside a sentence -- a page number the PDF left in the text («bene 4
+# sottraendolo», «messa in 4 scena», «abuso di autorità 7 in merito», «erano state 2022 in motiv.»). A number between
+# two lowercase words is damage unless a word that introduces a number stands before it (NUMBER_LEADS: «art», «comma»,
+# «legge», a preposition, a month …) or a word that follows one after it (NUMBER_UNITS: «anni», «euro», «volte» …), or
+# it counts the plural after it («ha 3 figli»); after one of NUMBER_PREPOSITIONS, a number of 2 or more followed by a
+# singular word in -a / -o («in 4 scena») is damage all the same
+_BARE_NUMBER_RE = re.compile(r"(?<![\w'’.])([a-zà-ÿ]+) (\d{1,4}) (?=([a-zà-ÿ]+))")
+FUNCTION_WORDS = frozenset("""in a e o ed od di da con su per tra fra il lo la i gli le un uno una che del dello della dei
+degli delle al allo alla ai agli alle nel nello nella nei negli nelle sul sullo sulla sui sugli sulle dal dallo dalla dai
+dagli dalle non si ne ci come quale questa questo quella quello sua suo ogni""".split())
+NUMBER_PREPOSITIONS = frozenset("in a di da con su per tra fra".split())
+NUMBER_LEADS = FUNCTION_WORDS | frozenset(f"""art artt articolo articoli comma commi n nn numero numeri legge leggi l lett
+lettera lettere sez sezione sezioni cap capo capi par paragrafo pag pagina pagine punto punti motivo motivi anno anni mese
+mesi giorno giorni ore età decreto legislativo regolamento direttiva unico dpr dlgs tu reg regio allegato tabella voce cod
+codice titolo libro parte rv rg ruolo registro prot protocollo fascicolo euro lire entro oltre circa almeno sino fino pari
+ultimi primi complessivi complessive soli sole solo {' '.join(_MONTHS)}""".split())
+NUMBER_UNITS = frozenset(f"""anni anno mesi mese giorni giorno ore ora minuti settimane settimana euro lire volte volta
+occasioni episodi persone soggetti casi metri chilometri km kg grammi gr litri per percento mila milioni miliardi del dello
+della dei degli delle e ed o od comma commi c cp cc cpp cpc l lett n {' '.join(_MONTHS)}""".split())
+
+
+def damaged(sentence: str) -> bool:
+    """v79.19.35 (row 139): damaged text (_DAMAGED_RE); v79.19.35.2 (row 151): a bare number inside the sentence too
+    (_BARE_NUMBER_RE, NUMBER_LEADS / NUMBER_UNITS)."""
+    s = sentence or ""
+    if _DAMAGED_RE.search(s):
+        return True
+    for m in _BARE_NUMBER_RE.finditer(s):
+        before, n, after = m.group(1).lower(), int(m.group(2)), m.group(3).lower()
+        if after in NUMBER_UNITS or re.fullmatch(_LATIN_SUFFIX, after):
+            continue
+        if before in NUMBER_LEADS:
+            if before in NUMBER_PREPOSITIONS and 2 <= n < 1000 and after[-1] in "ao" and after not in FUNCTION_WORDS:
+                return True
+            continue
+        if n >= 2 and after[-1] in "ie" and after not in FUNCTION_WORDS:        # a count: «ha 3 figli»
+            continue
+        return True
+    return False
+
+
+_OPENING_QUOTES = {"«": "»", "“": "”", '"': '"'}
+
+
+def one_quotation(sentence: str) -> bool:
+    """v79.19.35.2 (row 151): the sentence is one quotation -- it opens on a quotation mark whose closing mark is its end
+    (only punctuation after it) or never comes: another text quoted inside the ruling («Il delitto è punibile a querela
+    della persona offesa.» under 609-septies c.p.: another article's sentence, opening on the ruling's own «)."""
+    s = (sentence or "").strip()
+    close = _OPENING_QUOTES.get(s[:1])
+    if not close:
+        return False
+    at = s.find(close, 1)
+    return at < 0 or not re.search(r"\w", s[at + 1:])
 ARTICLE_SENTENCE_CHARS = 40     # v79.19.35 (row 139): a passage this long found whole in the article's text is its own
 
 
@@ -1868,7 +1932,10 @@ def cites_ruling(text: str, estremi: str) -> bool:
 # v79.19.35 (row 138, the 79.19.33 review): a sentence citing a given ruling says what that ruling's passage says --
 # they share GROUNDED_STEMS content stems at least (italian_stem.stem_word over the words _WORD_RE reads, the stoplist
 # and the words any citing sentence has left out: «la giurisprudenza ha chiarito che …» grounds nothing)
-GROUNDED_STEMS = 2
+GROUNDED_STEMS = 3      # v79.19.35.2 (row 151): 3 (2 grounded a reversed and an added sentence: tizio_stalker)
+# v79.19.35.2 (row 151): reporting and generic stems never ground a sentence (content_stems leaves them out) -- the
+# brief's six, each by its stem's start so its other inflections go too («ribadisce» ribadisc, «comporta» comport)
+GENERIC_STEMS = ("ribad", "chiari", "afferm", "reat", "giurisprudenz", "comport")
 _CITING_WORDS = frozenset(("cassazione", "corte", "sentenza", "sentenze", "ordinanza", "giurisprudenza", "pronuncia",
                            "pronunce", "principio", "articolo", "comma", "codice", "civile", "penale", "sezione",
                            "sezioni", "unite", "chiarito", "affermato", "ritenuto", "precisato", "stabilito", "secondo",
@@ -1877,10 +1944,11 @@ _CITING_WORDS = frozenset(("cassazione", "corte", "sentenza", "sentenze", "ordin
 
 def content_stems(text: str) -> set:
     """v79.19.35 (row 138): the text's content stems -- italian_stem.stem_word of each word of four letters or more,
-    neither in the stoplist nor a citing word."""
+    neither in the stoplist nor a citing word. v79.19.35.2 (row 151): never a GENERIC_STEMS one."""
     from .italian_stem import stem_word
-    return {stem_word(w.lower()) for w in _WORD_RE.findall(text or "")
-            if w.lower() not in _STOP and w.lower() not in _CITING_WORDS}
+    stems = {stem_word(w.lower()) for w in _WORD_RE.findall(text or "")
+             if w.lower() not in _STOP and w.lower() not in _CITING_WORDS}
+    return {x for x in stems if not x.startswith(GENERIC_STEMS)}
 
 
 def grounded(sentence: str, passage: str) -> bool:

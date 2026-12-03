@@ -293,8 +293,8 @@ def test_the_engine_s_open_questions_are_handed_to_the_writer():
     assert asked == ["Quando i fondi furono separati, esistevano già opere visibili?",
                      "Con quale atto e in quale anno i fondi furono separati?"]
     human = O.human_message("Il caso.", [], "", "", "", asked)
-    assert f"{O.QUESTIONS_LEAD}:\n- {asked[0]}\n- {asked[1]}" in human
-    assert O.QUESTIONS_LEAD not in O.human_message("Il caso.", [], "", "", "")
+    assert f"{O.OPEN_POINTS_LEAD}:\n- {asked[0]}\n- {asked[1]}" in human
+    assert O.OPEN_POINTS_LEAD not in O.human_message("Il caso.", [], "", "", "")
     many = {"questions": [{"id": f"q{i}", "text": f"Domanda {i}?"} for i in range(9)]}
     assert len(O.engine_questions(many)) == O.QUESTIONS_MAX
 

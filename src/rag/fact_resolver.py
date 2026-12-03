@@ -386,6 +386,11 @@ CHAPTER_LEVELS = ("CAPO",)
 # Sezione (SECTION_LEVELS) inside it holding every resolved article, else nothing (pulled_unit)
 CHAPTER_MAX_ARTICLES = 40
 SECTION_LEVELS = ("SEZIONE",)
+# v79.19.35.2 (row 149): a pull only when CHAPTER_MIN_RESOLVED resolved articles or more share the unit pulled (one
+# article matched by its rubrica or its text pulled its whole chapter: the PM's fraud case, «Consenso verbale» -> 614
+# c.c. -> «Della forma dei testamenti» +22; 563 articles found by the pull alone in two runs, 1 graded); the Sezione
+# bounded at CHAPTER_MAX_ARTICLES as the Capo is (pio run 1: a Sezione of 77)
+CHAPTER_MIN_RESOLVED = 2
 INDEX_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data")
 _INDEX: Dict[str, Optional[List[Dict[str, Any]]]] = {}
 _LEVEL_RANK = {"ARTICOLO": 0, "PARAGRAFO": 1, "SEZIONE": 2, "CAPO": 3, "TITOLO": 4, "PARTE": 5, "LIBRO": 6}
@@ -513,7 +518,9 @@ def index_channel(session, documents: List[Dict[str, Any]], name: str, codice: s
     INDEX_KEPT. v79.19.35 (row 144): a chapter (CHAPTER_LEVELS) -- those, then every other article of it
     (_chapter_candidate; log «chapter», logged institution_chapter_candidates); whole_chapter=False: as before (cenni).
     The bound: a chapter of more than CHAPTER_MAX_ARTICLES -- the Sezione inside it holding those, else none of its
-    others (log «chapter_bound»)."""
+    others (log «chapter_bound»). v79.19.35.2 (row 149): only when the channel resolves CHAPTER_MIN_RESOLVED articles
+    or more of it (its picks: the rubriche sharing the name's words, else -- the chapter named by its own name -- its
+    first; one rubrica alone pulls nothing; log «chapter_skipped»)."""
     words = _words_of(name, nouns)
     log: Dict[str, Any] = {"channel": "indice", "query": name, "words": sorted(words), "kept": []}
     if words and not words - _stems(RUBRICA_STOPLIST):      # v65: generic legal words never match alone
@@ -546,7 +553,10 @@ def index_channel(session, documents: List[Dict[str, Any]], name: str, codice: s
     unit = entry.get("rubricated") or entry.get("name")
     added: List[str] = []
     pulled_name = unit
-    if whole_chapter and str(entry.get("level") or "") in CHAPTER_LEVELS:       # v79.19.35 (row 144): the whole chapter
+    if whole_chapter and str(entry.get("level") or "") in CHAPTER_LEVELS and \
+            len(set(numbers)) < CHAPTER_MIN_RESOLVED:       # v79.19.35.2 (row 149): one resolved article pulls nothing
+        log["chapter_skipped"] = {"unit": unit, "resolved": len(set(numbers)), "min": CHAPTER_MIN_RESOLVED}
+    elif whole_chapter and str(entry.get("level") or "") in CHAPTER_LEVELS:     # v79.19.35 (row 144): the whole chapter
         pull = entry if len(set(articles)) <= CHAPTER_MAX_ARTICLES else _section_within(entry, numbers, entries)
         if pull is None:                    # the bound: a large chapter, its picks in no one Sezione
             log["chapter_bound"] = {"unit": unit, "articles": len(set(articles)), "max": CHAPTER_MAX_ARTICLES}
@@ -614,16 +624,21 @@ def chapter_entry(code: str, numbers: Sequence[Any], index: Optional[List[Dict[s
 
 def _section_within(chapter: Dict[str, Any], numbers: Sequence[Any], index: Optional[List[Dict[str, Any]]],
                     code: str = "") -> Optional[Dict[str, Any]]:
-    """The Sezione (SECTION_LEVELS) inside the chapter holding every one of the numbers, else None."""
+    """The Sezione (SECTION_LEVELS) inside the chapter holding every one of the numbers, else None. v79.19.35.2 (row
+    149): a Sezione of more than CHAPTER_MAX_ARTICLES articles is none either."""
     section = unit_holding(code, numbers, SECTION_LEVELS, index)
     inside = {_article_key(a) for a in chapter.get("articles") or []}
-    return section if section and {_article_key(a) for a in section.get("articles") or []} <= inside else None
+    mine = {_article_key(a) for a in (section or {}).get("articles") or []}
+    return section if section and mine <= inside and len(mine) <= CHAPTER_MAX_ARTICLES else None
 
 
 def pulled_unit(code: str, numbers: Sequence[Any], index: Optional[List[Dict[str, Any]]] = None
                 ) -> Optional[Dict[str, Any]]:
     """v79.19.35 (Flav, the bound): the one chapter holding every number when it has at most CHAPTER_MAX_ARTICLES
-    articles; a larger one: the Sezione inside it holding every number; else None."""
+    articles; a larger one: the Sezione inside it holding every number (at most CHAPTER_MAX_ARTICLES too: v79.19.35.2);
+    else None. v79.19.35.2 (row 149): None for fewer than CHAPTER_MIN_RESOLVED distinct numbers."""
+    if len({_article_key(n) for n in numbers or ()}) < CHAPTER_MIN_RESOLVED:
+        return None
     chapter = chapter_entry(code, numbers, index)
     if chapter is None:
         return None

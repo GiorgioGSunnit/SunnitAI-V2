@@ -216,6 +216,9 @@ COUNTERS = COUNTERS + ("analysis_retried",)
 COUNTERS = COUNTERS + ("analysis_institution_claim",)
 # v79.19.35 (row 125): a line on a norm the fit verifiably said «no» to, rejected (_verify_line)
 COUNTERS = COUNTERS + ("analysis_line_fit_no",)
+# v79.19.35.2 (row 152): an element id put in a line's cita_norma read as its article's period (eid_period); the frame's
+# charge leading when every line the reply put on it was rejected for its form only (charge_form_line)
+COUNTERS = COUNTERS + ("analysis_eid_as_period", "analysis_charge_form_lead")
 INSTITUTION_CLAIM_RULE = "institution_claim"
 OK, FAILED, MALFORMED, TIMEOUT, NO_INPUT, OFF = "ok", "failed", "malformed", "timeout", "no_input", "off"
 LINE_KINDS = ("linea_principale", "linea_subordinata")
@@ -240,6 +243,12 @@ SKIP_STEP_FAILED = "step_failed"                # the first call failed, timed o
 SKIP_NO_INPUT = "no_input"                      # no fitted norm or no sentence: nothing called
 SKIP_FRAME_CHARGE_REJECTED = "frame_charge_rejected"    # v79.19.1 (item 1): the frame's charge the step rejected as a
 STRING_COUNTERS = (SKIPPED_REASON,)                     # line never leads as the unverified frame line
+SKIP_CHARGE_FORM = "charge_form_rejected"       # v79.19.35.2 (row 152): the charge's lines rejected for form: it leads
+CHARGE_FORM_RULE = "charge_form_rejected"       # its line's «regola»
+# v79.19.35.2 (row 152): the rejections of a line for its form only (_verify_line's reasons) -- an element id that is
+# not the article's, a fact or norm id that does not exist, no id, no tesi; never a remedy, the fit's «no», an exception
+FORM_REJECTIONS = ("elemento_in_gioco «", "cita_fatti inesistenti", "cita_norma non dell'articolo", "nessun id citato",
+                   "tesi mancante")
 
 
 def enabled() -> bool:
@@ -1249,6 +1258,30 @@ def settled_line(inp: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             "cita_norma": [], "stato": FRAME_LINE, "regola": SETTLED_RULE, "fit": str(n.get("fit") or "")}
 
 
+def charge_form_line(inp: Dict[str, Any], lines: Dict[str, Optional[Dict[str, Any]]],
+                     rejected: Sequence[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """v79.19.35.2 (row 152): the frame's charge (the article the text names, else the settled charge: settled_line's)
+    when the replies put it as a line, every such line was rejected for its form only (FORM_REJECTIONS) and no verified
+    line stands on it -- its line as settled_line builds one for a failed step (stato FRAME_LINE, its elements da
+    provare, «regola» CHARGE_FORM_RULE); None otherwise. The PM's fraud case, run 2: the line on 640 c.p. rejected on
+    both attempts for an element id in cita_norma, and 494 c.p. led."""
+    m = _maps(inp)
+    charge = str(inp.get("charge") or inp.get("settled_charge") or "")
+    label = resolve(charge, m["labels"]) if charge else None
+    if not label or any(x and same_article(x.get("articolo"), label) for x in (lines or {}).values()):
+        return None
+    mine = [r for r in rejected or [] if r.get("articolo") and same_article(r["articolo"], label)]
+    if not mine or not all(any(f in str(r.get("why") or "") for f in FORM_REJECTIONS) for r in mine):
+        return None
+    n = m["norms"][label]
+    if never_line(n) or n.get("fit_no_verified"):
+        return None
+    tesi = FALLBACK_TESI["penale" if penal_frame(inp.get("frame"), label) else "civile"]
+    return {"articolo": label, "elemento_in_gioco": None, "elemento_id": None, "eid": None,
+            "tesi": tesi.format(rubrica=_stop(n.get("rubrica") or f"art. {label}")), "cita_fatti": [],
+            "cita_norma": [], "stato": FRAME_LINE, "regola": CHARGE_FORM_RULE, "fit": str(n.get("fit") or "")}
+
+
 def older_issues(state: Dict[str, Any], sentences: Sequence[Dict[str, Any]] = ()) -> List[str]:
     """v79.15.1 (item 2): the older frame's (CASE_FRAME_ENABLED, defensive_generation: state["analysis"]["frame"])
     central_issue_candidates' names -- that frame verifies no field, so a name counts only when every content word of
@@ -1745,9 +1778,31 @@ def _eid_article(value: Any, m: Dict[str, Any]) -> Optional[str]:
     return resolve(got[0], m["labels"]) if got and got[0] else None
 
 
+def eid_period(value: Any, label: str, m: Dict[str, Any]) -> Optional[str]:
+    """v79.19.35.2 (row 152): the period id an element id stands for in a line's cita_norma -- the element of the line's
+    article it names (element_of: «A640cp:E4», a bare «E4») read as the article's period holding its text (folded;
+    else its first four words), else the article's first period; None for any other id. The PM's fraud case, run 2:
+    «cita_norma non dell'articolo: A640cp:E4» on both attempts dropped the line on the frame's charge."""
+    norm = m["norms"].get(label)
+    if not norm or _eid_split(value) is None:
+        return None
+    element = element_of(norm, value, m["labels"])
+    periods = [p for p in norm.get("periods") or [] if p.get("id")]
+    if element is None or not periods:
+        return None
+    key = fold(element.get("testo"))
+    probes = [key] + ([" ".join(key.split()[:4])] if len(key.split()) > 4 else [])
+    for probe in probes:
+        for p in periods:
+            if probe and probe in fold(p.get("text")):
+                return p["id"]
+    return periods[0]["id"]
+
+
 def _verify_line(raw: Any, inp: Dict[str, Any], m: Dict[str, Any], counters: Dict[str, Any]
                  ) -> Tuple[Optional[Dict[str, Any]], str]:
-    """(the verified line, "") or (None, why it is rejected)."""
+    """(the verified line, "") or (None, why it is rejected). v79.19.35.2 (row 152): an element id of the article in
+    cita_norma read as its period (eid_period, analysis_eid_as_period)."""
     if not isinstance(raw, dict):
         return None, "non è un oggetto"
     label = resolve(raw.get("articolo"), m["labels"])
@@ -1772,6 +1827,10 @@ def _verify_line(raw: Any, inp: Dict[str, Any], m: Dict[str, Any], counters: Dic
                       f"({element.get('eccezione_fonte')}), non un elemento costitutivo della domanda del cliente: "
                       f"elementi costitutivi {ok}")
     sf, sn = _ids(raw.get("cita_fatti")), _ids(raw.get("cita_norma"))
+    read = [None if i in m["periods"][label] else eid_period(i, label, m) for i in sn]      # v79.19.35.2 (row 152)
+    if any(read):
+        counters["analysis_eid_as_period"] += sum(1 for x in read if x)
+        sn = list(dict.fromkeys(x or i for i, x in zip(sn, read)))
     bad_f = [i for i in sf if i not in m["sents"]]
     bad_n = [i for i in sn if i not in m["periods"][label]]
     counters["analysis_bad_sid"] += len(bad_f)
@@ -2187,7 +2246,9 @@ def finish(checked: Dict[str, Any], inp: Dict[str, Any]) -> Dict[str, Any]:
     subordinate) the subordinate one; (2) else no verified leading line -> the rubrica fallback (rubrica_fallback,
     FALLBACK_LINE, every element «da_provare», analysis_line_fallback_rubrica); (3) else «da determinare»
     (UNDETERMINED). The elements of the lines' articles and the law statements verified; the objections (objections_of,
-    objections_from_allegations, objections_from_exceptions). Its counters added to checked["counters"]."""
+    objections_from_allegations, objections_from_exceptions). Its counters added to checked["counters"]. v79.19.35.2
+    (row 152): before them, the charge whose lines were all rejected for form leads (charge_form_line; checked
+    «rejected_all», every attempt's), the model's verified leading line the subordinate one."""
     counters = checked["counters"]
     m = _maps(inp)
     lines = dict(checked["lines"])
@@ -2201,7 +2262,10 @@ def finish(checked: Dict[str, Any], inp: Dict[str, Any]) -> Dict[str, Any]:
     # rejected, with no verified line at all.
     rejected_labels = [r.get("articolo") for r in checked.get("rejected") or [] if r.get("articolo")]
     charge_rejected = bool(charge) and any(same_article(x, charge) for x in rejected_labels)
-    overridden = bool(checked.get("charge_missing") and charge and (charge_rejected or principale is not None))
+    # v79.19.35.2 (row 152): every line the replies put on the charge rejected for its form only -- the charge leads
+    form_lead = charge_form_line(inp, lines, checked.get("rejected_all") or checked.get("rejected") or [])
+    overridden = bool(checked.get("charge_missing") and charge and (charge_rejected or principale is not None)) \
+        and form_lead is None
     if overridden:
         counters["analysis_frame_charge_missing"] = 1
         counters["analysis_frame_charge_overridden"] = 1
@@ -2213,7 +2277,18 @@ def finish(checked: Dict[str, Any], inp: Dict[str, Any]) -> Dict[str, Any]:
             subordinata = {"articolo": frame_sub, "elemento_in_gioco": None, "elemento_id": None, "eid": None,
                            "tesi": "", "cita_fatti": [], "cita_norma": [], "stato": FRAME_LINE,
                            "posizione": "subordinata"}
-    if checked.get("charge_missing") and charge and not overridden:
+    if form_lead is not None:
+        counters["analysis_charge_form_lead"] = 1
+        counters[SKIPPED_REASON] = SKIP_CHARGE_FORM
+        _log("analysis_charge_form_lead", {"charge": form_lead["articolo"],
+                                           "leading": (principale or {}).get("articolo"),
+                                           "rejected": [r.get("why") for r in checked.get("rejected_all")
+                                                        or checked.get("rejected") or []
+                                                        if same_article(r.get("articolo"), form_lead["articolo"])]})
+        if principale is not None and not same_article(principale["articolo"], form_lead["articolo"]):
+            subordinata = principale
+        principale = form_lead
+    elif checked.get("charge_missing") and charge and not overridden:
         counters["analysis_frame_charge_missing"] = 1
         counters[SKIPPED_REASON] = SKIP_FRAME_CHARGE        # v79.15.2: the frame's article leads, no rubrica read
         frame_label = resolve(charge, m["labels"]) or charge
@@ -2265,6 +2340,7 @@ def finish(checked: Dict[str, Any], inp: Dict[str, Any]) -> Dict[str, Any]:
             "rimedi": [n["article"] for n in inp.get("norms") or [] if n.get("remedy")],
             "frame_charge": charge, "frame_charge_missing": bool(frame_label), "contractual": inp.get("contractual"),
             "frame_charge_overridden": overridden, "charge_hypothesis": inp.get("charge_hypothesis") or "",
+            "charge_form_lead": form_lead is not None,                      # v79.19.35.2 (row 152)
             "claimant": bool(inp.get("claimant")), "side": inp.get("side") or SIDE_NEUTRAL, "obiezioni": objections,
             "eccezioni": [{"articolo": label, "eid": e.get("eid"), "fonte": e.get("eccezione_fonte")}
                           for label, els in elements.items() for e in els if e.get("eccezione")],
@@ -2424,7 +2500,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
                 if second["status"] == OK:
                     again = verify(second["data"], inp)
                     for k in ("analysis_line_rejected", "analysis_line_exception", "analysis_bad_eid",
-                              "analysis_line_fit_no"):
+                              "analysis_line_fit_no", "analysis_eid_as_period"):
                         again["counters"][k] += checked["counters"][k]
                     again["raised"] = list(checked.get("raised") or []) + [
                         r for r in again.get("raised") or [] if r not in (checked.get("raised") or [])]
@@ -2434,6 +2510,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
                 else:
                     logger.warning("analysis_step: re-ask %s: %s (the first reply's verification stands)",
                                    second["status"], second["error"])
+            checked["rejected_all"] = rejected          # v79.19.35.2 (row 152): every attempt's rejections
             analysis = finish(checked, inp)
             analysis["rejected"] = rejected
             for k, v in checked["counters"].items():

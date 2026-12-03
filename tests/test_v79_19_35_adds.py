@@ -238,8 +238,8 @@ def test_another_institution_s_hit_replaces_a_chapter_row_of_the_same_article(fe
     def chapter(own, rows, inst, channel=""):
         return fr.chapter_rows(own, rows, inst, channel, index_of=lambda code: INDEX, fetch=fetch)
 
-    def resolve(own, documents, istituto):
-        return [_row("901")] if istituto["nome"] == "delega di fiducia" else [_row("905")]
+    def resolve(own, documents, istituto):          # v79.19.35.2 (row 149): two resolved articles pull the chapter
+        return [_row("901"), _row("903")] if istituto["nome"] == "delega di fiducia" else [_row("905")]
     rows, log = flow.first_read_search(
         None, "db", [{"id": "cc", "name": "Codice Civile"}], ["delega di fiducia", "delega senza potere"], ["c.c."],
         session=object(), resolve=resolve, text_search=lambda *a: ([], {}), index_search=lambda *a: ([], {}),
@@ -253,9 +253,11 @@ def test_the_case_analysis_resolutions_bring_the_chapter_too(fetch, monkeypatch)
     real = fr.chapter_rows
     monkeypatch.setattr(fr, "chapter_rows", lambda own, rows, inst, channel="": real(
         own, rows, inst, channel, index_of=lambda code: INDEX, fetch=fetch))
-    monkeypatch.setattr(dg, "_resolve_institution", lambda own, documents, istituto, kw=None: [_row("902")])
+    # v79.19.35.2 (row 149): two resolved articles of the chapter (one pulls nothing)
+    monkeypatch.setattr(dg, "_resolve_institution", lambda own, documents, istituto, kw=None: [_row("902"),
+                                                                                               _row("904")])
     got = dg._institution_reads([], {}, {"nome": "delega di fiducia", "codice": "c.c."}, False)(object())
-    assert [r["_article"][0] for r in got["chapter"]] == ["901", "903", "904", "905"]
+    assert [r["_article"][0] for r in got["chapter"]] == ["901", "903", "905"]
     rows = dg.chapter_candidates([_row("902"), _row("904")], got["chapter"] + got["chapter"])
     assert [r["_article"][0] for r in rows] == ["901", "903", "905"]                 # each once, none already held
     assert {r["_source"] for r in rows} == {dg.CASE_ANALYSIS_SOURCE}

@@ -267,6 +267,13 @@ def _no_charge(descrizione=None, istituto=None):
 BAD_LINE = _reply(_line("640cp", "con artifizi o raggiri, scritto", "Gli artifizi non sono provati.", ["S5"]))
 
 
+def _fit_no(inp):
+    """v79.19.35.2 (row 152): the charge 640 c.p. the fit verifiably said «no» to -- its lines rejected for their
+    substance."""
+    next(n for n in inp["norms"] if n["article"] == "640 c.p.")["fit_no_verified"] = True
+    return inp
+
+
 def _events(monkeypatch):
     events = []
     monkeypatch.setattr(verbose_logger, "vlog", lambda event, data=None, duration_ms=None: events.append((event,
@@ -276,7 +283,8 @@ def _events(monkeypatch):
 
 @pytest.mark.parametrize("case,reason,fired", [
     ("verified", A.SKIP_LINE_VERIFIED, 0),
-    ("frame_charge", A.SKIP_FRAME_CHARGE_REJECTED, 0),     # v79.19.1 (item 1): the charge line rejected twice
+    ("frame_charge", A.SKIP_CHARGE_FORM, 0),       # v79.19.35.2 (row 152): rejected twice, for its form: it leads
+    ("frame_charge_fit_no", A.SKIP_FRAME_CHARGE_REJECTED, 0),   # v79.19.1 (item 1): rejected for its substance
     ("no_named_charge", A.SKIP_NO_NAMED_CHARGE, 0),
     ("no_rubrica_match", A.SKIP_NO_RUBRICA_MATCH, 0),
     ("fired", "", 1),
@@ -287,6 +295,7 @@ def test_the_reason_the_rubrica_fallback_did_not_run(case, reason, fired, monkey
     inp, replies = {
         "verified": (_no_charge("truffa"), [_id_form(T.GOOD_PENAL)]),
         "frame_charge": (T._penal(), [BAD_LINE, BAD_LINE]),
+        "frame_charge_fit_no": (_fit_no(T._penal()), [BAD_LINE, BAD_LINE]),
         "no_named_charge": (_no_charge(), [BAD_LINE, BAD_LINE]),
         "no_rubrica_match": (_no_charge("truffa ai danni di Giulia Neri", "vendita online"), [BAD_LINE, BAD_LINE]),
         "fired": (_no_charge("truffa"), [BAD_LINE, BAD_LINE]),
@@ -303,6 +312,12 @@ def test_the_reason_the_rubrica_fallback_did_not_run(case, reason, fired, monkey
     if res["analysis"]:
         assert res["analysis"]["fallback_skipped_reason"] == reason
     if case == "frame_charge":
+        # v79.19.35.2 (row 152): rejected for its form only -- the charge leads, as settled_line's line
+        assert c["analysis_charge_form_lead"] == 1 and c["analysis_frame_charge_overridden"] == 0
+        assert res["analysis"]["linea_principale"]["stato"] == A.FRAME_LINE
+        assert res["analysis"]["linea_principale"]["regola"] == A.CHARGE_FORM_RULE
+        assert res["analysis"]["linea_principale"]["articolo"] == "640 c.p."
+    if case == "frame_charge_fit_no":
         # v79.19.1 (item 1): the frame's charge the step rejected never leads; another fitted norm leads
         assert c["analysis_frame_charge_missing"] == 1 and c["analysis_frame_charge_overridden"] == 1
         assert res["analysis"]["linea_principale"]["stato"] == A.FIT_LINE
@@ -389,10 +404,15 @@ def test_with_no_verified_line_the_counter_says_why_the_fallback_did_not_run(des
                                               FRAME_REPLY=_truffa_frame(descrizione), OLDER_FRAME={}))
     c, step = run["state"]["block_counters"], run["by"]["analysis_step"][0][0]
     assert [r["articolo"] for r in step["rejected"] if r.get("kind") != "record"] == ["640 c.p.", "640 c.p."]
-    assert c["analysis_line_fallback_rubrica"] == fired and c["analysis_line_undetermined"] == 0
-    assert c["analysis_line_fallback_fit"] == 1 - fired                 # v79.19.0 (item 6): a fitted article leads
-    assert c["analysis_fallback_skipped_reason"] == step["fallback_skipped_reason"] == reason
-    assert run["state"]["analysis_step"]["counters"]["analysis_fallback_skipped_reason"] == reason
+    # v79.19.35.2 (row 152): the settled charge (640 c.p., by the posture) rejected on both replies for its form only
+    # leads as settled_line's line -- neither fallback runs, whatever the frame names; before: (reason, fired)
+    assert (reason, fired) in (("", 1), (A.SKIP_NO_RUBRICA_MATCH, 0), (A.SKIP_NO_NAMED_CHARGE, 0))
+    assert c["analysis_line_fallback_rubrica"] == 0 and c["analysis_line_undetermined"] == 0
+    assert c["analysis_line_fallback_fit"] == 0 and c["analysis_charge_form_lead"] == 1
+    assert c["analysis_fallback_skipped_reason"] == step["fallback_skipped_reason"] == A.SKIP_CHARGE_FORM
+    assert run["state"]["analysis_step"]["counters"]["analysis_fallback_skipped_reason"] == A.SKIP_CHARGE_FORM
+    line = run["state"]["analysis_step"]["analysis"]["linea_principale"]
+    assert line["articolo"] == "640 c.p." and line["regola"] == A.CHARGE_FORM_RULE
 
 
 # --- 3. the nightly tolerates the string counter ----------------------------------------------------------------------

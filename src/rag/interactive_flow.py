@@ -1342,6 +1342,7 @@ def own_families(rito: str, case_fams: Sequence[str]) -> List[str]:
 FRAME_QUERY_K = 10
 FRAME_QUERIES_MAX = 6           # quesiti read (the addebito's sentence besides)
 FRAME_QUERY_OVERFETCH = 3       # the index asked for k x this, so k article refs survive the name and code filters
+FRAME_ADDEBITO = "addebito"     # the addebito's query's kind (frame_queries)
 
 
 def frame_query_k() -> int:
@@ -1371,7 +1372,7 @@ def frame_queries(frame: Optional[Dict[str, Any]]) -> List[Tuple[str, str]]:
         add(f"quesito {i}", q.get("testo") if isinstance(q, dict) else q)
     charges = case_frame._addebiti(f)
     if charges:
-        add("addebito", charges[0].get("frase") or charges[0].get("descrizione"))
+        add(FRAME_ADDEBITO, charges[0].get("frase") or charges[0].get("descrizione"))
     return out
 
 
@@ -1384,7 +1385,8 @@ def frame_query_rows(session, documents: List[Dict[str, Any]], store, rows: List
     a new one read from the graph (fetch: defensive_generation._fetch_any) and added at its place in its query's list
     (_fused_rank 1..k, its best over the queries -- the grade cap orders by it inside a tier), tagged too. Logged
     frame_query {index, k, queries [{kind, text, refs}], tagged, added, missing, errors, embed_s, search_s, s};
-    out["frame_query"] the same. No query, k 0: rows as given."""
+    out["frame_query"] the same. No query, k 0: rows as given. v79.19.35.2 (row 150): a row the addebito's query found
+    (whatever its best kind) tagged «_frame_addebito» too (addebito_floor; logged «addebito»)."""
     from . import article_text, defensive_generation as dg
     k = frame_query_k()
     if not queries or k <= 0:
@@ -1401,6 +1403,7 @@ def frame_query_rows(session, documents: List[Dict[str, Any]], store, rows: List
     log["embed_s"] = round(time.time() - t0, 2)
     t1 = time.time()
     best: Dict[Tuple[str, str], Tuple[int, str, tuple]] = {}
+    by_addebito: set = set()
     for (kind, text), vector in zip(queries, vectors):
         try:
             found = session.run(
@@ -1416,6 +1419,8 @@ def frame_query_rows(session, documents: List[Dict[str, Any]], store, rows: List
         log["queries"].append({"kind": kind, "text": text[:200], "refs": [_label(_key(r)) for r in refs]})
         for rank, ref in enumerate(refs, 1):
             key = _key(ref)
+            if kind == FRAME_ADDEBITO:          # v79.19.35.2 (row 150)
+                by_addebito.add(key)
             if key not in best or rank < best[key][0]:
                 best[key] = (rank, kind, ref)
     log["search_s"] = round(time.time() - t1, 2)
@@ -1424,6 +1429,8 @@ def frame_query_rows(session, documents: List[Dict[str, Any]], store, rows: List
     for key, (rank, kind, ref) in best.items():
         if key in have:
             have[key].setdefault("_frame_query", kind)
+            if key in by_addebito:
+                have[key]["_frame_addebito"] = True
             log["tagged"].append(_label(key))
         else:
             wanted.append((key, rank, kind, ref))
@@ -1440,18 +1447,45 @@ def frame_query_rows(session, documents: List[Dict[str, Any]], store, rows: List
                 log["missing"].append(_label(key))
                 continue
             row["_frame_query"] = kind
+            if key in by_addebito:
+                row["_frame_addebito"] = True
             if not isinstance(row.get("_fused_rank"), (int, float)):
                 row["_fused_rank"] = rank
             added.append(row)
         if added:
             _isolated("frame_query_texts", lambda: article_text.fill_texts(session, added, store))
     log["added"] = [_label(_key(r["_article"])) for r in added]
+    log["addebito"] = [_label(key) for key in best if key in by_addebito]
     if not log["errors"]:
         log.pop("errors")
     log["s"] = round(time.time() - t0, 2)
     out["frame_query"] = log
     _log("frame_query", log)
     return list(rows) + added
+
+
+def addebito_floor(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """v79.19.35.2 (row 150): each graded row (an int «_grade») the frame's addebito search found (frame_query_rows:
+    «_frame_addebito») below matter_floor.FLOOR_GRADE is graded FLOOR_GRADE, the grader's grade in «_grade_grader» (a
+    row the distinctive-link demotion took down: its grade before) -- as 79.19.34 floors the civil matter's claim
+    articles (matter_floor.apply's claims). {"raised" [{article, grader_grade}], "held" [labels graded 2 or more
+    already]}. The PM's pio, run 1: 624-bis c.p., found by the addebito's search (rerank 5, fused rank 2), graded 1
+    and dropped; run 2 graded it 2 and it was a line."""
+    from .matter_floor import FLOOR_GRADE
+    log: Dict[str, Any] = {"raised": [], "held": []}
+    for r in rows or []:
+        if not r.get("_frame_addebito") or not r.get("_article") or not isinstance(r.get("_grade"), int):
+            continue
+        label = _label(_key(r["_article"]))
+        if r["_grade"] >= FLOOR_GRADE:
+            log["held"].append(label)
+            continue
+        demoted = r.get("_demoted") is True and isinstance(r.get("_grade_before"), int)
+        grader = r["_grade_before"] if demoted else r["_grade"]
+        log["raised"].append({"article": label, "grader_grade": grader})
+        r["_grade_grader"] = grader
+        r["_grade"] = FLOOR_GRADE
+    return log
 
 
 def rito_procedure_rows(session, documents: List[Dict[str, Any]], store, rows: List[Dict[str, Any]], must: List[str],
@@ -2267,6 +2301,11 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             if floor_log and (floor_log.get("raised") or floor_log.get("held")):
                 out["map_floor"] = floor_log
                 _log("map_floor", floor_log)
+            # v79.19.35.2 (row 150): the frame's addebito search's rows floored the same way
+            addebito_log = _isolated("addebito_floor", lambda: addebito_floor(article_rows), None)
+            if addebito_log and (addebito_log.get("raised") or addebito_log.get("held")):
+                out["addebito_floor"] = addebito_log
+                _log("addebito_floor", addebito_log)
         out.update(article_rows=article_rows, regime_rows=regime_rows)
         if case_first:          # v60e: a rubrica not its text's, confirmed by a neighbour, is never a topic's
             stage_meter.mark("misaligned")
@@ -2887,6 +2926,7 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
         "topic_own_family": _jsonable(found.get("topic_own_family") or {}),       # v79.19.15 (item 1)
         "general_part_gate": _jsonable(found.get("general_part_gate") or {}),     # v79.19.14 (c)
         "map_floor": _jsonable(found.get("map_floor") or {}),                     # v79.19.32 (3)
+        "addebito_floor": _jsonable(found.get("addebito_floor") or {}),           # v79.19.35.2 (row 150)
         "gate_demoted_by": dict(found.get("gate_demoted_by") or {}),              # v79.19.1 (item 6a, GATES_DEMOTE)
         "gate_demoted": _jsonable(found.get("gate_demoted") or {}),
         # v79.19.35 (the measure): the reranker's places, the removed gates and their shadows, the chapter pulls --

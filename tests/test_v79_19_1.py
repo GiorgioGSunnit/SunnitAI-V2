@@ -221,8 +221,11 @@ def test_a_confirmed_hypothesis_is_a_fitted_norm_never_the_forced_charge():
 
 
 def test_a_rejected_frame_charge_never_leads_the_fitted_fallback_skips_it():
+    # v79.19.35.2 (row 152): rejected for its substance (the fit's verified «no»); a line rejected for its form only (an
+    # element id that is not the article's, a fact that does not exist) lets the charge lead -- test_v79_19_35_2.py
     inp = _inp()
-    reply = {"linea_principale": {"articolo": "646 c.p.", "elemento_in_gioco": "A646cp:E9", "tesi": "t",
+    next(n for n in inp["norms"] if n["article"] == "646 c.p.")["fit_no_verified"] = True
+    reply = {"linea_principale": {"articolo": "646 c.p.", "elemento_in_gioco": "A646cp:E1", "tesi": "t",
                                   "cita_fatti": ["S1"], "cita_norma": []}}
     checked = A.verify(reply, inp)
     assert checked["rejected"] and checked["rejected"][0]["articolo"] == "646 c.p." and checked["charge_missing"]

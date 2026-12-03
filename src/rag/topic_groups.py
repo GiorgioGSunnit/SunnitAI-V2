@@ -342,7 +342,9 @@ def outside_profiles(rows: Iterable[Dict[str, Any]], unit_of: Dict[Tuple[str, st
 # the frame's area «locazione» -- or when the user's text names the article. Titolo II (the general part, artt.
 # 1321-1469) and every article outside Titolo III: always. The gate drops only when the extraction yields at least one
 # contract type (a contract's type); none, it admits everything (logged «off: no contract type»). A closed list: (Capo,
-# contract, first article, last article, the words of a contract type that make it that Capo's).
+# contract, first article, last article, the words of a contract type that make it that Capo's). v79.19.35.2 (row 148):
+# «prestito» is the comodato's word as well as the mutuo's (a thing lent, money lent) -- it admits Capi XIV and XV; the
+# PM's case C (a car lent): «prestito» admitted Capo XV alone, its «Comodato» topic was cut whole (1809 c.c. with it).
 CONTRACT_CAPI: Tuple[Tuple[str, str, int, int, str], ...] = (
     ("I", "vendita", 1470, 1547, r"vendit|compravendit|acquist|cessione d\w* (?:immobil|bene|quot)"),
     ("II", "riporto", 1548, 1551, r"riporto"),
@@ -358,7 +360,7 @@ CONTRACT_CAPI: Tuple[Tuple[str, str, int, int, str], ...] = (
                                     r"provvigion"),
     ("XII", "deposito", 1766, 1797, r"deposit|custodi|parcheggi|albergator|albergo"),
     ("XIII", "sequestro convenzionale", 1798, 1802, r"sequestro convenzional"),
-    ("XIV", "comodato", 1803, 1812, r"comodat"),
+    ("XIV", "comodato", 1803, 1812, r"comodat|prestit"),
     ("XV", "mutuo", 1813, 1822, r"mutu|prestit|finanziament"),
     ("XVI", "conto corrente", 1823, 1833, r"conto corrent"),
     ("XVII", "contratti bancari", 1834, 1860, r"banc|conto corrent|apertura di credito|anticipazion|sconto|cassett"),
