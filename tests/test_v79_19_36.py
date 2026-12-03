@@ -85,7 +85,9 @@ def test_the_matter_map_takes_at_most_its_places(monkeypatch):
 def test_a_record_s_text_is_cut_and_its_length_kept():
     long = "parola " * 400
     cands, _ = L.line_candidates(_inp(norms=[_norm("901 c.c.", text=long)], institution_claim={}, contract_type={}))
-    assert len(cands[0]["text"]) == L.config()["max_text_chars"] and cands[0]["text_chars"] == len(long.strip())
+    # v79.19.36.1: the fit's note and the record's text share the budget (tests/test_v79_19_36_1.py)
+    assert len(cands[0]["text"]) + len(cands[0]["fit_note"]) == L.config()["max_text_chars"]
+    assert cands[0]["text_chars"] == len(long.strip())
 
 
 # --- B. the call --------------------------------------------------------------------------------------------------------

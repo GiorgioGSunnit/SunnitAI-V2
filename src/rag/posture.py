@@ -723,7 +723,11 @@ def charged_by_name(case: str, records: Dict[str, Dict[str, Any]], rows: Sequenc
     from .topic_step import GENERIC_STEMS
     names: List[Tuple[str, set]] = [(label, _stems(rec.get("rubrica") or "")) for label, rec in (records or {}).items()]
     for row in rows or []:
-        if row.get("_article") and row.get("_first_read"):
+        # 3 Dec review (row 160): the institution names the row only when the first read found it by rubrica -- a row it
+        # found in an article's text («testo»), by a Capo's pull or by a concept is no article of that name (tizio_stalker
+        # on 79.19.36: two amending articles of a special law, found by text, became the charge in place of 572 c.p.)
+        if row.get("_article") and row.get("_first_read") and \
+                str(row.get("_first_read_channel") or "rubrica") == "rubrica":
             label = flow._label(flow._key(row["_article"]))
             if label in (records or {}):
                 names.append((label, _stems(str(row["_first_read"]))))

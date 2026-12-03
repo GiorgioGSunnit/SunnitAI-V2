@@ -23,7 +23,8 @@
     "1218 c.c.": 33,
     "1385 c.c.": 21,
     "2932 c.c.": 29
-   }
+   },
+   "family": "civile"
   },
   "vendita_vizi": {
    "name": "vendita e garanzia per vizi",
@@ -41,7 +42,8 @@
     "1495 c.c.": 27,
     "1497 c.c.": 9,
     "1453 c.c.": 18
-   }
+   },
+   "family": "civile"
   },
   "appalto_privato": {
    "name": "appalto privato",
@@ -57,7 +59,8 @@
     "1667 c.c.": 19,
     "1668 c.c.": 11,
     "1671 c.c.": 6
-   }
+   },
+   "family": "civile"
   },
   "locazione_commerciale": {
    "name": "locazione commerciale",
@@ -70,7 +73,8 @@
    ],
    "articles": {
     "1591 c.c.": 3
-   }
+   },
+   "family": "civile"
   },
   "comodato": {
    "name": "comodato",
@@ -83,7 +87,8 @@
     "1809 c.c.": 15,
     "1810 c.c.": 13,
     "1811 c.c.": 4
-   }
+   },
+   "family": "civile"
   },
   "mutuo_finanziamento": {
    "name": "mutuo e finanziamento",
@@ -101,7 +106,8 @@
     "1283 c.c.": 13,
     "1284 c.c.": 18,
     "1418 c.c.": 51
-   }
+   },
+   "family": "civile"
   },
   "mandato_agenzia": {
    "name": "mandato e agenzia",
@@ -116,7 +122,8 @@
    ],
    "articles": {
     "1751 c.c.": 4
-   }
+   },
+   "family": "civile"
   },
   "contratti_consumatore": {
    "name": "contratti del consumatore",
@@ -132,7 +139,8 @@
     "1341 c.c.": 38,
     "1342 c.c.": 15,
     "1469-bis c.c.": 11
-   }
+   },
+   "family": "civile"
   },
   "responsabilita_extracontrattuale": {
    "name": "responsabilità extracontrattuale (2043)",
@@ -153,7 +161,8 @@
     "1223 c.c.": 26,
     "1227 c.c.": 24,
     "2947 c.c.": 14
-   }
+   },
+   "family": "civile"
   },
   "responsabilita_medica": {
    "name": "responsabilità medica",
@@ -169,7 +178,8 @@
     "1223 c.c.": 11,
     "2056 c.c.": 8,
     "2947 c.c.": 5
-   }
+   },
+   "family": "civile"
   },
   "circolazione_rc_auto": {
    "name": "circolazione stradale e RC auto",
@@ -189,7 +199,8 @@
     "186 c.d.s.": 13,
     "190 c.d.s.": 8,
     "222 c.d.s.": 11
-   }
+   },
+   "family": "civile"
   },
   "preliminare_caparra": {
    "name": "preliminare e caparra",
@@ -209,7 +220,8 @@
     "2645-bis c.c.": 15,
     "2775-bis c.c.": 3,
     "1386 c.c.": 3
-   }
+   },
+   "family": "civile"
   },
   "simulazione_nullita": {
    "name": "simulazione e nullità",
@@ -230,7 +242,8 @@
     "1421 c.c.": 20,
     "1343 c.c.": 15,
     "1419 c.c.": 14
-   }
+   },
+   "family": "civile"
   },
   "prescrizione_decadenza_civile": {
    "name": "prescrizione e decadenza",
@@ -252,7 +265,8 @@
     "2947 c.c.": 5,
     "2957 c.c.": 5,
     "2937 c.c.": 4
-   }
+   },
+   "family": "civile"
   },
   "proprieta_azioni": {
    "name": "proprietà e azioni a difesa",
@@ -274,7 +288,8 @@
     "1140 c.c.": 6,
     "1159 c.c.": 5,
     "1102 c.c.": 5
-   }
+   },
+   "family": "civile"
   },
   "servitu": {
    "name": "servitù",
@@ -297,7 +312,8 @@
     "1032 c.c.": 3,
     "1053 c.c.": 5,
     "1054 c.c.": 3
-   }
+   },
+   "family": "civile"
   },
   "usucapione": {
    "name": "usucapione",
@@ -315,7 +331,8 @@
     "1144 c.c.": 14,
     "1159-bis c.c.": 8,
     "1167 c.c.": 6
-   }
+   },
+   "family": "civile"
   },
   "condominio": {
    "name": "condominio (delibere, spese, parti comuni)",
@@ -338,7 +355,8 @@
     "1138 c.c.": 14,
     "1130-bis c.c.": 11,
     "1132 c.c.": 3
-   }
+   },
+   "family": "civile"
   },
   "distanze_immissioni": {
    "name": "distanze e immissioni",
@@ -361,7 +379,8 @@
     "907 c.c.": 8,
     "906 c.c.": 7,
     "889 c.c.": 6
-   }
+   },
+   "family": "civile"
   },
   "compravendita_immobiliare": {
    "name": "compravendita immobiliare e trascrizione",
@@ -382,7 +401,8 @@
     "1351 c.c.": 12,
     "1385 c.c.": 13,
     "1453 c.c.": 30
-   }
+   },
+   "family": "civile"
   },
   "urbanistica_privata": {
    "name": "urbanistica privata (abusi, permesso di costruire)",
@@ -395,7 +415,8 @@
    ],
    "articles": {
     "1489 c.c.": 4
-   }
+   },
+   "family": "civile"
   },
   "separazione_divorzio": {
    "name": "separazione e divorzio",
@@ -412,7 +433,8 @@
     "337-ter c.c.": 6,
     "337-sexies c.c.": 5,
     "337-septies c.c.": 4
-   }
+   },
+   "family": "civile"
   },
   "affidamento_mantenimento_figli": {
    "name": "affidamento e mantenimento figli",
@@ -428,7 +450,8 @@
     "337-ter c.c.": 7,
     "337-septies c.c.": 4,
     "147 c.c.": 5
-   }
+   },
+   "family": "civile"
   },
   "unioni_civili_convivenze": {
    "name": "unioni civili e convivenze",
@@ -440,7 +463,8 @@
    "articles": {
     "143 c.c.": 3,
     "144 c.c.": 3
-   }
+   },
+   "family": "civile"
   },
   "interdizione_sostegno": {
    "name": "interdizione, inabilitazione, amministrazione di sostegno",
@@ -453,7 +477,8 @@
    "articles": {
     "412 c.c.": 3,
     "411 c.c.": 3
-   }
+   },
+   "family": "civile"
   },
   "filiazione": {
    "name": "filiazione e riconoscimento",
@@ -466,7 +491,8 @@
    ],
    "articles": {
     "269 c.c.": 3
-   }
+   },
+   "family": "civile"
   },
   "successione_legittima_testamentaria": {
    "name": "successione legittima e testamentaria",
@@ -489,7 +515,8 @@
     "606 c.c.": 4,
     "682 c.c.": 4,
     "684 c.c.": 4
-   }
+   },
+   "family": "civile"
   },
   "legittima_riduzione": {
    "name": "legittima e riduzione",
@@ -509,7 +536,8 @@
     "560 c.c.": 6,
     "747 c.c.": 7,
     "536 c.c.": 4
-   }
+   },
+   "family": "civile"
   },
   "accettazione_rinuncia_beneficio": {
    "name": "accettazione, rinuncia, beneficio d'inventario",
@@ -533,7 +561,8 @@
     "484 c.c.": 4,
     "487 c.c.": 3,
     "535 c.c.": 3
-   }
+   },
+   "family": "civile"
   },
   "divisione_ereditaria": {
    "name": "divisione ereditaria",
@@ -558,7 +587,8 @@
     "1111 c.c.": 7,
     "734 c.c.": 6,
     "746 c.c.": 5
-   }
+   },
+   "family": "civile"
   },
   "donazioni": {
    "name": "donazioni",
@@ -578,7 +608,8 @@
     "783 c.c.": 6,
     "770 c.c.": 4,
     "793 c.c.": 4
-   }
+   },
+   "family": "civile"
   },
   "licenziamento_individuale": {
    "name": "licenziamento individuale (giusta causa, giustificato motivo)",
@@ -594,7 +625,8 @@
     "2105 c.c.": 7,
     "2106 c.c.": 39,
     "2119 c.c.": 69
-   }
+   },
+   "family": "civile"
   },
   "termine_somministrazione": {
    "name": "contratto a termine e somministrazione",
@@ -608,7 +640,8 @@
    "articles": {
     "2094 c.c.": 8,
     "2126 c.c.": 10
-   }
+   },
+   "family": "civile"
   },
   "mansioni_demansionamento": {
    "name": "mansioni e demansionamento",
@@ -622,7 +655,8 @@
     "2126 c.c.": 12,
     "2087 c.c.": 12,
     "1226 c.c.": 15
-   }
+   },
+   "family": "civile"
   },
   "retribuzione_differenze": {
    "name": "retribuzione e differenze",
@@ -641,7 +675,8 @@
     "2126 c.c.": 22,
     "2948 c.c.": 25,
     "2751-bis c.c.": 5
-   }
+   },
+   "family": "civile"
   },
   "trasferimento_lavoratore": {
    "name": "trasferimento",
@@ -653,7 +688,8 @@
     "2103 c.c.": 7,
     "2112 c.c.": 13,
     "2120 c.c.": 4
-   }
+   },
+   "family": "civile"
   },
   "mobbing_sicurezza": {
    "name": "mobbing e sicurezza",
@@ -669,7 +705,8 @@
    "articles": {
     "2087 c.c.": 5,
     "2103 c.c.": 4
-   }
+   },
+   "family": "civile"
   },
   "pubblico_impiego": {
    "name": "pubblico impiego",
@@ -683,7 +720,8 @@
    "articles": {
     "2103 c.c.": 22,
     "2126 c.c.": 35
-   }
+   },
+   "family": "civile"
   },
   "tfr_previdenza": {
    "name": "TFR e previdenza",
@@ -700,7 +738,8 @@
     "2120 c.c.": 31,
     "2121 c.c.": 4,
     "2948 c.c.": 11
-   }
+   },
+   "family": "civile"
   },
   "societa_amministratori": {
    "name": "società di persone e capitali (delibere, responsabilità amministratori)",
@@ -722,7 +761,8 @@
     "2475 c.c.": 4,
     "2393-bis c.c.": 4,
     "2393 c.c.": 3
-   }
+   },
+   "family": "civile"
   },
   "contratti_bancari_usura": {
    "name": "contratti bancari e usura",
@@ -742,7 +782,8 @@
     "1815 c.c.": 23,
     "1823 c.c.": 9,
     "1852 c.c.": 7
-   }
+   },
+   "family": "civile"
   },
   "antiriciclaggio_231": {
    "name": "antiriciclaggio e 231",
@@ -759,7 +800,8 @@
     "648-bis c.p.": 122,
     "648-ter c.p.": 20,
     "648-quater c.p.": 33
-   }
+   },
+   "family": "civile"
   },
   "delitti_persona": {
    "name": "delitti contro la persona (omicidio, lesioni, percosse)",
@@ -780,7 +822,8 @@
     "590 c.p.": 9,
     "589 c.p.": 8,
     "584 c.p.": 4
-   }
+   },
+   "family": "penale"
   },
   "delitti_patrimonio": {
    "name": "contro il patrimonio (furto, rapina, truffa, appropriazione indebita, estorsione)",
@@ -801,7 +844,8 @@
     "646 c.p.": 105,
     "649-bis c.p.": 4,
     "124 c.p.": 11
-   }
+   },
+   "family": "penale"
   },
   "delitti_liberta": {
    "name": "contro la libertà (stalking, maltrattamenti, violenza sessuale)",
@@ -825,7 +869,8 @@
     "612 c.p.": 7,
     "609-octies c.p.": 4,
     "605 c.p.": 4
-   }
+   },
+   "family": "penale"
   },
   "delitti_pa": {
    "name": "contro la PA",
@@ -852,7 +897,8 @@
     "346-bis c.p.": 14,
     "479 c.p.": 13,
     "319-ter c.p.": 12
-   }
+   },
+   "family": "penale"
   },
   "stupefacenti": {
    "name": "stupefacenti",
@@ -868,7 +914,8 @@
    "articles": {
     "240 c.p.": 24,
     "240-bis c.p.": 24
-   }
+   },
+   "family": "penale"
   },
   "reati_stradali": {
    "name": "reati stradali",
@@ -889,7 +936,8 @@
     "186 c.d.s.": 38,
     "218 c.d.s.": 11,
     "222 c.d.s.": 21
-   }
+   },
+   "family": "penale"
   },
   "reati_informatici": {
    "name": "reati informatici",
@@ -905,7 +953,8 @@
     "615-ter c.p.": 53,
     "615-quater c.p.": 7,
     "640-ter c.p.": 52
-   }
+   },
+   "family": "penale"
   },
   "armi": {
    "name": "armi",
@@ -918,7 +967,8 @@
    "articles": {
     "697 c.p.": 10,
     "699 c.p.": 7
-   }
+   },
+   "family": "penale"
   },
   "giustificazione_eccesso": {
    "name": "cause di giustificazione ed eccesso",
@@ -935,7 +985,8 @@
     "52 c.p.": 31,
     "54 c.p.": 45,
     "55 c.p.": 11
-   }
+   },
+   "family": "penale"
   },
   "tentativo": {
    "name": "tentativo",
@@ -949,7 +1000,8 @@
     "56 c.p.": 173,
     "49 c.p.": 14,
     "115 c.p.": 8
-   }
+   },
+   "family": "penale"
   },
   "concorso_persone": {
    "name": "concorso",
@@ -963,7 +1015,8 @@
     "114 c.p.": 18,
     "116 c.p.": 39,
     "81 c.p.": 113
-   }
+   },
+   "family": "penale"
   },
   "circostanze": {
    "name": "circostanze",
@@ -982,7 +1035,8 @@
     "99 c.p.": 51,
     "625 c.p.": 23,
     "114 c.p.": 10
-   }
+   },
+   "family": "penale"
   },
   "prescrizione_reato": {
    "name": "prescrizione",
@@ -998,7 +1052,8 @@
     "160 c.p.": 9,
     "161 c.p.": 24,
     "161-bis c.p.": 8
-   }
+   },
+   "family": "penale"
   },
   "procedibilita_querela": {
    "name": "procedibilità e querela",
@@ -1016,7 +1071,8 @@
     "155 c.p.": 8,
     "649-bis c.p.": 6,
     "609-septies c.p.": 5
-   }
+   },
+   "family": "penale"
   },
   "riti_alternativi": {
    "name": "riti alternativi",
@@ -1033,7 +1089,8 @@
     "168-bis c.p.": 75,
     "168-ter c.p.": 16,
     "168-quater c.p.": 17
-   }
+   },
+   "family": "penale"
   },
   "giudice_pace_penale": {
    "name": "giudice di pace penale",
@@ -1054,7 +1111,8 @@
     "189 c.d.s.": 3,
     "131-bis c.p.": 13,
     "162-ter c.p.": 5
-   }
+   },
+   "family": "penale"
   },
   "appalti_pubblici": {
    "name": "appalti pubblici",
@@ -1071,7 +1129,8 @@
    "articles": {
     "1664 c.c.": 9,
     "2602 c.c.": 10
-   }
+   },
+   "family": "amministrativo"
   },
   "sanzioni_amministrative": {
    "name": "sanzioni amministrative e opposizione",
@@ -1085,7 +1144,8 @@
    "articles": {
     "218 c.d.s.": 17,
     "222 c.d.s.": 24
-   }
+   },
+   "family": "amministrativo"
   },
   "accertamento_tributario": {
    "name": "accertamento",
@@ -1100,7 +1160,8 @@
    "articles": {
     "2727 c.c.": 27,
     "2728 c.c.": 8
-   }
+   },
+   "family": "civile"
   },
   "riscossione": {
    "name": "riscossione",
@@ -1116,7 +1177,8 @@
     "2946 c.c.": 26,
     "2948 c.c.": 28,
     "2953 c.c.": 16
-   }
+   },
+   "family": "civile"
   },
   "decreto_ingiuntivo": {
    "name": "decreto ingiuntivo e opposizione",
@@ -1137,7 +1199,8 @@
     "1326 c.c.": 8,
     "1988 c.c.": 7,
     "1243 c.c.": 7
-   }
+   },
+   "family": "civile"
   },
   "esecuzione_forzata": {
    "name": "esecuzione forzata",
@@ -1160,7 +1223,8 @@
     "2826 c.c.": 3,
     "2740 c.c.": 7,
     "2912 c.c.": 3
-   }
+   },
+   "family": "civile"
   },
   "competenza_termini": {
    "name": "competenza e termini",
@@ -1175,7 +1239,8 @@
    ],
    "articles": {
     "1182 c.c.": 7
-   }
+   },
+   "family": "civile"
   },
   "destinazione_padre_famiglia": {
    "name": "destinazione del padre di famiglia",
@@ -1192,7 +1257,8 @@
     "1062 c.c.": 7,
     "1061 c.c.": 10
    },
-   "institution_of": "servitu"
+   "institution_of": "servitu",
+   "family": "civile"
   }
  }
 }

@@ -155,18 +155,19 @@ def line_replay(result, part, c, call=None):
     from src.rag import line_step as L
     from src.rag.analysis_step import call_once
     if (next((m.get("content") for m in c["prompt"] if m.get("role") == "system"), "") or "") == L.prompt_system():
-        messages, cands, others, rebuilt = messages_of(c["prompt"]), None, None, False
+        messages, cands, others, defences, rebuilt = messages_of(c["prompt"]), None, None, None, False
     else:
         inp = line_input(result, c["prompt"])
         cands, others = L.line_candidates(inp)
+        defences = L.defence_candidates(inp, cands)         # v79.19.36.1: an accused's «difesa» candidates
         if not cands:
             return {"rebuilt": True, "candidates": [], "error": "nessun candidato"}
-        messages, rebuilt = L.build_messages(inp, cands, others), True
+        messages, rebuilt = L.build_messages(inp, cands, others, defences), True
     parsed = {}
 
     def parse(raw):
         items, cut = L.parse_reply(raw)          # v79.19.36: a cut-off reply up to its last complete item
-        got = L.check_roles(items, cands, others) if cands is not None else {"roles": items}
+        got = L.check_roles(items, cands, others, defences or ()) if cands is not None else {"roles": items}
         parsed.update(got, truncated=cut)
         return got
     got = call_once(messages, (lambda m, k: call(m, k)[0]) if call else None, L.reserve_s(), attempt=1,
@@ -177,7 +178,9 @@ def line_replay(result, part, c, call=None):
                               if r.get("ruolo") == L.SUBORDINATA and (r.get("article") or r.get("id")) != lead))
     return {"rebuilt": rebuilt, "candidates": [{k: x.get(k) for k in ("id", "article", "grade", "road", "text_chars")}
                                                for x in cands or []],
-            "others": [x["article"] for x in others or []], "status": got["status"], "parsed": got["status"] == "ok",
+            "others": [x["article"] for x in others or []], "defences": [x["article"] for x in defences or []],
+            "defence": next((r.get("article") or r.get("id") for r in roles if r.get("ruolo") == L.DIFENSIVA), None),
+            "status": got["status"], "parsed": got["status"] == "ok",
             "reply": got.get("reply"), "roles": roles, "lead": lead, "subordinates": subs,
             "truncated": bool(parsed.get("truncated")), "ignored": parsed.get("ignored") or [],
             "tokens_out": got.get("tokens_out"),

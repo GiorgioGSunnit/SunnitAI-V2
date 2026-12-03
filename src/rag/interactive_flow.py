@@ -506,6 +506,25 @@ def rule_required_labels(analysis: Dict[str, Any]) -> List[str]:
     return list(dict.fromkeys(out))
 
 
+def rule_required_off_frame(analysis: Dict[str, Any], frame_matters: Any) -> List[str]:
+    """v79.19.36.1 (row 166): the labels of rule_required_labels that only fired rules of no family among the frame's
+    matters (matter_floor.frame_families; fact_signals.rule_families) require -- [] with no frame matter known."""
+    from . import fact_signals, matter_floor
+    families = matter_floor.frame_families(frame_matters)
+    if not families:
+        return []
+    own: List[str] = []
+    other: List[str] = []
+    for rule in _signals(analysis or {}).get("fired") or []:
+        keep = bool(fact_signals.rule_families(rule) & families) if rule.get("area") or rule.get("families") else True
+        for ref in rule.get("requires") or []:
+            try:
+                (own if keep else other).append(_label(_key(tuple(ref))))
+            except Exception:       # noqa: BLE001 -- an unreadable reference: none
+                continue
+    return [x for x in dict.fromkeys(other) if x not in own]
+
+
 def code_scope(rows: Sequence[Dict[str, Any]], case: str, first_read: Optional[Dict[str, Any]],
                anchors: Sequence[str] = (), held: Sequence[str] = ()) -> Dict[str, Any]:
     """v79.12.1: the Capo-scope gate on every book (topic_groups.code_scope_gate) -- the first read's institutions by
@@ -1533,6 +1552,9 @@ def frame_query_rows(session, documents: List[Dict[str, Any]], store, rows: List
     return list(rows) + added
 
 
+ADDEBITO_FLOOR_TOP = 10         # 3 Dec review (row 159): the reranker's places (from 0) the addebito floor may raise
+
+
 def addebito_floor(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     """v79.19.35.2 (row 150): each graded row (an int «_grade») the frame's addebito search found (frame_query_rows:
     «_frame_addebito») below matter_floor.FLOOR_GRADE is graded FLOOR_GRADE, the grader's grade in «_grade_grader» (a
@@ -1542,12 +1564,20 @@ def addebito_floor(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     and dropped; run 2 graded it 2 and it was a line."""
     from .matter_floor import FLOOR_GRADE
     log: Dict[str, Any] = {"raised": [], "held": []}
+    # 3 Dec review (row 159): only a row within the reranker's first ADDEBITO_FLOOR_TOP places is raised -- 79.19.36 on
+    # 24 answers raised 15 rows (places 2, 12 .. 95), one of them the fraud case's «99 Depenalizzazione …» (place 33)
+    # that the writer then used to call the querela late; 624-bis, the row the floor was made for, had place 5. With no
+    # place on any row (the reranker off) the floor is as released
+    ranked = any(isinstance(r.get("_rerank"), int) for r in rows or [])
     for r in rows or []:
         if not r.get("_frame_addebito") or not r.get("_article") or not isinstance(r.get("_grade"), int):
             continue
         label = _label(_key(r["_article"]))
         if r["_grade"] >= FLOOR_GRADE:
             log["held"].append(label)
+            continue
+        if ranked and not (isinstance(r.get("_rerank"), int) and r["_rerank"] < ADDEBITO_FLOOR_TOP):
+            log.setdefault("passed", []).append({"article": label, "rerank": r.get("_rerank")})
             continue
         demoted = r.get("_demoted") is True and isinstance(r.get("_grade_before"), int)
         grader = r["_grade_before"] if demoted else r["_grade"]
@@ -9855,6 +9885,8 @@ def analysis_step_run(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                         []) or []
     state["frame_matters"] = matters
     _log("frame_matters", {"matters": matters})
+    if inp is not None:         # v79.19.36.1 (row 166): the line step's map places only for these matters
+        inp["frame_matters"] = matters
     civ_inp = _isolated("civil_input", lambda: analysis_step.civil_input(inp or {}, matters), None) if inp else None
     civil = None
     if civ_inp is not None:

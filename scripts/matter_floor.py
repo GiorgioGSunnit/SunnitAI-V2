@@ -16,6 +16,13 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CODES = ("c.c.", "c.p.", "c.p.c.", "c.p.p.", "c.p.a.", "Cost.", "c.d.s.")
 FLOOR_RULINGS = 3
+PENAL_ADMIN = ("penale", "amministrativo")      # v79.19.36.1: a family of its own (fact_signals.family); else «civile»
+
+
+def family(rito):
+    """v79.19.36.1 (row 166): a rito's family as fact_signals.family reads an area -- penale, amministrativo, civile."""
+    rito = str(rito or "").strip().lower()
+    return "" if not rito or rito == "altro" else rito if rito in PENAL_ADMIN else "civile"
 
 
 def record_label(entry):
@@ -30,6 +37,10 @@ def build(map_path=None, taxonomy_path=None):
     mm = json.load(open(map_path or os.path.join(ROOT, "data", "matter_map.json"), encoding="utf-8"))
     tax = json.load(open(taxonomy_path or os.path.join(ROOT, "data", "matter_taxonomy.json"), encoding="utf-8"))
     terms = {m["id"]: m.get("terms") or [] for m in tax["matters"]}
+    # v79.19.36.1 (row 166): each matter's family, from its area's rito -- the run reads it to keep a matter of the map
+    # to the frame's matters (src/rag/matter_floor.in_frame)
+    ritos = {k: (a or {}).get("rito") for k, a in (tax.get("areas") or {}).items()}
+    families = {m["id"]: family(ritos.get(m.get("area"))) for m in tax["matters"]}
     out = {}
     for m in mm["matters"]:
         approved = m.get("approved") or {}
@@ -42,7 +53,8 @@ def build(map_path=None, taxonomy_path=None):
             if n >= FLOOR_RULINGS and not e.get("abrogated"):
                 articles[record_label(e)] = n
         if articles and terms.get(m["id"]):
-            out[m["id"]] = {"name": m.get("matter") or m["id"], "terms": terms[m["id"]], "articles": articles}
+            out[m["id"]] = {"name": m.get("matter") or m["id"], "terms": terms[m["id"]], "articles": articles,
+                            "family": families.get(m["id"], "")}
     # 2 Dec: an institution of the taxonomy (its own terms and articles) floored as a matter of its own, by its approved
     # parent matter's co-citing rulings (FLOOR_RULINGS or more)
     rows = {m["id"]: m for m in mm["matters"]}
@@ -54,7 +66,8 @@ def build(map_path=None, taxonomy_path=None):
         articles = {a: mined[a] for a in inst.get("articles") or [] if mined.get(a, 0) >= FLOOR_RULINGS}
         if articles:
             out[inst["id"]] = {"name": inst.get("name") or inst["id"], "terms": list(inst["terms"]),
-                               "articles": articles, "institution_of": parent["id"]}
+                               "articles": articles, "institution_of": parent["id"],
+                               "family": families.get(parent["id"], "")}
     return {"_about": "v79.19.32: the matter map's grade floor (scripts/matter_floor.py; data/matter_map.json approved "
                       "rows, data/matter_taxonomy.json terms). An approved entry article with min_rulings or more "
                       "co-citing rulings for a matter the case's words name is graded 2 at least; the grader's grade "

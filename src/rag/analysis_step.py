@@ -225,14 +225,17 @@ INSTITUTION_CLAIM_RULE = "institution_claim"
 OK, FAILED, MALFORMED, TIMEOUT, NO_INPUT, OFF = "ok", "failed", "malformed", "timeout", "no_input", "off"
 LINE_KINDS = ("linea_principale", "linea_subordinata")
 SUBORDINATES = "linee_subordinate"      # v79.19.36: the line step's every «subordinata», in the reply's order
+DEFENCE_LINE = "linea_difensiva"        # v79.19.36.1: the line step's «linea difensiva» (an accused's D candidate)
 
 
 def line_entries(analysis: Optional[Dict[str, Any]]) -> List[Tuple[str, Dict[str, Any]]]:
     """(kind, line) of the analysis' lines -- the leading, the subordinate, then the line step's further subordinates
-    (SUBORDINATES past the first, kind linea_subordinata), each article once."""
+    (SUBORDINATES past the first, kind linea_subordinata), each article once. v79.19.36.1: then the line step's
+    «linea difensiva» (DEFENCE_LINE, its own kind)."""
     a = analysis if isinstance(analysis, dict) else {}
     out: List[Tuple[str, Dict[str, Any]]] = []
-    for kind, x in [(k, a.get(k)) for k in LINE_KINDS] + [(LINE_KINDS[1], x) for x in a.get(SUBORDINATES) or []]:
+    for kind, x in [(k, a.get(k)) for k in LINE_KINDS] + [(LINE_KINDS[1], x) for x in a.get(SUBORDINATES) or []] + \
+            [(DEFENCE_LINE, a.get(DEFENCE_LINE))]:
         if isinstance(x, dict) and x.get("articolo") and not any(x["articolo"] == y["articolo"] for _, y in out):
             out.append((kind, x))
     return out
@@ -1029,7 +1032,8 @@ def make_input(frame: Optional[Dict[str, Any]], norms: Sequence[Dict[str, Any]],
                               c and same_article(label, c) for c in (charge, charge_hyp))
                           and not claims_entry_article(label, entry),
                           **({DEFENCE_GENERAL: True} if accused and in_defence_set(label) else {}),
-                          **({"fit_no_verified": True} if n.get("fit_no_verified") else {})})     # v79.19.35 (125)
+                          **({"fit_no_verified": True} if n.get("fit_no_verified") else {}),      # v79.19.35 (125)
+                          **({"fit_check": dict(n["fit_check"])} if n.get("fit_check") else {})})     # v79.19.36.1
     sents = [{"id": str(s.get("id")), "text": _flat(s.get("text")), "certainty": s.get("certainty"),
               "source": s.get("source"), "alleged_by": str(s.get("alleged_by") or "")}
              for s in sentences or [] if isinstance(s, dict) and s.get("id") and _flat(s.get("text"))
@@ -1059,6 +1063,7 @@ def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
     norms = []
     verdicts = fit_verdicts(state)          # v79.19.0 (item 6): each norm's verified judgment (si / dipende)
     refused = fit_no_verified(state)        # v79.19.35 (row 125): the norms the fit verifiably said «no» to
+    checks = fit_checks(state)              # v79.19.36.1: each norm's verdict, its state and its cited S-ids
     for label, rec in (state.get("records") or {}).items():
         if not isinstance(rec, dict) or rec.get("dropped"):
             continue
@@ -1068,6 +1073,8 @@ def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
         n = ap.norm_input(label, have.get(key), rec, rows)
         n["fit"] = verdicts.get(key, "")
         n["fit_no_verified"] = key in refused           # v79.19.35 (row 125)
+        if checks.get(key):
+            n["fit_check"] = checks[key]
         kinds = {str(r.get("id")): r for r in rec.get("requisites") or [] if isinstance(r, dict) and r.get("id")}
         n["elements"] = [dict(e, **{k: kinds[str(e.get("id"))][k] for k in ("schema_kind", "special")
                                     if (kinds.get(str(e.get("id"))) or {}).get(k)})
@@ -1230,6 +1237,29 @@ def fit_no_verified(state: Dict[str, Any]) -> set:
                 out.add(flow._key(flow._parse_label(str(j["article"]))))
             except Exception:       # noqa: BLE001 -- an unparseable label: none
                 continue
+    return out
+
+
+def fit_checks(state: Dict[str, Any]) -> Dict[Any, Dict[str, Any]]:
+    """v79.19.36.1 (the line step's input, row 161): {norm key: {"fit" (si / no / dipende, "" out of schema), "state"
+    (applicability.verdict_state's: verified / verified_weak / unverified), "cita_fatti" (the S-ids it cited)}} of the
+    applicability judgments -- a norm judged twice: its first verified judgment, else its first; {} with none."""
+    from . import interactive_flow as flow
+    fit = state.get("applicability") if isinstance(state.get("applicability"), dict) else {}
+    out: Dict[Any, Dict[str, Any]] = {}
+    for j in (fit or {}).get("judgments") or []:
+        if not isinstance(j, dict) or not j.get("article"):
+            continue
+        try:
+            key = flow._key(flow._parse_label(str(j["article"])))
+        except Exception:       # noqa: BLE001 -- an unparseable label: unjudged
+            continue
+        state_ = str(j.get("state") or (_ap().STATE_VERIFIED if j.get("verified") else _ap().STATE_UNVERIFIED))
+        if key in out and (out[key]["state"] == _ap().STATE_VERIFIED or state_ != _ap().STATE_VERIFIED):
+            continue
+        fit_ = str(j.get("fit") or "")
+        out[key] = {"fit": fit_ if fit_ in ("si", "no", "dipende") else "", "state": state_,
+                    "cita_fatti": [str(i) for i in j.get("cita_fatti") or [] if str(i or "").strip()]}
     return out
 
 
@@ -1471,18 +1501,26 @@ def _default_call(messages: List[Any], kwargs: Dict[str, Any]) -> str:
     from . import ai_chat
     ai_chat._stage_count()
     started = time.time()
-    response = _invoke(ai_chat.chat_model.bind(**kwargs), messages, _PARTIAL.get())
+    response = _invoke(ai_chat.chat_model.bind(**kwargs), messages, _PARTIAL.get(), stream_kwargs=STREAM_USAGE)
     ai_chat._stage_call("analysis_step", started, response)
     return ai_chat._reply_text(response, kwargs.get("max_tokens"))
 
 
-def _invoke(model: Any, messages: List[Any], buf: Optional[List[str]]) -> Any:
+# v79.19.36.1: a streamed reply carries its token counts only when asked -- langchain-openai asks by itself only with no
+# base_url, and the server is reached by one (LLM_BASE_URL), so the line step's «tokens_out» was 0 in 24 of 24 events.
+# Sent on the streamed request only: the server refuses stream_options on a request that does not stream
+STREAM_USAGE = {"stream_options": {"include_usage": True}}
+
+
+def _invoke(model: Any, messages: List[Any], buf: Optional[List[str]],
+            stream_kwargs: Optional[Dict[str, Any]] = None) -> Any:
     """v79.19.1 (item 2): the model's reply -- streamed into buf (each chunk's text appended, the chunks summed into
-    the reply) when a buffer is given and the model streams; else one invoke."""
+    the reply) when a buffer is given and the model streams; else one invoke. v79.19.36.1: stream_kwargs -- the
+    streamed request's own (STREAM_USAGE: the reply's token counts in its last chunk)."""
     if buf is None or not hasattr(model, "stream"):
         return model.invoke(messages)
     response = None
-    for chunk in model.stream(messages):
+    for chunk in model.stream(messages, **(stream_kwargs or {})):
         response = chunk if response is None else response + chunk
         text = chunk.content if isinstance(getattr(chunk, "content", None), str) else ""
         if text:
@@ -2724,6 +2762,19 @@ def charge_line(v: Dict[str, Any], line: Optional[Dict[str, Any]]) -> bool:
     return aliases.get(art) == charge or aliases.get(charge) == art
 
 
+def step_line(line: Optional[Dict[str, Any]]) -> bool:
+    """3 Dec review (row 156): a line the line step built (line_step._line) -- a candidate's, no element in play."""
+    return bool(line) and bool(line.get("candidato")) and line.get("esito_in_gioco") is None
+
+
+def penal_article(label: Any) -> bool:
+    """3 Dec review (row 156): the article is a penal provision (case_frame.is_penal); False for anything unreadable."""
+    try:
+        return bool(label) and _cf().is_penal(_cf().parse_article(label))
+    except Exception:           # noqa: BLE001
+        return False
+
+
 def defence_relabel(v: Dict[str, Any]) -> Dict[str, Any]:
     """v79.19.5 (item 4, row 90): the labels of an accused's lines -- {"applied", "accusa", "difesa", "nessun_elemento",
     "subordinata"}. Applied when the analysis's side is «difesa», v79.19.8 (item 2, row 96): the frame is penal
@@ -2736,9 +2787,24 @@ def defence_relabel(v: Dict[str, Any]) -> Dict[str, Any]:
     and their order are unchanged; {"applied": False} otherwise."""
     a = v.get("analysis") or {}
     first, second = a.get("linea_principale"), a.get("linea_subordinata")
+    # 3 Dec review (row 156): a line the line step built has no element in play (line_step._line: «candidato», esito
+    # None), so the «provato» test never passed and the charge stayed «linea verificata (principale)» for an accused.
+    # Such a line is the accusation's thesis when it is the charge's line or another penal provision; the settled
+    # charge's line among the subordinates is the accusation's too («accuse»: every article with that status)
+    by_step = step_line(first)
     if a.get("side") != SIDE_DEFENCE or not first or first.get("stato") != VERIFIED or \
-            first.get("esito_in_gioco") != PROVATO:
+            (first.get("esito_in_gioco") != PROVATO and not by_step):
         return {"applied": False}
+    if by_step:
+        if not v.get("penal") or not (charge_line(v, first) or penal_article(first.get("articolo"))):
+            return {"applied": False, "why": "non penale" if not v.get("penal") else "prima linea non è un addebito"}
+        subs = a.get(SUBORDINATES) or ([second] if second else [])
+        accuse = [first] + [x for x in subs if isinstance(x, dict) and charge_line(v, x)]
+        # v79.19.36.1: the step's «linea difensiva» (an accused's general-part candidate, DEFENCE_LINE) is the defence
+        own = a.get(DEFENCE_LINE)
+        difesa = dict(own) if isinstance(own, dict) and own.get("articolo") and own.get("stato") == VERIFIED else None
+        return {"applied": True, "accusa": dict(first), "difesa": difesa, "nessun_elemento": difesa is None,
+                "subordinata": second, "accuse": [str(x.get("articolo") or "") for x in accuse], "by": "line_step"}
     if not v.get("penal") or not charge_line(v, first):        # v79.19.8 (item 2): penal, and the charge's line
         return {"applied": False, "why": "non penale" if not v.get("penal") else "prima linea non è l'addebito"}
     cfg = defence_cfg()
@@ -2786,6 +2852,17 @@ def in_defence_set(label: Any) -> bool:
         return code == "cp" and bool(m) and int(m.group(0)) < cenni.OFFENCES_FROM
     except Exception:           # noqa: BLE001
         return False
+
+
+def defence_article(label: Any, contractual: bool = False) -> bool:
+    """v79.19.36.1: the article is of an accused's general-part section (general_part_section's «difesa» side) -- a
+    c.p. article of data «parte_generale.difese», of the general-part set (in_defence_set) or of the remedy set
+    (is_remedy)."""
+    num, code = art_parts(label)
+    if code != "cp":
+        return False
+    wanted = {_in_num(x) for x in general_part_cfg().get("difese") or []}
+    return num in wanted or in_defence_set(label) or is_remedy(label, contractual)
 
 
 def _record_esito(e: Dict[str, Any]) -> str:
@@ -2885,17 +2962,21 @@ def _lines(v: Dict[str, Any]) -> List[Tuple[str, Dict[str, Any]]]:
     (v79.19.8 item 2) the subordinate line under its own label, nothing in between; the same lines, the same order."""
     a = v.get("analysis") or {}
     r = v.get("relabel") or defence_relabel(v)
+    cfg = defence_cfg()
     if r.get("applied"):
-        cfg = defence_cfg()
         out = [(str(cfg.get("accusa") or "Tesi dell'accusa"), r["accusa"])]
         if r.get("difesa"):
             out.append((str(cfg.get("difesa") or "Linea difensiva"), r["difesa"]))
-        elif r.get("subordinata"):          # v79.19.8 (item 2): no open element -- the next line, nothing in between
+        # v79.19.8 (item 2): no open element -- the next line, nothing in between; v79.19.36.1: under the line step the
+        # «linea difensiva» is a line of its own, the subordinate follows it
+        if r.get("subordinata") and (not r.get("difesa") or r.get("by") == "line_step"):
             out.append((str(cfg.get("subordinata") or LABEL_SUB), r["subordinata"]))
         return out
     out = [(LABEL_MAIN, a.get("linea_principale") or undetermined_line())]
     if a.get("linea_subordinata"):
         out.append((LABEL_SUB, a["linea_subordinata"]))
+    if isinstance(a.get(DEFENCE_LINE), dict) and a[DEFENCE_LINE].get("articolo"):       # v79.19.36.1: no relabel
+        out.append((str(cfg.get("difesa") or "Linea difensiva"), a[DEFENCE_LINE]))
     return out
 
 

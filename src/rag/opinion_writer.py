@@ -283,10 +283,14 @@ def line_labels(verified: Optional[Dict[str, Any]]) -> List[str]:
 def defence_lines(verified: Optional[Dict[str, Any]]) -> Tuple[str, str]:
     """v79.19.35.2 (row 153): (the article of the line the defence relabel marks as the accusation's, the «Linea
     difensiva»'s or "") -- the view's «relabel» applied (an accused, the charge's line first with its element in play
-    proven: analysis_step.defence_relabel); ("", "") otherwise."""
+    proven: analysis_step.defence_relabel); ("", "") otherwise. v79.19.36.1: the line step's «linea difensiva»
+    (analysis_step.DEFENCE_LINE) is the defence's, with the relabel or without it."""
+    from .analysis_step import DEFENCE_LINE
     r = verified.get("relabel") if isinstance(verified, dict) else None
     if not isinstance(r, dict) or not r.get("applied"):
-        return "", ""
+        # v79.19.36.1: the line step's «linea difensiva» is the defence's whatever the relabel (a civil article leading)
+        own = ((verified.get("analysis") or {}).get(DEFENCE_LINE) or {}) if isinstance(verified, dict) else {}
+        return "", str(own.get("articolo") or "") if isinstance(own, dict) else ""
     return (str((r.get("accusa") or {}).get("articolo") or ""), str((r.get("difesa") or {}).get("articolo") or ""))
 
 
@@ -313,12 +317,31 @@ def case_rule_keys(state: Dict[str, Any]) -> set:
     (interactive_flow.rule_required_labels on state «analysis») and the matter floor's raised and held (state
     «map_floor»: matter_floor.apply's log, the civil claim's articles among them). The PM's case A: 1061, 1062 and 1158
     c.c. required, 1061 raised and 1062 held by the floor, all three withheld by the no-road rule (1158 at the
-    reranker's place 79-85)."""
-    from .interactive_flow import rule_required_labels
-    labels = list(rule_required_labels((state or {}).get("analysis") or {}))
+    reranker's place 79-85). v79.19.36.1 (row 166): only a matter among the frame's (state «frame_matters»,
+    matter_floor.in_frame) -- a required article only fired rules of another family require is left out
+    (interactive_flow.rule_required_off_frame), a floored one when none of the matters naming it is the frame's; logged
+    «case_rule_off_frame». No frame matter known: as released."""
+    from . import matter_floor
+    from .interactive_flow import rule_required_labels, rule_required_off_frame
+    matters = (state or {}).get("frame_matters") or []
+    analysis = (state or {}).get("analysis") or {}
+    off_rules = rule_required_off_frame(analysis, matters)
+    labels = [x for x in rule_required_labels(analysis) if x not in off_rules]
     floor = (state or {}).get("map_floor") if isinstance((state or {}).get("map_floor"), dict) else {}
-    labels += [str(x.get("article") or "") for x in (floor or {}).get("raised") or [] if isinstance(x, dict)]
-    labels += [str(x) for x in (floor or {}).get("held") or [] if x]
+    named_by = (floor or {}).get("named_by") or {}          # matter_floor.apply: the case's matters naming a label
+
+    def ours(named: Any) -> bool:
+        return not named or any(matter_floor.in_frame(m, matters) for m in named)
+    floored = [(str(x.get("article") or ""), named_by.get(str(x.get("article") or ""))
+                or ([x["matter"]] if x.get("matter") else []))
+               for x in (floor or {}).get("raised") or [] if isinstance(x, dict)]
+    floored += [(str(x), named_by.get(str(x)) or []) for x in (floor or {}).get("held") or [] if x]
+    off_floor = [label for label, named in floored if not ours(named)]
+    labels += [label for label, named in floored if ours(named)]
+    if off_rules or off_floor:
+        from .verbose_logger import vlog
+        vlog("case_rule_off_frame", {"families": sorted(matter_floor.frame_families(matters)), "rules": off_rules,
+                                     "floor": off_floor})
     out: set = set()
     for label in labels:
         try:
@@ -759,10 +782,11 @@ def questions_line(state: Dict[str, Any]) -> str:
 def _line_of(verified: Optional[Dict[str, Any]], label: str) -> Tuple[str, Dict[str, Any]]:
     """(«principale» / «subordinata», the line) when label is one of the step's lines, else ("", {}). v79.19.34: a
     matter part's line -- «civile» / «civile, subordinata»."""
-    from .analysis_step import line_entries
+    from .analysis_step import DEFENCE_LINE, line_entries
     for part, a in _analyses(verified):
         for kind, x in line_entries(a):         # v79.19.36: the line step's every «subordinata» too
-            word = "principale" if kind == "linea_principale" else "subordinata"
+            word = "principale" if kind == "linea_principale" else "difensiva" if kind == DEFENCE_LINE \
+                else "subordinata"      # v79.19.36.1
             if _key(str(x["articolo"])) == _key(label):
                 return (word if not part else part if word == "principale" else f"{part}, {word}"), x
     return "", {}
@@ -790,7 +814,10 @@ def status_line(label: str, given: Dict[str, Any], verified: Optional[Dict[str, 
         accusa, difesa = defence_lines(verified)
         if difesa and _key(difesa) == _key(label):
             return DIFESA_STATUS
-        if accusa and _key(accusa) == _key(label):
+        # 3 Dec review (row 156): under the line step the relabel's «accuse» -- the lead and the charge's own line
+        r = verified.get("relabel") if isinstance(verified, dict) else None
+        accuse = [accusa] + list((r or {}).get("accuse") or []) if accusa else []
+        if any(x and _key(x) == _key(label) for x in accuse):
             return ACCUSA_STATUS
         word, line = _line_of(verified, label)
         stato = str(line.get("stato") or "")

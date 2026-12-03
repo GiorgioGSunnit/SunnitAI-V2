@@ -38,6 +38,17 @@ B. The step (analyse): one call -- the facts (S-ids), the quesiti, the candidate
 C. Budget: the step's «reserve_s» (25 s) reserved before retrieval runs -- the call and the retry within it, whatever
    round 1 took; the retrieval's budget is «answer_target_s» less it (reserve_log, logged «step_reserve» at round 1's
    start by interactive_flow.analyse_case).
+D. v79.19.36.1 (Flav, 3 Dec, after the 79.19.36 review). The input: each candidate's fit verdict -- sì / no / dipende,
+   «non verificato» for none verified -- and the S-ids its judgment cited with their sentences (fit_note: at most
+   «max_fit_chars», inside the candidate's «max_text_chars»: the record's text gets the rest); the client's side first
+   (side_text). The matter map's places only for a matter among the frame's matters (matter_floor.in_frame on
+   frame_matters_of). The listed records: the «max_others» (8) best by the reranker's place. For an accused
+   (accused: side «difesa», a penal frame) the case's general-part section's fitted articles graded 2+ are «difesa»
+   candidates D1.. (defence_candidates, at most «max_defences»); the step may name one «linea difensiva» (DIFENSIVA;
+   check_roles) -- the analysis' DEFENCE_LINE, which the relabel makes the «Linea difensiva» and the writer gets first
+   with the status «linea difensiva» (opinion_writer.material / status_line, row 153). The institution_claim event
+   logged as the old step logs it (claim_log), kept in the analysis; the call streamed with its token counts
+   (analysis_step.STREAM_USAGE), so «tokens_out» is the server's.
 """
 from __future__ import annotations
 
@@ -54,7 +65,10 @@ FLAG = "LINE_STEP"
 DATA_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data",
                          "line_step.json")
 LINEA, SUBORDINATA, ESCLUSA = "linea", "subordinata", "esclusa"
-RUOLI = (LINEA, SUBORDINATA, ESCLUSA)
+DIFENSIVA = "linea difensiva"               # v79.19.36.1: an accused's defence line, a D candidate only
+RUOLI = (LINEA, SUBORDINATA, ESCLUSA, DIFENSIVA)
+_RUOLO_SPELLINGS = {"linea_difensiva": DIFENSIVA, "difensiva": DIFENSIVA}     # read as DIFENSIVA
+FIT_WORDS = ("si", "no", "dipende")         # v79.19.36.1: the fit's verdicts the step is told ("" not verified)
 FALLBACK_STATO = "candidato_1"              # the call failed twice: candidate 1 leads
 FALLBACK_RULE = "line_step_fallback"
 RECORD_ORIGIN = "record"                    # an element's verdict read from its record
@@ -62,7 +76,11 @@ COUNTERS = ("line_step_candidates", "line_step_others", "line_step_bad_id", "lin
             "line_step_fallback", "line_step_tokens_out",
             "line_step_id_read",             # v79.19.36 (row 152): an id written as an article, read as its candidate's
             "line_step_truncated",           # a cut-off reply read up to its last complete item
-            "line_step_ignored")             # an R id given «esclusa» (the R ids name a line only)
+            "line_step_ignored",             # an R id given «esclusa» (the R ids name a line only)
+            "line_step_subs_dropped",        # 3 Dec review (row 158): a «subordinata» beyond the bounds
+            "line_step_defences",            # v79.19.36.1: an accused's general-part candidates offered (D ids)
+            "line_step_defence",             # one named «linea difensiva»
+            "line_step_defence_ignored")     # a D id «esclusa» or a second one; a C / R id given «linea difensiva»
 _CONFIG: Dict[str, Any] = {}
 _FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
 
@@ -122,15 +140,124 @@ def _place(label: str, places: Dict[str, Any], order: Dict[str, int]) -> tuple:
             fr if isinstance(fr, (int, float)) else float("inf"), order.get(label, len(order)))
 
 
-def _matter_articles(text: str) -> List[Tuple[str, str]]:
-    """(3): [(article, matter name)] -- the matter map's articles for the matters the words name, each by its rulings."""
+def _matter_articles(text: str, frame_matters: Any = None) -> List[Tuple[str, str]]:
+    """(3): [(article, matter name)] -- the matter map's articles for the matters the words name, each by its rulings.
+    v79.19.36.1 (row 166): only a matter among the frame's matters (matter_floor.in_frame: its family; no frame matter
+    known: every one); the others logged «line_matter_off_frame»."""
     from . import matter_floor
     out: List[Tuple[str, str]] = []
+    off: List[str] = []
     for mid in matter_floor.matters_of(text):
+        if not matter_floor.in_frame(mid, frame_matters):
+            off.append(mid)
+            continue
         m = (matter_floor.data().get("matters") or {}).get(mid) or {}
         arts = sorted((m.get("articles") or {}).items(), key=lambda kv: -(kv[1] or 0))
         out += [(label, str(m.get("name") or mid)) for label, _ in arts]
+    if off:
+        _log("line_matter_off_frame", {"matters": off,
+                                       "families": sorted(matter_floor.frame_families(frame_matters))})
     return out
+
+
+def frame_matters_of(inp: Dict[str, Any], text: str) -> List[Dict[str, Any]]:
+    """v79.19.36.1: the input's «frame_matters», else analysis_step.frame_matters on its frame, its sentences and its
+    settled charge (as interactive_flow reads them for the step); [] when unreadable."""
+    if isinstance(inp.get("frame_matters"), list):
+        return inp["frame_matters"]
+    try:
+        return _A().frame_matters(inp.get("frame"), text, str(inp.get("settled_charge") or inp.get("charge") or ""))
+    except Exception:           # noqa: BLE001 -- no frame matter known: the map as released
+        return []
+
+
+def _book(inp: Dict[str, Any]) -> Tuple[List[str], Dict[str, Dict[str, Any]], Dict[str, Any], Dict[str, Any],
+                                        Dict[str, int]]:
+    """(the norms' labels, {label: norm}, {label: grade}, the places, {label: input order}) of the input."""
+    norms = [n for n in inp.get("norms") or [] if n.get("article")]
+    labels = [n["article"] for n in norms]
+    grades = {str(g.get("article")): g.get("grade") for g in inp.get("graded") or [] if isinstance(g, dict)}
+    places = inp.get("places") or {}
+    for label, p in places.items():
+        if isinstance(p, dict) and isinstance(p.get("grade"), int):
+            grades.setdefault(label, p["grade"])
+    return labels, {n["article"]: n for n in norms}, grades, places, {label: i for i, label in enumerate(labels)}
+
+
+def fit_note(n: Dict[str, Any], inp: Dict[str, Any], room: int) -> Tuple[str, str, List[str]]:
+    """v79.19.36.1 (row 161): (the line «Giudizio di applicabilità: <verdict>[; fatti citati: S3 «…»; …]», the verdict
+    -- FIT_WORDS, "" not verified --, the S-ids it gives) of a norm: its «fit_check» (analysis_step.fit_checks -- a
+    verified judgment's fit and the S-ids it cited, those among the input's sentences, each with its sentence), else
+    its «fit» (a verified judgment's, no S-id); at most room characters -- the sentences while they fit, the first that
+    does not cut short with «…» (20 characters of it at least, else left out)."""
+    labels = config().get("labels") or {}
+    check = n.get("fit_check") if isinstance(n.get("fit_check"), dict) else None
+    if check is not None:
+        verdict = str(check.get("fit") or "") if check.get("state") == "verified" else ""
+    else:
+        verdict = str(n.get("fit") or "")
+    verdict = verdict if verdict in FIT_WORDS else ""
+    word = (labels.get("fit_words") or {}).get(verdict) or verdict or "non verificato"
+    head = str(labels.get("fit") or "Giudizio di applicabilità: {verdict}").format(verdict=word)
+    facts = str(labels.get("fit_facts") or "; fatti citati: {facts}")
+    said = {str(s.get("id")): " ".join(str(s.get("text") or "").split()) for s in inp.get("sentences") or []
+            if isinstance(s, dict) and s.get("id")}
+    items: List[str] = []
+    ids: List[str] = []
+    for sid in dict.fromkeys(str(i) for i in ((check or {}).get("cita_fatti") or []) if verdict):
+        if sid not in said:
+            continue
+        item = f"{sid} «{said[sid]}»"
+        if len(head + facts.format(facts="; ".join(items + [item]))) > room:
+            spare = room - len(head + facts.format(facts="; ".join(items + [f"{sid} «…»"])))
+            if spare >= 20:
+                items.append(f"{sid} «{said[sid][:spare].rstrip()}…»")
+                ids.append(sid)
+            break
+        items.append(item)
+        ids.append(sid)
+    return (head + (facts.format(facts="; ".join(items)) if items else ""))[:room], verdict, ids
+
+
+def _candidate(n: Dict[str, Any], cid: str, road: str, grade: Any, inp: Dict[str, Any]) -> Dict[str, Any]:
+    """A candidate: {"id", "article", "rubrica", "text", "text_chars" (the record's whole), "grade", "road", "fit",
+    "fit_ids", "fit_note"} -- v79.19.36.1: the fit's note (fit_note, at most max_fit_chars) and the record's text
+    within max_text_chars together, the text cut to what the note leaves."""
+    cfg = config()
+    text_cap = int(cfg.get("max_text_chars") or 1200)
+    note, verdict, ids = fit_note(n, inp, min(int(cfg.get("max_fit_chars") or text_cap), text_cap))
+    body = " ".join(str(n.get("text") or "").split())
+    return {"id": cid, "article": n["article"], "rubrica": str(n.get("rubrica") or ""),
+            "text": body[:max(0, text_cap - len(note))], "text_chars": len(body), "grade": grade, "road": road,
+            "fit": verdict, "fit_ids": ids, "fit_note": note}
+
+
+# 3 Dec review (row 157): the typed contract a c.c. article belongs to -- Libro IV, Titolo III by its Capo
+# (topic_groups.capo_of) and the contratto d'opera (Libro V, artt. 2222-2238: no Capo of that Titolo). The PM's works
+# contract on 79.19.36: the frame read «contratto di appalto» (1655 c.c. a candidate by that road) and the step led with
+# 2224 c.c. in 2 runs of 2 -- a grade-3 record of another contract; three reviewers: disqualifying.
+OPERA = ("contratto d'opera", 2222, 2238)
+_CC_RE = re.compile(r"^\s*(\d+)(?:-[a-z]+)?\s+c\.c\.\s*$")
+
+
+def contract_unit(label: Any) -> Optional[str]:
+    """The typed contract a c.c. article is of; None for any other article."""
+    m = _CC_RE.match(str(label or ""))
+    if not m:
+        return None
+    if OPERA[1] <= int(m.group(1)) <= OPERA[2]:
+        return OPERA[0]
+    from . import topic_groups
+    capo = topic_groups.capo_of((m.group(1), "c.c."))
+    return capo[1] if capo else None
+
+
+def other_contract(label: Any, contract_type: Optional[Dict[str, Any]]) -> bool:
+    """The article is of a typed contract that is not the case's (contract_type: the input's, its defining «article»);
+    False with no contract type settled, and for an article of no typed contract (1218, 1453 c.c., any other code)."""
+    own = contract_unit((contract_type or {}).get("article"))
+    unit = contract_unit(label)
+    return bool(own and unit and unit != own)
 
 
 def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
@@ -138,19 +265,15 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
     A = _A()
     cfg = config()
     roads = cfg.get("roads") or {}
-    cap, text_cap = int(cfg.get("max_candidates") or 6), int(cfg.get("max_text_chars") or 1200)
-    norms = [n for n in inp.get("norms") or [] if n.get("article")]
-    labels = [n["article"] for n in norms]
-    by_label = {n["article"]: n for n in norms}
-    grades = {str(g.get("article")): g.get("grade") for g in inp.get("graded") or [] if isinstance(g, dict)}
-    places = inp.get("places") or {}
-    order = {label: i for i, label in enumerate(labels)}
-    for label, p in places.items():
-        if isinstance(p, dict) and isinstance(p.get("grade"), int):
-            grades.setdefault(label, p["grade"])
+    cap = int(cfg.get("max_candidates") or 6)
+    labels, by_label, grades, places, order = _book(inp)
+
+    ct_of = inp.get("contract_type") or {}
 
     def usable(n: Optional[Dict[str, Any]]) -> bool:
-        return bool(n) and not A.never_line(n) and not n.get("fit_no_verified")
+        # 3 Dec review (row 157): never a record of another typed contract than the case's
+        return bool(n) and not A.never_line(n) and not n.get("fit_no_verified") and \
+            not other_contract(n.get("article"), ct_of)
 
     def find(raw: Any) -> Optional[Dict[str, Any]]:
         label = A.resolve(raw, labels) if raw else None
@@ -163,16 +286,13 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
         if len(out) >= cap or not usable(n) or n["article"] in seen:
             return
         seen.add(n["article"])
-        body = " ".join(str(n.get("text") or "").split())
-        out.append({"id": f"C{len(out) + 1}", "article": n["article"], "rubrica": str(n.get("rubrica") or ""),
-                    "text": body[:text_cap], "text_chars": len(body), "grade": grades.get(n["article"]),
-                    "road": road})
+        out.append(_candidate(n, f"C{len(out) + 1}", road, grades.get(n["article"]), inp))
     add(find(inp.get("settled_charge")), str(roads.get("settled_charge") or "addebito definito"))
     for art in (inp.get("institution_claim") or {}).get("articles") or []:
         add(find(art), str(roads.get("claim") or "pretesa o istituto del caso"))
     text = " ".join(str(s.get("text") or "") for s in inp.get("sentences") or [] if isinstance(s, dict))
     room = int(cfg.get("max_matter_floor") or 0)       # the map's articles that may take a place (0: no bound)
-    for art, name in _matter_articles(text):
+    for art, name in _matter_articles(text, frame_matters_of(inp, text)):
         if room and sum(1 for c in out if c["road"].startswith("mappa")) >= room:
             break
         add(find(art), str(roads.get("matter_floor") or "mappa della materia: {name}").format(name=name))
@@ -188,9 +308,46 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
     rest = sorted((label for label in labels if grades.get(label) in (2, 3) and label not in seen
                    and usable(by_label[label])), key=lambda x: (-grades[x],) + _place(x, places, order))
     room_o = int(cfg.get("max_others") or 0)
+    if room_o and len(rest) > room_o:   # v79.19.36.1: the room_o best by the reranker's place, listed in rest's order
+        best = set(sorted(rest, key=lambda x: _place(x, places, order))[:room_o])
+        _log("line_others_capped", {"kept": room_o, "left_out": [x for x in rest if x not in best]})
+        rest = [x for x in rest if x in best]
     others = [{"id": f"R{i + 1}", "article": label, "rubrica": str(by_label[label].get("rubrica") or ""),
-               "grade": grades[label]} for i, label in enumerate(rest[:room_o] if room_o else rest)]
+               "grade": grades[label]} for i, label in enumerate(rest)]
+    left = [label for label in labels if grades.get(label) in (2, 3) and other_contract(label, ct_of)]
+    if left:                # 3 Dec review (row 157)
+        _log("line_other_contract", {"contract": str(ct_of.get("name") or ""), "article": str(ct_of.get("article") or ""),
+                                     "left_out": left})
     return out, others
+
+
+def accused(inp: Dict[str, Any]) -> bool:
+    """v79.19.36.1: the client is the accused -- side «difesa» and a penal frame (as analysis_step.make_input reads
+    it: the settled charge, else the text's article, else the hypothesis)."""
+    A = _A()
+    return inp.get("side") == A.SIDE_DEFENCE and A.penal_frame(inp.get("frame"), str(
+        inp.get("settled_charge") or inp.get("charge") or inp.get("charge_hypothesis") or ""))
+
+
+def defence_candidates(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]] = ()) -> List[Dict[str, Any]]:
+    """v79.19.36.1 (Flav, after row 156): an accused's «difesa» candidates (D1..) -- the fitted norms of the case's
+    general-part section (analysis_step.defence_article: cause di giustificazione, scriminanti, attenuanti …) graded 2
+    or more, never one the fit verifiably said «no» to nor a C candidate's article; grade first, then the reranker's
+    place; at most «max_defences» (0: none). Each a candidate as the C ones (_candidate), road «defence». [] for any
+    other client (accused)."""
+    A = _A()
+    room = int(config().get("max_defences") or 0)
+    if not room or not accused(inp):
+        return []
+    labels, by_label, grades, places, order = _book(inp)
+    taken = {c["article"] for c in cands}
+    contractual = bool(inp.get("contractual"))
+    pool = sorted((label for label in labels if label not in taken and isinstance(grades.get(label), int)
+                   and grades[label] >= 2 and A.defence_article(label, contractual)
+                   and not by_label[label].get("fit_no_verified")),
+                  key=lambda x: (-grades[x],) + _place(x, places, order))
+    road = str((config().get("roads") or {}).get("defence") or "parte generale, per la difesa")
+    return [_candidate(by_label[label], f"D{i + 1}", road, grades[label], inp) for i, label in enumerate(pool[:room])]
 
 
 # --- B. the call ------------------------------------------------------------------------------------------------------
@@ -201,19 +358,45 @@ def _grade_word(grade: Any) -> str:
         else str(labels.get("ungraded") or "non graduato")
 
 
-def human_text(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others: Sequence[Dict[str, Any]]) -> str:
+def side_text(inp: Dict[str, Any]) -> str:
+    """v79.19.36.1: the client's side in one sentence (labels «side»: «difesa_penale» for an accused, else the input's
+    side -- attore | difesa | neutro), the client's name in it when the input has one."""
+    sides = (config().get("labels") or {}).get("side") or {}
+    side = str(inp.get("side") or _A().SIDE_NEUTRAL)
+    key = "difesa_penale" if accused(inp) else side
+    name = " ".join(str(inp.get("client") or "").split())
+    return str(sides.get(key) or sides.get(_A().SIDE_NEUTRAL) or "").format(name=f", {name}," if name else "")
+
+
+def _block(c: Dict[str, Any], labels: Dict[str, Any]) -> List[str]:
+    road = str(labels.get("road") or "strada: {road}").format(road=c["road"])
+    head = f"[{c['id']}] art. {c['article']}" + (f" — {c['rubrica']}" if c.get("rubrica") else "")
+    out = [f"{head} ({_grade_word(c.get('grade'))}; {road})"]
+    if c.get("fit_note"):               # v79.19.36.1 (row 161): the fit's verdict and the facts it cited
+        out.append(c["fit_note"])
+    if c.get("text"):
+        out.append(f"{labels.get('text') or 'Testo'}: {c['text']}")
+    return out
+
+
+def human_text(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others: Sequence[Dict[str, Any]],
+               defences: Sequence[Dict[str, Any]] = ()) -> str:
+    """The step's message: v79.19.36.1 the client's side first (side_text), the facts, the questions, the candidates
+    (each with its fit note), an accused's «difesa» candidates (defences), the listed records."""
     labels = config().get("labels") or {}
-    parts = [labels.get("facts") or "FATTI DEL CASO"]
+    side = side_text(inp)
+    parts = [labels.get("client") or "CLIENTE", side, ""] if side else []
+    parts += [labels.get("facts") or "FATTI DEL CASO"]
     parts += [f"{s['id']}. {s['text']}" for s in inp.get("sentences") or [] if isinstance(s, dict) and s.get("id")]
     if inp.get("questions"):
         parts += ["", labels.get("questions") or "DOMANDE"] + [f"- {q}" for q in inp["questions"]]
     parts += ["", labels.get("candidates") or "ARTICOLI CANDIDATI (in ordine)"]
     for c in cands:
-        road = str(labels.get("road") or "strada: {road}").format(road=c["road"])
-        head = f"[{c['id']}] art. {c['article']}" + (f" — {c['rubrica']}" if c.get("rubrica") else "")
-        parts.append(f"{head} ({_grade_word(c.get('grade'))}; {road})")
-        if c.get("text"):
-            parts.append(f"{labels.get('text') or 'Testo'}: {c['text']}")
+        parts += _block(c, labels)
+    if defences:
+        parts += ["", labels.get("defences") or "ARTICOLI PER LA DIFESA"]
+        for d in defences:
+            parts += _block(d, labels)
     if others:
         parts += ["", labels.get("others") or "ALTRI ARTICOLI DI GRADO 2 O 3 (solo per id)"]
         parts += [f"[{o['id']}] art. {o['article']}" + (f" — {o['rubrica']}" if o.get("rubrica") else "")
@@ -221,10 +404,10 @@ def human_text(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others: Seq
     return "\n".join(parts)
 
 
-def build_messages(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others: Sequence[Dict[str, Any]]
-                   ) -> List[Any]:
+def build_messages(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others: Sequence[Dict[str, Any]],
+                   defences: Sequence[Dict[str, Any]] = ()) -> List[Any]:
     from langchain_core.messages import HumanMessage, SystemMessage
-    return [SystemMessage(content=prompt_system()), HumanMessage(content=human_text(inp, cands, others))]
+    return [SystemMessage(content=prompt_system()), HumanMessage(content=human_text(inp, cands, others, defences))]
 
 
 _OPEN_FENCE_RE = re.compile(r"^```(?:json)?\s*", re.IGNORECASE)
@@ -281,6 +464,7 @@ def _items(data: Sequence[Any]) -> List[Dict[str, str]]:
         if not isinstance(item, dict):
             raise ValueError("un elemento dell'array non è un oggetto")
         rid, ruolo = item.get("id"), item.get("ruolo")
+        ruolo = _RUOLO_SPELLINGS.get(ruolo, ruolo) if isinstance(ruolo, str) else ruolo     # v79.19.36.1
         why = item.get("perché", item.get("perche"))
         if not isinstance(rid, str) or not rid.strip():
             raise ValueError("un elemento senza id")
@@ -304,23 +488,28 @@ def read_id(raw: str, entries: Sequence[Dict[str, Any]]) -> Optional[str]:
     return next((e["id"] for e in entries if label and e["article"] == label), None)
 
 
-def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]], others: Sequence[Dict[str, Any]]
-                ) -> Dict[str, Any]:
-    """B: {"roles" [{id, article, ruolo, perche, altro}], "bad_ids", "altro", "read_ids", "ignored"} -- an id neither a
-    candidate's nor a listed record's dropped (v79.19.36, row 152: unless it is written as one of their articles --
-    read_id, «read_ids» {written: id}), an id once (its first item); a listed record given «esclusa» ignored (v79.19.36:
-    an R id names a line only; «ignored»); ValueError unless exactly one «linea» remains."""
-    known = {c["id"]: (c, False) for c in cands}
-    known.update({o["id"]: (o, True) for o in others})
+def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]], others: Sequence[Dict[str, Any]],
+                defences: Sequence[Dict[str, Any]] = ()) -> Dict[str, Any]:
+    """B: {"roles" [{id, article, ruolo, perche, altro, difesa}], "bad_ids", "altro", "read_ids", "ignored", "defence",
+    "defence_ignored"} -- an id neither a candidate's nor a listed record's dropped (v79.19.36, row 152: unless it is
+    written as one of their articles -- read_id, «read_ids» {written: id}), an id once (its first item); a listed
+    record given «esclusa» ignored (v79.19.36: an R id names a line only; «ignored»). v79.19.36.1: a D id (defences, an
+    accused's general-part candidates) names the «linea difensiva» only -- given «linea» or «subordinata» it is read so;
+    «esclusa», or a D after the first, ignored («defence_ignored»), as a C or R id given «linea difensiva»; «defence»
+    the D id named. ValueError unless exactly one «linea» remains."""
+    known = {c["id"]: (c, "C") for c in cands}
+    known.update({o["id"]: (o, "R") for o in others})
+    known.update({d["id"]: (d, "D") for d in defences})
     roles: List[Dict[str, Any]] = []
     bad: List[str] = []
     read: Dict[str, str] = {}
     ignored: List[str] = []
+    off: List[str] = []
     seen: set = set()
     for it in items:
         rid = it["id"].upper()
         if rid not in known:
-            as_id = read_id(it["id"], list(cands) + list(others))
+            as_id = read_id(it["id"], list(cands) + list(others) + list(defences))
             if as_id is None:
                 bad.append(it["id"])
                 continue
@@ -328,17 +517,27 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
         if rid in seen:
             continue
         seen.add(rid)
-        entry, altro = known[rid]
-        if altro and it["ruolo"] == ESCLUSA:        # v79.19.36: an R id names a line only
+        entry, kind = known[rid]
+        ruolo = it["ruolo"]
+        if kind == "R" and ruolo == ESCLUSA:        # v79.19.36: an R id names a line only
             ignored.append(rid)
             continue
-        roles.append({"id": rid, "article": entry["article"], "ruolo": it["ruolo"], "perche": it["perche"],
-                      "altro": altro})
+        if kind == "D":                             # v79.19.36.1: a D id names the defence line only, once
+            if ruolo == ESCLUSA or any(r["ruolo"] == DIFENSIVA for r in roles):
+                off.append(rid)
+                continue
+            ruolo = DIFENSIVA
+        elif ruolo == DIFENSIVA:                    # no defence candidate
+            off.append(rid)
+            continue
+        roles.append({"id": rid, "article": entry["article"], "ruolo": ruolo, "perche": it["perche"],
+                      "altro": kind == "R", "difesa": kind == "D"})
     lines = [r for r in roles if r["ruolo"] == LINEA]
     if len(lines) != 1:
         raise ValueError(f"{len(lines)} linee valide (una sola richiesta)" + (f"; id sconosciuti: {bad}" if bad else ""))
     return {"roles": roles, "bad_ids": bad, "altro": [r["id"] for r in roles if r["altro"]], "read_ids": read,
-            "ignored": ignored}
+            "ignored": ignored, "defence": next((r["id"] for r in roles if r["difesa"]), ""),
+            "defence_ignored": off}
 
 
 # --- the analysis -----------------------------------------------------------------------------------------------------
@@ -377,13 +576,14 @@ def _line(c: Dict[str, Any], inp: Dict[str, Any], why: str, stato: str) -> Dict[
 
 
 def build_analysis(inp: Dict[str, Any], lead: Dict[str, Any], sub: Optional[Dict[str, Any]],
-                   fallback: bool = False, subs: Sequence[Dict[str, Any]] = ()) -> Dict[str, Any]:
+                   fallback: bool = False, subs: Sequence[Dict[str, Any]] = (),
+                   defence: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The analysis (finish's keys). v79.19.36: subs -- every «subordinata» in the reply's order (SUBORDINATES; sub the
-    first)."""
+    first). v79.19.36.1: defence -- the «linea difensiva» (analysis_step.DEFENCE_LINE; None: none)."""
     A = _A()
     subs = list(subs) or ([sub] if sub else [])
-    lines = [x for x in [lead] + subs if x]
-    return {"linea_principale": lead, "linea_subordinata": sub, A.SUBORDINATES: subs,
+    lines = [x for x in [lead] + subs + [defence] if x]
+    return {"linea_principale": lead, "linea_subordinata": sub, A.SUBORDINATES: subs, A.DEFENCE_LINE: defence,
             "elementi": {x["articolo"]: record_elements(x["articolo"], inp) for x in lines},
             "element_from_ruling": [], "affermazioni_di_diritto": [],
             "rimedi": [n["article"] for n in inp.get("norms") or [] if n.get("remedy")],
@@ -395,17 +595,65 @@ def build_analysis(inp: Dict[str, Any], lead: Dict[str, Any], sub: Optional[Dict
 
 
 def analysis_from_roles(inp: Dict[str, Any], got: Dict[str, Any], cands: Sequence[Dict[str, Any]],
-                        others: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+                        others: Sequence[Dict[str, Any]], defences: Sequence[Dict[str, Any]] = ()) -> Dict[str, Any]:
+    """The analysis of a checked reply: the «linea», the «subordinata» within the bounds, v79.19.36.1 the «linea
+    difensiva» (a D candidate's, verified)."""
     A = _A()
-    entries = {c["id"]: c for c in list(cands) + list(others)}
+    entries = {c["id"]: c for c in list(cands) + list(others) + list(defences)}
+    own = next((r for r in got["roles"] if r["ruolo"] == DIFENSIVA and r["id"] in entries), None)
+    defence = _line(entries[own["id"]], inp, own["perche"], A.VERIFIED) if own else None
     first = next(r for r in got["roles"] if r["ruolo"] == LINEA)
     lead = _line(entries[first["id"]], inp, first["perche"], A.VERIFIED)
     subs: List[Dict[str, Any]] = []         # v79.19.36: every «subordinata», in the reply's order, each article once
+    # 3 Dec review (row 158): at most max_subordinates of them, at most max_other_subordinates a listed record (an R
+    # id: the model saw its rubrica and grade, not its text) -- 0 / null: no bound, as released. On 24 answers 7 steps
+    # returned two or more; one took four R ids as «subordinata» and its answer argued all four (2.3 against 4.0-4.3
+    # for the two earlier builds on that case). The ones left out stay records («subs_dropped», their ids)
+    cfg = config()
+    cap, cap_r = int(cfg.get("max_subordinates") or 0), cfg.get("max_other_subordinates")
+    dropped: List[str] = []
     for r in got["roles"]:
         if r["ruolo"] == SUBORDINATA and r["article"] != first["article"] and \
                 r["article"] not in [x["articolo"] for x in subs]:
+            listed = sum(1 for x in subs if str(x.get("candidato") or "").startswith("R"))
+            if (cap and len(subs) >= cap) or (cap_r is not None and r.get("altro") and listed >= int(cap_r)):
+                dropped.append(r["id"])
+                continue
             subs.append(_line(entries[r["id"]], inp, r["perche"], A.VERIFIED))
-    return build_analysis(inp, lead, subs[0] if subs else None, subs=subs)
+    got["subs_dropped"] = dropped
+    return build_analysis(inp, lead, subs[0] if subs else None, subs=subs, defence=defence)
+
+
+def claim_log(inp: Dict[str, Any], analysis: Optional[Dict[str, Any]], cands: Sequence[Dict[str, Any]]
+              ) -> Dict[str, Any]:
+    """v79.19.36.1: the institution_claim event under the line step, as analysis_step.claim_lines logs it for the old
+    step ({istituto, entry, articles, quote, via_rule …, article, outcome, before, after}) -- here nothing moves a
+    line: «article» the claim's candidate (its first article that took a place), «outcome» what the step made of it
+    («already_leading», «subordinate», «excluded»; «not_candidate» with no claim article among the candidates,
+    «not_fitted» with none named), «candidate» its id, «charge_named» the frame's text names an article, «line_step»
+    True; logged INSTITUTION_CLAIM_RULE. No claim: nothing logged, {}."""
+    A = _A()
+    claim = inp.get("institution_claim") or {}
+    if not claim:
+        return {}
+    arts = list(claim.get("articles") or [])
+    lines = [x for _, x in A.line_entries(analysis)]
+    after = [str(x["articolo"]) for x in lines]
+    cand = next((c for c in cands if any(A.same_article(c["article"], a) for a in arts)), None)
+    if not arts:
+        outcome = "not_fitted"
+    elif cand is None:
+        outcome = "not_candidate"
+    elif lines and lines[0]["articolo"] == cand["article"]:
+        outcome = "already_leading"
+    elif cand["article"] in after:
+        outcome = "subordinate"
+    else:
+        outcome = "excluded"
+    log = {**claim, "article": cand["article"] if cand else "", "outcome": outcome, "candidate": (cand or {}).get("id")
+           or "", "before": after, "after": after, "charge_named": bool(inp.get("charge")), "line_step": True}
+    _log(A.INSTITUTION_CLAIM_RULE, log)
+    return log
 
 
 def fallback_candidate(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
@@ -447,19 +695,23 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
     counters = A.empty_counters()
     counters.update({k: 0 for k in COUNTERS})
     cands, others = line_candidates(inp)
+    defences = defence_candidates(inp, cands)           # v79.19.36.1: an accused's general-part candidates
     counters["line_step_candidates"], counters["line_step_others"] = len(cands), len(others)
-    _log("line_candidates", {"candidates": [{k: c.get(k) for k in ("id", "article", "rubrica", "grade", "road",
-                                                                     "text_chars")} for c in cands],
-                             "others": [o["article"] for o in others]})
+    counters["line_step_defences"] = len(defences)
+    keys = ("id", "article", "rubrica", "grade", "road", "text_chars", "fit", "fit_ids")
+    _log("line_candidates", {"candidates": [{k: c.get(k) for k in keys} for c in cands],
+                             "others": [o["article"] for o in others],
+                             "defences": [{k: d.get(k) for k in keys} for d in defences],
+                             "side": str(inp.get("side") or ""), "accused": accused(inp)})
     calls: List[Dict[str, Any]] = []
     status, error, analysis, got = A.NO_INPUT, "", None, None
     if cands:
-        messages = build_messages(inp, cands, others)
+        messages = build_messages(inp, cands, others, defences)
         kwargs = request_kwargs()
 
         def parse(raw: Any) -> Dict[str, Any]:
             items, cut = parse_reply(raw)
-            return {**check_roles(items, cands, others), "truncated": cut}
+            return {**check_roles(items, cands, others, defences), "truncated": cut}
         first = A.call_once(messages, call, deadline - (time.time() - t0), attempt=1, kwargs=kwargs, parse=parse)
         calls.append(_entry(1, first))
         if first["status"] != A.OK:             # one retry, the same input, the reserve's time left
@@ -477,13 +729,19 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
             counters["line_step_id_read"] = len(got.get("read_ids") or {})
             counters["line_step_truncated"] = int(bool(got.get("truncated")))
             counters["line_step_ignored"] = len(got.get("ignored") or [])
-            analysis = analysis_from_roles(inp, got, cands, others)
+            analysis = analysis_from_roles(inp, got, cands, others, defences)
+            counters["line_step_subs_dropped"] = len(got.get("subs_dropped") or [])
+            counters["line_step_defence"] = int(bool((analysis or {}).get(A.DEFENCE_LINE)))
+            counters["line_step_defence_ignored"] = len(got.get("defence_ignored") or [])
         else:
             counters["analysis_failed"] = 1
             counters["analysis_timeouts"] = int(first["status"] == A.TIMEOUT)
             counters["line_step_fallback"] = 1
             analysis = fallback_analysis(inp, fallback_candidate(inp, cands))
         counters[A.SKIPPED_REASON] = analysis["fallback_skipped_reason"]
+        claimed = claim_log(inp, analysis, cands)       # v79.19.36.1: logged as the old step logs it, kept beside it
+        if claimed:
+            analysis[A.INSTITUTION_CLAIM_RULE] = claimed
     else:
         counters[A.SKIPPED_REASON] = A.SKIP_NO_INPUT
     counters["analysis_calls"] = len(calls)
@@ -492,12 +750,16 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
     counters["analysis_seconds"] = seconds
     lead = (analysis or {}).get("linea_principale") or {}
     sub = (analysis or {}).get("linea_subordinata") or {}
+    defence = (analysis or {}).get(A.DEFENCE_LINE) or {}
     trace = {"candidates": [{k: v for k, v in c.items() if k != "text"} for c in cands], "others": others,
+             "defences": [{k: v for k, v in d.items() if k != "text"} for d in defences],     # v79.19.36.1
+             "defence": defence.get("articolo") or "", "defence_ignored": (got or {}).get("defence_ignored") or [],
              "roles": (got or {}).get("roles") or [], "bad_ids": (got or {}).get("bad_ids") or [],
              "read_ids": (got or {}).get("read_ids") or {},
              "lead": lead.get("articolo") or "", "subordinate": sub.get("articolo") or "",
              "subordinates": [x.get("articolo") for x in (analysis or {}).get(A.SUBORDINATES) or []],
              "truncated": bool((got or {}).get("truncated")), "ignored": (got or {}).get("ignored") or [],
+             "subs_dropped": (got or {}).get("subs_dropped") or [],
              "fallback": bool(counters["line_step_fallback"]), "tokens_out": counters["line_step_tokens_out"],
              "reserve_s": deadline, "prompt_hash": prompt_hash()}
     result = {"status": status, "error": error, "analysis": analysis, "counters": counters,
@@ -511,6 +773,8 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
     _log("line_step", {"status": status, "error": error, "seconds": seconds, "lead": trace["lead"],
                        "subordinate": trace["subordinate"], "subordinates": trace["subordinates"],
                        "truncated": trace["truncated"], "fallback": trace["fallback"],
+                       "subs_dropped": trace["subs_dropped"], "defence": trace["defence"],
+                       "defence_ignored": trace["defence_ignored"],
                        "roles": [{k: r[k] for k in ("id", "article", "ruolo", "perche")} for r in trace["roles"]],
                        "bad_ids": trace["bad_ids"], "read_ids": trace["read_ids"], "tokens_out": trace["tokens_out"],
                        "reserve_s": deadline,

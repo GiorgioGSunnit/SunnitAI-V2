@@ -50,8 +50,9 @@ def test_every_record_graded_2_or_3_the_fit_did_not_refuse_is_listed_grade_3_fir
     assert [c["article"] for c in cands] == ["901 c.c.", "902 c.c.", "1455 c.c.", "1655 c.c.", "906 c.c.", "903 c.c."]
     assert [(o["id"], o["article"], o["grade"]) for o in others] == [
         ("R1", "905 c.c.", 3), ("R2", "907 c.c.", 3), ("R3", "909 c.c.", 2), ("R4", "908 c.c.", 2)]
-    # the fit's «no» (910), a remedy (911), a grade 1 (912) never
-    assert L.config()["max_others"] == 0
+    # the fit's «no» (910), a remedy (911), a grade 1 (912) never; v79.19.36.1: at most 8, by the reranker's place
+    # (tests/test_v79_19_36_1.py)
+    assert L.config()["max_others"] == 8
     text = L.human_text(inp, cands, others)
     assert "ALTRI ARTICOLI DI GRADO 2 O 3 (solo per id)" in text and "[R3] art. 909 c.c. — Rubrica 909 c.c. (grado 2)" in text
     assert "«Altri articoli di grado 2 o 3»" in L.prompt_system()
@@ -269,7 +270,11 @@ def test_an_r_id_names_a_line_only_its_esclusa_is_ignored():
     assert got["ignored"] == ["R1"] and got["altro"] == ["R2"] and got["bad_ids"] == []
 
 
-def test_every_subordinata_is_kept_in_the_reply_s_order_down_to_the_writer():
+def test_every_subordinata_is_kept_in_the_reply_s_order_down_to_the_writer(monkeypatch):
+    # 3 Dec review (row 158): with no bound set (data/line_step.json max_subordinates 0) -- the release's rule; the
+    # bounds themselves: tests/test_v79_19_36_review.py
+    cfg = dict(L.config(), max_subordinates=0, max_other_subordinates=None)
+    monkeypatch.setattr(L, "config", lambda: cfg)
     reply = json.dumps([{"id": "C5", "ruolo": "subordinata", "perché": "a"}, {"id": "C1", "ruolo": "linea", "perché": "b"},
                         {"id": "C2", "ruolo": "subordinata", "perché": "c"}, {"id": "C5", "ruolo": "subordinata",
                                                                              "perché": "again"},
