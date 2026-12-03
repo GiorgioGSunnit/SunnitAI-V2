@@ -121,7 +121,8 @@ def no_road_order(labels: Sequence[str], records: Dict[str, Any]) -> List[str]:
     return sorted(labels, key=rank)
 GRADE2_ROADS = {"law": "legge di una linea", "near": "vicino a una linea", "offence": "reato identificato",
                 "rito": "procedura del rito",          # v79.19.15 (item 2): an article of the case's rito
-                "fit": "confermato dal giudizio di applicabilità"}     # v79.19.15 (Part B): a verified «sì»
+                "fit": "confermato dal giudizio di applicabilità",     # v79.19.15 (Part B): a verified «sì»
+                "rule": "regola del caso"}             # v79.19.35.2 (row 146): case_rule_keys
 # v79.19.15 (release, the fit guards): the procedure the fit does not judge -- the procedural codes, the two procedure
 # laws (data/special_laws.json ids), and any record that entered by the rito's road (procedure_article)
 PROCEDURE_CODES = ("c.p.c.", "c.p.p.", "c.p.a.")
@@ -173,12 +174,18 @@ _CONTRACT_TYPES: Dict[str, Any] = {}
 
 CASE_HEADING = "CASO"
 # v79.19.35 (row 128, the PM's case A): the engine's own questions on the facts the case does not state (state
-# «questions», still open) -- built and never shown in one-message mode (OPEN_POINTS_MAX 0); now handed to the writer
-QUESTIONS_LEAD = ("PUNTI DA CHIARIRE CON IL CLIENTE (domande formulate sui fatti che il caso non indica: riportale nel "
+# «questions», still open) -- built and never shown in one-message mode (OPEN_POINTS_MAX 0); now handed to the writer.
+# v79.19.35.2 (row 145): its own name -- as QUESTIONS_LEAD, 79.19.16's «Domande poste» below replaced it at import and
+# the engine's questions reached the writer as the request's (§3 answered them, 10 of 12 answers)
+OPEN_POINTS_LEAD = ("PUNTI DA CHIARIRE CON IL CLIENTE (domande formulate sui fatti che il caso non indica: riportale nel "
                   "parere come punti da verificare, senza presumerne la risposta)")
 QUESTIONS_MAX = 4
 ARTICLES_HEADING = "TESTI DEGLI ARTICOLI"
 STATUS_LEAD = "STATO"                       # v79.19.20: each article's status line
+# v79.19.35.2 (row 153): an accused's lines as the step's defence relabel reads them (analysis_step.defence_relabel) --
+# the accusation's line is never «linea verificata (principale)» on the writer's message; the defence's line first
+ACCUSA_STATUS = "tesi dell'accusa, da contrastare"
+DIFESA_STATUS = "linea difensiva"
 ELEMENTS_LEAD = "ELEMENTI"                  # a line's elements, by esito and S-id
 PASSAGES_LEAD = "GIURISPRUDENZA SUI FATTI DEL CASO (principi, senza estremi)"     # the checked rulings' passages
 # v79.19.33 (RULINGS_REASONING): the checked rulings as sources -- each with its estremi and its principio (at most
@@ -273,6 +280,16 @@ def line_labels(verified: Optional[Dict[str, Any]]) -> List[str]:
     return out
 
 
+def defence_lines(verified: Optional[Dict[str, Any]]) -> Tuple[str, str]:
+    """v79.19.35.2 (row 153): (the article of the line the defence relabel marks as the accusation's, the «Linea
+    difensiva»'s or "") -- the view's «relabel» applied (an accused, the charge's line first with its element in play
+    proven: analysis_step.defence_relabel); ("", "") otherwise."""
+    r = verified.get("relabel") if isinstance(verified, dict) else None
+    if not isinstance(r, dict) or not r.get("applied"):
+        return "", ""
+    return (str((r.get("accusa") or {}).get("articolo") or ""), str((r.get("difesa") or {}).get("articolo") or ""))
+
+
 def civil_parts(verified: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """v79.19.34: the view's matter parts that hold a line (the civil matter's beside a penal one)."""
     return [p for p in (verified or {}).get("parts") or [] if isinstance(p, dict)
@@ -289,6 +306,26 @@ def general_part_labels(verified: Optional[Dict[str, Any]]) -> List[str]:
     if not isinstance(g, dict) or g.get("side") != SIDE_DEFENCE:
         return []
     return [str(r["article"]) for r in g.get("records") or [] if isinstance(r, dict) and r.get("article")]
+
+
+def case_rule_keys(state: Dict[str, Any]) -> set:
+    """v79.19.35.2 (row 146): the keys of the articles the case's own rule names -- the fired rules' required articles
+    (interactive_flow.rule_required_labels on state «analysis») and the matter floor's raised and held (state
+    «map_floor»: matter_floor.apply's log, the civil claim's articles among them). The PM's case A: 1061, 1062 and 1158
+    c.c. required, 1061 raised and 1062 held by the floor, all three withheld by the no-road rule (1158 at the
+    reranker's place 79-85)."""
+    from .interactive_flow import rule_required_labels
+    labels = list(rule_required_labels((state or {}).get("analysis") or {}))
+    floor = (state or {}).get("map_floor") if isinstance((state or {}).get("map_floor"), dict) else {}
+    labels += [str(x.get("article") or "") for x in (floor or {}).get("raised") or [] if isinstance(x, dict)]
+    labels += [str(x) for x in (floor or {}).get("held") or [] if x]
+    out: set = set()
+    for label in labels:
+        try:
+            out.add(_key(label))
+        except Exception:           # noqa: BLE001 -- an unreadable label: none
+            continue
+    return out
 
 
 def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[str, List[str]]:
@@ -311,7 +348,10 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
     Dec: a grade-2 record with no road only among the first NO_ROAD_TOP_N by the reranker's place (no_road_order; the
     others in grade2_withheld; logged "no_road_top" {n, kept, withheld, by}). v79.19.35.1: the grade-1 / ungraded
     records withheld again, whatever GATES_LEGACY; an accused's general-part article below grade 3 handed over among the
-    «Possibili» ("general_part_possible", the fit judging it; "general_part_withheld" logs them as before) -- tier_of."""
+    «Possibili» ("general_part_possible", the fit judging it; "general_part_withheld" logs them as before) -- tier_of.
+    v79.19.35.2 (row 146): a grade-2 record no other road hands over whose article the case's rule names (case_rule_keys:
+    the fired rules' required articles, the matter floor's raised / held) goes by the road «regola del caso», outside
+    the NO_ROAD_TOP_N (after the fit's «sì»; a verified «no» of the fit still takes it out)."""
     legacy = feature_flags.gates_legacy()
     records = state.get("records") or {}
     keys_of = {_key(label): label for label in records}
@@ -325,6 +365,10 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
         if have and not (records[have] or {}).get("dropped") and have not in given:
             out["lines"].append(have)
             given.append(have)
+    defence = defence_lines(verified)[1]          # v79.19.35.2 (row 153): an accused's «Linea difensiva» first
+    first = next((x for x in out["lines"] if defence and _key(x) == _key(defence)), None)
+    if first is not None:
+        out["lines"] = [first] + [x for x in out["lines"] if x != first]
     ct = contract_type(state)          # v79.19.28: the frame's contract type -- its defining article, after the lines
     if ct:
         have = keys_of.get(_key(ct["article"])) or ct["article"]
@@ -371,12 +415,14 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
             continue
         roads[label] = road
     capped = law_road_cap(roads, records, out["lines"], out["grade3"])      # v79.19.32 (2)
+    ruled = case_rule_keys(state) if roads else set()                      # v79.19.35.2 (row 146)
     final: Dict[str, str] = {}
     for label, road in roads.items():
         rec = records[label]
         if label in capped:
             road = ""
-        final[label] = road or (GRADE2_ROADS["fit"] if judge.confirms(label, rec) else "")
+        final[label] = road or (GRADE2_ROADS["fit"] if judge.confirms(label, rec) else "") \
+            or (GRADE2_ROADS["rule"] if _key(label) in ruled else "")
     # v79.19.35 (gates, Flav): no road -- only the NO_ROAD_TOP_N first by the reranker's place
     no_road = [label for label, road in final.items() if not road and label not in capped]
     top = set(no_road_order(no_road, records)[:no_road_top_n()]) if not legacy else set()
@@ -510,11 +556,28 @@ def type_named(words: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+def matter_contract(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """v79.19.35.2 (row 148): the contract of the civil matter beside a penal one (state «frame_matters»:
+    analysis_step.frame_matters, the civil matter's «contract» -- a contract type's name, by its pretesa's by_contract:
+    analysis_step.resolve_pretesa) as contract_type gives one, «field» «frame_matters»; None without one. The PM's case C: {civile, «restituzione»,
+    «comodato», 1809 c.c.} and contract_type_of null in 6 of 6 runs."""
+    for m in (state or {}).get("frame_matters") or []:
+        if not isinstance(m, dict) or m.get("matter") != "civile" or not m.get("contract"):
+            continue
+        t = next((x for x in contract_types() if str(m["contract"]) in (str(x.get("name") or ""), str(x.get("id") or ""))),
+                 None)
+        if t and t.get("article"):
+            return {"type": t.get("id"), "name": t.get("name"), "article": t["article"],
+                    "read": " ".join(str(m.get("pretesa") or "").split())[:200], "field": "frame_matters"}
+    return None
+
+
 def contract_type(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """v79.19.28: the contract type the verified frame names -- {"type", "name", "article" (its defining article),
     "read" (the frame's words), "field"}: its «istituto» testo, else its «addebito_o_domanda» descrizione
     (type_named); None with no frame (CASE_FRAME off), a penal frame (rito PENAL_RITI, or a charge that is a penal
-    provision: case_frame.is_penal -- a civil claim, «1453 c.c.», is no offence) or no type named."""
+    provision: case_frame.is_penal -- a civil claim, «1453 c.c.», is no offence) or no type named. v79.19.35.2 (row
+    148): a penal frame -- the civil matter's contract (matter_contract), when the frame's matters hold one."""
     from . import case_frame
     held = case_frame.held(state)
     frame = (held or {}).get("frame") if isinstance((held or {}).get("frame"), dict) else {}
@@ -523,7 +586,7 @@ def contract_type(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     rito = frame.get("rito") if isinstance(frame.get("rito"), dict) else {}
     if str(rito.get("valore") or "") in PENAL_RITI or \
             any(case_frame.is_penal(case_frame.parse_article(x)) for x in case_frame.charges(state)):
-        return None
+        return matter_contract(state)
     for field, part, key in (("istituto", frame.get("istituto"), "testo"),
                              ("addebito_o_domanda", frame.get("addebito_o_domanda"), "descrizione")):
         words = str((part or {}).get(key) or "") if isinstance(part, dict) else ""
@@ -719,9 +782,15 @@ def status_line(label: str, given: Dict[str, Any], verified: Optional[Dict[str, 
     """v79.19.20: an article's status as the writer's message gives it -- «linea verificata (principale)» (a line the
     step did not verify: «linea (<its stato>)»; the leading line with the fit's weak or contested signal after it),
     «parte generale», «grado 3», «rito» (a grade-2 record of the rito's road), «grado 2, confermato dal giudizio», «grado
-    2, <the road>»."""
+    2, <the road>». v79.19.35.2 (row 153): an accused's lines by the defence relabel (defence_lines) -- the «Linea
+    difensiva» DIFESA_STATUS, the accusation's line ACCUSA_STATUS, never «linea verificata (principale)»."""
     from .analysis_step import VERIFIED
     if label in (given.get("lines") or []):
+        accusa, difesa = defence_lines(verified)
+        if difesa and _key(difesa) == _key(label):
+            return DIFESA_STATUS
+        if accusa and _key(accusa) == _key(label):
+            return ACCUSA_STATUS
         word, line = _line_of(verified, label)
         stato = str(line.get("stato") or "")
         out = "linea verificata" if stato in ("", VERIFIED) else f"linea ({stato.replace('_', ' ')})"
@@ -848,11 +917,11 @@ def human_message(case: str, texts: Sequence[Dict[str, Any]], rendered: str, que
     """The writer's message: the case (v79.19.16: with questions_line's line under it, when given; v79.19.30: the
     case's reference date, REFERENCE_LEAD), the article texts (v79.19.20: each with its status line, a line's elements,
     the checked passages -- article_block), the procedural profiles. v79.19.35 (row 128): open_questions -- the
-    engine's questions (engine_questions) under QUESTIONS_LEAD, after the case."""
+    engine's questions (engine_questions) under OPEN_POINTS_LEAD (v79.19.35.2, row 145), after the case."""
     parts = [f"{CASE_HEADING}:\n{(case or '').strip()}" + (f"\n{questions.strip()}" if (questions or "").strip() else "")
              + (f"\n\n{REFERENCE_LEAD}: {reference}" if reference else "")]
     if open_questions:
-        parts.append(f"{QUESTIONS_LEAD}:\n" + "\n".join(f"- {q}" for q in open_questions))
+        parts.append(f"{OPEN_POINTS_LEAD}:\n" + "\n".join(f"- {q}" for q in open_questions))
     given = [t for t in texts if t.get("text")]
     if given:
         if any(t.get("tier") for t in given):           # v79.19.35.1: the three labelled groups, in their order

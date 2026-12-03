@@ -451,20 +451,24 @@ def test_a_penal_charge_with_no_article_number_finds_its_line_by_rubrica(monkeyp
     assert not re.search(r"\b646\b", NA_TEXT)
     assert c["analysis_calls"] == 2 and c["analysis_line_rejected"] == 2 and c["analysis_bad_eid"] == 1
     assert c["analysis_frame_charge_missing"] == 0
-    assert c["analysis_line_fallback_rubrica"] == 1 and c["analysis_line_undetermined"] == 0
+    # v79.19.35.2 (row 152): the settled charge's line rejected for its form only (an element id it does not have) --
+    # the charge leads as settled_line's line (stato addebito del quadro), no rubrica fallback; before: the rubrica's
+    assert c["analysis_line_fallback_rubrica"] == 0 and c["analysis_line_undetermined"] == 0
+    assert c["analysis_charge_form_lead"] == 1
     step = run["by"]["analysis_step"][0][0]         # v79.15.2: «646cp», then «62biscp» -- the remedy by its id form
-    assert [r["articolo"] for r in step["rejected"]] == ["646 c.p.", "62-bis c.p."]
+    assert [r["articolo"] for r in step["rejected"] if r.get("kind") != "record"] == ["646 c.p.", "62-bis c.p."]
     assert "rimedio o parte generale" in step["rejected"][1]["why"]
-    assert c["analysis_fallback_skipped_reason"] == "" == step["fallback_skipped_reason"]
+    assert c["analysis_fallback_skipped_reason"] == A.SKIP_CHARGE_FORM == step["fallback_skipped_reason"]
+    line = state["analysis_step"]["analysis"]["linea_principale"]
+    assert line["articolo"] == "646 c.p." and line["stato"] == A.FRAME_LINE and line["regola"] == A.CHARGE_FORM_RULE
     sintesi = H.section(answer, "sintesi")
-    assert sintesi == "Linea principale: art. 646 c.p. — Appropriazione indebita: elementi da provare dall'accusa."
+    assert sintesi == "Linea principale: art. 646 c.p. (addebito del quadro, linea non verificata)."
     assert "da determinare" not in answer
     col = H.esito_column(answer)
     assert col and all(x.startswith("646 c.p.") and x.endswith("| da provare") for x in col), col
     sol = H.section(answer, "soluzioni")
-    assert "| Linea principale | art. 646 c.p. | — | Appropriazione indebita: elementi da provare dall'accusa | — |" \
-        in sol
-    assert H.section(answer, "conclusioni").startswith("**Linea principale**: art. 646 c.p. — Appropriazione indebita")
+    assert "| Linea principale | art. 646 c.p. (addebito del quadro, linea non verificata) | — | — | — |" in sol
+    assert H.section(answer, "conclusioni").startswith("**Linea principale**: art. 646 c.p. (addebito del quadro")
     assert "62-bis" not in sintesi
     # v79.19.5 (item 5): the grade-3 record 62-bis c.p. (general part, no line) is printed in §6's general-part section
     # as a record -- never as a line row
@@ -533,13 +537,16 @@ def test_the_truffa_case_both_replies_rejected_finds_its_line_by_the_older_frame
     assert not frame["addebito_o_domanda"]["articolo"] and not frame["addebito_o_domanda"]["descrizione"]
     assert c["analysis_calls"] == 2 and c["analysis_line_rejected"] == 2 and c["analysis_bad_eid"] == 2
     assert c["analysis_frame_charge_missing"] == 0 and c["analysis_line_undetermined"] == 0
-    assert c["analysis_line_fallback_rubrica"] == 1 and c["analysis_fallback_skipped_reason"] == ""
+    # v79.19.35.2 (row 152): both replies' lines on the settled charge rejected for their form only -- the charge leads
+    # as settled_line's line; before: the rubrica fallback on the older frame's name, the same article
+    assert c["analysis_line_fallback_rubrica"] == 0 and c["analysis_fallback_skipped_reason"] == A.SKIP_CHARGE_FORM
+    assert c["analysis_charge_form_lead"] == 1
     line = state["analysis_step"]["analysis"]["linea_principale"]
-    assert line["stato"] == A.FALLBACK_LINE and line["nome"] == "Truffa" and line["articolo"] == "640 c.p."
-    assert H.section(answer, "sintesi") == "Linea principale: art. 640 c.p. — Truffa: elementi da provare dall'accusa."
+    assert line["stato"] == A.FRAME_LINE and line["regola"] == A.CHARGE_FORM_RULE and line["articolo"] == "640 c.p."
+    assert H.section(answer, "sintesi") == "Linea principale: art. 640 c.p. (addebito del quadro, linea non verificata)."
     col = H.esito_column(answer)
     assert col and all(x.startswith("640 c.p.") and x.endswith("| da provare") for x in col), col
-    assert "| Linea principale | art. 640 c.p. | — | Truffa: elementi da provare dall'accusa | — |" in \
+    assert "| Linea principale | art. 640 c.p. (addebito del quadro, linea non verificata) | — | — | — |" in \
         H.section(answer, "soluzioni")
     assert "da determinare" not in answer
     # the Q&A: the evidence's Q3 -- the removed 1439 c.c. and its follower gone; 641 c.p. gone; 640 c.p. replaced
