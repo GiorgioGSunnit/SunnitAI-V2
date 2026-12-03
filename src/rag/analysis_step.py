@@ -1244,7 +1244,9 @@ def fit_checks(state: Dict[str, Any]) -> Dict[Any, Dict[str, Any]]:
     """v79.19.36.1 (the line step's input, row 161): {norm key: {"fit" (si / no / dipende, "" out of schema), "state"
     (applicability.verdict_state's: verified / verified_weak / unverified), "cita_fatti" (the S-ids it cited),
     "perche" (v79.19.36.2: the judgment's one sentence, whitespace folded)}} of the applicability judgments -- a norm
-    judged twice: its first verified judgment, else its first; {} with none."""
+    judged twice: its first verified judgment, else its first; v79.19.36.2 (addendum): a verified «no» over an earlier
+    verified judgment of another verdict (fit_no_verified reads any verified «no» -- the note says what the step is held
+    to); {} with none."""
     from . import interactive_flow as flow
     fit = state.get("applicability") if isinstance(state.get("applicability"), dict) else {}
     out: Dict[Any, Dict[str, Any]] = {}
@@ -1256,9 +1258,11 @@ def fit_checks(state: Dict[str, Any]) -> Dict[Any, Dict[str, Any]]:
         except Exception:       # noqa: BLE001 -- an unparseable label: unjudged
             continue
         state_ = str(j.get("state") or (_ap().STATE_VERIFIED if j.get("verified") else _ap().STATE_UNVERIFIED))
-        if key in out and (out[key]["state"] == _ap().STATE_VERIFIED or state_ != _ap().STATE_VERIFIED):
-            continue
         fit_ = str(j.get("fit") or "")
+        prev = out.get(key)
+        if prev is not None and not (state_ == _ap().STATE_VERIFIED and (
+                prev["state"] != _ap().STATE_VERIFIED or (fit_ == "no" and prev["fit"] != "no"))):
+            continue
         out[key] = {"fit": fit_ if fit_ in ("si", "no", "dipende") else "", "state": state_,
                     "cita_fatti": [str(i) for i in j.get("cita_fatti") or [] if str(i or "").strip()],
                     "perche": " ".join(str(j.get("perche") or j.get("perché") or "").split())}

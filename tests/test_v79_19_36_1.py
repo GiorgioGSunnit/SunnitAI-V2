@@ -95,8 +95,10 @@ def test_each_candidate_carries_the_fit_s_verdict_and_the_sentences_it_cited():
     assert first["fit_note"] == ("Giudizio di applicabilità: sì; fatti citati: S2 «L'appaltatore ha consegnato l'opera "
                                  "con due mesi di ritardo.»; S3 «Le parti hanno firmato il verbale di consegna senza "
                                  "riserve.»")
-    # a verdict not verified is «non verificato», with no fact; no judgment at all the same
-    assert by["1668 c.c."]["fit_note"] == "Giudizio di applicabilità: non verificato" and by["1668 c.c."]["fit"] == ""
+    # a verdict not verified is «non verificato», with no fact; no judgment at all the same -- v79.19.36.2 (addendum):
+    # a «no» not verified reads «no (non verificato)» (its reason after it, none here: test_v79_19_36_2.py)
+    assert by["1668 c.c."]["fit_note"] == "Giudizio di applicabilità: no (non verificato)" and \
+        by["1668 c.c."]["fit"] == ""
     assert by["1669 c.c."]["fit_note"] == "Giudizio di applicabilità: non verificato"
     human = L.human_text(_fit_inp(), cands, others)
     assert "[C1] art. 1667 c.c." in human and first["fit_note"] in human

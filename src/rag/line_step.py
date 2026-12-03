@@ -58,6 +58,11 @@ E. v79.19.36.2 (Flav, 3 Dec). The «addebito definito» slot only on a penal fra
    client's side, what a lawyer would sign, the elements the facts already satisfy, a right held before one to be
    constituted, an accused's defence, the fit's verdict as evidence; no example case), the reply's format unchanged. A
    «no» the fit line shows carries the judgment's one sentence (fit_note, the same room).
+   Addendum (Flav, 3 Dec): a «no» not verified reads «no (non verificato); motivo: …». A norm the fit verifiably said
+   «no» to is a candidate (C, by its road; never a listed record nor a «difesa» one) with its reason; the step may give
+   it «subordinata» only -- a «linea» on it refused and retried once (FitNoLine), the retry's read as «esclusa»; a
+   failed step's lead is never one (fallback_candidate); row 125 unchanged. Each such item logged «line_over_fit_no»
+   {id, article, ruolo, outcome, fit_reason, perche}, counted line_step_over_fit_no, kept in the trace.
 """
 from __future__ import annotations
 
@@ -89,7 +94,8 @@ COUNTERS = ("line_step_candidates", "line_step_others", "line_step_bad_id", "lin
             "line_step_subs_dropped",        # 3 Dec review (row 158): a «subordinata» beyond the bounds
             "line_step_defences",            # v79.19.36.1: an accused's general-part candidates offered (D ids)
             "line_step_defence",             # one named «linea difensiva»
-            "line_step_defence_ignored")     # a D id «esclusa» or a second one; a C / R id given «linea difensiva»
+            "line_step_defence_ignored",     # a D id «esclusa» or a second one; a C / R id given «linea difensiva»
+            "line_step_over_fit_no")         # v79.19.36.2: a verified-«no» candidate given «linea» or «subordinata»
 _CONFIG: Dict[str, Any] = {}
 _FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
 
@@ -201,7 +207,8 @@ def fit_note(n: Dict[str, Any], inp: Dict[str, Any], room: int) -> Tuple[str, st
     while they fit, the first that does not cut short with «…» (20 characters of it at least, else left out).
     v79.19.36.2: a «no» shown carries the judgment's one sentence (its «perche», label «fit_reason») right after the
     verdict, before the facts, in the same room -- cut short with «…» when longer (20 characters of it at least, else
-    left out)."""
+    left out). v79.19.36.2 (addendum): a «no» not verified (unverified / weak) reads «no (non verificato)» (label
+    «fit_no_unverified») with its reason, no fact; the verdict returned stays ""."""
     labels = config().get("labels") or {}
     check = n.get("fit_check") if isinstance(n.get("fit_check"), dict) else None
     if check is not None:
@@ -210,8 +217,11 @@ def fit_note(n: Dict[str, Any], inp: Dict[str, Any], room: int) -> Tuple[str, st
         verdict = str(n.get("fit") or "")
     verdict = verdict if verdict in FIT_WORDS else ""
     word = (labels.get("fit_words") or {}).get(verdict) or verdict or "non verificato"
+    said_no = verdict == "no" or (check is not None and not verdict and str(check.get("fit") or "") == "no")
+    if said_no and verdict != "no":
+        word = str(labels.get("fit_no_unverified") or "no (non verificato)")
     head = str(labels.get("fit") or "Giudizio di applicabilità: {verdict}").format(verdict=word)
-    reason = " ".join(str((check or {}).get("perche") or "").split()).rstrip(" .") if verdict == "no" else ""
+    reason = " ".join(str((check or {}).get("perche") or "").split()).rstrip(" .") if said_no else ""
     if reason:                          # v79.19.36.2: why the fit said «no», within the same room
         why = str(labels.get("fit_reason") or "; motivo: {reason}")
         spare = room - len(head + why.format(reason=""))
@@ -240,15 +250,20 @@ def fit_note(n: Dict[str, Any], inp: Dict[str, Any], room: int) -> Tuple[str, st
 
 def _candidate(n: Dict[str, Any], cid: str, road: str, grade: Any, inp: Dict[str, Any]) -> Dict[str, Any]:
     """A candidate: {"id", "article", "rubrica", "text", "text_chars" (the record's whole), "grade", "road", "fit",
-    "fit_ids", "fit_note"} -- v79.19.36.1: the fit's note (fit_note, at most max_fit_chars) and the record's text
-    within max_text_chars together, the text cut to what the note leaves."""
+    "fit_ids", "fit_note", "fit_no", "fit_reason"} -- v79.19.36.1: the fit's note (fit_note, at most max_fit_chars)
+    and the record's text within max_text_chars together, the text cut to what the note leaves. v79.19.36.2
+    (addendum): «fit_no» the fit's verified «no» (row 125: at most «subordinata», check_roles), «fit_reason» its
+    sentence."""
     cfg = config()
     text_cap = int(cfg.get("max_text_chars") or 1200)
     note, verdict, ids = fit_note(n, inp, min(int(cfg.get("max_fit_chars") or text_cap), text_cap))
     body = " ".join(str(n.get("text") or "").split())
+    no = bool(n.get("fit_no_verified"))
+    check = n.get("fit_check") if isinstance(n.get("fit_check"), dict) else {}
     return {"id": cid, "article": n["article"], "rubrica": str(n.get("rubrica") or ""),
             "text": body[:max(0, text_cap - len(note))], "text_chars": len(body), "grade": grade, "road": road,
-            "fit": verdict, "fit_ids": ids, "fit_note": note}
+            "fit": verdict, "fit_ids": ids, "fit_note": note, "fit_no": no,
+            "fit_reason": " ".join(str(check.get("perche") or "").split()) if no else ""}
 
 
 # 3 Dec review (row 157): the typed contract a c.c. article belongs to -- Libro IV, Titolo III by its Capo
@@ -304,9 +319,10 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
 
     ct_of = inp.get("contract_type") or {}
 
-    def usable(n: Optional[Dict[str, Any]]) -> bool:
-        # 3 Dec review (row 157): never a record of another typed contract than the case's
-        return bool(n) and not A.never_line(n) and not n.get("fit_no_verified") and \
+    def usable(n: Optional[Dict[str, Any]], candidate: bool = False) -> bool:
+        # 3 Dec review (row 157): never a record of another typed contract than the case's. v79.19.36.2 (addendum): a
+        # verified «no» is a candidate, with its reason (at most «subordinata»: check_roles) -- never a listed record
+        return bool(n) and not A.never_line(n) and (candidate or not n.get("fit_no_verified")) and \
             not other_contract(n.get("article"), ct_of)
 
     def find(raw: Any) -> Optional[Dict[str, Any]]:
@@ -317,7 +333,7 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
     seen: set = set()
 
     def add(n: Optional[Dict[str, Any]], road: str) -> None:
-        if len(out) >= cap or not usable(n) or n["article"] in seen:
+        if len(out) >= cap or not usable(n, candidate=True) or n["article"] in seen:
             return
         seen.add(n["article"])
         out.append(_candidate(n, f"C{len(out) + 1}", road, grades.get(n["article"]), inp))
@@ -530,15 +546,25 @@ def read_id(raw: str, entries: Sequence[Dict[str, Any]]) -> Optional[str]:
     return next((e["id"] for e in entries if label and e["article"] == label), None)
 
 
+class FitNoLine(ValueError):
+    """v79.19.36.2 (addendum): a «linea» on a candidate the fit verifiably said «no» to -- refused (the reply is
+    malformed, retried once)."""
+
+
 def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]], others: Sequence[Dict[str, Any]],
-                defences: Sequence[Dict[str, Any]] = ()) -> Dict[str, Any]:
+                defences: Sequence[Dict[str, Any]] = (), refuse_fit_no: bool = True,
+                over_log: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """B: {"roles" [{id, article, ruolo, perche, altro, difesa}], "bad_ids", "altro", "read_ids", "ignored", "defence",
     "defence_ignored"} -- an id neither a candidate's nor a listed record's dropped (v79.19.36, row 152: unless it is
     written as one of their articles -- read_id, «read_ids» {written: id}), an id once (its first item); a listed
     record given «esclusa» ignored (v79.19.36: an R id names a line only; «ignored»). v79.19.36.1: a D id (defences, an
     accused's general-part candidates) names the «linea difensiva» only -- given «linea» or «subordinata» it is read so;
     «esclusa», or a D after the first, ignored («defence_ignored»), as a C or R id given «linea difensiva»; «defence»
-    the D id named. ValueError unless exactly one «linea» remains."""
+    the D id named. ValueError unless exactly one «linea» remains. v79.19.36.2 (addendum): a C candidate the fit
+    verifiably said «no» to («fit_no») may be «subordinata» only -- a «linea» on it refused (FitNoLine, refuse_fit_no:
+    the first attempt) or read as «esclusa» (the retry); each such item logged «line_over_fit_no» {id, article, ruolo,
+    outcome (subordinata | refused | esclusa), fit_reason, perche} and kept in «over_fit_no» (over_log: the attempts'
+    list, shared)."""
     known = {c["id"]: (c, "C") for c in cands}
     known.update({o["id"]: (o, "R") for o in others})
     known.update({d["id"]: (d, "D") for d in defences})
@@ -547,6 +573,7 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
     read: Dict[str, str] = {}
     ignored: List[str] = []
     off: List[str] = []
+    over = over_log if over_log is not None else []
     seen: set = set()
     for it in items:
         rid = it["id"].upper()
@@ -572,6 +599,17 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
         elif ruolo == DIFENSIVA:                    # no defence candidate
             off.append(rid)
             continue
+        if kind == "C" and entry.get("fit_no") and ruolo in (LINEA, SUBORDINATA):
+            # v79.19.36.2 (addendum): over the fit's verified «no» -- «subordinata» at most (row 125: never the line)
+            rec = {"id": rid, "article": entry["article"], "ruolo": ruolo,
+                   "outcome": SUBORDINATA if ruolo == SUBORDINATA else ("refused" if refuse_fit_no else ESCLUSA),
+                   "fit_reason": str(entry.get("fit_reason") or ""), "perche": it["perche"]}
+            over.append(rec)
+            _log("line_over_fit_no", rec)
+            if ruolo == LINEA and refuse_fit_no:
+                raise FitNoLine(f"{rid} (art. {entry['article']}): giudizio «no» verificato, al più «subordinata»")
+            if ruolo == LINEA:
+                ruolo = ESCLUSA
         roles.append({"id": rid, "article": entry["article"], "ruolo": ruolo, "perche": it["perche"],
                       "altro": kind == "R", "difesa": kind == "D"})
     lines = [r for r in roles if r["ruolo"] == LINEA]
@@ -579,7 +617,7 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
         raise ValueError(f"{len(lines)} linee valide (una sola richiesta)" + (f"; id sconosciuti: {bad}" if bad else ""))
     return {"roles": roles, "bad_ids": bad, "altro": [r["id"] for r in roles if r["altro"]], "read_ids": read,
             "ignored": ignored, "defence": next((r["id"] for r in roles if r["difesa"]), ""),
-            "defence_ignored": off}
+            "defence_ignored": off, "over_fit_no": list(over)}
 
 
 # --- the analysis -----------------------------------------------------------------------------------------------------
@@ -698,14 +736,16 @@ def claim_log(inp: Dict[str, Any], analysis: Optional[Dict[str, Any]], cands: Se
     return log
 
 
-def fallback_candidate(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+def fallback_candidate(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """v79.19.36 (row 152 in this step): the failed step's lead -- the charge's candidate (the settled charge's road,
-    else the article the frame's text names: the input's «charge»), else candidate 1."""
+    else the article the frame's text names: the input's «charge»), else candidate 1. v79.19.36.2 (addendum): never a
+    candidate the fit verifiably said «no» to (row 125) -- the first other one; None when every candidate is one."""
     A = _A()
     road = str((config().get("roads") or {}).get("settled_charge") or "addebito definito")
     charge = str(inp.get("charge") or "")
-    return next((c for c in cands if c.get("road") == road), None) or \
-        next((c for c in cands if charge and A.same_article(c["article"], charge)), None) or cands[0]
+    pool = [c for c in cands if not c.get("fit_no")]
+    return next((c for c in pool if c.get("road") == road), None) or \
+        next((c for c in pool if charge and A.same_article(c["article"], charge)), None) or (pool[0] if pool else None)
 
 
 def fallback_analysis(inp: Dict[str, Any], cand: Dict[str, Any]) -> Dict[str, Any]:
@@ -751,16 +791,23 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
         messages = build_messages(inp, cands, others, defences)
         kwargs = request_kwargs()
 
-        def parse(raw: Any) -> Dict[str, Any]:
-            items, cut = parse_reply(raw)
-            return {**check_roles(items, cands, others, defences), "truncated": cut}
-        first = A.call_once(messages, call, deadline - (time.time() - t0), attempt=1, kwargs=kwargs, parse=parse)
+        over: List[Dict[str, Any]] = []         # v79.19.36.2 (addendum): every attempt's «line_over_fit_no»
+
+        def parse_for(refuse: bool) -> Callable[[Any], Dict[str, Any]]:
+            def parse(raw: Any) -> Dict[str, Any]:
+                items, cut = parse_reply(raw)
+                return {**check_roles(items, cands, others, defences, refuse_fit_no=refuse, over_log=over),
+                        "truncated": cut}
+            return parse
+        first = A.call_once(messages, call, deadline - (time.time() - t0), attempt=1, kwargs=kwargs,
+                            parse=parse_for(True))
         calls.append(_entry(1, first))
         if first["status"] != A.OK:             # one retry, the same input, the reserve's time left
             remaining = deadline - (time.time() - t0)
             if remaining > 0:
                 counters["analysis_retried"] = counters["line_step_retried"] = 1
-                again = A.call_once(messages, call, remaining, attempt=2, kwargs=kwargs, parse=parse)
+                # v79.19.36.2 (addendum): the retry reads a «linea» on a verified «no» as «esclusa»
+                again = A.call_once(messages, call, remaining, attempt=2, kwargs=kwargs, parse=parse_for(False))
                 calls.append(_entry(2, again))
                 first = again
         status, error = first["status"], first["error"]
@@ -779,9 +826,11 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
             counters["analysis_failed"] = 1
             counters["analysis_timeouts"] = int(first["status"] == A.TIMEOUT)
             counters["line_step_fallback"] = 1
-            analysis = fallback_analysis(inp, fallback_candidate(inp, cands))
-        counters[A.SKIPPED_REASON] = analysis["fallback_skipped_reason"]
-        claimed = claim_log(inp, analysis, cands)       # v79.19.36.1: logged as the old step logs it, kept beside it
+            lead_c = fallback_candidate(inp, cands)     # v79.19.36.2 (addendum): None -- every candidate a verified «no»
+            analysis = fallback_analysis(inp, lead_c) if lead_c else None
+        counters["line_step_over_fit_no"] = len(over)
+        counters[A.SKIPPED_REASON] = analysis["fallback_skipped_reason"] if analysis else A.SKIP_STEP_FAILED
+        claimed = claim_log(inp, analysis, cands) if analysis else {}   # v79.19.36.1: as the old step logs it
         if claimed:
             analysis[A.INSTITUTION_CLAIM_RULE] = claimed
     else:
@@ -802,6 +851,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
              "subordinates": [x.get("articolo") for x in (analysis or {}).get(A.SUBORDINATES) or []],
              "truncated": bool((got or {}).get("truncated")), "ignored": (got or {}).get("ignored") or [],
              "subs_dropped": (got or {}).get("subs_dropped") or [],
+             "over_fit_no": list(over) if cands else [],                                      # v79.19.36.2
              "fallback": bool(counters["line_step_fallback"]), "tokens_out": counters["line_step_tokens_out"],
              "reserve_s": deadline, "prompt_hash": prompt_hash(), **candidate_order(inp)}     # v79.19.36.2
     result = {"status": status, "error": error, "analysis": analysis, "counters": counters,
@@ -816,6 +866,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
                        "subordinate": trace["subordinate"], "subordinates": trace["subordinates"],
                        "truncated": trace["truncated"], "fallback": trace["fallback"],
                        "subs_dropped": trace["subs_dropped"], "defence": trace["defence"],
+                       "over_fit_no": trace["over_fit_no"],
                        "defence_ignored": trace["defence_ignored"],
                        "roles": [{k: r[k] for k in ("id", "article", "ruolo", "perche")} for r in trace["roles"]],
                        "bad_ids": trace["bad_ids"], "read_ids": trace["read_ids"], "tokens_out": trace["tokens_out"],
