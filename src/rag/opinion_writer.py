@@ -271,11 +271,11 @@ def _analyses(verified: Optional[Dict[str, Any]]) -> List[Tuple[str, Dict[str, A
 def line_labels(verified: Optional[Dict[str, Any]]) -> List[str]:
     """The step's verified lines' articles, leading first ([] without a verified view). v79.19.34: then each matter
     part's lines (the civil matter beside a penal one), each label once."""
+    from .analysis_step import line_entries
     out = []
     for _, a in _analyses(verified):
-        for kind in ("linea_principale", "linea_subordinata"):
-            x = a.get(kind) or {}
-            if isinstance(x, dict) and x.get("articolo") and str(x["articolo"]) not in out:
+        for _, x in line_entries(a):            # v79.19.36: the line step's every «subordinata» too
+            if str(x["articolo"]) not in out:
                 out.append(str(x["articolo"]))
     return out
 
@@ -759,10 +759,11 @@ def questions_line(state: Dict[str, Any]) -> str:
 def _line_of(verified: Optional[Dict[str, Any]], label: str) -> Tuple[str, Dict[str, Any]]:
     """(«principale» / «subordinata», the line) when label is one of the step's lines, else ("", {}). v79.19.34: a
     matter part's line -- «civile» / «civile, subordinata»."""
+    from .analysis_step import line_entries
     for part, a in _analyses(verified):
-        for kind, word in (("linea_principale", "principale"), ("linea_subordinata", "subordinata")):
-            x = a.get(kind) or {}
-            if isinstance(x, dict) and x.get("articolo") and _key(str(x["articolo"])) == _key(label):
+        for kind, x in line_entries(a):         # v79.19.36: the line step's every «subordinata» too
+            word = "principale" if kind == "linea_principale" else "subordinata"
+            if _key(str(x["articolo"])) == _key(label):
                 return (word if not part else part if word == "principale" else f"{part}, {word}"), x
     return "", {}
 

@@ -224,6 +224,18 @@ COUNTERS = COUNTERS + _LINE_COUNTERS
 INSTITUTION_CLAIM_RULE = "institution_claim"
 OK, FAILED, MALFORMED, TIMEOUT, NO_INPUT, OFF = "ok", "failed", "malformed", "timeout", "no_input", "off"
 LINE_KINDS = ("linea_principale", "linea_subordinata")
+SUBORDINATES = "linee_subordinate"      # v79.19.36: the line step's every «subordinata», in the reply's order
+
+
+def line_entries(analysis: Optional[Dict[str, Any]]) -> List[Tuple[str, Dict[str, Any]]]:
+    """(kind, line) of the analysis' lines -- the leading, the subordinate, then the line step's further subordinates
+    (SUBORDINATES past the first, kind linea_subordinata), each article once."""
+    a = analysis if isinstance(analysis, dict) else {}
+    out: List[Tuple[str, Dict[str, Any]]] = []
+    for kind, x in [(k, a.get(k)) for k in LINE_KINDS] + [(LINE_KINDS[1], x) for x in a.get(SUBORDINATES) or []]:
+        if isinstance(x, dict) and x.get("articolo") and not any(x["articolo"] == y["articolo"] for _, y in out):
+            out.append((kind, x))
+    return out
 VERIFIED, FRAME_LINE, UNDETERMINED = "verificata", "addebito_del_quadro", "da_determinare"     # a line's «stato»
 FALLBACK_LINE = "rubrica_del_quadro"        # v79.15.1 (item 2): the line found by the frame's named charge's rubrica
 FIT_LINE = "norma_applicabile"              # v79.19.0 (item 6): the best-tier fitted article, its elements da provare
@@ -1155,7 +1167,7 @@ def account_records(result: Dict[str, Any], inp: Dict[str, Any]) -> Tuple[List[D
     0}. Bookkeeping only."""
     analysis = result.get("analysis") if result.get("status") == OK and isinstance(result.get("analysis"), dict) \
         else {}
-    lines = [x.get("articolo") for x in (analysis.get(k) for k in LINE_KINDS) if x and x.get("articolo")]
+    lines = [x["articolo"] for _, x in line_entries(analysis)]        # v79.19.36: every subordinate too
     rejected = [r.get("articolo") for r in result.get("rejected") or [] if r.get("articolo")]
     block = [n.get("article") for n in inp.get("norms") or [] if n.get("article")]
     aliases = inp.get("aliases") or {}
@@ -2442,8 +2454,7 @@ def merge_replies(first: Dict[str, Any], again: Dict[str, Any], inp: Dict[str, A
 
 def _line_log(analysis: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
     out = []
-    for kind in LINE_KINDS:
-        x = (analysis or {}).get(kind)
+    for kind, x in line_entries(analysis):         # v79.19.36: every subordinate
         if x:
             out.append({"kind": kind, "articolo": x.get("articolo"), "eid": x.get("eid"),
                         "elemento_in_gioco": x.get("elemento_in_gioco"), "stato": x.get("stato"),

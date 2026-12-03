@@ -165,18 +165,22 @@ def line_replay(result, part, c, call=None):
     parsed = {}
 
     def parse(raw):
-        items = L.parse_roles(raw)
+        items, cut = L.parse_reply(raw)          # v79.19.36: a cut-off reply up to its last complete item
         got = L.check_roles(items, cands, others) if cands is not None else {"roles": items}
-        parsed.update(got)
+        parsed.update(got, truncated=cut)
         return got
     got = call_once(messages, (lambda m, k: call(m, k)[0]) if call else None, L.reserve_s(), attempt=1,
                     kwargs=L.request_kwargs(), parse=parse)
     roles = parsed.get("roles") or []
     lead = next((r.get("article") or r.get("id") for r in roles if r.get("ruolo") == L.LINEA), None)
+    subs = list(dict.fromkeys(r.get("article") or r.get("id") for r in roles
+                              if r.get("ruolo") == L.SUBORDINATA and (r.get("article") or r.get("id")) != lead))
     return {"rebuilt": rebuilt, "candidates": [{k: x.get(k) for k in ("id", "article", "grade", "road", "text_chars")}
                                                for x in cands or []],
             "others": [x["article"] for x in others or []], "status": got["status"], "parsed": got["status"] == "ok",
-            "reply": got.get("reply"), "roles": roles, "lead": lead, "tokens_out": got.get("tokens_out"),
+            "reply": got.get("reply"), "roles": roles, "lead": lead, "subordinates": subs,
+            "truncated": bool(parsed.get("truncated")), "ignored": parsed.get("ignored") or [],
+            "tokens_out": got.get("tokens_out"),
             "seconds": got["seconds"], "error": got.get("error")}
 
 
@@ -208,8 +212,9 @@ def main(argv=None, call=None):
                 row["line_step"] = line_replay(r, part, c, call)
                 rows.append(row)
                 print(json.dumps({**{k: v for k, v in row.items() if k != "line_step"}, "line_step": {
-                    k: row["line_step"].get(k) for k in ("rebuilt", "candidates", "parsed", "lead", "tokens_out",
-                                                         "seconds", "error")}}, ensure_ascii=False), flush=True)
+                    k: row["line_step"].get(k) for k in ("rebuilt", "parsed", "lead", "subordinates", "truncated",
+                                                         "ignored", "tokens_out", "seconds", "error")}},
+                                 ensure_ascii=False), flush=True)
                 continue
             for side in ("before", "after"):
                 if args.side in (side, "both"):

@@ -206,3 +206,87 @@ def test_line_step_false_restores_the_old_step_at_run_time(monkeypatch, tmp_path
     assert "line_step" not in step_old and step_old["prompt_hash"] == A.prompt_hash()
     assert step_new["line_step"]["candidates"] and step_new["prompt_hash"] == L.prompt_hash()
     assert "line_candidates" not in old["by"] and new["by"]["line_candidates"]
+
+
+# --- the reply (the replay of 3 Dec: lav_giusta_causa listed its 16 «altro» records and was cut at max_tokens) ---------------
+
+def test_the_prompt_asks_roles_for_the_c_candidates_only_and_an_r_id_only_as_a_line():
+    system = L.prompt_system()
+    assert "Un oggetto per ogni candidato C;" in system
+    assert ("Gli «Altri articoli di grado 2 o 3» (R) non si elencano: un id R compare solo per indicarne uno come "
+            "«linea» o «subordinata».") in system
+    assert L.request_kwargs()["max_tokens"] == 300
+
+
+CUT = ('[{"id": "C1", "ruolo": "linea", "perché": "Il recesso è senza preavviso."}, '
+       '{"id": "C2", "ruolo": "esclusa", "perché": "Non riguarda il caso."}, {"id": "R2", "ruolo":')
+
+
+def test_a_cut_off_reply_is_read_up_to_its_last_complete_item():
+    items, cut = L.parse_reply(CUT)
+    assert cut is True and [(x["id"], x["ruolo"]) for x in items] == [("C1", "linea"), ("C2", "esclusa")]
+    assert L.parse_reply("```json\n" + CUT)[1] is True                      # an opening fence never closed
+    whole = CUT.rsplit(", {", 1)[0] + "]"
+    assert L.parse_reply(whole) == (items, False)
+    for bad in ('[{"id": "C1", "ruolo":', '[{"id": "C1", "ruolo": "linea", "perché": "x"}, {"id": "C2"]',
+                'Ecco: ' + CUT, '[{"id": "C1", "ruolo": "principale", "perché": "x"}, {"id": "C2", "ruolo":'):
+        with pytest.raises(ValueError):                 # nothing whole; closed but not JSON; text before; a bad item
+            L.parse_reply(bad)
+
+
+def test_a_cut_off_reply_still_needs_exactly_one_linea():
+    cands, others = L.line_candidates(T36._inp())
+    got = L.check_roles(L.parse_reply(CUT)[0], cands, others)
+    assert [r["article"] for r in got["roles"] if r["ruolo"] == "linea"] == ["901 c.c."]
+    none = '[{"id": "C2", "ruolo": "esclusa", "perché": "x"}, {"id": "C1", "ruolo":'
+    with pytest.raises(ValueError):
+        L.check_roles(L.parse_reply(none)[0], cands, others)
+
+
+def test_the_step_takes_a_cut_off_reply_in_one_call():
+    call, seen = T36._replies(CUT)
+    res = L.analyse(T36._inp(), call=call)
+    assert res["status"] == "ok" and len(seen) == 1 and res["analysis"]["linea_principale"]["articolo"] == "901 c.c."
+    assert res["counters"]["line_step_truncated"] == 1 and res["line_step"]["truncated"] is True
+
+
+def test_two_lineas_are_refused_retried_once_then_the_fallback():
+    two = json.dumps([{"id": "C2", "ruolo": "linea", "perché": "x"}, {"id": "C3", "ruolo": "linea", "perché": "y"}])
+    call, seen = T36._replies(two, two)
+    res = L.analyse(T36._inp(), call=call)
+    assert len(seen) == 2 and res["status"] == "malformed" and res["line_step"]["fallback"]
+    assert res["analysis"]["linea_principale"]["articolo"] == "901 c.c."           # the charge's candidate
+    call, seen = T36._replies(two, json.dumps([{"id": "C3", "ruolo": "linea", "perché": "y"}]))
+    assert L.analyse(T36._inp(), call=call)["analysis"]["linea_principale"]["articolo"] == "1455 c.c."
+
+
+def test_an_r_id_names_a_line_only_its_esclusa_is_ignored():
+    cands, others = L.line_candidates(T36._inp())
+    got = L.check_roles(L.parse_roles(json.dumps([{"id": "C1", "ruolo": "linea", "perché": "x"},
+                                                  {"id": "R1", "ruolo": "esclusa", "perché": "y"},
+                                                  {"id": "R2", "ruolo": "subordinata", "perché": "z"}])), cands, others)
+    assert [(r["id"], r["ruolo"]) for r in got["roles"]] == [("C1", "linea"), ("R2", "subordinata")]
+    assert got["ignored"] == ["R1"] and got["altro"] == ["R2"] and got["bad_ids"] == []
+
+
+def test_every_subordinata_is_kept_in_the_reply_s_order_down_to_the_writer():
+    reply = json.dumps([{"id": "C5", "ruolo": "subordinata", "perché": "a"}, {"id": "C1", "ruolo": "linea", "perché": "b"},
+                        {"id": "C2", "ruolo": "subordinata", "perché": "c"}, {"id": "C5", "ruolo": "subordinata",
+                                                                             "perché": "again"},
+                        {"id": "R2", "ruolo": "subordinata", "perché": "d"}])
+    call, _ = T36._replies(reply)
+    inp = T36._inp()
+    res = L.analyse(inp, call=call)
+    a = res["analysis"]
+    assert [x["articolo"] for x in a[A.SUBORDINATES]] == ["906 c.c.", "902 c.c.", "907 c.c."]
+    assert a["linea_subordinata"]["articolo"] == "906 c.c." and res["line_step"]["subordinates"] == [
+        "906 c.c.", "902 c.c.", "907 c.c."]
+    assert [k for k, _ in A.line_entries(a)] == ["linea_principale"] + ["linea_subordinata"] * 3
+    assert not [r for r in res["rejected"] if r.get("articolo") in ("902 c.c.", "907 c.c.")]     # lines, no record
+    from src.rag import opinion_writer as O
+    verified = A.view(res, inp)
+    assert O.line_labels(verified) == ["901 c.c.", "906 c.c.", "902 c.c.", "907 c.c."]
+    state = {"records": {x: {"grade": 3} for x in ("901 c.c.", "906 c.c.", "902 c.c.", "907 c.c.")}}
+    m = O.material(state, verified)
+    assert m["lines"] == ["901 c.c.", "906 c.c.", "902 c.c.", "907 c.c."]
+    assert O.status_line("907 c.c.", m, verified, state) == "linea verificata (subordinata)"

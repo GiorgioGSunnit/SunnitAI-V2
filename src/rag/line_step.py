@@ -22,6 +22,10 @@ B. The step (analyse): one call -- the facts (S-ids), the quesiti, the candidate
    is malformed. One retry with the same input (the reserve's time left); then candidate 1 leads (stato FALLBACK_STATO,
    «regola» FALLBACK_RULE, tesi analysis_step.FALLBACK_TESI on its rubrica). The prompt's ordering rule: a line founded
    on a right already acquired ranks before one that asks the court to constitute a right.
+   v79.19.36 (the replay of 3 Dec): roles for the C candidates only -- an R id only to name one as «linea» or
+   «subordinata» (an R «esclusa» ignored, line_step_ignored); a cut-off reply -- its array never closed -- read up to its
+   last complete item (parse_reply, line_step_truncated), still exactly one «linea»; every «subordinata» kept in the
+   reply's order (the analysis' SUBORDINATES, «linea_subordinata» the first). max_tokens stays 300.
    v79.19.36 (row 152 in this step): an id written as an article («640 c.p.», «A640cp», an element or period id of it)
    is read as its candidate's or listed record's id (line_step_id_read), never dropped; a failed step's lead is the
    charge's candidate (the settled charge's road, else the article the text names), else candidate 1
@@ -56,7 +60,9 @@ FALLBACK_RULE = "line_step_fallback"
 RECORD_ORIGIN = "record"                    # an element's verdict read from its record
 COUNTERS = ("line_step_candidates", "line_step_others", "line_step_bad_id", "line_step_altro", "line_step_retried",
             "line_step_fallback", "line_step_tokens_out",
-            "line_step_id_read")             # v79.19.36 (row 152): an id written as an article, read as its candidate's
+            "line_step_id_read",             # v79.19.36 (row 152): an id written as an article, read as its candidate's
+            "line_step_truncated",           # a cut-off reply read up to its last complete item
+            "line_step_ignored")             # an R id given «esclusa» (the R ids name a line only)
 _CONFIG: Dict[str, Any] = {}
 _FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
 
@@ -221,18 +227,55 @@ def build_messages(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others:
     return [SystemMessage(content=prompt_system()), HumanMessage(content=human_text(inp, cands, others))]
 
 
-def parse_roles(raw: Any) -> List[Dict[str, str]]:
-    """B: the reply read strictly -- [{id, ruolo, perche}]; ValueError for anything else."""
+_OPEN_FENCE_RE = re.compile(r"^```(?:json)?\s*", re.IGNORECASE)
+
+
+def _complete_items(text: str) -> List[Any]:
+    """The complete JSON values of an array never closed («[{…}, {…}, {"id": "R2", "ruolo":»), in order -- [] when
+    the text opens no array or holds none whole."""
+    dec = json.JSONDecoder()
+    if not text.startswith("["):
+        return []
+    out, at = [], 1
+    while True:
+        while at < len(text) and text[at] in " \t\r\n,":
+            at += 1
+        try:
+            value, at = dec.raw_decode(text, at)
+        except ValueError:
+            return out
+        out.append(value)
+
+
+def parse_reply(raw: Any) -> Tuple[List[Dict[str, str]], bool]:
+    """B: (the reply read strictly -- [{id, ruolo, perche}], whether it was cut off); ValueError for anything else.
+    v79.19.36: a reply whose array never closed (cut at max_tokens; an opening ```json fence never closed either) is
+    read up to its last complete item -- at least one; an array closed but not JSON is malformed as before."""
     text = str(raw or "").strip()
     fenced = _FENCE_RE.match(text)
     if fenced:
         text = fenced.group(1).strip()
+    elif text.startswith("```"):
+        text = _OPEN_FENCE_RE.sub("", text, count=1).strip()
+    cut = False
     try:
         data = json.loads(text)
     except ValueError as exc:
-        raise ValueError(f"nessun array JSON: {exc}") from None
+        data = _complete_items(text) if text.startswith("[") and not text.rstrip().endswith("]") else []
+        if not data:
+            raise ValueError(f"nessun array JSON: {exc}") from None
+        cut = True
     if not isinstance(data, list) or not data:
         raise ValueError("la risposta non è un array JSON di ruoli")
+    return _items(data), cut
+
+
+def parse_roles(raw: Any) -> List[Dict[str, str]]:
+    """B: the reply read strictly -- [{id, ruolo, perche}]; ValueError for anything else (parse_reply's items)."""
+    return parse_reply(raw)[0]
+
+
+def _items(data: Sequence[Any]) -> List[Dict[str, str]]:
     out = []
     for item in data:
         if not isinstance(item, dict):
@@ -263,14 +306,16 @@ def read_id(raw: str, entries: Sequence[Dict[str, Any]]) -> Optional[str]:
 
 def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]], others: Sequence[Dict[str, Any]]
                 ) -> Dict[str, Any]:
-    """B: {"roles" [{id, article, ruolo, perche, altro}], "bad_ids", "altro", "read_ids"} -- an id neither a
+    """B: {"roles" [{id, article, ruolo, perche, altro}], "bad_ids", "altro", "read_ids", "ignored"} -- an id neither a
     candidate's nor a listed record's dropped (v79.19.36, row 152: unless it is written as one of their articles --
-    read_id, «read_ids» {written: id}), an id once (its first item); ValueError unless exactly one «linea» remains."""
+    read_id, «read_ids» {written: id}), an id once (its first item); a listed record given «esclusa» ignored (v79.19.36:
+    an R id names a line only; «ignored»); ValueError unless exactly one «linea» remains."""
     known = {c["id"]: (c, False) for c in cands}
     known.update({o["id"]: (o, True) for o in others})
     roles: List[Dict[str, Any]] = []
     bad: List[str] = []
     read: Dict[str, str] = {}
+    ignored: List[str] = []
     seen: set = set()
     for it in items:
         rid = it["id"].upper()
@@ -284,12 +329,16 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
             continue
         seen.add(rid)
         entry, altro = known[rid]
+        if altro and it["ruolo"] == ESCLUSA:        # v79.19.36: an R id names a line only
+            ignored.append(rid)
+            continue
         roles.append({"id": rid, "article": entry["article"], "ruolo": it["ruolo"], "perche": it["perche"],
                       "altro": altro})
     lines = [r for r in roles if r["ruolo"] == LINEA]
     if len(lines) != 1:
         raise ValueError(f"{len(lines)} linee valide (una sola richiesta)" + (f"; id sconosciuti: {bad}" if bad else ""))
-    return {"roles": roles, "bad_ids": bad, "altro": [r["id"] for r in roles if r["altro"]], "read_ids": read}
+    return {"roles": roles, "bad_ids": bad, "altro": [r["id"] for r in roles if r["altro"]], "read_ids": read,
+            "ignored": ignored}
 
 
 # --- the analysis -----------------------------------------------------------------------------------------------------
@@ -328,10 +377,13 @@ def _line(c: Dict[str, Any], inp: Dict[str, Any], why: str, stato: str) -> Dict[
 
 
 def build_analysis(inp: Dict[str, Any], lead: Dict[str, Any], sub: Optional[Dict[str, Any]],
-                   fallback: bool = False) -> Dict[str, Any]:
+                   fallback: bool = False, subs: Sequence[Dict[str, Any]] = ()) -> Dict[str, Any]:
+    """The analysis (finish's keys). v79.19.36: subs -- every «subordinata» in the reply's order (SUBORDINATES; sub the
+    first)."""
     A = _A()
-    lines = [x for x in (lead, sub) if x]
-    return {"linea_principale": lead, "linea_subordinata": sub,
+    subs = list(subs) or ([sub] if sub else [])
+    lines = [x for x in [lead] + subs if x]
+    return {"linea_principale": lead, "linea_subordinata": sub, A.SUBORDINATES: subs,
             "elementi": {x["articolo"]: record_elements(x["articolo"], inp) for x in lines},
             "element_from_ruling": [], "affermazioni_di_diritto": [],
             "rimedi": [n["article"] for n in inp.get("norms") or [] if n.get("remedy")],
@@ -348,9 +400,12 @@ def analysis_from_roles(inp: Dict[str, Any], got: Dict[str, Any], cands: Sequenc
     entries = {c["id"]: c for c in list(cands) + list(others)}
     first = next(r for r in got["roles"] if r["ruolo"] == LINEA)
     lead = _line(entries[first["id"]], inp, first["perche"], A.VERIFIED)
-    second = next((r for r in got["roles"] if r["ruolo"] == SUBORDINATA and r["article"] != first["article"]), None)
-    sub = _line(entries[second["id"]], inp, second["perche"], A.VERIFIED) if second else None
-    return build_analysis(inp, lead, sub)
+    subs: List[Dict[str, Any]] = []         # v79.19.36: every «subordinata», in the reply's order, each article once
+    for r in got["roles"]:
+        if r["ruolo"] == SUBORDINATA and r["article"] != first["article"] and \
+                r["article"] not in [x["articolo"] for x in subs]:
+            subs.append(_line(entries[r["id"]], inp, r["perche"], A.VERIFIED))
+    return build_analysis(inp, lead, subs[0] if subs else None, subs=subs)
 
 
 def fallback_candidate(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
@@ -403,7 +458,8 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
         kwargs = request_kwargs()
 
         def parse(raw: Any) -> Dict[str, Any]:
-            return check_roles(parse_roles(raw), cands, others)
+            items, cut = parse_reply(raw)
+            return {**check_roles(items, cands, others), "truncated": cut}
         first = A.call_once(messages, call, deadline - (time.time() - t0), attempt=1, kwargs=kwargs, parse=parse)
         calls.append(_entry(1, first))
         if first["status"] != A.OK:             # one retry, the same input, the reserve's time left
@@ -419,6 +475,8 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
             counters["line_step_bad_id"] = len(got["bad_ids"])
             counters["line_step_altro"] = len(got["altro"])
             counters["line_step_id_read"] = len(got.get("read_ids") or {})
+            counters["line_step_truncated"] = int(bool(got.get("truncated")))
+            counters["line_step_ignored"] = len(got.get("ignored") or [])
             analysis = analysis_from_roles(inp, got, cands, others)
         else:
             counters["analysis_failed"] = 1
@@ -438,6 +496,8 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
              "roles": (got or {}).get("roles") or [], "bad_ids": (got or {}).get("bad_ids") or [],
              "read_ids": (got or {}).get("read_ids") or {},
              "lead": lead.get("articolo") or "", "subordinate": sub.get("articolo") or "",
+             "subordinates": [x.get("articolo") for x in (analysis or {}).get(A.SUBORDINATES) or []],
+             "truncated": bool((got or {}).get("truncated")), "ignored": (got or {}).get("ignored") or [],
              "fallback": bool(counters["line_step_fallback"]), "tokens_out": counters["line_step_tokens_out"],
              "reserve_s": deadline, "prompt_hash": prompt_hash()}
     result = {"status": status, "error": error, "analysis": analysis, "counters": counters,
@@ -449,7 +509,8 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
     except Exception:       # noqa: BLE001 -- the accounting never fails the step
         accounted = []
     _log("line_step", {"status": status, "error": error, "seconds": seconds, "lead": trace["lead"],
-                       "subordinate": trace["subordinate"], "fallback": trace["fallback"],
+                       "subordinate": trace["subordinate"], "subordinates": trace["subordinates"],
+                       "truncated": trace["truncated"], "fallback": trace["fallback"],
                        "roles": [{k: r[k] for k in ("id", "article", "ruolo", "perche")} for r in trace["roles"]],
                        "bad_ids": trace["bad_ids"], "read_ids": trace["read_ids"], "tokens_out": trace["tokens_out"],
                        "reserve_s": deadline,
