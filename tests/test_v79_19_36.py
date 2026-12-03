@@ -44,7 +44,9 @@ def _inp(**over):
     inp = {"frame": {}, "norms": norms, "graded": [{"article": a, "grade": g} for a, g in grades.items()],
            "places": {"902 c.c.": {"rerank": 7}, "903 c.c.": {"rerank": 2}, "905 c.c.": {"rerank": 5},
                       "906 c.c.": {"rerank": 1}, "907 c.c.": {}},
-           "settled_charge": "901 c.c.", "institution_claim": {"articles": ["902 c.c."]},
+           # v79.19.36.2: a civil frame has no «addebito definito» slot -- the settled article is the claim's first,
+           # as analysis_step.civil_input builds a civil part's input (test_v79_19_36_2.py: the civil order)
+           "settled_charge": "901 c.c.", "institution_claim": {"articles": ["901 c.c.", "902 c.c."]},
            "contract_type": {"article": "1655 c.c.", "name": "appalto"},
            "sentences": [{"id": "S1", "text": "Il debitore non ha pagato: un grave inadempimento del contratto."}],
            "questions": ["Posso risolvere il contratto?"], "side": "attore", "claimant": True, "charge": ""}
@@ -60,7 +62,8 @@ def test_the_candidates_come_in_the_brief_s_order_at_most_six_with_their_road():
     # (3): 1453 c.c. is the map's first (a remedy: never), 1455 its second
     assert [c["id"] for c in cands] == ["C1", "C2", "C3", "C4", "C5", "C6"]
     roads = [c["road"] for c in cands]
-    assert roads[0] == "addebito definito" and roads[1] == "pretesa o istituto del caso"
+    # v79.19.36.2: a civil frame has no «addebito definito» slot -- 901 c.c. is the claim's first article here
+    assert roads[0] == roads[1] == "pretesa o istituto del caso"
     assert roads[2].startswith("mappa della materia: ") and roads[3] == "tipo di contratto: appalto"
     assert roads[4:] == ["grado 3", "grado 3"]                   # the grade-3 records by the reranker's place
     assert [c["grade"] for c in cands] == [2, 3, 2, 1, 3, 3]
@@ -84,7 +87,8 @@ def test_the_matter_map_takes_at_most_its_places(monkeypatch):
 
 def test_a_record_s_text_is_cut_and_its_length_kept():
     long = "parola " * 400
-    cands, _ = L.line_candidates(_inp(norms=[_norm("901 c.c.", text=long)], institution_claim={}, contract_type={}))
+    cands, _ = L.line_candidates(_inp(norms=[_norm("901 c.c.", text=long)], institution_claim={"articles": ["901 c.c."]},
+                                      contract_type={}))
     # v79.19.36.1: the fit's note and the record's text share the budget (tests/test_v79_19_36_1.py)
     assert len(cands[0]["text"]) + len(cands[0]["fit_note"]) == L.config()["max_text_chars"]
     assert cands[0]["text_chars"] == len(long.strip())
@@ -95,7 +99,8 @@ def test_a_record_s_text_is_cut_and_its_length_kept():
 def test_the_prompt_asks_for_roles_only_with_the_ordering_rule_and_300_tokens():
     system = L.prompt_system()
     assert '"ruolo"' in system and "«subordinata»" in system and "«esclusa»" in system
-    assert "diritto già acquisito" in system and "usucapione" in system and "costituire un diritto" in system
+    # v79.19.36.2: the ordering rule as a principle, no example case (test_v79_19_36_2.py)
+    assert "Un diritto che il cliente ha già" in system and "il giudice dovrebbe costituire" in system
     assert L.request_kwargs()["max_tokens"] == 300 and L.request_kwargs()["temperature"] == 0
     cands, others = L.line_candidates(_inp())
     human = L.human_text(_inp(), cands, others)

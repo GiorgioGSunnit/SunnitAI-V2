@@ -62,10 +62,11 @@ def test_fit_checks_read_each_norm_s_verdict_its_state_and_its_cited_facts():
         {"article": "1670 c.c.", "fit": "fuori", "verified": True}]}}
     got = {f"{k[0]} {k[1]}" if isinstance(k, tuple) else k: v for k, v in A.fit_checks(state).items()}
     checks = list(got.values())
-    assert {"fit": "si", "state": "verified", "cita_fatti": ["S2", "S3"]} in checks
-    assert {"fit": "no", "state": "verified_weak", "cita_fatti": []} in checks
-    assert {"fit": "si", "state": "verified", "cita_fatti": ["S1"]} in checks           # a verified one wins
-    assert {"fit": "", "state": "verified", "cita_fatti": []} in checks                  # a fit out of schema
+    # v79.19.36.2: each with its judgment's sentence («perche»; none here -- test_v79_19_36_2.py)
+    assert {"fit": "si", "state": "verified", "cita_fatti": ["S2", "S3"], "perche": ""} in checks
+    assert {"fit": "no", "state": "verified_weak", "cita_fatti": [], "perche": ""} in checks
+    assert {"fit": "si", "state": "verified", "cita_fatti": ["S1"], "perche": ""} in checks    # a verified one wins
+    assert {"fit": "", "state": "verified", "cita_fatti": [], "perche": ""} in checks           # a fit out of schema
     assert len(checks) == 4 and A.fit_checks({}) == {}
 
 
@@ -216,18 +217,19 @@ def test_the_floor_logs_every_matter_naming_a_label():
 # --- 3. the institution_claim event and the step's tokens ----------------------------------------------------------------
 
 def test_the_line_step_logs_institution_claim_as_the_old_step_did(events):
-    call, _ = T36._replies(json.dumps([{"id": "C2", "ruolo": "linea", "perché": "La pretesa è fondata."},
-                                       {"id": "C1", "ruolo": "subordinata", "perché": "x"}]))
+    # v79.19.36.2: a civil frame, no «addebito definito» slot -- the claim's article is C1, the map's 1455 c.c. C2
+    call, _ = T36._replies(json.dumps([{"id": "C1", "ruolo": "linea", "perché": "La pretesa è fondata."},
+                                       {"id": "C2", "ruolo": "subordinata", "perché": "x"}]))
     inp = T36._inp(institution_claim={"istituto": "risoluzione", "entry": "risoluzione per inadempimento",
                                       "articles": ["902 c.c."], "via_rule": False})
     res = L.analyse(inp, call=call)
     logged = [d for e, d in events if e == "institution_claim"]
     assert len(logged) == 1 and logged[0]["outcome"] == "already_leading" and logged[0]["article"] == "902 c.c."
-    assert logged[0]["candidate"] == "C2" and logged[0]["line_step"] and logged[0]["entry"] == "risoluzione per inadempimento"
-    assert logged[0]["after"] == ["902 c.c.", "901 c.c."]
+    assert logged[0]["candidate"] == "C1" and logged[0]["line_step"] and logged[0]["entry"] == "risoluzione per inadempimento"
+    assert logged[0]["after"] == ["902 c.c.", "1455 c.c."]
     assert res["analysis"]["institution_claim"] == logged[0]
-    call, _ = T36._replies(json.dumps([{"id": "C1", "ruolo": "linea", "perché": "x"},
-                                       {"id": "C2", "ruolo": "esclusa", "perché": "y"}]))
+    call, _ = T36._replies(json.dumps([{"id": "C2", "ruolo": "linea", "perché": "x"},
+                                       {"id": "C1", "ruolo": "esclusa", "perché": "y"}]))
     assert L.analyse(inp, call=call)["analysis"]["institution_claim"]["outcome"] == "excluded"
     inp = T36._inp(institution_claim={"istituto": "x", "articles": []})
     assert L.analyse(inp, call=call)["analysis"]["institution_claim"]["outcome"] == "not_fitted"

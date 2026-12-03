@@ -21,6 +21,13 @@ the candidates built from it (line_step.line_candidates). Reported per case: the
 strict reader), the lead, tokens, seconds.
 
     run.sh scripts/step_replay.py OUT.json RECALL.json [...] --line-step [--cases id,id]
+
+v79.19.36.2 (--dry, with --line-step): no call -- per case the candidates, the step's «line_candidate_order» log and
+the two messages as they would be sent (no card needed). The rebuilt input carries the recall's fit verdicts (the
+writer view's «fit» «verdicts»: each norm's fit_check, its verified «no» -- as analysis_step.inputs sets them; the
+recall keeps no «perché») and the frame's matters it kept («frame_matters»).
+
+    python scripts/step_replay.py OUT.json RECALL.json [...] --line-step --dry [--cases id,id]
 """
 import argparse
 import json
@@ -137,9 +144,24 @@ def line_input(result, prompt):
     """The line step's input for a recall result whose saved call is a 79.19.35 prompt (prompt_parts) -- make_input on
     the writer view's frame, then the records' grades, the reranker's places, the charge, the contract type."""
     from src.rag import analysis_step as A
+    from src.rag import interactive_flow as flow
     parts = prompt_parts(prompt)
     w = ((result.get("round1") or {}).get("writer") or {})
+    # v79.19.36.2: the recall's fit verdicts on the norms, as analysis_step.inputs sets them
+    fit_state = {"applicability": {"judgments": list((w.get("fit") or {}).get("verdicts") or [])}}
+    checks, refused = A.fit_checks(fit_state), A.fit_no_verified(fit_state)
+    verdicts = A.fit_verdicts(fit_state)
+    for n in parts["norms"]:
+        try:
+            key = flow._key(flow._parse_label(n["article"]))
+        except Exception:       # noqa: BLE001 -- an unparseable label: unjudged
+            continue
+        n["fit"], n["fit_no_verified"] = verdicts.get(key, ""), key in refused
+        if checks.get(key):
+            n["fit_check"] = checks[key]
     inp = A.make_input(w.get("frame") or {}, parts["norms"], parts["sentences"], parts["questions"])
+    if isinstance(w.get("frame_matters"), list):
+        inp["frame_matters"] = w["frame_matters"]
     records = w.get("records") or {}
     inp["graded"] = [{"article": label, "grade": g} for label, g in records.items()]
     places = (result.get("round1") or {}).get("rerank_positions") or {}
@@ -147,6 +169,29 @@ def line_input(result, prompt):
     inp["settled_charge"] = str((w.get("charge") or {}).get("article") or "")
     inp["contract_type"] = dict((w.get("material") or {}).get("contract_type_of") or {})
     return inp
+
+
+def line_dry(result, c):
+    """v79.19.36.2: the line step's candidates on a saved call's material, no call -- {candidates, others, defences,
+    order (the «line_candidate_order» log), system, human}."""
+    from src.rag import analysis_step as A
+    from src.rag import line_step as L
+    got = []
+    keep = A._log
+    A._log = lambda event, data: got.append({"event": event, **data})
+    try:
+        inp = line_input(result, c["prompt"])
+        cands, others = L.line_candidates(inp)
+        defences = L.defence_candidates(inp, cands)
+    finally:
+        A._log = keep
+    messages = L.build_messages(inp, cands, others, defences) if cands else []
+    return {"rebuilt": True, "candidates": [{k: x.get(k) for k in ("id", "article", "grade", "road", "fit", "fit_note")}
+                                            for x in cands],
+            "others": [x["article"] for x in others], "defences": [x["article"] for x in defences],
+            "order": next((e for e in got if e["event"] == "line_candidate_order"), {}),
+            "logs": [e for e in got if e["event"] != "line_candidate_order"],
+            "system": messages[0].content if messages else "", "human": messages[1].content if messages else ""}
 
 
 def line_replay(result, part, c, call=None):
@@ -194,6 +239,7 @@ def main(argv=None, call=None):
     ap.add_argument("--cases", default="")
     ap.add_argument("--side", default="both", choices=("before", "after", "both"))
     ap.add_argument("--line-step", action="store_true", help="v79.19.36: the new step, one call per case")
+    ap.add_argument("--dry", action="store_true", help="v79.19.36.2 (with --line-step): the candidates, no call")
     args = ap.parse_args(argv)
     from src.rag import analysis_step as A
     wanted = {x for x in args.cases.split(",") if x}
@@ -211,6 +257,12 @@ def main(argv=None, call=None):
             part, c = calls[0]
             row = {"case": r["id"], "source": os.path.basename(path), "part": part, "saved_status": c.get("status"),
                    "saved_error": c.get("error")}
+            if args.line_step and args.dry:     # v79.19.36.2: the candidates and their order, no call
+                row["line_step"] = line_dry(r, c)
+                rows.append(row)
+                print(json.dumps({**{k: v for k, v in row.items() if k != "line_step"},
+                                  "order": row["line_step"]["order"]}, ensure_ascii=False), flush=True)
+                continue
             if args.line_step:          # v79.19.36: the new step on the saved material
                 row["line_step"] = line_replay(r, part, c, call)
                 rows.append(row)

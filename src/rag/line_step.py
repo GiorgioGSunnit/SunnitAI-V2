@@ -49,6 +49,15 @@ D. v79.19.36.1 (Flav, 3 Dec, after the 79.19.36 review). The input: each candida
    with the status «linea difensiva» (opinion_writer.material / status_line, row 153). The institution_claim event
    logged as the old step logs it (claim_log), kept in the analysis; the call streamed with its token counts
    (analysis_step.STREAM_USAGE), so «tokens_out» is the server's.
+E. v79.19.36.2 (Flav, 3 Dec). The «addebito definito» slot only on a penal frame (candidate_order): on any other frame
+   the settled charge -- the first read's hypothesis -- is no candidate by that road; it enters as any record, by its
+   grade and the reranker's place. A civil frame's order: the claim article (the rule fired: «institution_claim»), the
+   map's articles (at most 2), the contract-type article, the grade-3 records by the reranker's place; a penal frame's
+   as before. Logged «line_candidate_order» {frame, order, settled_charge, settled_as (its C / R id, "" none),
+   candidates}; the trace carries «frame» and «order». The system text rewritten to the brief's principles (the
+   client's side, what a lawyer would sign, the elements the facts already satisfy, a right held before one to be
+   constituted, an accused's defence, the fit's verdict as evidence; no example case), the reply's format unchanged. A
+   «no» the fit line shows carries the judgment's one sentence (fit_note, the same room).
 """
 from __future__ import annotations
 
@@ -185,11 +194,14 @@ def _book(inp: Dict[str, Any]) -> Tuple[List[str], Dict[str, Dict[str, Any]], Di
 
 
 def fit_note(n: Dict[str, Any], inp: Dict[str, Any], room: int) -> Tuple[str, str, List[str]]:
-    """v79.19.36.1 (row 161): (the line «Giudizio di applicabilità: <verdict>[; fatti citati: S3 «…»; …]», the verdict
-    -- FIT_WORDS, "" not verified --, the S-ids it gives) of a norm: its «fit_check» (analysis_step.fit_checks -- a
-    verified judgment's fit and the S-ids it cited, those among the input's sentences, each with its sentence), else
-    its «fit» (a verified judgment's, no S-id); at most room characters -- the sentences while they fit, the first that
-    does not cut short with «…» (20 characters of it at least, else left out)."""
+    """v79.19.36.1 (row 161): (the line «Giudizio di applicabilità: <verdict>[; motivo: …][; fatti citati: S3 «…»;
+    …]», the verdict -- FIT_WORDS, "" not verified --, the S-ids it gives) of a norm: its «fit_check»
+    (analysis_step.fit_checks -- a verified judgment's fit and the S-ids it cited, those among the input's sentences,
+    each with its sentence), else its «fit» (a verified judgment's, no S-id); at most room characters -- the sentences
+    while they fit, the first that does not cut short with «…» (20 characters of it at least, else left out).
+    v79.19.36.2: a «no» shown carries the judgment's one sentence (its «perche», label «fit_reason») right after the
+    verdict, before the facts, in the same room -- cut short with «…» when longer (20 characters of it at least, else
+    left out)."""
     labels = config().get("labels") or {}
     check = n.get("fit_check") if isinstance(n.get("fit_check"), dict) else None
     if check is not None:
@@ -199,6 +211,13 @@ def fit_note(n: Dict[str, Any], inp: Dict[str, Any], room: int) -> Tuple[str, st
     verdict = verdict if verdict in FIT_WORDS else ""
     word = (labels.get("fit_words") or {}).get(verdict) or verdict or "non verificato"
     head = str(labels.get("fit") or "Giudizio di applicabilità: {verdict}").format(verdict=word)
+    reason = " ".join(str((check or {}).get("perche") or "").split()).rstrip(" .") if verdict == "no" else ""
+    if reason:                          # v79.19.36.2: why the fit said «no», within the same room
+        why = str(labels.get("fit_reason") or "; motivo: {reason}")
+        spare = room - len(head + why.format(reason=""))
+        if len(reason) > spare:
+            reason = reason[:spare - 1].rstrip() + "…" if spare >= 20 else ""
+        head += why.format(reason=reason) if reason else ""
     facts = str(labels.get("fit_facts") or "; fatti citati: {facts}")
     said = {str(s.get("id")): " ".join(str(s.get("text") or "").split()) for s in inp.get("sentences") or []
             if isinstance(s, dict) and s.get("id")}
@@ -260,13 +279,28 @@ def other_contract(label: Any, contract_type: Optional[Dict[str, Any]]) -> bool:
     return bool(own and unit and unit != own)
 
 
+PENAL_ORDER = ("settled_charge", "claim", "matter_floor", "grade3")
+CIVIL_ORDER = ("claim", "matter_floor", "contract_type", "grade3")
+
+
+def candidate_order(inp: Dict[str, Any]) -> Dict[str, Any]:
+    """v79.19.36.2: {"frame": «penale» | «civile» (any frame that is not penal: analysis_step.penal_frame on the frame
+    and the settled charge), "order": the roads line_candidates takes, in order} -- PENAL_ORDER (the settled charge
+    first; no contract type: a penal frame's is its civil part's) or CIVIL_ORDER (no settled charge: the first read's
+    hypothesis is a record like any other, by its grade and the reranker's place)."""
+    penal = _A().penal_frame(inp.get("frame"), inp.get("settled_charge") or "")
+    return {"frame": "penale" if penal else "civile", "order": list(PENAL_ORDER if penal else CIVIL_ORDER)}
+
+
 def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """A: (the candidates, the other records graded 2 or 3 listed by id) -- see the module's docstring."""
+    """A: (the candidates, the other records graded 2 or 3 listed by id) -- see the module's docstring. v79.19.36.2:
+    the roads in candidate_order's order, logged «line_candidate_order»."""
     A = _A()
     cfg = config()
     roads = cfg.get("roads") or {}
     cap = int(cfg.get("max_candidates") or 6)
     labels, by_label, grades, places, order = _book(inp)
+    took = candidate_order(inp)
 
     ct_of = inp.get("contract_type") or {}
 
@@ -287,7 +321,10 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
             return
         seen.add(n["article"])
         out.append(_candidate(n, f"C{len(out) + 1}", road, grades.get(n["article"]), inp))
-    add(find(inp.get("settled_charge")), str(roads.get("settled_charge") or "addebito definito"))
+    # v79.19.36.2: the «addebito definito» slot only on a penal frame -- on any other the settled charge (the first
+    # read's hypothesis, posture.choose_charge) enters as any record does, by its grade and the reranker's place
+    if "settled_charge" in took["order"]:
+        add(find(inp.get("settled_charge")), str(roads.get("settled_charge") or "addebito definito"))
     for art in (inp.get("institution_claim") or {}).get("articles") or []:
         add(find(art), str(roads.get("claim") or "pretesa o istituto del caso"))
     text = " ".join(str(s.get("text") or "") for s in inp.get("sentences") or [] if isinstance(s, dict))
@@ -298,7 +335,7 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
         add(find(art), str(roads.get("matter_floor") or "mappa della materia: {name}").format(name=name))
     ct = inp.get("contract_type") or {}
     # v79.19.36: a penal frame's contract type is its civil matter's (79.19.35.2, row 148) -- the civil part's road only
-    if ct.get("article") and not A.penal_frame(inp.get("frame"), inp.get("settled_charge") or ""):
+    if ct.get("article") and "contract_type" in took["order"]:
         add(find(ct["article"]), str(roads.get("contract_type") or "tipo di contratto: {name}").format(
             name=ct.get("name") or ""))
     grade3 = sorted((label for label in labels if grades.get(label) == 3), key=lambda x: _place(x, places, order))
@@ -318,6 +355,11 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
     if left:                # 3 Dec review (row 157)
         _log("line_other_contract", {"contract": str(ct_of.get("name") or ""), "article": str(ct_of.get("article") or ""),
                                      "left_out": left})
+    settled = find(inp.get("settled_charge")) if inp.get("settled_charge") else None
+    _log("line_candidate_order", {      # v79.19.36.2: the order used, and where the settled charge went
+        **took, "settled_charge": str(inp.get("settled_charge") or ""),
+        "settled_as": next((x["id"] for x in out + others if settled and x["article"] == settled["article"]), ""),
+        "candidates": [{"id": c["id"], "article": c["article"], "road": c["road"]} for c in out]})
     return out, others
 
 
@@ -761,7 +803,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
              "truncated": bool((got or {}).get("truncated")), "ignored": (got or {}).get("ignored") or [],
              "subs_dropped": (got or {}).get("subs_dropped") or [],
              "fallback": bool(counters["line_step_fallback"]), "tokens_out": counters["line_step_tokens_out"],
-             "reserve_s": deadline, "prompt_hash": prompt_hash()}
+             "reserve_s": deadline, "prompt_hash": prompt_hash(), **candidate_order(inp)}     # v79.19.36.2
     result = {"status": status, "error": error, "analysis": analysis, "counters": counters,
               "prompt_hash": prompt_hash(), "seconds": seconds, "calls": calls, "reasons": [], "rejected": [],
               "deadline_s": deadline, "line_step": trace}
