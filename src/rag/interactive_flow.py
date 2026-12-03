@@ -858,6 +858,54 @@ LAW_SEARCH_WORKERS = 6          # v79.19.29 (C1): the leggi speciali's per-law r
 FIRST_READ_CHAPTER_PULL = False     # v79.19.36 (F): the first read pulls no Capo / Sezione (row 144: the case analysis')
 
 
+# v79.19.36 (hole 3, Flav): a first-read institution that is a bare article -- «art. 73», «articolo 73, comma 5», «art.
+# 612-bis», a number alone («73»: on the graph it resolved to 72 Depenalizzazione) -- names no law; it resolves only to
+# a law of the case's matter (bare_article_keep)
+_BARE_ARTICLE_RE = re.compile(
+    r"^\s*(?:(?:l['’]\s*)?(?:art(?:icol[oi]|t)?\.?)\s*)?\d+(?:\s*-?\s*(?:bis|ter|quater|quinquies|sexies|septies|octies|"
+    r"novies|decies)\b)?(?:\s*,?\s*(?:comma|co\.|c\.)\s*\d+(?:\s*-?\s*(?:bis|ter|quater))?)?\s*[.;:]?\s*$", re.I)
+
+
+def bare_article(item: Dict[str, Any]) -> bool:
+    """v79.19.36 (hole 3): the institution names an article and nothing else -- its name (and its rubricated name, when
+    it has one) a bare article reference."""
+    names = [str(item.get(k) or "") for k in ("name", "rubricated") if str(item.get(k) or "").strip()]
+    return bool(names) and all(_BARE_ARTICLE_RE.match(x) for x in names)
+
+
+def bare_article_keep(searches: Sequence[Dict[str, Any]], pairs: Sequence[Tuple[Dict[str, Any], str]],
+                      results: Sequence[Any], light_results: Sequence[Any], text: Optional[str],
+                      log: Dict[str, Dict[str, List[str]]]) -> Dict[str, set]:
+    """v79.19.36 (hole 3): {bare institution: the keys of its rows to keep} -- the rows of a special law of the case's
+    matter (special_laws.signals on the case's words: its signal fires); none of those, the rows of the codes searched
+    (the case's own, by its areas); never another law's. log {institution: {"kept", "dropped"}} (labels)."""
+    from . import special_laws
+    bare = [item["name"] for item in searches if bare_article(item)]
+    if not bare:
+        return {}
+    fired = {k for k, v in special_laws.signals(text or "").items() if v}
+
+    def matter_law(doc: str) -> bool:
+        law = special_laws.law_of(doc)
+        return bool(law) and law["id"] in fired
+
+    out: Dict[str, set] = {}
+    for inst in bare:
+        coded: List[Tuple[Tuple[str, str], str]] = []          # (key, document) of the codes' rows
+        for (item, code), got in zip(pairs, results):
+            if item["name"] == inst and not isinstance(got, Exception) and got:
+                coded += [(_key(r["_article"]), code) for r in got[0] or [] if r.get("_article")]
+        lawed: List[Tuple[Tuple[str, str], str]] = []
+        for item, got in zip(searches, light_results):
+            if item["name"] == inst and not isinstance(got, Exception) and got:
+                lawed += [(_key(r["_article"]), doc) for doc, found in got[0] for r in found if r.get("_article")]
+        kept = [key for key, doc in lawed if matter_law(doc)] or [key for key, _ in coded]
+        out[inst] = set(kept)
+        log[inst] = {"kept": list(dict.fromkeys(_label(k) for k in kept)),
+                     "dropped": list(dict.fromkeys(_label(k) for k, _ in coded + lawed if k not in out[inst]))}
+    return out
+
+
 def first_read_search(driver, database: str, documents: List[Dict[str, Any]], institutions: Sequence[Any],
                       codes: Sequence[str], session=None, resolve=None, text_search=None, index_search=None,
                       user_text: Optional[str] = None, concept_fetch=None, laws: Sequence[Dict[str, Any]] = (),
@@ -889,7 +937,11 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
     v79.19.36 (F, Flav): no pull from the first read (FIRST_READ_CHAPTER_PULL off) -- only the case analysis'
     resolutions (institution, fact, rule: defensive_generation.chapter_candidates) pull a chapter; Leonardo's query: the
     first read's «via di fatto» and «proprietà» pulled the labour Capo, the rescissione, the affitto and the forme degli
-    atti (113 articles)."""
+    atti (113 articles). v79.19.36 (hole 3, Flav): an institution that is a bare article («art. 73», bare_article)
+    resolves only to a law of the case's matter (bare_article_keep: a special law whose signal the case's words fire;
+    none holding it, the codes searched -- the case's own), else to nothing; log "bare_article" {institution: {kept,
+    dropped}}. pen_stupefacenti (.35): «art. 73» resolved to the casellario giudiziale's 73 as well as the stupefacenti's,
+    and the read's hypothesis made the casellario's the settled charge."""
     from . import cenni, defensive_generation as dg, fact_resolver, topic_groups
     resolve = resolve or fact_resolver.resolve
     text_search = text_search or fact_resolver.text_channel
@@ -1077,6 +1129,8 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
                 results.append(exc)
     light_results = results[len(pairs):]
     results = results[:len(pairs)]
+    bare_log: Dict[str, Dict[str, List[str]]] = {}
+    keep_bare = bare_article_keep(searches, pairs, results, light_results, user_text, bare_log)    # v79.19.36 (3)
     rows: List[Dict[str, Any]] = []
     hits: Dict[str, List[str]] = {item["name"]: [] for item in searches}
     tried: Dict[str, List[list]] = {item["name"]: [] for item in searches}
@@ -1096,7 +1150,7 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
             if not found:
                 continue
         for row in found or []:
-            if not row.get("_article"):
+            if not row.get("_article") or (inst in keep_bare and _key(row["_article"]) not in keep_bare[inst]):
                 continue
             row = {k: v for k, v in row.items() if k not in _RESOLVER_TAGS}
             row["_first_read"], row["_first_read_code"] = inst, code
@@ -1122,7 +1176,7 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
         tried[inst] += attempts_made
         for doc_name, found in found_all:
             for row in found:
-                if not row.get("_article"):
+                if not row.get("_article") or (inst in keep_bare and _key(row["_article"]) not in keep_bare[inst]):
                     continue
                 row = {k: v for k, v in row.items() if k not in _RESOLVER_TAGS}
                 row["_first_read"], row["_first_read_code"] = inst, doc_name
@@ -1152,6 +1206,7 @@ def first_read_search(driver, database: str, documents: List[Dict[str, Any]], in
                   "rubricated": {s["name"]: s.get("rubricated") for s in searches if s.get("rubricated")},
                   "codes": list(codes), "hits": hits, "tried": tried, "channels": channels,
                   "laws": [d["name"] for d in light], "laws_hits": laws_hits, "chapter": chapter_log,
+                  **({"bare_article": bare_log} if bare_log else {}),            # v79.19.36 (hole 3)
                   "procedural": sorted(procedural | {s.get("rubricated") for s in searches
                                                      if s["name"] in procedural and s.get("rubricated")}),
                   "area_code": area_log}

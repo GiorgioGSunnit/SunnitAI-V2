@@ -74,7 +74,8 @@ def test_the_verified_institution_names_its_claim_article():
                      "quote": QUOTE, "articles": ["1062 c.c."], "not_fitted": [], "via_rule": [],
                      "key": "istituto"}                     # v79.19.34: the key that fired
     names = {e["name"]: e["articles"] for e in A.institution_claims()}
-    assert len(names) == 69 and names["usucapione di servitù"] == ["1061 c.c.", "1158 c.c."]
+    # v79.19.36 (hole 2): 70 -- «appalto: risoluzione dopo la diffida»
+    assert len(names) == 70 and names["usucapione di servitù"] == ["1061 c.c.", "1158 c.c."]
     assert names["licenziamento illegittimo"] == ["18 L. 300/1970", "3 d.lgs. 23/2015", "2 L. 604/1966"]
 
 

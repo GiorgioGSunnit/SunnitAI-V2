@@ -98,7 +98,7 @@ def test_the_prompt_asks_for_roles_only_with_the_ordering_rule_and_300_tokens():
     cands, others = L.line_candidates(_inp())
     human = L.human_text(_inp(), cands, others)
     assert "[C1] art. 901 c.c." in human and "[R1] art. 905 c.c." in human and "S1." in human
-    assert human.index("ARTICOLI CANDIDATI") < human.index("ALTRI ARTICOLI DI GRADO 3")
+    assert human.index("ARTICOLI CANDIDATI") < human.index("ALTRI ARTICOLI DI GRADO 2 O 3")     # v79.19.36 (hole 1)
 
 
 def test_the_reply_is_read_strictly():

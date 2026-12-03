@@ -11,6 +11,9 @@ A. Candidates (line_candidates), after the records, ordered, at most «max_candi
    norm of the input -- never a remedy / general-part one (analysis_step.never_line), never one the fit verifiably said
    «no» to -- once: {"id" C1.., "article", "rubrica", "text" (the record's, cut at «max_text_chars»), "grade", "road"}.
    The other grade-3 records (at most «max_others») are listed by id (R1..) and rubrica only. Logged «line_candidates».
+   v79.19.36 (hole 1, Flav): the others are every record graded 2 or 3 the fit did not refuse (never a remedy /
+   general-part one, as the candidates), grade 3 first, each grade by the reranker's place -- the .35 dry run lost three
+   grade-2 key leads (2103, 699 c.p., 484) for want of a road.
 B. The step (analyse): one call -- the facts (S-ids), the quesiti, the candidates -- answered with a JSON array only,
    [{id, ruolo: linea | subordinata | esclusa, perché}], max_tokens «max_tokens» (300). parse_roles reads it strictly
    (the whole reply one array, a ```json fence the only wrapping allowed; every item an object with a string id, a
@@ -19,6 +22,10 @@ B. The step (analyse): one call -- the facts (S-ids), the quesiti, the candidate
    is malformed. One retry with the same input (the reserve's time left); then candidate 1 leads (stato FALLBACK_STATO,
    «regola» FALLBACK_RULE, tesi analysis_step.FALLBACK_TESI on its rubrica). The prompt's ordering rule: a line founded
    on a right already acquired ranks before one that asks the court to constitute a right.
+   v79.19.36 (row 152 in this step): an id written as an article («640 c.p.», «A640cp», an element or period id of it)
+   is read as its candidate's or listed record's id (line_step_id_read), never dropped; a failed step's lead is the
+   charge's candidate (the settled charge's road, else the article the text names), else candidate 1
+   (fallback_candidate) -- as analysis_step.settled_line / charge_form_line.
    Downstream as before: the result has analysis_step.analyse's keys (status, error, analysis, counters, prompt_hash,
    seconds, calls, reasons, rejected) and «line_step» {candidates, others, roles, lead, subordinate, fallback,
    tokens_out}; the analysis has finish's keys -- the lines (stato analysis_step.VERIFIED, tesi the model's perché), the
@@ -48,7 +55,8 @@ FALLBACK_STATO = "candidato_1"              # the call failed twice: candidate 1
 FALLBACK_RULE = "line_step_fallback"
 RECORD_ORIGIN = "record"                    # an element's verdict read from its record
 COUNTERS = ("line_step_candidates", "line_step_others", "line_step_bad_id", "line_step_altro", "line_step_retried",
-            "line_step_fallback", "line_step_tokens_out")
+            "line_step_fallback", "line_step_tokens_out",
+            "line_step_id_read")             # v79.19.36 (row 152): an id written as an article, read as its candidate's
 _CONFIG: Dict[str, Any] = {}
 _FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
 
@@ -120,7 +128,7 @@ def _matter_articles(text: str) -> List[Tuple[str, str]]:
 
 
 def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """A: (the candidates, the other grade-3 records listed by id) -- see the module's docstring."""
+    """A: (the candidates, the other records graded 2 or 3 listed by id) -- see the module's docstring."""
     A = _A()
     cfg = config()
     roads = cfg.get("roads") or {}
@@ -163,15 +171,19 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
             break
         add(find(art), str(roads.get("matter_floor") or "mappa della materia: {name}").format(name=name))
     ct = inp.get("contract_type") or {}
-    if ct.get("article"):
+    # v79.19.36: a penal frame's contract type is its civil matter's (79.19.35.2, row 148) -- the civil part's road only
+    if ct.get("article") and not A.penal_frame(inp.get("frame"), inp.get("settled_charge") or ""):
         add(find(ct["article"]), str(roads.get("contract_type") or "tipo di contratto: {name}").format(
             name=ct.get("name") or ""))
     grade3 = sorted((label for label in labels if grades.get(label) == 3), key=lambda x: _place(x, places, order))
     for label in grade3:
         add(by_label[label], str(roads.get("grade3") or "grado 3"))
-    others = [{"id": f"R{i + 1}", "article": label, "rubrica": str(by_label[label].get("rubrica") or ""), "grade": 3}
-              for i, label in enumerate([x for x in grade3 if x not in seen and usable(by_label[x])]
-                                        [:int(cfg.get("max_others") or 12)])]
+    # v79.19.36 (hole 1): the others -- every record graded 2 or 3 the fit did not refuse, grade 3 first
+    rest = sorted((label for label in labels if grades.get(label) in (2, 3) and label not in seen
+                   and usable(by_label[label])), key=lambda x: (-grades[x],) + _place(x, places, order))
+    room_o = int(cfg.get("max_others") or 0)
+    others = [{"id": f"R{i + 1}", "article": label, "rubrica": str(by_label[label].get("rubrica") or ""),
+               "grade": grades[label]} for i, label in enumerate(rest[:room_o] if room_o else rest)]
     return out, others
 
 
@@ -197,9 +209,9 @@ def human_text(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others: Seq
         if c.get("text"):
             parts.append(f"{labels.get('text') or 'Testo'}: {c['text']}")
     if others:
-        parts += ["", labels.get("others") or "ALTRI ARTICOLI DI GRADO 3 (solo per id)"]
+        parts += ["", labels.get("others") or "ALTRI ARTICOLI DI GRADO 2 O 3 (solo per id)"]
         parts += [f"[{o['id']}] art. {o['article']}" + (f" — {o['rubrica']}" if o.get("rubrica") else "")
-                  for o in others]
+                  + f" ({_grade_word(o.get('grade'))})" for o in others]
     return "\n".join(parts)
 
 
@@ -237,20 +249,37 @@ def parse_roles(raw: Any) -> List[Dict[str, str]]:
     return out
 
 
+def read_id(raw: str, entries: Sequence[Dict[str, Any]]) -> Optional[str]:
+    """v79.19.36 (row 152 in this step): the id of the candidate or listed record an id written as an article names --
+    «640 c.p.», «640cp», «A640cp», an element id «A640cp:E4» or a period id «A640cp.1» of it (analysis_step.resolve on
+    the entries' articles); None for any other text."""
+    A = _A()
+    labels = [e["article"] for e in entries]
+    text = str(raw or "").strip()
+    got = A._eid_split(text)
+    label = (A.resolve(got[0], labels) if got and got[0] else None) or A.resolve(text, labels)
+    return next((e["id"] for e in entries if label and e["article"] == label), None)
+
+
 def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]], others: Sequence[Dict[str, Any]]
                 ) -> Dict[str, Any]:
-    """B: {"roles" [{id, article, ruolo, perche, altro}], "bad_ids", "altro"} -- an id neither a candidate's nor a
-    listed record's dropped, an id once (its first item); ValueError unless exactly one «linea» remains."""
+    """B: {"roles" [{id, article, ruolo, perche, altro}], "bad_ids", "altro", "read_ids"} -- an id neither a
+    candidate's nor a listed record's dropped (v79.19.36, row 152: unless it is written as one of their articles --
+    read_id, «read_ids» {written: id}), an id once (its first item); ValueError unless exactly one «linea» remains."""
     known = {c["id"]: (c, False) for c in cands}
     known.update({o["id"]: (o, True) for o in others})
     roles: List[Dict[str, Any]] = []
     bad: List[str] = []
+    read: Dict[str, str] = {}
     seen: set = set()
     for it in items:
         rid = it["id"].upper()
         if rid not in known:
-            bad.append(it["id"])
-            continue
+            as_id = read_id(it["id"], list(cands) + list(others))
+            if as_id is None:
+                bad.append(it["id"])
+                continue
+            read[it["id"]] = rid = as_id
         if rid in seen:
             continue
         seen.add(rid)
@@ -260,7 +289,7 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
     lines = [r for r in roles if r["ruolo"] == LINEA]
     if len(lines) != 1:
         raise ValueError(f"{len(lines)} linee valide (una sola richiesta)" + (f"; id sconosciuti: {bad}" if bad else ""))
-    return {"roles": roles, "bad_ids": bad, "altro": [r["id"] for r in roles if r["altro"]]}
+    return {"roles": roles, "bad_ids": bad, "altro": [r["id"] for r in roles if r["altro"]], "read_ids": read}
 
 
 # --- the analysis -----------------------------------------------------------------------------------------------------
@@ -293,7 +322,8 @@ def _line(c: Dict[str, Any], inp: Dict[str, Any], why: str, stato: str) -> Dict[
     n = next((x for x in inp.get("norms") or [] if x.get("article") == c["article"]), None) or {}
     return {"articolo": c["article"], "elemento_in_gioco": None, "elemento_id": None, "eid": None, "tesi": why,
             "tesi_modello": why, "cita_fatti": [], "cita_norma": [], "stato": stato, "candidato": c["id"],
-            "strada": c.get("road") or ("altro, grado 3" if str(c["id"]).startswith("R") else ""),
+            "strada": c.get("road") or (f"altro, {_grade_word(c.get('grade'))}" if str(c["id"]).startswith("R")
+                                        else ""),
             "fit": str(n.get("fit") or "")}
 
 
@@ -321,6 +351,16 @@ def analysis_from_roles(inp: Dict[str, Any], got: Dict[str, Any], cands: Sequenc
     second = next((r for r in got["roles"] if r["ruolo"] == SUBORDINATA and r["article"] != first["article"]), None)
     sub = _line(entries[second["id"]], inp, second["perche"], A.VERIFIED) if second else None
     return build_analysis(inp, lead, sub)
+
+
+def fallback_candidate(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """v79.19.36 (row 152 in this step): the failed step's lead -- the charge's candidate (the settled charge's road,
+    else the article the frame's text names: the input's «charge»), else candidate 1."""
+    A = _A()
+    road = str((config().get("roads") or {}).get("settled_charge") or "addebito definito")
+    charge = str(inp.get("charge") or "")
+    return next((c for c in cands if c.get("road") == road), None) or \
+        next((c for c in cands if charge and A.same_article(c["article"], charge)), None) or cands[0]
 
 
 def fallback_analysis(inp: Dict[str, Any], cand: Dict[str, Any]) -> Dict[str, Any]:
@@ -378,12 +418,13 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
             got = first["data"]
             counters["line_step_bad_id"] = len(got["bad_ids"])
             counters["line_step_altro"] = len(got["altro"])
+            counters["line_step_id_read"] = len(got.get("read_ids") or {})
             analysis = analysis_from_roles(inp, got, cands, others)
         else:
             counters["analysis_failed"] = 1
             counters["analysis_timeouts"] = int(first["status"] == A.TIMEOUT)
             counters["line_step_fallback"] = 1
-            analysis = fallback_analysis(inp, cands[0])
+            analysis = fallback_analysis(inp, fallback_candidate(inp, cands))
         counters[A.SKIPPED_REASON] = analysis["fallback_skipped_reason"]
     else:
         counters[A.SKIPPED_REASON] = A.SKIP_NO_INPUT
@@ -395,6 +436,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
     sub = (analysis or {}).get("linea_subordinata") or {}
     trace = {"candidates": [{k: v for k, v in c.items() if k != "text"} for c in cands], "others": others,
              "roles": (got or {}).get("roles") or [], "bad_ids": (got or {}).get("bad_ids") or [],
+             "read_ids": (got or {}).get("read_ids") or {},
              "lead": lead.get("articolo") or "", "subordinate": sub.get("articolo") or "",
              "fallback": bool(counters["line_step_fallback"]), "tokens_out": counters["line_step_tokens_out"],
              "reserve_s": deadline, "prompt_hash": prompt_hash()}
@@ -409,7 +451,8 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
     _log("line_step", {"status": status, "error": error, "seconds": seconds, "lead": trace["lead"],
                        "subordinate": trace["subordinate"], "fallback": trace["fallback"],
                        "roles": [{k: r[k] for k in ("id", "article", "ruolo", "perche")} for r in trace["roles"]],
-                       "bad_ids": trace["bad_ids"], "tokens_out": trace["tokens_out"], "reserve_s": deadline,
+                       "bad_ids": trace["bad_ids"], "read_ids": trace["read_ids"], "tokens_out": trace["tokens_out"],
+                       "reserve_s": deadline,
                        "calls": [{k: c.get(k) for k in ("attempt", "status", "seconds", "error", "tokens_out")}
                                  for c in calls], "prompt_hash": trace["prompt_hash"]})
     _log("analysis_step", {"prompt_hash": result["prompt_hash"], "status": status, "line_step": True,
