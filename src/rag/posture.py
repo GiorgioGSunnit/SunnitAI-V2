@@ -442,6 +442,17 @@ def read_hypotheses(state: Dict[str, Any], posture: Optional[Dict[str, Any]], ro
     return out
 
 
+def frame_contract_type(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """79.19.38 addendum: the contract type the verified frame names (opinion_writer.contract_type: its defining
+    «article»), None without one or when it cannot be read."""
+    try:
+        from . import opinion_writer
+        got = opinion_writer.contract_type(state) if isinstance(state, dict) else None
+    except Exception:           # noqa: BLE001 -- no type read: no article refused for it
+        return None
+    return got if isinstance(got, dict) and got.get("article") else None
+
+
 def named_articles(hypothesis: Dict[str, Any], records: Dict[str, Dict[str, Any]],
                    labels: Sequence[str] = ()) -> List[str]:
     """79.19.38 addendum (B1 (1)): the records a first read's hypothesis names itself -- whose rubrica (the store's)
@@ -587,7 +598,10 @@ def choose_charge(state: Dict[str, Any], posture: Optional[Dict[str, Any]], reco
     among the articles both name; a reading's offence, the same rule among its own; (2) the institutions both name
     searched first (interactive_flow.read_institutions); (3) a read only one call answered is a single read, deciding
     as before. Logged first_read_pair {agree, agreed, charges, named, single, missing, institutions_union,
-    not_searched, n, hypotheses, identical, decides, readings}, the user's article deciding too («decides» False)."""
+    not_searched, n, hypotheses, identical, decides, readings, other_contract}, the user's article deciding too
+    («decides» False). 79.19.38 addendum: an article of another typed contract than the frame's (frame_contract_type,
+    line_step.other_contract) is never settled from a reading -- paired, single or unpaired, by the hypotheses or by
+    the rubrica --, logged «other_contract» (charge_rule, first_read_pair)."""
     from . import issue_records
     repealed = set(repealed or [])
     records = records or {}
@@ -602,6 +616,18 @@ def choose_charge(state: Dict[str, Any], posture: Optional[Dict[str, Any]], reco
         user = [x for x in user if penal_article(x)]
         by_name = [x for x in by_name if penal_article(x)]
     event = certain_event(state, case)
+    # 79.19.38 addendum: an article of another typed contract than the frame's (line_step.other_contract) is never
+    # settled from a reading -- b_appalto: «Difformità e vizi dell'opera» is 1667 (appalto) and 2226 (contratto d'opera)
+    contract = frame_contract_type(state)
+    other_type: List[str] = []
+
+    def of_other_type(label: str) -> bool:
+        from . import line_step
+        if contract and line_step.other_contract(label, contract):
+            if label not in other_type:
+                other_type.append(label)
+            return True
+        return False
     refused: List[str] = []
     scores: Dict[str, List[int]] = {}
     article, rule, extra = "", NO_CHARGE_RULE, []
@@ -617,6 +643,8 @@ def choose_charge(state: Dict[str, Any], posture: Optional[Dict[str, Any]], reco
                 rec = records.get(label)
                 if label in repealed or not rec or not issue_records.counted(label, str(rec.get("rubrica") or "")):
                     continue
+                if of_other_type(label):                 # 79.19.38 addendum: never another typed contract's
+                    continue
                 if is_victim and not penal_article(label):
                     continue
                 if event_refuses(label, event, h):          # v79.12.4 (item 3): never 590 where the victim died
@@ -629,7 +657,7 @@ def choose_charge(state: Dict[str, Any], posture: Optional[Dict[str, Any]], reco
                 key = (-proved, excluded, 0 if total else 1, _LINE_RANK.get(str(h.get("line") or ""), 3), label)
                 if best is None or key < best[0]:
                     best = (key, label, [x for x in labels if x in records and x not in repealed
-                                         and not event_refuses(x, event, h)
+                                         and not event_refuses(x, event, h) and not of_other_type(x)
                                          and (not is_victim or penal_article(x))], h)
         return best
 
@@ -637,7 +665,7 @@ def choose_charge(state: Dict[str, Any], posture: Optional[Dict[str, Any]], reco
 
     def by_rubrica(hypotheses: Optional[Sequence[Dict[str, Any]]] = None, keep: bool = True) -> List[str]:
         named = [x for x in rubricated_match(state, records, hypotheses) if x not in repealed
-                 and issue_records.counted(x, str(records[x].get("rubrica") or ""))
+                 and issue_records.counted(x, str(records[x].get("rubrica") or "")) and not of_other_type(x)
                  and (str((posture or {}).get("family") or "") != "penale" or penal_article(x))
                  and (not is_victim or penal_article(x))]
         if keep:
@@ -683,6 +711,7 @@ def choose_charge(state: Dict[str, Any], posture: Optional[Dict[str, Any]], reco
             "institutions_union": union, "not_searched": [x for x in union if x not in searched],
             "n": read_pair.get("n"), "hypotheses": read_pair.get("hypotheses"),
             "identical": read_pair.get("identical"), "decides": decides, "readings": readings,
+            "other_contract": list(other_type),
             "client": (state.get("client_scope") or {}).get("name", "") if isinstance(state, dict) else ""})
     from . import case_frame
     framed = case_frame.bound(state, "addebito_o_domanda", posture) if isinstance(state, dict) else None
@@ -723,6 +752,7 @@ def choose_charge(state: Dict[str, Any], posture: Optional[Dict[str, Any]], reco
                                           "user": user, "by_name": by_name, "exposure": exposure, "event": event,
                                           "event_refused": refused, "remedies": remedies,
                                           **({"readings": readings} if readings and not article else {}),
+                                          **({"other_contract": list(other_type)} if other_type else {}),
                                           "client": (state.get("client_scope") or {}).get("name", "")
                                           if isinstance(state, dict) else ""})
     return out

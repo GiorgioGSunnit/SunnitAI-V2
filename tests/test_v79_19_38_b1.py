@@ -138,3 +138,49 @@ def test_one_reading_failing_leaves_the_other_a_single_read_too():
         return {} if n == 1 else T38._read(T38.THEFT)
     got = case_read.start("caso", reader=reader).result()
     assert got["pair"]["single"] is True and got["pair"]["missing"] == "failed" and got["hypotheses"] == [T38.THEFT]
+
+
+# --- a reading's claim article: never another typed contract than the frame's -----------------------------------------
+
+DEFECTS = {"line": "principale", "claim": "L'impresa ha eseguito i lavori con vizi.",
+           "institutions": ["vizi dell'opera"], "rubricated": ["Difformità e vizi dell'opera"], "party": "Rita Monti"}
+
+
+def _appalto_state(monkeypatch, read, contract=True):
+    monkeypatch.setattr(flow, "case_text", lambda s: "Rita Monti affida all'impresa la ristrutturazione; i lavori hanno vizi.")
+    monkeypatch.setattr(posture, "alternative_rows", lambda s, rows=(): [])
+    from src.rag import opinion_writer
+    monkeypatch.setattr(opinion_writer, "contract_type", lambda s: {"type": "appalto", "name": "appalto",
+                                                                     "article": "1655 c.c."} if contract else None)
+    # «Difformità e vizi dell'opera» is the rubrica of 1667 (appalto) and of 2226 (contratto d'opera); 2226 holds more
+    # elements integrato -- on the scoring alone it is the claim
+    return {"read": read, "reserve": [],
+            "rows": [T105._row("2226", "c.c.", "vizi dell'opera", "Difformità e vizi dell'opera"),
+                     T105._row("1667", "c.c.", "vizi dell'opera", "Difformità e vizi dell'opera")],
+            "records": {"1667 c.c.": {"rubrica": "Difformità e vizi dell'opera",
+                                      "requisites": [T105._req(1, "l'opera presenta difformità o vizi")]},
+                        "2226 c.c.": {"rubrica": "Difformità e vizi dell'opera",
+                                      "requisites": [T105._req(2, "l'opera presenta difformità o vizi"),
+                                                     T105._req(3, "il committente denuncia i vizi")]}}}
+
+
+def test_two_readings_agreeing_settle_the_claim_of_the_frame_s_contract_never_another(monkeypatch, events):
+    read = case_read.pair(T38._read(DEFECTS), T38._read(dict(DEFECTS, claim="Le opere sono difformi.")))
+    state = _appalto_state(monkeypatch, read)
+    posture.mark_sides(state, T105.ATTORE)
+    assert state["charge"] == {"article": "1667 c.c.", "rule": "read_hypothesis"}
+    log = _pair_log(events)
+    assert log["agreed"] == ["1667 c.c."] and log["other_contract"] == ["2226 c.c."]
+    assert next(d for e, d in events if e == "charge_rule")["other_contract"] == ["2226 c.c."]
+    # no contract type the frame names: nothing refused, the scoring picks 2226 as before
+    events.clear()
+    state = _appalto_state(monkeypatch, read, contract=False)
+    posture.mark_sides(state, T105.ATTORE)
+    assert state["charge"]["article"] == "2226 c.c." and _pair_log(events)["other_contract"] == []
+
+
+def test_a_single_read_never_settles_another_typed_contract_either(monkeypatch, events):
+    state = _appalto_state(monkeypatch, T38._read(DEFECTS))          # unpaired: the search's hits, as before
+    posture.mark_sides(state, T105.ATTORE)
+    assert state["charge"] == {"article": "1667 c.c.", "rule": "read_hypothesis"}
+    assert next(d for e, d in events if e == "charge_rule")["other_contract"] == ["2226 c.c."]
