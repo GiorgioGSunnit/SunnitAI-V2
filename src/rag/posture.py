@@ -111,6 +111,10 @@ def of(state: Dict[str, Any], analysis: Dict[str, Any]) -> Dict[str, Any]:
     stage = str(resolved.get("stage") or "") or UNKNOWN
     read = str((raw or {}).get("rito") or "")
     resist = str(resolved.get("resisting") or "") if role == "convenuto" else ""
+    # 79.19.38.1 (row 167): the intake's own role, before the frame's -- resolve's proposal when the frame beat it there
+    # (b_appalto on the 72 saved answers: «convenuto» against the frame's «attore», 6 of 6 runs)
+    own_role = next((str(c.get("proposed") or "") for c in resolved.get("frame_conflicts") or []
+                     if isinstance(c, dict) and c.get("field") == "ruolo" and c.get("proposed")), role)
     from . import case_frame
     # v79.14.0 (CASE_FRAME): the frame's rito, role and stage -- never resolve's own (it lost: its v79.14.1 resisting
     # rule included, logged frame_conflict «intake.resolve»); the resolved role is the fallback for a role the frame
@@ -131,7 +135,31 @@ def of(state: Dict[str, Any], analysis: Dict[str, Any]) -> Dict[str, Any]:
                                                 or ""),
            "intake_client": str((resolved.get("client") or {}).get("name") or "")}
     out["entry"] = entry_for(rito, role, stage)
+    _role_logged(state, own_role, role, out["role_why"])
     return out
+
+
+def _role_logged(state: Dict[str, Any], own: str, role: str, own_why: str) -> None:
+    """79.19.38.1 (row 167, role flips): posture_role {role, from (frame | intake), evidence (the frame's quoted
+    words, else the intake's why), intake_role (the intake's own), intake_evidence, frame_role}; when the intake's own
+    role and the frame's verified one disagree, role_disagreement {intake, frame, intake_evidence, frame_evidence,
+    won: frame} -- the frame's wins, as case_frame.defer has it: the choice is unchanged, its words are logged."""
+    from . import case_frame
+    try:
+        got = case_frame.held(state)
+        framed = case_frame.bound(state, "ruolo") if got is not None else None
+        v = (case_frame._frame(got).get("ruolo") or {}) if got is not None else {}
+        quoted = (v.get("citazione") or [""]) if isinstance(v, dict) else [""]
+        frame_words = " ".join(str((quoted or [""])[0] or (v.get("perche") if isinstance(v, dict) else "") or "").split())
+    except Exception:           # noqa: BLE001 -- a frame unread: the intake's role and words only
+        framed, frame_words = None, ""
+    entry = {"role": role, "from": "frame" if framed else "intake",
+             "evidence": (frame_words if framed else own_why)[:200], "intake_role": own,
+             "intake_evidence": (own_why or "")[:200], "frame_role": framed or ""}
+    interactive_flow_log("posture_role", entry)
+    if framed and own and own != UNKNOWN and own != framed:
+        interactive_flow_log("role_disagreement", {"intake": own, "frame": framed, "intake_evidence": entry[
+            "intake_evidence"], "frame_evidence": frame_words[:200], "won": "frame"})
 
 
 def apply_plan(plan: Dict[str, Any], posture: Optional[Dict[str, Any]],

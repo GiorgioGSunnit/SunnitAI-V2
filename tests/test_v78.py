@@ -182,7 +182,9 @@ def test_the_unrelated_are_dropped_and_eight_per_answer_round_robin():
 
 # --- 4. the passage --------------------------------------------------------------------------------------------------------------
 
-def test_the_printed_passage_is_our_sentence_verbatim_and_none_means_estremi_only():
+def test_the_printed_passage_is_our_sentence_verbatim_and_none_means_estremi_only(monkeypatch):
+    # 4 Dec review (row 182): the first look's own handling -- this stand-in would answer the second look too
+    monkeypatch.setattr(rulings, "LINK_SECOND_LOOK", False)
     session = Session({("CP", "584"): [_ruling(1), _ruling(2)]}, {"S1": TEXT, "S2": TEXT})
     verdicts = {"P1": {"frase": "P1.1", "elemento": "R2", "pertinenza": 2, "verso": "a favore"},
                 "P2": {"frase": "P2.99", "elemento": "R2", "pertinenza": 2, "verso": "a favore"}}   # an id never sent

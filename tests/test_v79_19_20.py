@@ -9,6 +9,7 @@ logged rulings_check); (3) the qualification rule and the leading line's weak or
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -170,10 +171,14 @@ def test_each_article_has_its_status_line_and_a_line_its_elements():
         ["parte generale", "grado 3", "grado 2, confermato dal giudizio", "rito", "grado 2, legge di una linea"]
     assert O.fit_signal({"applicability": {"verdicts": {"x": {"fit": "si", "state": "verified",
                                                               "contradicts": True}}}}, "x") == "contestato"
-    assert O.element_lines(verified(), "1137 c.c.") == [
-        "- delibera assembleare contraria alla legge o al regolamento: provato (S2)",
-        "- condomino assente, dissenziente o astenuto: contestato (S3)",
+    # 79.19.38.1 (C1): the cited facts quoted, never their S-id -- an id naming no sentence left out
+    said = dict(SENTENCES)
+    assert O.element_lines(verified(), "1137 c.c.", said) == [
+        f"- delibera assembleare contraria alla legge o al regolamento: provato (fatti del caso: «{said['S2']}»)",
+        f"- condomino assente, dissenziente o astenuto: contestato (fatti del caso: «{said['S3']}»)",
         "- impugnazione entro trenta giorni: da provare"]
+    assert O.element_lines(verified(), "1137 c.c.")[0] == \
+        "- delibera assembleare contraria alla legge o al regolamento: provato"
     assert O.element_lines(verified(), "1136 c.c.") == []
 
 
@@ -202,7 +207,9 @@ def test_the_writer_message_carries_the_verdicts_and_the_checked_passages(monkey
     block = human[human.index("ARTICOLO: 1137 c.c."):human.index("ARTICOLO: 1136 c.c.")]
     assert block.startswith("ARTICOLO: 1137 c.c. — Impugnazione delle deliberazioni\n"
                             "STATO: linea verificata (principale); giudizio di applicabilità: contestato\nELEMENTI:\n"
-                            "- delibera assembleare contraria alla legge o al regolamento: provato (S2)\n")
+                            "- delibera assembleare contraria alla legge o al regolamento: provato (fatti del caso: "
+                            "«L'assemblea del 6 ottobre ha approvato lavori al tetto per 120.000 euro.»)\n")
+    assert not re.search(r"\bS\d+\b", human)         # 79.19.38.1 (C1): no S-id anywhere in the writer's message
     # 79.19.38 (C1): the case sentence quoted in place of its S-id (the writer's case text is not numbered)
     assert f"{O.PASSAGES_LEAD}:\n- «Il condomino assente può impugnare la delibera entro trenta giorni dalla " \
            "comunicazione.» (riguarda la frase del caso «Marta Bellini non era presente all'assemblea.»)" in block

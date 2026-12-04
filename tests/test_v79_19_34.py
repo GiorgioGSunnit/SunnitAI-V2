@@ -359,7 +359,8 @@ def _verified_two_parts():
 def test_the_writer_gets_the_civil_line_and_writes_two_parts(monkeypatch):
     v = _verified_two_parts()
     assert O.line_labels(v) == ["646 c.p.", "1809 c.c."] and O._line_of(v, "1809 c.c.")[0] == "civile"
-    assert O.element_lines(v, "1809 c.c.") == [f"- {E1809[0]}: provato (S2)"]
+    assert O.element_lines(v, "1809 c.c.", {"S2": "Caio non restituì l'auto."}) == [      # 79.19.38.1 (C1): quoted
+        f"- {E1809[0]}: provato (fatti del caso: «Caio non restituì l'auto.»)"]
     given = {"lines": ["646 c.p.", "1809 c.c."]}
     assert O.status_line("1809 c.c.", given, v, {}) == "linea verificata (civile)"
     assert O.status_line("646 c.p.", given, v, {}) == "linea verificata (principale)"

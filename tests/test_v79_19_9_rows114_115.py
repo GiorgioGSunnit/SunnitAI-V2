@@ -63,9 +63,11 @@ def test_a_date_and_a_duration_the_case_states_are_not_marked():
     assert ow.VERIFY_MARK not in text and log["terms_flagged"] == []
 
 
-def test_a_sentence_citing_an_article_of_the_procedural_block_is_kept():
+def test_a_sentence_citing_an_article_of_the_procedural_block_only_is_removed():
+    # 79.19.38.1 (row 155): check 1 against the material given -- the procedural block is printed as section 5, an
+    # article it names and no group holds is no longer citable in the prose (28 Nov: it was)
     text, log = _run("L'opposizione va proposta ai sensi dell'art. 641 c.p.c. nel termine indicato.")
-    assert "641 c.p.c." in text and log["articles_removed"] == []
+    assert "641 c.p.c." not in text and log["articles_removed"][0]["articles"] == ["641 c.p.c."]
 
 
 def test_a_term_a_given_article_states_is_not_marked():

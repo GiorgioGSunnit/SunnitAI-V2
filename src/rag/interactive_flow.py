@@ -8037,6 +8037,11 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     analysis_p = {**analysis_p, "store_terms": store_terms}        # v66: §4's terms are the store's
     mark("render")
     rendered = _isolated("render_computed", lambda: render_computed.render(analysis_p, who), state.get("rendered")) or ""
+    # 79.19.38.1 (row 167): the computed section's own status labels («DECORSO», «DA VERIFICARE») in plain words
+    plain = _isolated("computed_labels", lambda: computed_labels(rendered), None)
+    if plain is not None and plain[1]:
+        rendered = plain[0]
+        _log("internal_labels_plain", {"labels": plain[1]})
     if single:                  # v60k: §4's open points in the single-shot form, for the section and the writer alike
         rendered = open_points_wording(rendered)
         # 79.19.38 (C2): its «il caso non dice …» lines, when more than one, one line listing the items
@@ -12862,6 +12867,15 @@ def open_points(state: Dict[str, Any], refs: Sequence[tuple]) -> Dict[str, Any]:
 # indica …» and the procedure's «Data del fatto: non nota.» -- in the single-shot form (C.OPEN_POINT)
 _TERM_UNKNOWN_RE = re.compile(r"\bda verificare(?:,[^:\n]*)?:\s*il caso non indica\b", re.IGNORECASE)
 _DATE_UNKNOWN_RE = re.compile(r"\bData del fatto: non nota\.")
+
+
+def computed_labels(rendered: str) -> Tuple[str, List[str]]:
+    """79.19.38.1 (row 167): the computed section's own status labels -- «termine annuale DECORSO», «NON DECORSO»,
+    «DA VERIFICARE la decorrenza» -- in plain words (answer_invariants.plain_status, whatever ANSWER_INVARIANTS_ENABLED:
+    the section prints them to the user and the writer reads them); (the section, the labels replaced)."""
+    from . import answer_invariants
+    found = [m.group(0) for m in answer_invariants._STATUS_RE.finditer(rendered or "")]
+    return (answer_invariants.plain_status(rendered) if found else rendered or ""), found
 
 
 def open_points_wording(rendered: str) -> str:

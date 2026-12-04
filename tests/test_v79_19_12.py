@@ -89,7 +89,7 @@ def test_the_material_is_the_lines_then_the_records_graded_3_and_a_grade_2_is_wi
           "general_part": {"side": "difesa", "records": [{"article": "2043 c.c."}]}}
     assert O.material(state, gp) == {"lines": ["640 c.p."], "general_part": [], "grade3": [], "grade2": [],
                                      "grade2_why": {}, "grade2_withheld": ["582 c.p."],
-                                     "general_part_withheld": ["2043 c.c."],
+                                     # 79.19.38.1 (row 154): handed over among the «Possibili», so not «withheld»
                                      "general_part_possible": ["2043 c.c."]}     # v79.19.35.1: among the «Possibili»
     gp["general_part"]["records"][0]["grade"] = 3
     assert O.material({"records": {k: v for k, v in _records().items() if k != "2043 c.c."}}, gp)["general_part"] \

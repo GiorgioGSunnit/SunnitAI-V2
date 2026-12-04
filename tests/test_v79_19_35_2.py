@@ -54,7 +54,8 @@ def test_the_engine_s_questions_reach_the_writer_as_points_to_clarify_not_as_the
     assert O.QUESTIONS_LEAD == "Domande poste" and O.OPEN_POINTS_LEAD != O.QUESTIONS_LEAD
     asked = ["Il contratto di fornitura era scritto?", "In che data è arrivata la merce?"]
     human = O.human_message("Il caso.", [], "", "", "", asked)
-    assert f"{O.OPEN_POINTS_LEAD}:\n- {asked[0]}\n- {asked[1]}" in human
+    assert f"{O.OPEN_POINTS_LEAD}:\n- {O.as_statement(asked[0])}\n- {O.as_statement(asked[1])}" in human  # 79.19.38.1
+    assert "?" not in human.split(O.OPEN_POINTS_LEAD)[1]
     assert "Domande poste" not in human
     # the request's own pieces keep 79.19.16's line under the case
     state = {"intake": {"questions": ["Posso recedere dal contratto?"],

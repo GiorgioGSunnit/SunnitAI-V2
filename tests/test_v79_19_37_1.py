@@ -105,8 +105,7 @@ def test_the_reply_s_linea_on_another_candidate_is_a_subordinate_and_the_charge_
     assert [x["articolo"] for x in a[A.SUBORDINATES]] == ["624 c.p."]
     assert a[A.SUBORDINATES][0]["tesi"] == "Il collega ha sottratto la bicicletta."
     fixed = [d for e, d in events if e == "charge_fixed"]
-    assert fixed == [{"id": "C1", "article": "646 c.p.", "fixed": True, "why": "", "said": "esclusa",
-                      "said_perche": "Non c'è appropriazione ma sottrazione.",
+    assert fixed == [{"id": "C1", "article": "646 c.p.", "fixed": True, "why": "",     # 79.19.38.1: no «said»
                       "demoted": [{"id": "C2", "article": "624 c.p.", "perche": "Il collega ha sottratto la bicicletta."}],
                       "forced": True, "status": "ok", "lead": "646 c.p."}]
     assert res["line_step"]["charge_fixed"] == fixed[0] and res["line_step"]["charge_forced"] == "C1"
@@ -124,7 +123,7 @@ def test_a_reply_naming_the_charge_linea_keeps_its_sentence_and_a_listed_linea_i
     assert a["linea_principale"]["tesi"] == "Il collega aveva la bicicletta e l'ha venduta."
     assert [x["articolo"] for x in a[A.SUBORDINATES]] == ["625 c.p."]
     fixed = next(d for e, d in events if e == "charge_fixed")
-    assert fixed["said"] == "linea" and not fixed["forced"] and [x["id"] for x in fixed["demoted"]] == ["R1"]
+    assert "said" not in fixed and not fixed["forced"] and [x["id"] for x in fixed["demoted"]] == ["R1"]  # row 180
     assert res["line_step"]["charge_forced"] == ""
 
 
@@ -132,7 +131,7 @@ def test_a_reply_that_names_no_linea_at_all_is_not_retried():
     call, seen = T36._replies(json.dumps([{"id": "C2", "ruolo": "subordinata", "perché": "Il furto resta possibile."}]))
     res = L.analyse(_victim_inp(), call=call)
     assert len(seen) == 1 and res["status"] == "ok" and res["analysis"]["linea_principale"]["articolo"] == "646 c.p."
-    assert res["line_step"]["charge_fixed"]["said"] == "" and res["line_step"]["charge_fixed"]["forced"]
+    assert "said" not in res["line_step"]["charge_fixed"] and res["line_step"]["charge_fixed"]["forced"]  # row 180
 
 
 def test_a_verified_no_on_the_charge_leaves_the_choice_to_the_step(events):

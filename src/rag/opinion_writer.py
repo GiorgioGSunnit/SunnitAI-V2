@@ -97,6 +97,7 @@ CODES = ("c.c.", "c.p.", "c.p.c.", "c.p.p.", "c.p.a.")      # family_gate._ORDIN
 # and an accused's general-part articles below grade 3; TIERS_RULE in the system text; writer_cited_tiers logged
 TIER_LINES, TIER_CONFIRMED, TIER_POSSIBLE = "Linee", "Confermati", "Possibili"
 TIERS = (TIER_LINES, TIER_CONFIRMED, TIER_POSSIBLE)
+CONFIRMED_NOT_CITED = "Confermati (confermato dal giudizio), non citato"    # 79.19.38.1: writer_cited_tiers (row 154)
 # v79.19.35 (Flav, the no-road rule): a grade-2 record no road hands over goes only among the NO_ROAD_TOP_N first by the
 # round-1 reranker's place (the record's "rerank"; else its fused rank, "fused_rank"; else the records' order), the rest
 # withheld. The .34 outputs (no reranker score kept: the fused rank instead), 112 case-runs, 23 key / 1182 noise the
@@ -184,8 +185,10 @@ CASE_HEADING = "CASO"
 # «questions», still open) -- built and never shown in one-message mode (OPEN_POINTS_MAX 0); now handed to the writer.
 # v79.19.35.2 (row 145): its own name -- as QUESTIONS_LEAD, 79.19.16's «Domande poste» below replaced it at import and
 # the engine's questions reached the writer as the request's (§3 answered them, 10 of 12 answers)
-OPEN_POINTS_LEAD = ("PUNTI DA CHIARIRE CON IL CLIENTE (domande formulate sui fatti che il caso non indica: riportale nel "
-                  "parere come punti da verificare, senza presumerne la risposta)")
+# 79.19.38.1 (row 175): the points as statements (as_statement) -- the writer copied «… : puoi precisarlo?» into the
+# opinion (20 times in 10 of the 72 saved answers)
+OPEN_POINTS_LEAD = ("PUNTI DA CHIARIRE CON IL CLIENTE (fatti che il caso non indica: riportali nel parere come punti da "
+                  "verificare, senza presumerne la risposta e senza rivolgere domande)")
 QUESTIONS_MAX = 4
 ARTICLES_HEADING = "TESTI DEGLI ARTICOLI"
 STATUS_LEAD = "STATO"                       # v79.19.20: each article's status line
@@ -200,6 +203,7 @@ PASSAGES_LEAD = "GIURISPRUDENZA SUI FATTI DEL CASO (principi, senza estremi)"   
 SOURCES_LEAD = "PRONUNCE SUI FATTI DEL CASO (principio ed estremi; le sole citabili)"
 # 79.19.38 (C1): a ruling's case sentence, quoted in place of its S-id -- the writer's case text is not numbered
 RULING_SENTENCE = "riguarda la frase del caso «{sentence}»"
+ELEMENT_FACTS = "fatti del caso: {quotes}"      # 79.19.38.1 (C1): an element's cited facts, quoted (element_lines)
 NO_RULINGS_RAIL = "Non citare sentenze né numeri di sentenze."
 RULINGS_RAIL = ("Cita solo le pronunce riportate sotto gli articoli, con i loro estremi; non citarne altre né altri "
                 "numeri di sentenze.")
@@ -418,10 +422,11 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
         # record unchanged); .15's recall: 3 key articles (52, 55, 168-bis c.p.) all graded 3, 6 of 9 noise graded 2
         grade = _grade_of(records.get(have), gp_grades.get(label))
         if grade not in GRADES:
-            gp_withheld.append(have)
             given.append(have)
             if not judge.rejects(have, grade, rec=records.get(have)):      # v79.19.35.1: a «Possibili» article
                 out.setdefault("general_part_possible", []).append(have)
+            else:               # 79.19.38.1 (row 154): withheld only what is not handed over among the «Possibili»
+                gp_withheld.append(have)
             continue
         given.append(have)
         if not judge.rejects(have, grade, rec=records.get(have)):
@@ -855,17 +860,22 @@ def status_line(label: str, given: Dict[str, Any], verified: Optional[Dict[str, 
     return f"grado 2, {why}" if why else "grado 2"
 
 
-def element_lines(verified: Optional[Dict[str, Any]], label: str) -> List[str]:
+def element_lines(verified: Optional[Dict[str, Any]], label: str, said: Optional[Dict[str, str]] = None) -> List[str]:
     """v79.19.20: a line's elements as the step verified them -- «- <element>: provato (S2, S4)», «… : da provare».
-    v79.19.34: a matter part's line its part's."""
+    v79.19.34: a matter part's line its part's. 79.19.38.1 (C1): the cited facts quoted -- «provato (fatti del caso:
+    «…»; «…»)», ELEMENT_FACTS, their sentences from said (else the view's «sentences»); an id naming no sentence left
+    out: no S-id in the writer's message."""
     items = next((v for _, a in _analyses(verified) for k, v in (a.get("elementi") or {}).items()
                   if _key(str(k)) == _key(label)), None) or []
+    view = (verified or {}).get("sentences") if isinstance(verified, dict) else None
+    said = {**({str(k): str(v) for k, v in view.items()} if isinstance(view, dict) else {}), **(said or {})}
     out = []
     for e in items:
         if not isinstance(e, dict):
             continue
         esito = str(e.get("esito") or "da_provare")
         ids = [str(x) for x in e.get("cita_fatti") or []] if esito != "da_provare" else []
+        facts = list(dict.fromkeys(" ".join(said[i].split()) for i in ids if said.get(i)))
         text = " ".join(str(e.get("elemento") or e.get("testo") or "").split())
         lead = ""
         if e.get("ruling"):         # v79.19.35 (row 140): a ruling's element -- its estremi outside the cap
@@ -873,7 +883,8 @@ def element_lines(verified: Optional[Dict[str, Any]], label: str) -> List[str]:
             lead = f"({RULING_ELEMENT_LEAD}: {e['ruling']}) "
             text = text[len(lead):] if text.startswith(lead) else text
         text = lead + text[:ELEMENT_CHARS]
-        out.append(f"- {text}: {ESITI.get(esito, esito.replace('_', ' '))}" + (f" ({', '.join(ids)})" if ids else ""))
+        cited = ELEMENT_FACTS.format(quotes="; ".join(f"«{f}»" for f in facts)) if facts else ""
+        out.append(f"- {text}: {ESITI.get(esito, esito.replace('_', ' '))}" + (f" ({cited})" if cited else ""))
     return out
 
 
@@ -892,8 +903,8 @@ def annotate(texts: Sequence[Dict[str, Any]], given: Dict[str, Any], verified: O
     for t in texts:
         label = t["label"]
         extra = {"status": status_line(label, given, verified, state), "tier": tier_of(label, given)}
-        if label in (given.get("lines") or []):
-            extra["elements"] = element_lines(verified, label)
+        if label in (given.get("lines") or []):         # 79.19.38.1 (C1): its cited facts quoted
+            extra["elements"] = element_lines(verified, label, sentence_texts(state))
         if by_key.get(_key(label)):         # 79.19.38 (C1): each with its case sentence («fatto»), not its S-id
             extra["passages"] = [{**p, "fatto": said.get(str(p.get("frase") or "").strip("[] "), "")}
                                  for p in by_key[_key(label)]]
@@ -953,6 +964,10 @@ def writer_cited_tiers(text: str, given: Dict[str, Any]) -> Dict[str, str]:
         cited = citations.label(ref)
         label = by_key.get(_key(cited))
         out.setdefault(label or cited, tier_of(label, given) if label else "nessun gruppo")
+    if (text or "").strip():            # 79.19.38.1 (row 154): the fit-confirmed «Confermati» the prose does not cite
+        for label, road in (given.get("grade2_why") or {}).items():
+            if road == GRADE2_ROADS["fit"] and label not in out:
+                out[label] = CONFIRMED_NOT_CITED
     return out
 
 
@@ -982,8 +997,8 @@ def human_message(case: str, texts: Sequence[Dict[str, Any]], rendered: str, que
     engine's questions (engine_questions) under OPEN_POINTS_LEAD (v79.19.35.2, row 145), after the case."""
     parts = [f"{CASE_HEADING}:\n{(case or '').strip()}" + (f"\n{questions.strip()}" if (questions or "").strip() else "")
              + (f"\n\n{REFERENCE_LEAD}: {reference}" if reference else "")]
-    if open_questions:
-        parts.append(f"{OPEN_POINTS_LEAD}:\n" + "\n".join(f"- {q}" for q in open_questions))
+    if open_questions:                  # 79.19.38.1 (row 175): as statements, never «puoi precisarlo?»
+        parts.append(f"{OPEN_POINTS_LEAD}:\n" + "\n".join(f"- {as_statement(q)}" for q in open_questions))
     given = [t for t in texts if t.get("text")]
     if given:
         if any(t.get("tier") for t in given):           # v79.19.35.1: the three labelled groups, in their order
@@ -1094,6 +1109,206 @@ def repeated_rulings(text: str, rulings: Sequence[str] = (), passages: Sequence[
     return ("\n".join(out_paragraphs) if removed else text), removed
 
 
+# --- 79.19.38.1 (Antonelo's rows 155-185, Flav 4 Dec) ------------------------------------------------------------------------
+REPEAT_MIN_CHARS = 20           # row 184: a sentence this long or longer, repeated word for word, is cut to the first
+_BOLD_END_RE = re.compile(r"(?<=[.!?]\*\*)\s+(?=\S)")
+
+
+def repeated_sentences(text: str) -> Tuple[str, List[str]]:
+    """Row 184: any sentence of REPEAT_MIN_CHARS characters or more the prose repeats word for word (its words, case,
+    punctuation and markdown aside) cut to its first occurrence -- (the text, the sentences removed); a line left empty
+    is dropped. The computed section collapses its own (interactive_flow.unknown_once)."""
+    seen: set = set()
+    removed: List[str] = []
+    out: List[str] = []
+    for paragraph in (text or "").split("\n"):
+        if not paragraph.strip():
+            out.append(paragraph)
+            continue
+        kept: List[str] = []
+        # a bold sentence closing before more text on its line («**…reato.** Sì.») is a sentence of its own
+        for sentence in (x for s in _sentences(paragraph) for x in _BOLD_END_RE.split(s) if x.strip()):
+            key = _words_key(sentence)
+            if len(sentence.strip()) >= REPEAT_MIN_CHARS and key in seen:
+                removed.append(sentence.strip()[:200])
+                continue
+            if len(sentence.strip()) >= REPEAT_MIN_CHARS:
+                seen.add(key)
+            kept.append(sentence.strip())
+        if kept:
+            lead = paragraph[:len(paragraph) - len(paragraph.lstrip())]
+            out.append(lead + " ".join(kept))
+    if not removed:
+        return text, []
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip(), removed
+
+
+# Row 185 (invented law references): a law the prose cites by act and number -- «L. 689/1981», «d.lgs. n. 150 del
+# 2011», «D.Lgs. 1 settembre 2011, n. 150» -- must be one the register knows (corpus_laws' corpus_expected laws,
+# special_laws' table: number, and year when the citation gives one); a sentence citing one it does not («D.Lgs. 2026»:
+# no act numbered 2026) is removed, as an article outside the material is (references_removed)
+_MONTHS = r"(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)"
+_LAW_REF_RE = re.compile(
+    r"(?<![\w.'’])(?:legge|decreto\s+legislativo|decreto[- ]legge|d\.\s?lgs\.?|d\.\s?p\.\s?r\.?|d\.\s?l\.|l\.)\s*"
+    rf"(?:\d{{1,2}}°?\s+{_MONTHS}\s+(?P<y1>\d{{4}})\s*,?\s*n\.\s*(?P<n1>\d{{1,5}})"
+    rf"|(?:n\.\s*)?(?P<n2>\d{{1,5}})(?:\s*/\s*(?P<y2>\d{{4}}|\d{{2}})(?!\d)|\s+del\s+(?:\d{{1,2}}°?\s+{_MONTHS}\s+)?"
+    r"(?P<y3>\d{4}))?)(?![\d/])", re.IGNORECASE)
+
+
+def register_laws() -> set:
+    """{(number, year)} of every law the register knows: data/corpus_expected.json's laws, data/special_laws.json's."""
+    from . import corpus_laws, special_laws
+    out = {(str(s.get("number") or ""), str(s.get("year") or ""))
+           for s in (corpus_laws.expected().get("laws") or {}).values()}
+    out |= {(str(x.get("number") or ""), str(x.get("year") or "")) for x in special_laws.laws() if isinstance(x, dict)}
+    return {(n, y) for n, y in out if n}
+
+
+def unregistered_refs(sentence: str, known: Optional[set] = None) -> List[str]:
+    """Row 185: the law references of a sentence the register does not know (register_laws), as written."""
+    known = register_laws() if known is None else known
+    out: List[str] = []
+    for m in _LAW_REF_RE.finditer(sentence or ""):
+        number = m.group("n1") or m.group("n2") or ""
+        year = m.group("y1") or m.group("y2") or m.group("y3") or ""
+        if len(year) == 2:
+            year = ("19" if int(year) > 30 else "20") + year
+        if not any(n == number and (not year or y == year) for n, y in known):
+            out.append(" ".join(m.group(0).split()))
+    return out
+
+
+# Row 185 (invented terms): a legal-looking term -- servitù / azione / contratto / reato and the qualifier after it --
+# whose qualifier no article text, ruling passage or case sentence given to the writer holds is flagged TERM_MARK at
+# its first occurrence; a later one prints the noun alone (the term not repeated): «servitù acquavolta» on a_percorso
+TERM_MARK = "[termine non riscontrato]"
+_LEGAL_TERM_RE = re.compile(r"\b(?P<noun>servit[uù]|azion[ei]|contratt[oi]|reat[oi])\s+(?P<q>[a-zà-ù]{4,})\b",
+                            re.IGNORECASE)
+# not a qualifier: function words, and a past participle (the term's state, «contratto stipulato», «reato commesso»)
+_TERM_NOT_QUALIFIER = re.compile(
+    r"^(?:della|delle|dello|degli|nella|nelle|nello|negli|sulla|sulle|alla|alle|allo|agli|dalla|dalle|dallo|dagli|"
+    r"sono|viene|vengono|venga|siano|fosse|sarebbe|sarebbero|può|possa|possono|deve|debba|devono|anche|solo|quindi|"
+    r"come|quale|quali|quando|dove|mentre|perché|poiché|contro|verso|senza|dopo|prima|entro|oltre|presso|tramite|"
+    r"ovvero|oppure|nonché|ossia|cioè|ancora|sempre|inoltre|tuttavia|questo|questa|quello|quella|stesso|stessa|"
+    r"altro|altra|altri|altre|tale|tali|ogni|alcun[oaie]?|nessun[oa]?|proprio|propria|suoi|sue|loro|ha|hanno|"
+    r"meno|più|molto|poco|così|qui|ora|già|mai|sia|abbia|abbiano|"
+    # a verb after the noun («la servitù potrebbe», «il reato decorre», «l'azione dovrà») -- on the 72: 20 of 47
+    r"comporta|dipende|decorre|prevede|consente|richiede|riguarda|resta|rimane|sussiste|integra|configura|"
+    r"presuppone|esclude|comprende|deriva|nasce|scatta|decade|matura|spetta|tutela|mira|serve|vale|ricorre|appare|"
+    r"sembra|risulta|costituisce|rientra|consiste|produce|determina|implica|obbliga|impone|attribuisce|esiste|"
+    r"\w+(?:rebbe|rebbero|ebbe|ebbero|rà|anno|ono)|"
+    r"\w+(?:at|it|ut|ess|ost|ert|ers|ott)[oaie])$", re.IGNORECASE)
+
+
+def _fold(text: str) -> str:
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFKD", (text or "").lower()) if not unicodedata.combining(c))
+
+
+def _qualifier_stem(word: str) -> str:
+    w = _fold(word)
+    return w[:max(4, min(6, len(w) - 1))]
+
+
+def unknown_terms(sentence: str, vocabulary: str) -> List[Tuple[str, str]]:
+    """Row 185: [(the term as written, its noun)] of the sentence whose qualifier's stem the vocabulary (the texts
+    given to the writer) does not hold."""
+    folded = _fold(vocabulary)
+    out = []
+    for m in _LEGAL_TERM_RE.finditer(sentence or ""):
+        q = m.group("q")
+        if _TERM_NOT_QUALIFIER.match(q):
+            continue
+        if not re.search(rf"\b{re.escape(_qualifier_stem(q))}", folded):
+            out.append((m.group(0), m.group("noun")))
+    return out
+
+
+# Row 155 (an article misstated): a sentence saying what an article rules («X, disciplinato dall'art. N») where X's
+# words do not match the article's rubrica -- none of X's content stems in it, or a stem its rubrica negates
+# («Comodato senza determinazione di durata», art. 1810 c.c., for «comodato a tempo determinato») -- is marked
+# VERIFY_MARK, as a pena its article does not give (article_misstated)
+_STATES_RE = re.compile(
+    r"(?P<x>[^.;:()\n«»]{3,160}?)\s*,?\s*(?:che\s+)?(?:è\s+|sono\s+|viene\s+|vengono\s+|risulta\s+)?"
+    r"(?:disciplinat|regolat)\w*\s+(?:dall['’]\s*|dagli\s+|nell['’]\s*|negli\s+|ex\s+)?art(?:t|icol[oi])?\.?\s*"
+    r"(?P<num>\d+(?:-[a-z]+)?)\s*(?:,?\s*(?:co\.|comma)\s*\d+\s*,?)?\s*"
+    r"(?P<code>c\.\s?p\.\s?c\.|c\.\s?p\.\s?p\.|c\.\s?c\.|c\.\s?p\.)", re.IGNORECASE)
+_STATES_WORDS = 5               # the words of X read: the last ones before «disciplinato»
+_GENERIC_STEMS = {"reato", "delit", "fatti", "fatto", "norma", "disci", "istit", "ipote", "condo", "appli", "ambit",
+                  "rient", "fatti", "diritt", "dirit", "fondo", "fonda", "quest", "quell", "prese", "spec", "speci",
+                  "regol", "previ", "sensi", "parte", "propr", "relat", "mater", "event", "rifer", "pena", "contr",
+                  "azion", "tutel", "esser", "dalla", "della", "nella", "sulla", "anche", "quale", "sono", "viene",
+                  "caso", "conce", "figur", "fatti", "ogget"}
+_NEGATED_RE = re.compile(r"\b(?:senza|non)\s+(?:la\s+|il\s+|alcuna?\s+)?([a-zà-ü]{4,})", re.IGNORECASE)
+
+
+def misstated_articles(sentence: str, rubriche: Dict[Tuple[str, str], str]) -> List[Dict[str, str]]:
+    """Row 155: [{article, rubrica, said}] the sentence states against its article's rubrica (rubriche: {key: the
+    rubrica} of the given texts; an article with none is not read)."""
+    out = []
+    for m in _STATES_RE.finditer(sentence or ""):
+        code = re.sub(r"\s+", "", m.group("code")).lower()
+        label = f"{m.group('num')} {code}"
+        rubrica = (rubriche or {}).get(_key(label)) or ""
+        if not rubrica:
+            continue
+        said = " ".join(re.findall(r"[\wàèéìòù'’]+", m.group("x"))[-_STATES_WORDS:])
+        mine = _stems(said) - _GENERIC_STEMS
+        theirs = _stems(rubrica)
+        negated = {w[:5] for w in _NEGATED_RE.findall(rubrica.lower())}
+        flipped = (mine & negated) and not re.search(r"\b(?:senza|non)\b", said, re.IGNORECASE)
+        if mine and (not mine & theirs or flipped):
+            out.append({"article": label, "rubrica": rubrica, "said": said})
+    return out
+
+
+# Row 167: the writer's message's own labels never in the prose -- the computed block named as it is printed
+# (PRINTED_SECTION), a sentence holding another internal label removed (internal_removed)
+PRINTED_SECTION = "sezione 5 («{title}»)"
+_BLOCK_REF_RE = re.compile(
+    r"\b(?:(?P<prep>nel|del|al|dal|sul|il)\s+)?blocco\s+(?:processuale|calcolato|dei\s+profili\s+processuali|"
+    r"[«\"“]?\s*profili\s+processuali(?:\s*\(\s*calcolati(?:\s+dal\s+codice)?\s*\))?\s*[»\"”]?)"
+    r"|[«\"“]?\s*\bprofili\s+processuali\s*\(\s*calcolati(?:\s+dal\s+codice)?\s*\)\s*[»\"”]?", re.IGNORECASE)
+_PREP_F = {"nel": "nella", "del": "della", "al": "alla", "dal": "dalla", "sul": "sulla", "il": "la"}
+_INTERNAL_LABEL_RE = re.compile(
+    r"\bTESTI DEGLI ARTICOLI\b|\bPUNTI DA CHIARIRE\b|\bPRONUNCE SUI FATTI\b|\bGIURISPRUDENZA SUI FATTI\b|"
+    r"\b(?:STATO|ELEMENTI|LINEE|CONFERMATI|POSSIBILI)\s*:|\bnessun gruppo\b|\bgrado [123]\b|"
+    r"\b(?:tra|fra)\s+i\s+(?:Confermati|Possibili)\b|\btesi dell['’]accusa, da contrastare\b")
+
+
+def printed_labels(sentence: str) -> Tuple[str, List[str]]:
+    """Row 167: (the sentence with the computed block named as printed, the internal labels it holds -- the sentence
+    goes when any)."""
+    from . import plan_then_write as ptw
+    title = PRINTED_SECTION.format(title=ptw.SECTION_TITLES[4])
+
+    def named(m: "re.Match[str]") -> str:
+        prep = _PREP_F.get((m.group("prep") or "").lower(), "")
+        return f"{prep} {title}".strip()
+    out = _BLOCK_REF_RE.sub(named, sentence)
+    return out, [m.group(0) for m in _INTERNAL_LABEL_RE.finditer(out)]
+
+
+# Row 175: the open points reach the writer as statements and never print as a question to the user
+_ASK_RE = re.compile(r"\s*[:,]?\s*(?:puoi|potresti|può)\s+(?:precisarl|indicarl|chiarirl|confermarl)[oaie]\s*\?",
+                     re.IGNORECASE)
+OPEN_POINT_STATEMENT = "Da chiarire con il cliente: {point}."
+
+
+def as_statement(question: str) -> str:
+    """Row 175: an open point as a statement -- «Il caso non dice X: puoi precisarlo?» -> «Il caso non dice X.», any
+    other question -> OPEN_POINT_STATEMENT."""
+    q = " ".join(str(question or "").split())
+    q = _ASK_RE.sub(".", q)
+    parts = []
+    for p in re.split(r"(?<=\?)\s+", q):
+        if p.endswith("?"):
+            p = p[:-1].strip()
+            p = OPEN_POINT_STATEMENT.format(point=p[:1].lower() + p[1:])
+        parts.append(p)
+    return " ".join(parts)
+
+
 def _term_present(term: str, rendered_norm: str) -> bool:
     """The term's words (its number and unit, its date, its «prescrizione» / «decadenza») are in the rendered section."""
     t = _norm(term)
@@ -1146,7 +1361,10 @@ def writer_rendered(rendered: str, labels: Sequence[str], records: Dict[str, Any
 def empty_log() -> Dict[str, Any]:
     return {"articles_removed": [], "rulings_stripped": [], "terms_flagged": [], "terms_unmarked_by_known": [],
             "facts_contested": [], "date_removed": [], "bare_marks": [], "rulings_ungrounded": [],
-            "rito_removed": [], "pena_flagged": []}         # v79.19.37 (A, lever 2)
+            "rito_removed": [], "pena_flagged": [],         # v79.19.37 (A, lever 2)
+            # 79.19.38.1: rows 185 (references, terms), 167 (internal labels), 175 (questions), 155 (an article misstated)
+            "references_removed": [], "terms_unknown": [], "internal_removed": [], "questions_restated": [],
+            "article_misstated": []}
 
 
 # --- v79.19.37 (A, lever 2): the rite table and the pena the code read, against the prose ---------------------------------
@@ -1356,7 +1574,8 @@ def reference_date(state: Dict[str, Any]) -> str:
 
 def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Dict[str, Any]], known: str = "",
            dated: str = "", rulings: Sequence[str] = (), passages: Optional[Dict[str, str]] = None,
-           rites: Sequence[Dict[str, Any]] = (), offences: Optional[Dict[str, Dict[str, Any]]] = None
+           rites: Sequence[Dict[str, Any]] = (), offences: Optional[Dict[str, Dict[str, Any]]] = None,
+           vocabulary: str = "", rubriche: Optional[Dict[Tuple[str, str], str]] = None
            ) -> Tuple[str, Dict[str, Any]]:
     """The four code checks on the prose: (the text as printed, {"articles_removed": [...], "rulings_stripped": [...],
     "terms_flagged": [...], "terms_unmarked_by_known": [...], "facts_contested": [...]}). v79.19.10 (item 1):
@@ -1371,12 +1590,21 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
     a given ruling whose sentence shares no content with its passage (rulings.grounded) is stripped too, logged in
     "rulings_ungrounded" {estremi, sentence}. v79.19.37 (A): rites (the charge's table) -- a sentence proposing a rito it
     marks precluded removed («rito_removed»); offences (state["offence_procedure"]) -- a pena or a prescription its
-    offence's text does not give marked («pena_flagged»)."""
+    offence's text does not give marked («pena_flagged»).
+    79.19.38.1 (Antonelo's rows 155-185, Flav 4 Dec): check 1 against the material given only -- an article the
+    procedural section names and no group holds is no longer citable (row 155: 1073 c.c., 124 c.p. «nessun gruppo»);
+    a law reference the register does not know removes its sentence («references_removed», row 185); with vocabulary
+    (the texts given), a legal term whose qualifier none holds flagged TERM_MARK once, the noun alone after («terms_
+    unknown», row 185); with rubriche, a sentence stating an article against its rubrica marked («article_misstated»,
+    row 155); the writer's message's own labels («internal_removed», row 167) and a question to the user («questions_
+    restated», row 175) never printed."""
     from . import citations
     from .rulings import cites_ruling, content_stems, grounded
-    # 28 Nov review (row 115): the articles the rendered procedural section names are citable too; a term the case
-    # text or a given article states word for word (known) is not marked
-    allowed = {_key(x) for x in given} | {_key(citations.label(r)) for r in citations.article_refs(rendered or "")}
+    # 28 Nov review (row 115): a term the case text or a given article states word for word (known) is not marked.
+    # 79.19.38.1 (row 155): the articles cited are the material's only -- not the rendered section's (the 28 Nov rule)
+    allowed = {_key(x) for x in given}
+    laws_known = register_laws()
+    terms_seen: Dict[str, str] = {}             # row 185: a flagged term -> its noun (printed alone after)
     rendered_norm = _norm(rendered)
     known_norm = _norm(known)
     ctx = date_context(dated or f"{known or ''}\n{rendered or ''}")
@@ -1405,6 +1633,19 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
             if outside:
                 log["articles_removed"].append({"articles": list(dict.fromkeys(outside)), "sentence": sentence[:200]})
                 continue
+            unknown_laws = unregistered_refs(sentence, laws_known)
+            if unknown_laws:            # row 185: a law the register does not know -- as an article outside the material
+                log["references_removed"].append({"references": list(dict.fromkeys(unknown_laws)),
+                                                  "sentence": sentence[:200]})
+                continue
+            sentence, labels = printed_labels(sentence)
+            if labels:                  # row 167: the writer's message's own labels
+                log["internal_removed"].append({"labels": list(dict.fromkeys(labels)), "sentence": sentence[:200]})
+                continue
+            if _ASK_RE.search(sentence):            # row 175: never a question to the user in the opinion
+                now = _ASK_RE.sub(".", sentence).replace("..", ".")
+                log["questions_restated"].append({"sentence": sentence[:200], "now": now[:200]})
+                sentence = now
             offered = offers_precluded(sentence, rites) if rites else []
             if offered:                 # v79.19.37 (A): a rito the table precludes is never proposed
                 log["rito_removed"].append({"rites": offered, "sentence": sentence[:200]})
@@ -1453,6 +1694,16 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                 log["pena_flagged"].append({"issues": issues, "sentence": stripped[:200]})
                 if not stripped.endswith(VERIFY_MARK):
                     stripped = f"{stripped} {VERIFY_MARK}"
+            misstated = misstated_articles(stripped, rubriche) if rubriche else []
+            if misstated:               # row 155: what the article rules, against its rubrica
+                log["article_misstated"].append({"articles": misstated, "sentence": stripped[:200]})
+                if not stripped.endswith(VERIFY_MARK):
+                    stripped = f"{stripped} {VERIFY_MARK}"
+            for term, noun in (unknown_terms(stripped, vocabulary) if vocabulary else []):
+                first = _fold(term) not in terms_seen           # row 185: flagged once, the noun alone after
+                terms_seen.setdefault(_fold(term), noun)
+                stripped = stripped.replace(term, f"{term} {TERM_MARK}" if first else noun, 1)
+                log["terms_unknown"].append({"term": term, "first": first, "sentence": stripped[:200]})
             if facts and _UNPROVEN_RE.search(stripped):
                 mine = _stems(stripped)
                 for f in facts:
@@ -1637,9 +1888,15 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     dated = f"{case}\n{rendered}\n{reference}"           # v79.19.30: a date only from the case, the block, the reference
     if sources:                                         # v79.19.33: and a given ruling's own date and year
         dated += "\n" + "\n".join(sources)
+    # 79.19.38.1 (row 185): a legal term's words -- the article texts, the rulings' passages, the case's sentences, and
+    # the computed section the writer is given (code-written: «azione civile» there is no term the writer made up)
+    vocabulary = "\n".join([known, rendered or ""] + [str(p.get("text") or "") for t in texts
+                                                     for p in t.get("passages") or []])
+    rubriche = {_key(t["label"]): str(t.get("rubrica") or "") for t in texts if t.get("text") and t.get("rubrica")}
     text, log = checks(raw, given, rendered, verified, known=known, dated=dated, rulings=sources,
                        passages=source_passages(texts), rites=state.get("rites") or (),        # v79.19.37 (A)
-                       offences=state.get("offence_procedure")) if raw.strip() else ("", empty_log())
+                       offences=state.get("offence_procedure"), vocabulary=vocabulary,         # 79.19.38.1
+                       rubriche=rubriche) if raw.strip() else ("", empty_log())
     # v79.19.30: an offence the block makes d'ufficio by a proved condition is never «a querela» in the prose
     log["procedibilita_fixed"] = []
     if text and state.get("offence_procedure"):
@@ -1651,6 +1908,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         all_passages = [str(p.get("text") or "") for t in texts for p in t.get("passages") or []]
         text, log["repetition_removed"] = repeated_rulings(text, sources, all_passages,
                                                            [str(t.get("text") or "") for t in texts])
+        text, again = repeated_sentences(text)          # 79.19.38.1 (row 184): any sentence, word for word
+        log["repetition_removed"] += again
         if log["repetition_removed"]:
             from .verbose_logger import vlog
             vlog("repetition_removed", {"where": "prose", "removed": log["repetition_removed"]})

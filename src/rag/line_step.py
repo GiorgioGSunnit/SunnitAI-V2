@@ -70,7 +70,7 @@ F. 79.19.37.1 (Flav, 4 Dec; rows 172-173 of the 4 Dec review). Row 172: on a pen
    the reply assigns the other candidates «subordinata» or «esclusa» and the D candidates the «linea difensiva»: its
    «linea» on another C or R id is read as «subordinata» (check_roles «demoted»), its own role for the charge kept in
    the log only (a role other than «linea»: the charge is the «linea» all the same, «charge_forced», the thesis
-   FALLBACK_TESI). Logged «charge_fixed» {id, article, fixed, why, said, said_perche, demoted, forced, status} -- also
+   FALLBACK_TESI). Logged «charge_fixed» {id, article, fixed, why, demoted, forced, status} -- also
    when the charge is not fixed (why «fit_no»); counted line_step_charge_fixed, line_step_demoted. A verified «no» on
    the charge: the step chooses the «linea» as before (row 125). Row 173: the «difesa» candidates only from
    data/defence_articles.json (defence_listed: the c.p. general-part articles that may be a «linea difensiva»; the
@@ -707,7 +707,7 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
     outcome (subordinata | refused | esclusa), fit_reason, perche} and kept in «over_fit_no» (over_log: the attempts'
     list, shared). 79.19.37.1 (row 172): fixed_id -- the «addebito definito» candidate fixed as the «linea»
     (fixed_charge): the reply's «linea» on another C or R id read as «subordinata» («demoted»), its role for the charge
-    kept in «charge_fixed» only («said», «said_perche») -- not «linea»: the charge is the «linea» all the same, as
+    not kept (79.19.38.1, row 180: «said», «said_perche» dropped) -- not «linea»: the charge is the «linea» all the same, as
     row 168 makes it («charge_forced»)."""
     known = {c["id"]: (c, "C") for c in cands}
     known.update({o["id"]: (o, "R") for o in others})
@@ -719,7 +719,6 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
     off: List[str] = []
     over = over_log if over_log is not None else []
     seen: set = set()
-    said: Dict[str, str] = {"said": "", "said_perche": ""}      # row 172: the reply's role for the fixed charge
     demoted: List[Dict[str, str]] = []
     for it in items:
         rid = it["id"].upper()
@@ -735,8 +734,7 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
         entry, kind = known[rid]
         ruolo = it["ruolo"]
         if fixed_id and rid == fixed_id:            # 79.19.37.1 (row 172): the charge is the «linea» whatever it says
-            said = {"said": ruolo, "said_perche": it["perche"]}
-            if ruolo != LINEA:
+            if ruolo != LINEA:          # 79.19.38.1 (row 180): what the reply said of it no longer kept («said»)
                 continue
         elif fixed_id and ruolo == LINEA and kind in ("C", "R"):
             demoted.append({"id": rid, "article": entry["article"], "perche": it["perche"]})
@@ -785,7 +783,7 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
     return {"roles": roles, "bad_ids": bad, "altro": [r["id"] for r in roles if r["altro"]], "read_ids": read,
             "ignored": ignored, "defence": next((r["id"] for r in roles if r["difesa"]), ""),
             "defence_ignored": off, "over_fit_no": list(over), "charge_forced": forced,
-            "charge_fixed": {**said, "demoted": demoted} if fixed_id else {}}
+            "charge_fixed": {"demoted": demoted} if fixed_id else {}}
 
 
 # --- the analysis -----------------------------------------------------------------------------------------------------
@@ -1016,7 +1014,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
         if claimed:
             analysis[A.INSTITUTION_CLAIM_RULE] = claimed
         if fixed:               # 79.19.37.1 (row 172): the charge fixed (or why not), what the reply said of it
-            fixed = {**fixed, "said": "", "said_perche": "", "demoted": [], **((got or {}).get("charge_fixed") or {}),
+            fixed = {**fixed, "demoted": [], **((got or {}).get("charge_fixed") or {}),     # row 180: no «said»
                      "forced": bool((got or {}).get("charge_forced")), "status": status,
                      "lead": str(((analysis or {}).get("linea_principale") or {}).get("articolo") or "")}
             _log("charge_fixed", fixed)

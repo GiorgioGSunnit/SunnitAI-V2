@@ -1320,9 +1320,24 @@ def default_call(messages: Sequence[Any], max_tokens: int) -> Any:
     return dg._chat_json(list(messages), max_tokens=max_tokens, temperature=0)
 
 
+LINK_SECOND_LOOK = True         # 4 Dec review (row 182): link() asks once more about the rulings left with no sentence
+
+
 def link(short: List[Dict[str, Any]], case: str = "", call: Optional[Callable] = None) -> Dict[str, Any]:
     """The linking call over the shortlist, its answer applied in place: r["passage"] (our sentence, verbatim),
-    r["element_id"], r["pertinenza"], r["verso"]. {"ok", "seconds", "error"}."""
+    r["element_id"], r["pertinenza"], r["verso"]. {"ok", "seconds", "error"}.
+
+    4 Dec review (row 182), LINK_SECOND_LOOK: the rulings that have candidate sentences and were given none (no
+    «frase», or no entry in the reply) are asked once more, alone, in a second call with the same instructions; a
+    sentence the second look names is applied as the first's would be, one it does not name leaves the first look's
+    verdict. One call more at most, never a third. Measured on the 72 saved answers of 79.19.37 / .37.1 / .38
+    (138 linking calls): «pertinenza» 0 came with no «frase» in 1,106 of 1,107 rulings, so the «unrelated» drop of
+    rulings_for_record is in fact «no sentence named»; a ruling whose sentence one run named and whose same material
+    reached the other run's call was given the same sentence there in 346 of 455, another in 18 and NONE in 91 (20%)
+    -- dropped whole; on tizio_stalker one ruling on the charged article (Cass. pen. VI 14172/2026, fetched in 6 of
+    6 runs) reached the writer in 3 of 6, graded 4.00 / 4.00 / 4.67 with it and 2.67 / 2.00 / 2.00 without.
+    The second look carries 3.0 rulings on average (12 at most) and would have been asked in 109 of the 138 calls.
+    Logged in the call's log: second_look {asked, recovered, seconds, error}."""
     from langchain_core.messages import HumanMessage, SystemMessage
     if not short:
         return {"ok": True, "seconds": 0.0}
@@ -1334,26 +1349,52 @@ def link(short: List[Dict[str, Any]], case: str = "", call: Optional[Callable] =
         return {"ok": False, "seconds": round(time.time() - t0, 1), "error": f"{type(exc).__name__}: {exc}"[:200]}
     raw = raw if isinstance(raw, dict) else {}
     for r in short:
-        got = raw.get(r["_pid"]) if isinstance(raw.get(r["_pid"]), dict) else {}
-        sid = str(got.get("frase") or "").strip().strip("[]")
-        m = re.fullmatch(rf"{r['_pid']}\.(\d+)", sid)
-        k = int(m.group(1)) if m else 0
-        r["passage"] = r["candidates"][k - 1] if 1 <= k <= len(r["candidates"]) else ""
-        r["_empty"] = "" if r["passage"] else "no_principle"
-        ids = {e["id"] for e in r["elements"]}
-        el = str(got.get("elemento") or "").strip().strip("[]").upper()
-        r["element_id"] = el if el in ids else (r["elements"][0]["id"] if r["passage"] and len(ids) == 1 else "")
-        graded_on = next((e for e in r["elements"] if e["id"] == r["element_id"]), None)
-        if r["passage"] and (graded_on is None or not quotable(r["passage"], graded_on)):
-            r["passage"], r["element_id"] = "", ""          # v78: no rule on that element -- the estremi alone
-            r["_empty"] = "off_element"                      # v79.7: its nouns are not the graded element's
+        _apply_link(r, raw.get(r["_pid"]))
+    out: Dict[str, Any] = {"ok": bool(raw)}
+    again = [r for r in short if r["candidates"] and not r["passage"] and r["_empty"] == "no_principle"]
+    if raw and again and LINK_SECOND_LOOK:
+        t1, error = time.time(), ""
         try:
-            r["pertinenza"] = max(0, min(2, int(got.get("pertinenza"))))
-        except (TypeError, ValueError):
-            r["pertinenza"] = None
-        verso = _plain(got.get("verso")).lower()
-        r["verso"] = verso if verso in (FOR, AGAINST, NEUTRAL) else NEUTRAL
-    return {"ok": bool(raw), "seconds": round(time.time() - t0, 1)}
+            raw2 = (call or default_call)([SystemMessage(content=_LINK_SYSTEM),
+                                           HumanMessage(content=link_material(again, case))], LINK_TOKENS)
+        except Exception as exc:    # noqa: BLE001 -- no second look: the first look's verdicts stand
+            raw2, error = {}, f"{type(exc).__name__}: {exc}"[:200]
+        raw2 = raw2 if isinstance(raw2, dict) else {}
+        recovered = 0
+        for r in again:
+            first = {k: r[k] for k in ("passage", "_empty", "element_id", "pertinenza", "verso")}
+            _apply_link(r, raw2.get(r["_pid"]))
+            if r["passage"]:
+                recovered += 1
+            else:                   # none named again (or one off its element): the first look's verdict stands
+                r.update(first)
+        out["second_look"] = {"asked": len(again), "recovered": recovered, "seconds": round(time.time() - t1, 1),
+                              "error": error}
+    out["seconds"] = round(time.time() - t0, 1)
+    return out
+
+
+def _apply_link(r: Dict[str, Any], got: Any) -> None:
+    """One ruling's entry of a linking reply, applied in place (link's first look and its second)."""
+    got = got if isinstance(got, dict) else {}
+    sid = str(got.get("frase") or "").strip().strip("[]")
+    m = re.fullmatch(rf"{r['_pid']}\.(\d+)", sid)
+    k = int(m.group(1)) if m else 0
+    r["passage"] = r["candidates"][k - 1] if 1 <= k <= len(r["candidates"]) else ""
+    r["_empty"] = "" if r["passage"] else "no_principle"
+    ids = {e["id"] for e in r["elements"]}
+    el = str(got.get("elemento") or "").strip().strip("[]").upper()
+    r["element_id"] = el if el in ids else (r["elements"][0]["id"] if r["passage"] and len(ids) == 1 else "")
+    graded_on = next((e for e in r["elements"] if e["id"] == r["element_id"]), None)
+    if r["passage"] and (graded_on is None or not quotable(r["passage"], graded_on)):
+        r["passage"], r["element_id"] = "", ""          # v78: no rule on that element -- the estremi alone
+        r["_empty"] = "off_element"                      # v79.7: its nouns are not the graded element's
+    try:
+        r["pertinenza"] = max(0, min(2, int(got.get("pertinenza"))))
+    except (TypeError, ValueError):
+        r["pertinenza"] = None
+    verso = _plain(got.get("verso")).lower()
+    r["verso"] = verso if verso in (FOR, AGAINST, NEUTRAL) else NEUTRAL
 
 
 # --- 5. the orientations -----------------------------------------------------------------------------------------------------

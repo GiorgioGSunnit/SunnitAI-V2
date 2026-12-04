@@ -294,6 +294,15 @@ EXTRA = (
                                              "porta (79.19.38, C3)"),
     ("chatbot/opinion_export", "TITLE_LINE_BARE", "Esportazione .docx / .md: la riga del titolo senza cliente noto "
                                                   "(79.19.38, C3)"),
+    # 79.19.38.1 (Antonelo's rows 155-185): what the writer's checks print, and §5's status labels in words
+    ("opinion_writer", "TERM_MARK", "Parere: segno su un termine giuridico che nessun testo dato allo scrittore "
+                                    "contiene, alla sua prima occorrenza (79.19.38.1, riga 185)"),
+    ("opinion_writer", "PRINTED_SECTION", "Parere: il blocco calcolato nominato come la sezione stampata (79.19.38.1, "
+                                          "riga 167)"),
+    ("opinion_writer", "OPEN_POINT_STATEMENT", "Parere (dal messaggio allo scrittore): un punto da chiarire detto come "
+                                               "affermazione, mai come domanda (79.19.38.1, riga 175)"),
+    ("answer_invariants", "_STATUS_WORDS", "Risposta, «Profili processuali e termini»: lo stato di un termine in parole, "
+                                           "mai in etichetta maiuscola (79.19.38.1, riga 167)", r"^[a-zà-ù ]+$"),
 )
 
 # (data file, where): the closed lists' texts kept as data -- the title and each fact's text with its reference

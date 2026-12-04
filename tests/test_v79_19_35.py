@@ -122,9 +122,10 @@ def test_a_ruling_s_element_keeps_its_estremi_whole_and_its_rule_capped():
     v = {"analysis": {"linea_principale": {"articolo": "646 c.p.", "stato": "verificata"},
                       "elementi": {"646 c.p.": [{"elemento": lead + principio, "esito": "contestato",
                                                  "cita_fatti": ["S2"], "ruling": R}]}}}
-    line = O.element_lines(v, "646 c.p.")[0]
-    assert line.startswith(f"- {lead}Si configura il reato") and line.endswith(": contestato (S2)")
-    assert len(line) - len(f"- {lead}") - len(": contestato (S2)") == O.ELEMENT_CHARS
+    line = O.element_lines(v, "646 c.p.", {"S2": "Tizio vendette l'auto."})[0]     # 79.19.38.1 (C1): quoted
+    tail = ": contestato (fatti del caso: «Tizio vendette l'auto.»)"
+    assert line.startswith(f"- {lead}Si configura il reato") and line.endswith(tail)
+    assert len(line) - len(f"- {lead}") - len(tail) == O.ELEMENT_CHARS
 
 
 def test_only_a_passage_naming_its_article_is_an_element():
@@ -293,7 +294,9 @@ def test_the_engine_s_open_questions_are_handed_to_the_writer():
     assert asked == ["Quando i fondi furono separati, esistevano già opere visibili?",
                      "Con quale atto e in quale anno i fondi furono separati?"]
     human = O.human_message("Il caso.", [], "", "", "", asked)
-    assert f"{O.OPEN_POINTS_LEAD}:\n- {asked[0]}\n- {asked[1]}" in human
+    # 79.19.38.1 (row 175): as statements -- never a question the writer copies into the opinion
+    assert f"{O.OPEN_POINTS_LEAD}:\n- Da chiarire con il cliente: quando i fondi furono separati, esistevano già opere " \
+           "visibili.\n- Da chiarire con il cliente: con quale atto e in quale anno i fondi furono separati." in human
     assert O.OPEN_POINTS_LEAD not in O.human_message("Il caso.", [], "", "", "")
     many = {"questions": [{"id": f"q{i}", "text": f"Domanda {i}?"} for i in range(9)]}
     assert len(O.engine_questions(many)) == O.QUESTIONS_MAX
