@@ -3,8 +3,8 @@
   185  a law reference the register does not know removes its sentence (references_removed); a legal term whose
        qualifier no text given to the writer holds is flagged TERM_MARK once, the noun alone after (terms_unknown);
   184  any sentence of 20 characters or more repeated word for word in the opinion cut to the first (repetition_removed);
-  155  check 1 against the material given, not the rendered section; a sentence stating an article against its rubrica
-       marked «[da verificare]» (article_misstated);
+  155  check 1 as before (the material and the section printed as §5 count as given; a §5 article's figures still
+       read against it); a sentence stating an article against its rubrica marked «[da verificare]» (article_misstated);
   C1   no S-id anywhere in the writer's message -- an element's cited facts quoted;
   167  the writer's message's own labels never printed (internal_removed), the computed section's status labels in words
        (interactive_flow.computed_labels); posture_role logged with its words, role_disagreement when the intake's and
@@ -128,22 +128,31 @@ def test_the_writer_cuts_its_repeated_sentences_and_logs_them(monkeypatch):
     assert out["text"].count(once) == 1 and out["checks"]["repetition_removed"] == [once, once]
 
 
-# --- row 155: check 1 against the material given -------------------------------------------------------------------------
+# --- row 155: check 1 -- the material and §5 count as given, §5's figures still read ---------------------------------
 
 RENDERED = ("- querela: entro tre mesi dal fatto (art. 124 c.p.).\n- estinzione per non uso: vent'anni (art. 1073 c.c.).\n"
             "**Trascrizione della domanda giudiziale (art. 2653, n. 1, c.c.)**")
 
 
-@pytest.mark.parametrize("sentence,article", [
-    ("La querela va presentata entro tre mesi dal fatto (art. 124 c.p.).", "124 c.p."),
-    ("La servitù si estingue per non uso ventennale (art. 1073 c.c.).", "1073 c.c."),
-    ("La domanda va trascritta (art. 2653 c.c.).", "2653 c.c."),
+@pytest.mark.parametrize("sentence", [
+    "La querela va presentata entro tre mesi dal fatto (art. 124 c.p.).",
+    "La servitù si estingue per non uso ventennale (art. 1073 c.c.).",
+    "La domanda va trascritta (art. 2653 c.c.).",
 ])
-def test_an_article_only_the_rendered_section_names_is_removed(sentence, article):
-    text, log = O.checks(f"{sentence} Bruno ha ragione.", ["646 c.p."], RENDERED, None)
-    assert text == "Bruno ha ragione." and log["articles_removed"][0]["articles"] == [article]
-    text, log = O.checks(sentence, ["646 c.p.", article], RENDERED, None)        # given: citable
-    assert text == sentence and log["articles_removed"] == []
+def test_an_article_printed_in_section_5_counts_as_given(sentence):
+    text, log = O.checks(sentence, ["646 c.p."], RENDERED, None)
+    assert text == sentence and log["articles_removed"] == [] and O.VERIFY_MARK not in text
+
+
+def test_a_section_5_article_s_sentence_keeps_its_figures_checked():
+    text, log = O.checks("La querela va presentata entro sei mesi dal fatto (art. 124 c.p.).", ["646 c.p."], RENDERED,
+                         None)
+    assert text.endswith(O.VERIFY_MARK) and log["terms_flagged"][0]["terms"] == ["entro sei mesi"]
+
+
+def test_an_article_neither_given_nor_in_section_5_is_removed():
+    text, log = O.checks("Vale l'art. 1158 c.c. per l'usucapione. Bruno ha ragione.", ["646 c.p."], RENDERED, None)
+    assert text == "Bruno ha ragione." and log["articles_removed"][0]["articles"] == ["1158 c.c."]
 
 
 # --- row 155: an article stated against its rubrica ----------------------------------------------------------------------

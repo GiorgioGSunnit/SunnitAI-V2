@@ -1591,18 +1591,19 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
     "rulings_ungrounded" {estremi, sentence}. v79.19.37 (A): rites (the charge's table) -- a sentence proposing a rito it
     marks precluded removed («rito_removed»); offences (state["offence_procedure"]) -- a pena or a prescription its
     offence's text does not give marked («pena_flagged»).
-    79.19.38.1 (Antonelo's rows 155-185, Flav 4 Dec): check 1 against the material given only -- an article the
-    procedural section names and no group holds is no longer citable (row 155: 1073 c.c., 124 c.p. «nessun gruppo»);
-    a law reference the register does not know removes its sentence («references_removed», row 185); with vocabulary
+    79.19.38.1 (Antonelo's rows 155-185, Flav 4 Dec): check 1 as before -- the articles of the material and of the
+    procedural section as the writer reads it (printed as §5) count as given; a sentence citing a §5 article keeps its
+    figures checked (terms_flagged against the section, pena_flagged); a law reference the register does not know removes its sentence («references_removed», row 185); with vocabulary
     (the texts given), a legal term whose qualifier none holds flagged TERM_MARK once, the noun alone after («terms_
     unknown», row 185); with rubriche, a sentence stating an article against its rubrica marked («article_misstated»,
     row 155); the writer's message's own labels («internal_removed», row 167) and a question to the user («questions_
     restated», row 175) never printed."""
     from . import citations
     from .rulings import cites_ruling, content_stems, grounded
-    # 28 Nov review (row 115): a term the case text or a given article states word for word (known) is not marked.
-    # 79.19.38.1 (row 155): the articles cited are the material's only -- not the rendered section's (the 28 Nov rule)
-    allowed = {_key(x) for x in given}
+    # 28 Nov review (row 115): the articles the rendered procedural section names are citable too; a term the case
+    # text or a given article states word for word (known) is not marked. 79.19.38.1 (Flav, 4 Dec, after row 155):
+    # kept -- §5 prints them; their figures are still read against it (terms_flagged, pena_flagged)
+    allowed = {_key(x) for x in given} | {_key(citations.label(r)) for r in citations.article_refs(rendered or "")}
     laws_known = register_laws()
     terms_seen: Dict[str, str] = {}             # row 185: a flagged term -> its noun (printed alone after)
     rendered_norm = _norm(rendered)

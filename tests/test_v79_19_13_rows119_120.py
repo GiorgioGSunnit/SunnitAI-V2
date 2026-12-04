@@ -51,12 +51,9 @@ def test_the_check_no_longer_lets_the_rejected_offence_through():
     assert log["articles_removed"] and log["articles_removed"][0]["articles"] == ["624-bis c.p."]
 
 
-def test_the_procedural_articles_of_the_view_are_no_longer_citable():
-    # 79.19.38.1 (row 155): the material given only -- section 5 prints the view's articles itself
+def test_the_procedural_articles_of_the_view_stay_citable():
     view = ow.writer_rendered(BLOCK, ["628 c.p."], RECORDS)
     out, log = ow.checks("Si può chiedere il patteggiamento (art. 444 c.p.p.).", ["628 c.p."], view, None)
-    assert "444" not in out and log["articles_removed"][0]["articles"] == ["444 c.p.p."]
-    out, log = ow.checks("Si può chiedere il patteggiamento (art. 444 c.p.p.).", ["628 c.p.", "444 c.p.p."], view, None)
     assert "444" in out and not log["articles_removed"]
 
 
