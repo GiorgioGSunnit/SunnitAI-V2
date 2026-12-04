@@ -53,7 +53,7 @@ import re
 import time
 import traceback
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from . import feature_flags
 from . import interaction_copy as C
@@ -7859,6 +7859,8 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
         _isolated("role_verdicts", lambda: role_verdicts(state))
     if records:                 # v62: each record a weapon or a threat for the client (the charge, the claim)
         _isolated("record_sides", lambda: posture_mod.mark_sides(state, posture))
+    if records and fit_on:      # 79.19.37.1 (row 172): the fit on every charged record, the charge now marked
+        _isolated("fit_charged_topup", lambda: fit_charged_topup(state, posture, all_rows))
     if records:                 # v60s (1): an offence issue with no offence article left goes, with all its articles
         topics = _isolated("issue_survival", lambda: surviving_issues(state, topics, all_rows, dead), topics) or []
         if not topics:
@@ -9847,6 +9849,60 @@ def fit_charged(state: Dict[str, Any], posture: Dict[str, Any]) -> List[str]:
     out = posture_mod.intake_charges(posture) + posture_mod.charge_labels(case_text(state))
     out += [x for x, r in (state.get("records") or {}).items() if isinstance(r, dict) and r.get("charged")]
     return _with_aliases(state, out)
+
+
+FIT_KEPT_KEYS = ("article", "fit", "verified", "reason", "added_content", "passage", "perche", "condizione", "ambito",
+                 "state", "failing", "why")     # a judgment as state["applicability"]["judgments"] keeps it
+
+
+def fit_charged_topup(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequence[Dict[str, Any]],
+                      judge: Optional[Callable] = None) -> List[str]:
+    """79.19.37.1 (Flav, 4 Dec, row 172): the fit runs on every charged record. The charge is marked after the fit ran
+    (posture.mark_sides: rec["charged"]); a live charged record -- or the settled charge (state["charge"]) -- with no
+    judgment in state["applicability"] is judged now on its own (judge: applicability.judge, as the co-cited anchors
+    are), its judgment added to «judgments» (the line step's fit_checks / fit_no_verified read them) and its verdict to
+    «verdicts» (the writer's second judge). Never one the fit removed, a dropped record or one left out of the judgment
+    («not_judged»: the procedure). Logged «fit_charged_topup» {articles, fit}; counted fit_charged_topup. The labels
+    judged now ([] -- the usual case: on the 72 saved answers of 2-4 Dec every charged record had a judgment)."""
+    from . import applicability, case_frame
+    fit = state.get("applicability")
+    records = state.get("records") or {}
+    if not applicability.enabled() or not isinstance(fit, dict):
+        return []
+    key_of = lambda x: _key(_parse_label(x))
+
+    def keys(labels: Iterable[Any]) -> set:
+        out = set()
+        for x in labels:
+            try:
+                out.add(key_of(str(x)))
+            except Exception:           # noqa: BLE001 -- an unparseable label: none
+                continue
+        return out
+    judged = keys(j.get("article") for j in fit.get("judgments") or [] if isinstance(j, dict) and j.get("article"))
+    judged |= keys(fit.get("verdicts") or {})
+    skip = keys(fit.get("not_judged") or []) | fit_removed_keys(state)
+    charged = [x for x, r in records.items() if isinstance(r, dict) and r.get("charged") and not r.get("dropped")]
+    settled = str((state.get("charge") or {}).get("article") or "") if isinstance(state.get("charge"), dict) else ""
+    if settled in records and isinstance(records[settled], dict) and not records[settled].get("dropped"):
+        charged.append(settled)
+    todo = [x for x in dict.fromkeys(charged) if not keys([x]) & (judged | skip)]
+    if not todo:
+        return []
+    have = {_key(r["_article"]): r for r in rows or [] if r.get("_article")}
+    norms = [applicability.norm_input(x, have.get(key_of(x)), records.get(x), list(have.values())) for x in todo]
+    facts = applicability.facts_input(state.get("sentences") or case_sentences(state))
+    context = case_frame.fit_context(case_frame.held(state)) if case_frame.enabled() else ""
+    result = (judge or applicability.judge)(norms, facts, str((posture or {}).get("role") or ""), started=time.time(),
+                                            frame_context=context, case_text=case_text(state))
+    new = [{k: r.get(k) for k in FIT_KEPT_KEYS} for r in result.get("judgments") or [] if r]
+    fit["judgments"] = list(fit.get("judgments") or []) + new
+    if isinstance(fit.get("verdicts"), dict):
+        fit["verdicts"].update(applicability.second_judge(result))
+    state.setdefault("block_counters", {})["fit_charged_topup"] = len(todo)
+    _log("fit_charged_topup", {"articles": todo, "fit": {str(j.get("article")): [j.get("fit"), j.get("state")]
+                                                         for j in new}})
+    return todo
 
 
 def _with_aliases(state: Dict[str, Any], labels: Sequence[str]) -> List[str]:

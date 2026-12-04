@@ -64,6 +64,19 @@ E. v79.19.36.2 (Flav, 3 Dec). The «addebito definito» slot only on a penal fra
    failed step's lead is never one (fallback_candidate); row 125 unchanged. The retry after such a refusal ends its
    message with one line naming the candidate (retry_messages, label «retry_fit_no»; trace «retry_note»). Each such item logged «line_over_fit_no»
    {id, article, ruolo, outcome, fit_reason, perche}, counted line_step_over_fit_no, kept in the trace.
+F. 79.19.37.1 (Flav, 4 Dec; rows 172-173 of the 4 Dec review). Row 172: on a penal view the «addebito definito»
+   candidate is the «linea» unless the fit verifiably said «no» to it (fixed_charge) -- for every client, not only an
+   accused (row 168). The message says so in one line (label «charge_fixed»; an accused's adds the «linea difensiva»);
+   the reply assigns the other candidates «subordinata» or «esclusa» and the D candidates the «linea difensiva»: its
+   «linea» on another C or R id is read as «subordinata» (check_roles «demoted»), its own role for the charge kept in
+   the log only (a role other than «linea»: the charge is the «linea» all the same, «charge_forced», the thesis
+   FALLBACK_TESI). Logged «charge_fixed» {id, article, fixed, why, said, said_perche, demoted, forced, status} -- also
+   when the charge is not fixed (why «fit_no»); counted line_step_charge_fixed, line_step_demoted. A verified «no» on
+   the charge: the step chooses the «linea» as before (row 125). Row 173: the «difesa» candidates only from
+   data/defence_articles.json (defence_listed: the c.p. general-part articles that may be a «linea difensiva»; the
+   aggravanti, the recidiva, the concorso di persone, the querela and the sentencing rules are not in it) -- a
+   general-part record graded 2+ that is not listed is no D candidate (logged «line_defence_unlisted», counted
+   line_step_defence_unlisted); analysis_step.in_defence_set (the grading) and the general-part section unchanged.
 """
 from __future__ import annotations
 
@@ -96,8 +109,13 @@ COUNTERS = ("line_step_candidates", "line_step_others", "line_step_bad_id", "lin
             "line_step_defences",            # v79.19.36.1: an accused's general-part candidates offered (D ids)
             "line_step_defence",             # one named «linea difensiva»
             "line_step_defence_ignored",     # a D id «esclusa» or a second one; a C / R id given «linea difensiva»
-            "line_step_over_fit_no")         # v79.19.36.2: a verified-«no» candidate given «linea» or «subordinata»
+            "line_step_over_fit_no",         # v79.19.36.2: a verified-«no» candidate given «linea» or «subordinata»
+            "line_step_charge_fixed",        # 79.19.37.1 (row 172): the «addebito definito» candidate fixed as «linea»
+            "line_step_demoted",             # its reply's «linea» on another C / R id, read as «subordinata»
+            "line_step_defence_unlisted")    # (row 173): a general-part record graded 2+ not in defence_articles.json
+DEFENCE_FILE = os.path.join(os.path.dirname(DATA_FILE), "defence_articles.json")
 _CONFIG: Dict[str, Any] = {}
+_DEFENCES: Dict[str, Any] = {}
 _FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
 
 
@@ -145,6 +163,24 @@ def _A():
 
 def _log(event: str, data: Dict[str, Any]) -> None:
     _A()._log(event, data)
+
+
+def defence_list() -> Dict[str, Any]:
+    """79.19.37.1 (row 173): data/defence_articles.json -- the c.p. general-part articles that may be a «linea
+    difensiva» («articles»: [{article, rubrica, gruppo, perche}]) and the groups left out («excluded»)."""
+    if not _DEFENCES:
+        with open(DEFENCE_FILE, encoding="utf-8") as fh:
+            _DEFENCES.update(json.load(fh))
+    return _DEFENCES
+
+
+def defence_listed(label: Any) -> bool:
+    """79.19.37.1 (row 173): the label is a c.p. article of defence_list's «articles» (read by analysis_step.art_parts:
+    «62-bis c.p.», «62bis cp», «A62biscp»)."""
+    A = _A()
+    number, code = A.art_parts(label)
+    return code == "cp" and number in {A._in_num(a.get("article")) for a in defence_list().get("articles") or []
+                                       if isinstance(a, dict)}
 
 
 # --- A. the candidates ------------------------------------------------------------------------------------------------
@@ -416,12 +452,28 @@ def charge_candidate(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]]) -> st
     return next((c["id"] for c in cands if c.get("road") == road), "")
 
 
-def defence_candidates(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]] = ()) -> List[Dict[str, Any]]:
+def fixed_charge(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """79.19.37.1 (row 172): {"id", "article", "fixed", "why"} of the «addebito definito» candidate (the settled
+    charge's road: a penal view only, candidate_order) -- «fixed» True unless the fit verifiably said «no» to it (why
+    «fit_no»: the step chooses the «linea», row 125); {} with no such candidate (a civil view, no settled charge, the
+    charge no candidate)."""
+    road = str((config().get("roads") or {}).get("settled_charge") or "addebito definito")
+    c = next((c for c in cands if c.get("road") == road), None)
+    if c is None:
+        return {}
+    return {"id": c["id"], "article": c["article"], "fixed": not c.get("fit_no"), "why": "fit_no" if c.get("fit_no")
+            else ""}
+
+
+def defence_candidates(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]] = (),
+                       unlisted_out: Optional[List[str]] = None) -> List[Dict[str, Any]]:
     """v79.19.36.1 (Flav, after row 156): an accused's «difesa» candidates (D1..) -- the fitted norms of the case's
     general-part section (analysis_step.defence_article: cause di giustificazione, scriminanti, attenuanti …) graded 2
     or more, never one the fit verifiably said «no» to nor a C candidate's article; grade first, then the reranker's
     place; at most «max_defences» (0: none). Each a candidate as the C ones (_candidate), road «defence». [] for any
-    other client (accused)."""
+    other client (accused). 79.19.37.1 (row 173): only an article of data/defence_articles.json (defence_listed) -- a
+    general-part record graded 2+ not listed is none, logged «line_defence_unlisted» {left_out} (and added to
+    unlisted_out)."""
     A = _A()
     room = int(config().get("max_defences") or 0)
     if not room or not accused(inp):
@@ -429,9 +481,15 @@ def defence_candidates(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]] = ()
     labels, by_label, grades, places, order = _book(inp)
     taken = {c["article"] for c in cands}
     contractual = bool(inp.get("contractual"))
-    pool = sorted((label for label in labels if label not in taken and isinstance(grades.get(label), int)
-                   and grades[label] >= 2 and A.defence_article(label, contractual)
-                   and not by_label[label].get("fit_no_verified")),
+    fitted = [label for label in labels if label not in taken and isinstance(grades.get(label), int)
+              and grades[label] >= 2 and A.defence_article(label, contractual)
+              and not by_label[label].get("fit_no_verified")]
+    unlisted = [label for label in fitted if not defence_listed(label)]
+    if unlisted:            # row 173: 61, 110, 133 c.p. … were offered and named «linea difensiva» on 79.19.37
+        _log("line_defence_unlisted", {"left_out": unlisted})
+        if unlisted_out is not None:
+            unlisted_out.extend(unlisted)
+    pool = sorted((label for label in fitted if label not in unlisted),
                   key=lambda x: (-grades[x],) + _place(x, places, order))
     road = str((config().get("roads") or {}).get("defence") or "parte generale, per la difesa")
     return [_candidate(by_label[label], f"D{i + 1}", road, grades[label], inp) for i, label in enumerate(pool[:room])]
@@ -488,6 +546,15 @@ def human_text(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others: Seq
         parts += ["", labels.get("others") or "ALTRI ARTICOLI DI GRADO 2 O 3 (solo per id)"]
         parts += [f"[{o['id']}] art. {o['article']}" + (f" — {o['rubrica']}" if o.get("rubrica") else "")
                   + f" ({_grade_word(o.get('grade'))})" for o in others]
+    fixed = fixed_charge(inp, cands)
+    if fixed.get("fixed"):          # 79.19.37.1 (row 172): the charge is the «linea»; the reply assigns the rest
+        note = str(labels.get("charge_fixed") or
+                   "{id} (art. {article}) è la «linea»: è l'addebito definito, già fissato. Agli altri candidati "
+                   "assegna «subordinata» o «esclusa».").format(id=fixed["id"], article=fixed["article"])
+        if defences:
+            note += " " + str(labels.get("charge_fixed_defence") or
+                              "Tra gli articoli D puoi indicare una «linea difensiva».")
+        parts += ["", note]
     return "\n".join(parts)
 
 
@@ -608,7 +675,8 @@ class FitNoLine(ValueError):
 
 def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]], others: Sequence[Dict[str, Any]],
                 defences: Sequence[Dict[str, Any]] = (), refuse_fit_no: bool = True,
-                over_log: Optional[List[Dict[str, Any]]] = None, charge_id: str = "") -> Dict[str, Any]:
+                over_log: Optional[List[Dict[str, Any]]] = None, charge_id: str = "",
+                fixed_id: str = "") -> Dict[str, Any]:
     """B: {"roles" [{id, article, ruolo, perche, altro, difesa}], "bad_ids", "altro", "read_ids", "ignored", "defence",
     "defence_ignored"} -- an id neither a candidate's nor a listed record's dropped (v79.19.36, row 152: unless it is
     written as one of their articles -- read_id, «read_ids» {written: id}), an id once (its first item); a listed
@@ -619,7 +687,10 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
     verifiably said «no» to («fit_no») may be «subordinata» only -- a «linea» on it refused (FitNoLine, refuse_fit_no:
     the first attempt) or read as «esclusa» (the retry); each such item logged «line_over_fit_no» {id, article, ruolo,
     outcome (subordinata | refused | esclusa), fit_reason, perche} and kept in «over_fit_no» (over_log: the attempts'
-    list, shared)."""
+    list, shared). 79.19.37.1 (row 172): fixed_id -- the «addebito definito» candidate fixed as the «linea»
+    (fixed_charge): the reply's «linea» on another C or R id read as «subordinata» («demoted»), its role for the charge
+    kept in «charge_fixed» only («said», «said_perche») -- not «linea»: the charge is the «linea» all the same, as
+    row 168 makes it («charge_forced»)."""
     known = {c["id"]: (c, "C") for c in cands}
     known.update({o["id"]: (o, "R") for o in others})
     known.update({d["id"]: (d, "D") for d in defences})
@@ -630,6 +701,8 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
     off: List[str] = []
     over = over_log if over_log is not None else []
     seen: set = set()
+    said: Dict[str, str] = {"said": "", "said_perche": ""}      # row 172: the reply's role for the fixed charge
+    demoted: List[Dict[str, str]] = []
     for it in items:
         rid = it["id"].upper()
         if rid not in known:
@@ -643,6 +716,13 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
         seen.add(rid)
         entry, kind = known[rid]
         ruolo = it["ruolo"]
+        if fixed_id and rid == fixed_id:            # 79.19.37.1 (row 172): the charge is the «linea» whatever it says
+            said = {"said": ruolo, "said_perche": it["perche"]}
+            if ruolo != LINEA:
+                continue
+        elif fixed_id and ruolo == LINEA and kind in ("C", "R"):
+            demoted.append({"id": rid, "article": entry["article"], "perche": it["perche"]})
+            ruolo = SUBORDINATA
         if kind == "R" and ruolo == ESCLUSA:        # v79.19.36: an R id names a line only
             ignored.append(rid)
             continue
@@ -669,6 +749,7 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
                       "altro": kind == "R", "difesa": kind == "D"})
     lines = [r for r in roles if r["ruolo"] == LINEA]
     forced = ""
+    charge_id = charge_id or fixed_id               # row 172: the fixed charge, as row 168's
     charge = known.get(charge_id)
     if not lines and charge and charge[1] == "C" and not charge[0].get("fit_no"):
         # 4 Dec review (row 168): for an accused «linea» is the charge by the prompt's own rule («linea» indica
@@ -685,7 +766,8 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
                          + (f"; ruoli: {said}" if said else ""))
     return {"roles": roles, "bad_ids": bad, "altro": [r["id"] for r in roles if r["altro"]], "read_ids": read,
             "ignored": ignored, "defence": next((r["id"] for r in roles if r["difesa"]), ""),
-            "defence_ignored": off, "over_fit_no": list(over), "charge_forced": forced}
+            "defence_ignored": off, "over_fit_no": list(over), "charge_forced": forced,
+            "charge_fixed": {**said, "demoted": demoted} if fixed_id else {}}
 
 
 # --- the analysis -----------------------------------------------------------------------------------------------------
@@ -849,9 +931,13 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
     counters = A.empty_counters()
     counters.update({k: 0 for k in COUNTERS})
     cands, others = line_candidates(inp)
-    defences = defence_candidates(inp, cands)           # v79.19.36.1: an accused's general-part candidates
+    unlisted: List[str] = []
+    defences = defence_candidates(inp, cands, unlisted)     # v79.19.36.1: an accused's general-part candidates
     counters["line_step_candidates"], counters["line_step_others"] = len(cands), len(others)
     counters["line_step_defences"] = len(defences)
+    counters["line_step_defence_unlisted"] = len(unlisted)              # 79.19.37.1 (row 173)
+    fixed = fixed_charge(inp, cands)                                    # 79.19.37.1 (row 172)
+    counters["line_step_charge_fixed"] = int(bool(fixed.get("fixed")))
     keys = ("id", "article", "rubrica", "grade", "road", "text_chars", "fit", "fit_ids")
     _log("line_candidates", {"candidates": [{k: c.get(k) for k in keys} for c in cands],
                              "others": [o["article"] for o in others],
@@ -866,12 +952,13 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
 
         over: List[Dict[str, Any]] = []         # v79.19.36.2 (addendum): every attempt's «line_over_fit_no»
         charge_id = charge_candidate(inp, cands)        # 4 Dec review (row 168)
+        fixed_id = fixed["id"] if fixed.get("fixed") else ""        # 79.19.37.1 (row 172)
 
         def parse_for(refuse: bool) -> Callable[[Any], Dict[str, Any]]:
             def parse(raw: Any) -> Dict[str, Any]:
                 items, cut = parse_reply(raw)
                 return {**check_roles(items, cands, others, defences, refuse_fit_no=refuse, over_log=over,
-                                      charge_id=charge_id), "truncated": cut}
+                                      charge_id=charge_id, fixed_id=fixed_id), "truncated": cut}
             return parse
         first = A.call_once(messages, call, deadline - (time.time() - t0), attempt=1, kwargs=kwargs,
                             parse=parse_for(True))
@@ -898,6 +985,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
             counters["line_step_subs_dropped"] = len(got.get("subs_dropped") or [])
             counters["line_step_defence"] = int(bool((analysis or {}).get(A.DEFENCE_LINE)))
             counters["line_step_defence_ignored"] = len(got.get("defence_ignored") or [])
+            counters["line_step_demoted"] = len((got.get("charge_fixed") or {}).get("demoted") or [])
         else:
             counters["analysis_failed"] = 1
             counters["analysis_timeouts"] = int(first["status"] == A.TIMEOUT)
@@ -909,6 +997,11 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
         claimed = claim_log(inp, analysis, cands) if analysis else {}   # v79.19.36.1: as the old step logs it
         if claimed:
             analysis[A.INSTITUTION_CLAIM_RULE] = claimed
+        if fixed:               # 79.19.37.1 (row 172): the charge fixed (or why not), what the reply said of it
+            fixed = {**fixed, "said": "", "said_perche": "", "demoted": [], **((got or {}).get("charge_fixed") or {}),
+                     "forced": bool((got or {}).get("charge_forced")), "status": status,
+                     "lead": str(((analysis or {}).get("linea_principale") or {}).get("articolo") or "")}
+            _log("charge_fixed", fixed)
     else:
         counters[A.SKIPPED_REASON] = A.SKIP_NO_INPUT
     counters["analysis_calls"] = len(calls)
@@ -929,6 +1022,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
              "subs_dropped": (got or {}).get("subs_dropped") or [],
              "over_fit_no": list(over) if cands else [], "retry_note": retry_note,           # v79.19.36.2
              "charge_forced": (got or {}).get("charge_forced") or "",                        # 4 Dec review (row 168)
+             "charge_fixed": fixed, "defence_unlisted": unlisted,                            # 79.19.37.1
              "fallback": bool(counters["line_step_fallback"]), "tokens_out": counters["line_step_tokens_out"],
              "reserve_s": deadline, "prompt_hash": prompt_hash(), **candidate_order(inp)}     # v79.19.36.2
     result = {"status": status, "error": error, "analysis": analysis, "counters": counters,
@@ -944,7 +1038,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
                        "truncated": trace["truncated"], "fallback": trace["fallback"],
                        "subs_dropped": trace["subs_dropped"], "defence": trace["defence"],
                        "over_fit_no": trace["over_fit_no"], "retry_note": trace["retry_note"],
-                       "charge_forced": trace["charge_forced"],
+                       "charge_forced": trace["charge_forced"], "charge_fixed": trace["charge_fixed"],
                        "defence_ignored": trace["defence_ignored"],
                        "roles": [{k: r[k] for k in ("id", "article", "ruolo", "perche")} for r in trace["roles"]],
                        "bad_ids": trace["bad_ids"], "read_ids": trace["read_ids"], "tokens_out": trace["tokens_out"],

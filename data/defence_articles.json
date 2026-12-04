@@ -1,0 +1,413 @@
+{
+ "_doc": "79.19.37.1 (Flav, 4 Dec; row 173 of the 4 Dec review): the c.p. general-part articles that may be an accused's «linea difensiva» -- line_step.defence_candidates offers a D candidate only from «articles» (line_step.defence_listed). Drafted from data/analysis_step.json «rendering.parte_generale.difese» (41, 52, 55, 56, 62, 62-bis) and the general-part section's set (analysis_step.in_defence_set: c.p. Libro I, artt. 1-240), the rubriche read from the graph (Codice Penale 2026). Out: the aggravanti, the recidiva, the concorso di persone, the querela, the sentencing criteria and the rules after a conviction («excluded», each group with its reason, for the lawyer's document only -- docs/defence_articles_lawyer.md; the code reads «articles» alone; two rubriche the graph holds cut short, 15 and 42, written whole). analysis_step.in_defence_set (what the flow grades for an accused) and the general-part section are unchanged. «status»: a draft for the lawyer.",
+ "status": "bozza — da verificare dall'avvocato",
+ "code": "c.p.",
+ "articles": [
+  {
+   "article": "2",
+   "rubrica": "Successione di leggi penali",
+   "gruppo": "legge penale",
+   "perche": "il fatto non è più reato, o la legge successiva è più favorevole"
+  },
+  {
+   "article": "15",
+   "rubrica": "Materia regolata da più leggi penali o da più disposizioni della medesima legge penale",
+   "gruppo": "qualificazione",
+   "perche": "più norme sullo stesso fatto: si applica solo quella speciale"
+  },
+  {
+   "article": "40",
+   "rubrica": "Rapporto di causalità",
+   "gruppo": "causalità",
+   "perche": "l'evento non è conseguenza della condotta del cliente"
+  },
+  {
+   "article": "41",
+   "rubrica": "Concorso di cause",
+   "gruppo": "causalità",
+   "perche": "una causa sopravvenuta da sola sufficiente interrompe il nesso"
+  },
+  {
+   "article": "42",
+   "rubrica": "Responsabilità per dolo o per colpa o per delitto preterintenzionale. Responsabilità obiettiva",
+   "gruppo": "elemento soggettivo",
+   "perche": "manca la coscienza e volontà, o manca il dolo richiesto"
+  },
+  {
+   "article": "43",
+   "rubrica": "Elemento psicologico del reato",
+   "gruppo": "elemento soggettivo",
+   "perche": "il fatto è colposo o preterintenzionale, non doloso"
+  },
+  {
+   "article": "45",
+   "rubrica": "Caso fortuito o forza maggiore",
+   "gruppo": "colpevolezza",
+   "perche": "caso fortuito o forza maggiore"
+  },
+  {
+   "article": "46",
+   "rubrica": "Costringimento fisico",
+   "gruppo": "colpevolezza",
+   "perche": "il cliente è stato costretto con violenza fisica"
+  },
+  {
+   "article": "47",
+   "rubrica": "Errore di fatto",
+   "gruppo": "colpevolezza",
+   "perche": "errore sul fatto che costituisce il reato"
+  },
+  {
+   "article": "48",
+   "rubrica": "Errore determinato dall'altrui inganno",
+   "gruppo": "colpevolezza",
+   "perche": "errore causato dall'inganno di un altro"
+  },
+  {
+   "article": "49",
+   "rubrica": "Reato supposto erroneamente e reato impossibile",
+   "gruppo": "tipicità",
+   "perche": "reato supposto per errore o azione inidonea (reato impossibile)"
+  },
+  {
+   "article": "50",
+   "rubrica": "Consenso dell'avente diritto",
+   "gruppo": "cause di giustificazione",
+   "perche": "consenso di chi può disporre del diritto"
+  },
+  {
+   "article": "51",
+   "rubrica": "Esercizio di un diritto o adempimento di un dovere",
+   "gruppo": "cause di giustificazione",
+   "perche": "esercizio di un diritto o adempimento di un dovere"
+  },
+  {
+   "article": "52",
+   "rubrica": "Difesa legittima",
+   "gruppo": "cause di giustificazione",
+   "perche": "difesa legittima"
+  },
+  {
+   "article": "53",
+   "rubrica": "Uso legittimo delle armi",
+   "gruppo": "cause di giustificazione",
+   "perche": "uso legittimo delle armi"
+  },
+  {
+   "article": "54",
+   "rubrica": "Stato di necessità",
+   "gruppo": "cause di giustificazione",
+   "perche": "stato di necessità"
+  },
+  {
+   "article": "55",
+   "rubrica": "Eccesso colposo",
+   "gruppo": "cause di giustificazione",
+   "perche": "eccesso colposo: risponde solo per colpa"
+  },
+  {
+   "article": "56",
+   "rubrica": "Delitto tentato",
+   "gruppo": "tentativo",
+   "perche": "il delitto è solo tentato; desistenza volontaria o recesso attivo"
+  },
+  {
+   "article": "59",
+   "rubrica": "Circostanze non conosciute o erroneamente supposte",
+   "gruppo": "circostanze",
+   "perche": "scriminante supposta per errore; circostanze non conosciute"
+  },
+  {
+   "article": "60",
+   "rubrica": "Errore sulla persona dell'offeso",
+   "gruppo": "circostanze",
+   "perche": "errore sulla persona offesa: non si applicano le aggravanti legate alla vittima"
+  },
+  {
+   "article": "62",
+   "rubrica": "Circostanze attenuanti comuni",
+   "gruppo": "attenuanti",
+   "perche": "circostanze attenuanti comuni"
+  },
+  {
+   "article": "62-bis",
+   "rubrica": "Circostanze attenuanti generiche",
+   "gruppo": "attenuanti",
+   "perche": "circostanze attenuanti generiche"
+  },
+  {
+   "article": "83",
+   "rubrica": "Evento diverso da quello voluto dall'agente",
+   "gruppo": "qualificazione",
+   "perche": "evento diverso da quello voluto: si risponde solo a titolo di colpa"
+  },
+  {
+   "article": "84",
+   "rubrica": "Reato complesso",
+   "gruppo": "qualificazione",
+   "perche": "reato complesso: un solo reato, non due"
+  },
+  {
+   "article": "85",
+   "rubrica": "Capacità d'intendere e di volere",
+   "gruppo": "imputabilità",
+   "perche": "il cliente non era capace di intendere e di volere"
+  },
+  {
+   "article": "88",
+   "rubrica": "Vizio totale di mente",
+   "gruppo": "imputabilità",
+   "perche": "vizio totale di mente"
+  },
+  {
+   "article": "89",
+   "rubrica": "Vizio parziale di mente",
+   "gruppo": "imputabilità",
+   "perche": "vizio parziale di mente: pena diminuita"
+  },
+  {
+   "article": "91",
+   "rubrica": "Ubriachezza derivata da caso fortuito o da forza maggiore",
+   "gruppo": "imputabilità",
+   "perche": "ubriachezza da caso fortuito o forza maggiore"
+  },
+  {
+   "article": "95",
+   "rubrica": "Cronica intossicazione da alcool o da sostanze stupefacenti",
+   "gruppo": "imputabilità",
+   "perche": "cronica intossicazione da alcool o stupefacenti"
+  },
+  {
+   "article": "96",
+   "rubrica": "Sordomutismo",
+   "gruppo": "imputabilità",
+   "perche": "sordomutismo"
+  },
+  {
+   "article": "97",
+   "rubrica": "Minore degli anni quattordici",
+   "gruppo": "imputabilità",
+   "perche": "minore di quattordici anni: non imputabile"
+  },
+  {
+   "article": "98",
+   "rubrica": "Minore degli anni diciotto",
+   "gruppo": "imputabilità",
+   "perche": "minore di diciotto anni: imputabilità da accertare, pena diminuita"
+  },
+  {
+   "article": "131-bis",
+   "rubrica": "Esclusione della punibilità per particolare tenuità del fatto",
+   "gruppo": "non punibilità",
+   "perche": "particolare tenuità del fatto"
+  },
+  {
+   "article": "151",
+   "rubrica": "Amnistia",
+   "gruppo": "estinzione del reato",
+   "perche": "amnistia"
+  },
+  {
+   "article": "157",
+   "rubrica": "Prescrizione. Tempo necessario a prescrivere",
+   "gruppo": "estinzione del reato",
+   "perche": "prescrizione"
+  },
+  {
+   "article": "158",
+   "rubrica": "Decorrenza del termine della prescrizione",
+   "gruppo": "estinzione del reato",
+   "perche": "da quando decorre la prescrizione"
+  },
+  {
+   "article": "161",
+   "rubrica": "Effetti della sospensione e della interruzione",
+   "gruppo": "estinzione del reato",
+   "perche": "limite massimo della prescrizione dopo l'interruzione"
+  },
+  {
+   "article": "162",
+   "rubrica": "Oblazione nelle contravvenzioni",
+   "gruppo": "estinzione del reato",
+   "perche": "oblazione nelle contravvenzioni punite con la sola ammenda"
+  },
+  {
+   "article": "162-bis",
+   "rubrica": "Oblazione nelle contravvenzioni punite con pene alternative",
+   "gruppo": "estinzione del reato",
+   "perche": "oblazione nelle contravvenzioni punite con pene alternative"
+  },
+  {
+   "article": "162-ter",
+   "rubrica": "Estinzione del reato per condotte riparatorie",
+   "gruppo": "estinzione del reato",
+   "perche": "estinzione per condotte riparatorie"
+  },
+  {
+   "article": "169",
+   "rubrica": "Perdono giudiziale per i minori degli anni diciotto",
+   "gruppo": "estinzione del reato",
+   "perche": "perdono giudiziale per il minore"
+  }
+ ],
+ "excluded": [
+  {
+   "gruppo": "Circostanze aggravanti",
+   "articles": [
+    "61",
+    "61-bis",
+    "94"
+   ],
+   "perche": "aggravano la posizione del cliente: non sono una difesa"
+  },
+  {
+   "gruppo": "Calcolo delle circostanze",
+   "articles": [
+    "63",
+    "64",
+    "65",
+    "66",
+    "67",
+    "68",
+    "69",
+    "69-bis",
+    "70"
+   ],
+   "perche": "regole di calcolo della pena, non una difesa sul fatto"
+  },
+  {
+   "gruppo": "Recidiva, abitualità, professionalità",
+   "articles": [
+    "99",
+    "100",
+    "101",
+    "102",
+    "103",
+    "104",
+    "105",
+    "106",
+    "107",
+    "108",
+    "109"
+   ],
+   "perche": "aggravano la posizione del cliente"
+  },
+  {
+   "gruppo": "Concorso di persone nel reato",
+   "articles": [
+    "110",
+    "111",
+    "112",
+    "113",
+    "114",
+    "115",
+    "116",
+    "117",
+    "118",
+    "119"
+   ],
+   "perche": "regole del concorso in quanto tale; nota: 114 (attenuante della minima partecipazione), 115 (accordo non seguito dal reato) e 116 (reato diverso da quello voluto) prevedono una diminuzione di pena o la non punibilità: da valutare"
+  },
+  {
+   "gruppo": "Querela e procedibilità",
+   "articles": [
+    "120",
+    "121",
+    "122",
+    "123",
+    "124",
+    "125",
+    "126",
+    "127",
+    "128",
+    "129",
+    "130",
+    "131",
+    "58-bis",
+    "152",
+    "153",
+    "154",
+    "155",
+    "156"
+   ],
+   "perche": "la procedibilità è trattata nella sezione processuale del parere, non come linea"
+  },
+  {
+   "gruppo": "Commisurazione e calcolo della pena (anche nel concorso di reati)",
+   "articles": [
+    "71",
+    "72",
+    "73",
+    "74",
+    "75",
+    "76",
+    "77",
+    "78",
+    "79",
+    "80",
+    "81",
+    "132",
+    "133",
+    "133-bis",
+    "133-ter",
+    "134",
+    "135"
+   ],
+   "perche": "criteri per la misura della pena: non dicono nulla sul fatto e portano il parere a supporre fatti che il caso non dà"
+  },
+  {
+   "gruppo": "Riti e benefici dopo la condanna",
+   "articles": [
+    "163",
+    "164",
+    "165",
+    "166",
+    "167",
+    "168",
+    "168-bis",
+    "168-ter",
+    "168-quater",
+    "175",
+    "176"
+   ],
+   "perche": "la sospensione condizionale e la messa alla prova sono nella tabella dei riti alternativi; gli altri riguardano l'esecuzione"
+  },
+  {
+   "gruppo": "Condotte contrarie al cliente",
+   "articles": [
+    "44",
+    "86",
+    "87",
+    "90",
+    "92",
+    "93",
+    "159",
+    "160",
+    "161-bis"
+   ],
+   "perche": "il testo stabilisce che la responsabilità resta o si aggrava (stati emotivi, ubriachezza volontaria, sospensione e interruzione della prescrizione)"
+  },
+  {
+   "gruppo": "Altre",
+   "articles": [
+    "1",
+    "3",
+    "3-bis",
+    "4",
+    "5",
+    "6-14",
+    "16-39",
+    "57",
+    "57-bis",
+    "58",
+    "82",
+    "136-149",
+    "150",
+    "170-174",
+    "177-240",
+    "240-bis"
+   ],
+   "perche": "legge penale nel tempo e nello spazio, pene, esecuzione, sanzioni civili, misure di sicurezza; l'art. 5 (ignoranza inevitabile della legge, Corte cost. 364/1988) è da valutare"
+  }
+ ]
+}
