@@ -9851,8 +9851,11 @@ def fit_charged(state: Dict[str, Any], posture: Dict[str, Any]) -> List[str]:
     return _with_aliases(state, out)
 
 
+# a judgment as state["applicability"]["judgments"] keeps it -- 79.19.37.1 (addendum, Flav, 4 Dec): with its
+# «cita_fatti», the S-ids it cites (the line step's fit note lists them: analysis_step.fit_checks, line_step.fit_note;
+# dropped here before, the note showed no fact on 116 of 116 verified verdicts of 79.19.37)
 FIT_KEPT_KEYS = ("article", "fit", "verified", "reason", "added_content", "passage", "perche", "condizione", "ambito",
-                 "state", "failing", "why")     # a judgment as state["applicability"]["judgments"] keeps it
+                 "state", "failing", "why", "cita_fatti")
 
 
 def fit_charged_topup(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequence[Dict[str, Any]],
@@ -10107,8 +10110,8 @@ def applicability_fit(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequ
         "facts": known, "protected": protected, "charged": fit_charged(state, posture), "facts_sig": sig,
         "timing": result.get("timing") or {},
         "judgments": [{k: r.get(k) for k in ("article", "fit", "verified", "reason", "added_content", "passage",
-                                             "perche", "condizione", "ambito")} for r in result.get("judgments") or []
-                      if r]}
+                                             "perche", "condizione", "ambito", "cita_fatti")}      # 79.19.37.1
+                      for r in result.get("judgments") or [] if r]}
     counters = state.setdefault("block_counters", {})
     counters.update({k: int(v) for k, v in (result.get("counters") or {}).items()})
     counters["norms_removed_by_fit"] = len(removed)
@@ -10150,9 +10153,7 @@ def fit_second_judge(state: Dict[str, Any], result: Dict[str, Any], protected: S
         "removed": [], "kept_named": [], "open": [], "texts": {}, "facts": [f["id"] for f in facts],
         "facts_sig": applicability.facts_signature(facts), "timing": result.get("timing") or {},
         "not_judged": list(not_judged),
-        "judgments": [{k: r.get(k) for k in ("article", "fit", "verified", "reason", "added_content", "passage",
-                                             "perche", "condizione", "ambito", "state", "failing", "why")}
-                      for r in result.get("judgments") or [] if r]}
+        "judgments": [{k: r.get(k) for k in FIT_KEPT_KEYS} for r in result.get("judgments") or [] if r]}  # 79.19.37.1
     counters = state.setdefault("block_counters", {})
     counters.update({k: int(v) for k, v in (result.get("counters") or {}).items()})
     counters.update(norms_removed_by_fit=0, fit_removed=0, fit_kept_named=0, fit_protected_kept=0,

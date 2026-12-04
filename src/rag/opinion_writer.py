@@ -52,6 +52,12 @@ danno emergente apart from lucro cessante), and the defining article of the cont
 writer as a record of its own road -- material «contract_type» right after the lines (a line keeps its road), «contract_
 type_of» {type, name, article, read, field}; status «tipo contrattuale (<name>): l'articolo che lo definisce»; its text
 from the answer's rows, the reserve or the graph; never judged by the fit.
+
+79.19.37.1 (addendum, Flav, 4 Dec: «B», exceptions travel with their rule): the articles of the same Capo / Sezione that
+limit a line or a «Confermato» and name it (limiting.find: the article's number, «articoli precedenti», «presente capo
+/ sezione») handed over under «Confermati» with the status «limita art. N» (LIMITING_STATUS) -- material «limiting»,
+«limiting_of» {label: the rules}; one already a line or a «Confermato» stays as it is, one among the «Possibili» moves
+up; never one the fit verifiably said «no» to, nor a repealed one. Logged «limiting_added» (limiting_material).
 """
 from __future__ import annotations
 
@@ -169,6 +175,7 @@ SYSTEM = (SYSTEM_ROW_112 + "\n" + SYSTEM_RAILS + "\n" + DATES_RULE + "\n" + VERD
 CONTRACT_TYPES_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data",
                                    "contract_types.json")
 CONTRACT_TYPE_STATUS = "tipo contrattuale ({name}): l'articolo che lo definisce"
+LIMITING_STATUS = "limita {articles}"       # 79.19.37.1 (addendum): «limita art. 1153 c.c.»
 PENAL_RITI = ("penale", "penale_gdp")
 _CONTRACT_TYPES: Dict[str, Any] = {}
 
@@ -704,7 +711,8 @@ def tier_of(label: str, given: Dict[str, Any]) -> str:
     if label in (given.get("lines") or []):
         return TIER_LINES
     if label in (given.get("contract_type") or []) or label in (given.get("general_part") or []) \
-            or label in (given.get("grade3") or []) or label in (given.get("grade2_why") or {}):
+            or label in (given.get("grade3") or []) or label in (given.get("grade2_why") or {}) \
+            or label in (given.get("limiting") or []):                      # 79.19.37.1 (addendum)
         return TIER_CONFIRMED
     if label in (given.get("grade2") or []) or label in (given.get("general_part_possible") or []):
         return TIER_POSSIBLE
@@ -827,6 +835,9 @@ def status_line(label: str, given: Dict[str, Any], verified: Optional[Dict[str, 
         return out + (f"; giudizio di applicabilità: {signal}" if signal else "")
     if label in (given.get("contract_type") or []):        # v79.19.28
         return CONTRACT_TYPE_STATUS.format(name=(given.get("contract_type_of") or {}).get("name") or "")
+    if label in (given.get("limiting") or []):             # 79.19.37.1 (addendum): «limita art. 1153 c.c.»
+        return LIMITING_STATUS.format(articles=", ".join(f"art. {r}" for r in (given.get("limiting_of") or {}).get(
+            label) or []))
     if label in (given.get("general_part") or []):
         return "parte generale"
     if label in (given.get("grade3") or []):
@@ -909,7 +920,7 @@ def writer_cited_tiers(text: str, given: Dict[str, Any]) -> Dict[str, str]:
     the prose's order; one cited from no group (the procedural block's) «nessun gruppo»."""
     from . import citations
     by_key: Dict[Tuple[str, str], str] = {}
-    for field in ("lines", "contract_type", "general_part", "grade3", "grade2", "general_part_possible"):
+    for field in ("lines", "contract_type", "general_part", "grade3", "limiting", "grade2", "general_part_possible"):
         for label in given.get(field) or []:
             by_key.setdefault(_key(label), label)
     out: Dict[str, str] = {}
@@ -1387,20 +1398,110 @@ def graph_rows(labels: Sequence[str], fetch: Optional[Callable[[List[Tuple[str, 
         return []
 
 
+def limiting_material(state: Dict[str, Any], given: Dict[str, Any], rows: Sequence[Dict[str, Any]],
+                      query: Optional[Callable[[List[Dict[str, str]]], List[Dict[str, Any]]]] = None,
+                      fetch: Optional[Callable[[List[Tuple[str, str]]], List[Dict[str, Any]]]] = None
+                      ) -> List[Dict[str, Any]]:
+    """79.19.37.1 (addendum, Flav, 4 Dec: «B»): the articles of the same Capo / Sezione that limit a line or a
+    «Confermato» and name it (limiting.find; query: its graph read) into the material -- given «limiting» (their labels,
+    in the rules' order) and «limiting_of» {label: the rules}: under «Confermati», status LIMITING_STATUS. One already a
+    line or a «Confermato» stays as it is; one among the «Possibili» (grade 2 by no road, the general part below grade
+    3) moves up; one the fit removed or verifiably said «no» to, a repealed one, one with no text: left out. The rows of
+    the new ones from the given rows, else the graph (fetch, graph_rows). Logged «limiting_added» {added [{article,
+    limits, why, from}], skipped [{article, limits, why}]}. Returns the rows of the ones handed over."""
+    from . import limiting, topic_groups
+    from .applicability import NO, STATE_VERIFIED
+    from .article_text import row_abrogated
+    from .interactive_flow import _parse_label, fit_removed_keys
+    from .verbose_logger import vlog
+    road2 = given.get("grade2_why") or {}
+    rules = list(dict.fromkeys(given["lines"] + given.get("contract_type", []) + given["general_part"] + given["grade3"]
+                               + [x for x in given["grade2"] if x in road2]))
+    by_key: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for r in rows or []:
+        if r.get("_article"):
+            by_key.setdefault(_row_key(r), r)
+    refs = []
+    for label in rules:
+        row = by_key.get(_key(label))
+        doc, num = topic_groups.unit_key(row) if row else ("", "")
+        if doc and num:
+            refs.append((label, doc, num))
+    try:
+        found = limiting.find(refs, query) if refs else []
+    except Exception as exc:        # noqa: BLE001 -- no graph: the material as before
+        logger.info("opinion writer: the limiting articles' read failed: %s", exc)
+        vlog("limiting_added", {"added": [], "skipped": [], "error": f"{type(exc).__name__}: {exc}"[:200]})
+        return []
+    if not found:
+        return []
+    records = state.get("records") or {}
+    record_of = {_key(x): x for x in records}
+    confirmed = {_key(x) for x in rules}
+    removed = fit_removed_keys(state)
+    verdicts = SecondJudge(state).verdicts
+    possible = [x for x in given["grade2"] if x not in road2] + list(given.get("general_part_possible") or [])
+    added: List[Dict[str, Any]] = []
+    skipped: List[Dict[str, str]] = []
+    chosen: List[Tuple[str, Dict[str, Any], bool]] = []
+    for e in found:
+        label = f"{e['number']} {_parse_label(e['rules'][0])[1]}"
+        k = _key(label)
+        label = record_of.get(k, label)
+        v = verdicts.get(k) or {}
+        why = "già tra le linee o i confermati" if k in confirmed else "rimosso dal giudizio" if k in removed else \
+            "giudizio «no» verificato" if v.get("fit") == NO and v.get("state") == STATE_VERIFIED else ""
+        if why:
+            skipped.append({"article": label, "limits": e["rules"], "why": why})
+            continue
+        chosen.append((label, e, any(_key(x) == k for x in possible)))
+    missing = [label for label, _, _ in chosen if _key(label) not in by_key]
+    new_rows = [r for r in graph_rows(missing, fetch) if r.get("_article")] if missing else []
+    for r in new_rows:
+        by_key.setdefault(_row_key(r), r)
+    out_rows: List[Dict[str, Any]] = []
+    given["limiting"], given["limiting_of"] = [], {}
+    for label, e, moved in chosen:
+        row = by_key.get(_key(label))
+        if row is None or not str((row.get("s") or {}).get("plain_text") or "").strip() or row_abrogated(row):
+            skipped.append({"article": label, "limits": e["rules"], "why": "abrogato" if row is not None
+                            and row_abrogated(row) else "testo non trovato"})
+            continue
+        if moved:
+            given["grade2"] = [x for x in given["grade2"] if _key(x) != _key(label)]
+            if given.get("general_part_possible"):
+                given["general_part_possible"] = [x for x in given["general_part_possible"] if _key(x) != _key(label)]
+        out_rows.append(row)
+        given["limiting"].append(label)
+        given["limiting_of"][label] = list(e["rules"])
+        added.append({"article": label, "limits": e["rules"], "why": e["why"], "from": "possibili" if moved
+                      else "nuovo"})
+    if not given["limiting"]:
+        given.pop("limiting")
+        given.pop("limiting_of")
+    vlog("limiting_added", {"added": added, "skipped": skipped})
+    return out_rows
+
+
 def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Sequence[Dict[str, Any]], case: str,
           rendered: str, call: Optional[Callable[[List[Any], int], str]] = None,
-          fetch: Optional[Callable[[List[Tuple[str, str]]], List[Dict[str, Any]]]] = None) -> Dict[str, Any]:
+          fetch: Optional[Callable[[List[Tuple[str, str]]], List[Dict[str, Any]]]] = None,
+          limits: Optional[Callable[[List[Dict[str, str]]], List[Dict[str, Any]]]] = None) -> Dict[str, Any]:
     """The opinion on the answer's material: {"text" (checked), "raw", "articles" [labels given], "texts" [{label,
     chars, cut, omitted?}], "checks", "seconds", "error", "prompt_chars", "material" (v79.19.12: material())}. A
     failed call: text "" and the error (the page is printed as today). v79.19.15 (release): "material_chars" (the
-    article texts given, at most TOTAL_CHARS), "omitted" (the labels the total left out), "call_s" (the call alone)."""
+    article texts given, at most TOTAL_CHARS), "omitted" (the labels the total left out), "call_s" (the call alone).
+    79.19.37.1 (addendum): limits -- the limiting articles' graph read (limiting_material; limiting.graph_query)."""
     from langchain_core.messages import HumanMessage, SystemMessage
     t0 = time.time()
     records = state.get("records") or {}
     given_material = material(state, verified)          # v79.19.12 (item 2): lines + grade 3, grade 2 withheld
+    # 79.19.37.1 (addendum, «B»): the same unit's articles that limit a line or a «Confermato», under «Confermati»
+    limiting_rows = limiting_material(state, given_material, list(rows or []) + reserve_rows(state), limits, fetch)
     # v79.19.13: and the grade-2 records a road hands over (article_labels' order)
     labels = (given_material["lines"] + given_material.get("contract_type", []) + given_material["general_part"]
-              + given_material["grade3"] + given_material["grade2"]          # v79.19.28: the contract type's
+              + given_material["grade3"] + given_material.get("limiting", [])       # 79.19.37.1 (addendum)
+              + given_material["grade2"]                                            # v79.19.28: the contract type's
               + given_material.get("general_part_possible", []))            # v79.19.35.1: the «Possibili»'s
     # v79.19.10 (item 2): a general-part article's row may be in the reserve only (general_part_grading reads both);
     # v79.19.13: a grade-2 record's too
@@ -1414,6 +1515,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                if _key(x) not in have | {_row_key(r) for r in extra if r.get("_article")}]
     if missing:
         extra += graph_rows(missing, fetch)
+    extra += limiting_rows
     texts = article_texts(labels, list(rows or []) + extra, records)
     texts = annotate(texts, given_material, verified, state)      # v79.19.20: status, elements, checked passages
     given = [t["label"] for t in texts if t.get("text")]

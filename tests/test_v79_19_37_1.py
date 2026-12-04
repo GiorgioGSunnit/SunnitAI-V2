@@ -257,3 +257,140 @@ def test_the_lawyer_s_document_lists_every_article_in_plain_words():
         assert f"| art. {a['article']} c.p. | {a['rubrica']} |" in doc
     assert "bozza — da verificare dall'avvocato" in doc
     assert not re.search(r"\b(?:C\d|D\d|R\d|line_step|json|_)\b", doc)
+
+
+# --- addendum: «B», the same unit's limiting articles under «Confermati» --------------------------------------------------
+
+from src.rag import limiting as LM  # noqa: E402
+from src.rag import opinion_writer as O  # noqa: E402
+
+
+def test_the_stricter_rule_reads_the_article_s_number_and_the_unit_s_words():
+    assert LM.names_number("Le disposizioni degli articoli 901, 902 e 903 non si applicano.", "903")
+    assert LM.names_number("Salvo quanto disposto dall'art. 901, il debitore …", "901")
+    assert not LM.names_number("Salvo quanto disposto dall'art. 9010, il debitore …", "901")
+    assert not LM.names_number("Non si applica l'art. 901-bis.", "901")
+    assert LM.names_number("Non si applica l'art. 901 bis.", "901-bis") and not LM.names_number("art. 901", "901-bis")
+    siblings = ["901", "902", "903", "904"]
+    precedenti = "Le disposizioni degli articoli precedenti non si applicano ai beni iscritti nei registri."
+    assert LM.why_names(precedenti, "901", "904", "CAPO", siblings) == "articoli precedenti"
+    assert LM.why_names(precedenti, "904", "903", "CAPO", siblings) == ""             # the rule after it: no
+    precedente = "La regola dell'articolo precedente non si applica alle cose consumabili."
+    assert LM.why_names(precedente, "903", "904", "CAPO", siblings) == "articolo precedente"
+    assert LM.why_names(precedente, "901", "904", "CAPO", siblings) == ""             # not the one right before
+    capo = "Le norme del presente capo non si applicano ai contratti agrari."
+    assert LM.why_names(capo, "901", "904", "CAPO", siblings) == "presente capo"
+    assert LM.why_names(capo, "901", "904", "SEZIONE", siblings) == ""
+    assert LM.why_names("Il debitore risponde del ritardo.", "901", "904", "CAPO", siblings) == ""
+    # «tre articoli precedenti»: among the three right before it only (58-bis c.p. is no exception to 40-43 c.p.)
+    tre = "Per i reati preveduti dai tre articoli precedenti non si applica la regola."
+    five = ["901", "902", "903", "904", "905"]
+    assert LM.why_names(tre, "902", "905", "CAPO", five) == "articoli precedenti"
+    assert LM.why_names(tre, "901", "905", "CAPO", five) == ""
+    # «articolo precedente» written before a «-bis» was inserted (626 c.p.: 625, not 625-bis) -- both read as named
+    suffixed = ["903", "903-bis", "904"]
+    assert LM.why_names(precedente, "903", "904", "CAPO", suffixed) == "articolo precedente"
+    assert LM.why_names(precedente, "903-bis", "904", "CAPO", suffixed) == "articolo precedente"
+
+
+SIBLINGS = {   # an invented Capo: 901-905 and 990 c.c.
+    "901": "Chi acquista in buona fede una cosa mobile ne diventa proprietario.",
+    "902": "Il possessore di buona fede fa suoi i frutti.",
+    "903": "Le disposizioni degli articoli precedenti non si applicano ai beni mobili iscritti in pubblici registri.",
+    "904": "Salvo quanto disposto dall'articolo 902, i frutti si restituiscono.",
+    "905": "Non si applica la regola sui termini ai contratti di durata.",            # limits, names no rule
+    "990": "Le disposizioni del presente capo non si applicano alle navi.",
+}
+
+
+def _query(units=(("u1", "CAPO"),)):
+    asked = []
+
+    def query(items):
+        asked.append(items)
+        return [{"rules": [it["label"] for it in items], "unit": u, "level": level, "name": n, "text": t}
+                for u, level in units for n, t in SIBLINGS.items()]
+    return query, asked
+
+
+def _row(n, text=None, doc="DOC-CC"):
+    return {"_article": (n, "c.c."), "d": {"id": doc, "name": "Codice Civile 2026"},
+            "s": {"name": n, "plain_text": text if text is not None else SIBLINGS.get(n, f"Testo dell'art. {n}."),
+                  "titolo_articolo": f"Rubrica {n}"}}
+
+
+def test_find_returns_the_limiting_articles_that_name_a_rule_in_the_rules_order():
+    query, asked = _query()
+    got = LM.find([("901 c.c.", "DOC-CC", "901"), ("902 c.c.", "DOC-CC", "902")], query)
+    assert asked == [[{"label": "901 c.c.", "doc": "DOC-CC", "num": "901"},
+                      {"label": "902 c.c.", "doc": "DOC-CC", "num": "902"}]]
+    assert [(e["number"], e["rules"], e["why"]) for e in got] == [
+        ("903", ["901 c.c.", "902 c.c."], {"901 c.c.": "articoli precedenti", "902 c.c.": "articoli precedenti"}),
+        ("990", ["901 c.c.", "902 c.c."], {"901 c.c.": "presente capo", "902 c.c.": "presente capo"}),
+        ("904", ["902 c.c."], {"902 c.c.": "articolo"})]
+    assert LM.find([("901 c.c.", "", "901")], query) == [] and len(asked) == 1      # no document: no read
+
+
+def test_the_writer_gets_them_under_confermati_with_limita_art_n(monkeypatch):
+    logged = []
+    monkeypatch.setattr("src.rag.verbose_logger.vlog", lambda event, data: logged.append((event, data)))
+    state = {"records": {"901 c.c.": {"grade": 3}, "902 c.c.": {"grade": 3}, "990 c.c.": {"grade": 2, "rerank": 1},
+                         "904 c.c.": {"grade": 1}},
+             "applicability": {"verdicts": {"904 c.c.": {"fit": "no", "state": "verified"}}}}
+    verified = {"analysis": {"linea_principale": {"articolo": "901 c.c."}}}
+    m = O.material(state, verified)
+    assert m["lines"] == ["901 c.c."] and m["grade3"] == ["902 c.c."] and m["grade2"] == ["990 c.c."]
+    assert O.tier_of("990 c.c.", m) == O.TIER_POSSIBLE
+    query, _ = _query()
+    fetched = []
+    rows = O.limiting_material(state, m, [_row("901"), _row("902"), _row("990")], query,
+                               lambda refs: fetched.append(refs) or [_row(n) for n, _ in refs])
+    assert m["limiting"] == ["903 c.c.", "990 c.c."]                                 # 904: the fit's verified «no»
+    assert m["limiting_of"] == {"903 c.c.": ["901 c.c.", "902 c.c."], "990 c.c.": ["901 c.c.", "902 c.c."]}
+    assert fetched == [[("903", "c.c.")]] and [r["_article"][0] for r in rows] == ["903", "990"]
+    assert m["grade2"] == [] and O.tier_of("990 c.c.", m) == O.TIER_CONFIRMED       # moved up from the «Possibili»
+    assert O.status_line("903 c.c.", m, verified, state) == "limita art. 901 c.c., art. 902 c.c."
+    event = [d for e, d in logged if e == "limiting_added"]
+    assert event == [{"added": [{"article": "903 c.c.", "limits": ["901 c.c.", "902 c.c."],
+                                 "why": {"901 c.c.": "articoli precedenti", "902 c.c.": "articoli precedenti"},
+                                 "from": "nuovo"},
+                                {"article": "990 c.c.", "limits": ["901 c.c.", "902 c.c."],
+                                 "why": {"901 c.c.": "presente capo", "902 c.c.": "presente capo"},
+                                 "from": "possibili"}],
+                      "skipped": [{"article": "904 c.c.", "limits": ["902 c.c."], "why": "giudizio «no» verificato"}]}]
+
+
+def test_the_message_carries_the_limiting_text_and_a_failed_read_changes_nothing(monkeypatch):
+    monkeypatch.setattr("src.rag.verbose_logger.vlog", lambda event, data: None)
+    state = {"records": {"901 c.c.": {"grade": 3}}}
+    verified = {"analysis": {"linea_principale": {"articolo": "901 c.c."}}}
+    seen = []
+    out = O.write(state, verified, [_row("901")], "Caso.", "", call=lambda m, t: seen.append(m[-1].content) or "Testo.",
+                  fetch=lambda refs: [_row(n) for n, _ in refs], limits=_query()[0])
+    msg = seen[0]
+    assert msg.index("LINEE:") < msg.index("CONFERMATI:") < msg.index("ARTICOLO: 903 c.c.")
+    assert "STATO: limita art. 901 c.c." in msg and "903 c.c." in out["articles"]
+    assert out["material"]["limiting"] == ["903 c.c.", "990 c.c."]
+
+    def broken(items):
+        raise RuntimeError("no graph")
+    seen.clear()
+    out = O.write(state, verified, [_row("901")], "Caso.", "", call=lambda m, t: seen.append(m[-1].content) or "Testo.",
+                  fetch=lambda refs: [], limits=broken)
+    assert "limiting" not in out["material"] and "CONFERMATI:" not in seen[0]
+
+
+# --- addendum: the fit's cited facts reach the step ---------------------------------------------------------------------
+
+def test_the_stored_judgment_keeps_its_cited_facts_and_the_fit_note_lists_them(monkeypatch):
+    monkeypatch.setattr(flow, "_log", lambda event, data: None)
+    state = {"sentences": FACTS}
+    result = {"judgments": [{"article": "646 c.p.", "fit": "si", "verified": True, "state": "verified", "failing": "",
+                             "why": "cita_fatti: S1, S2", "perche": "Il collega aveva la bicicletta in prestito.",
+                             "cita_fatti": ["S1", "S2"], "reason": ""}]}
+    flow.fit_second_judge(state, result, [], ["646 c.p."], FACTS, 0.0)
+    assert state["applicability"]["judgments"][0]["cita_fatti"] == ["S1", "S2"]
+    check = A.fit_checks(state)[flow._key(flow._parse_label("646 c.p."))]
+    note, verdict, ids = L.fit_note({"article": "646 c.p.", "fit_check": check}, {"sentences": FACTS}, 600)
+    assert verdict == "si" and ids == ["S1", "S2"]
+    assert note.startswith("Giudizio di applicabilità: sì; fatti citati: S1 «Marta Neri ha prestato")
