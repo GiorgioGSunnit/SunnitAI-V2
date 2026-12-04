@@ -299,6 +299,14 @@ PENAL_ORDER = ("settled_charge", "claim", "matter_floor", "grade3")
 CIVIL_ORDER = ("claim", "matter_floor", "contract_type", "grade3")
 
 
+CIVIL_CODES = ("cc", "cpc")         # 4 Dec review (row 171): the codes the civil step takes beside a penal view
+
+
+def civil_code(label: Any) -> bool:
+    """4 Dec review (row 171): an article of the civil code or of the civil procedure code."""
+    return _A().art_parts(label)[1] in CIVIL_CODES
+
+
 def candidate_order(inp: Dict[str, Any]) -> Dict[str, Any]:
     """v79.19.36.2: {"frame": «penale» | «civile» (any frame that is not penal: analysis_step.penal_frame on the frame
     and the settled charge), "order": the roads line_candidates takes, in order} -- PENAL_ORDER (the settled charge
@@ -317,6 +325,14 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
     cap = int(cfg.get("max_candidates") or 6)
     labels, by_label, grades, places, order = _book(inp)
     took = candidate_order(inp)
+    text = " ".join(str(s.get("text") or "") for s in inp.get("sentences") or [] if isinstance(s, dict))
+    # 4 Dec review (row 171): a penal frame with a civil matter beside it runs the step twice (analysis_step.civil_input:
+    # the civil view takes the civil norms) -- the penal view then takes no c.c. / c.p.c. article: they are the civil
+    # step's. On 79.19.37 the PM's lent-car case, run 2: the penal view made 948 c.c. its «linea» (the civil view's too),
+    # the hypothesis charge «esclusa», another offence «subordinata» -- the answer's penal part argued that one (2.33
+    # against 5.00 for run 1, where each view kept its own). Logged «line_civil_to_its_step».
+    beside = took["frame"] == "penale" and {"penale", "civile"} <= {
+        m.get("matter") for m in frame_matters_of(inp, text) if isinstance(m, dict)}
 
     ct_of = inp.get("contract_type") or {}
 
@@ -324,7 +340,7 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
         # 3 Dec review (row 157): never a record of another typed contract than the case's. v79.19.36.2 (addendum): a
         # verified «no» is a candidate, with its reason (at most «subordinata»: check_roles) -- never a listed record
         return bool(n) and not A.never_line(n) and (candidate or not n.get("fit_no_verified")) and \
-            not other_contract(n.get("article"), ct_of)
+            not other_contract(n.get("article"), ct_of) and not (beside and civil_code(n.get("article")))
 
     def find(raw: Any) -> Optional[Dict[str, Any]]:
         label = A.resolve(raw, labels) if raw else None
@@ -344,7 +360,6 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
         add(find(inp.get("settled_charge")), str(roads.get("settled_charge") or "addebito definito"))
     for art in (inp.get("institution_claim") or {}).get("articles") or []:
         add(find(art), str(roads.get("claim") or "pretesa o istituto del caso"))
-    text = " ".join(str(s.get("text") or "") for s in inp.get("sentences") or [] if isinstance(s, dict))
     room = int(cfg.get("max_matter_floor") or 0)       # the map's articles that may take a place (0: no bound)
     for art, name in _matter_articles(text, frame_matters_of(inp, text)):
         if room and sum(1 for c in out if c["road"].startswith("mappa")) >= room:
@@ -372,6 +387,10 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
     if left:                # 3 Dec review (row 157)
         _log("line_other_contract", {"contract": str(ct_of.get("name") or ""), "article": str(ct_of.get("article") or ""),
                                      "left_out": left})
+    if beside:              # 4 Dec review (row 171)
+        civil = [label for label in labels if grades.get(label) in (2, 3) and civil_code(label)]
+        if civil:
+            _log("line_civil_to_its_step", {"left_out": civil})
     settled = find(inp.get("settled_charge")) if inp.get("settled_charge") else None
     _log("line_candidate_order", {      # v79.19.36.2: the order used, and where the settled charge went
         **took, "settled_charge": str(inp.get("settled_charge") or ""),
@@ -386,6 +405,15 @@ def accused(inp: Dict[str, Any]) -> bool:
     A = _A()
     return inp.get("side") == A.SIDE_DEFENCE and A.penal_frame(inp.get("frame"), str(
         inp.get("settled_charge") or inp.get("charge") or inp.get("charge_hypothesis") or ""))
+
+
+def charge_candidate(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]]) -> str:
+    """4 Dec review (row 168): the C id of an accused's settled charge (the «addebito definito» road's candidate); ""
+    for any other client or when the charge is no candidate."""
+    if not accused(inp):
+        return ""
+    road = str((config().get("roads") or {}).get("settled_charge") or "addebito definito")
+    return next((c["id"] for c in cands if c.get("road") == road), "")
 
 
 def defence_candidates(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]] = ()) -> List[Dict[str, Any]]:
@@ -469,17 +497,29 @@ def build_messages(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others:
     return [SystemMessage(content=prompt_system()), HumanMessage(content=human_text(inp, cands, others, defences))]
 
 
-def retry_messages(messages: Sequence[Any], over: Sequence[Dict[str, Any]]) -> Tuple[List[Any], str]:
+_LINES_ERROR_RE = re.compile(r"^(\d+) linee valide")
+
+
+def retry_messages(messages: Sequence[Any], over: Sequence[Dict[str, Any]], error: str = "") -> Tuple[List[Any], str]:
     """v79.19.36.2 (addendum): (the retry's messages, the line added) -- after a «linea» refused on a verified «no»
     (over: the attempts' «line_over_fit_no», its outcome «refused»), the human message ends with one line naming it
-    (label «retry_fit_no»); the same messages and "" otherwise."""
+    (label «retry_fit_no»). 4 Dec review (row 169): after a reply with no single «linea» (error: check_roles' «N linee
+    valide»), one line saying so (label «retry_one_line») -- the same messages at temperature 0 returned the same
+    reply in 5 of 5 such retries. The same messages and "" otherwise."""
+    labels = config().get("labels") or {}
     refused = next((r for r in reversed(list(over)) if r.get("outcome") == "refused"), None)
-    if refused is None or not messages:
+    count = _LINES_ERROR_RE.match(str(error or ""))
+    if not messages or (refused is None and count is None):
         return list(messages), ""
     from langchain_core.messages import HumanMessage
-    note = str((config().get("labels") or {}).get("retry_fit_no") or
-               "{id} ha giudizio «no» verificato: può essere al più «subordinata»; scegli un'altra «linea»").format(
-        id=refused["id"])
+    if refused is not None:
+        note = str(labels.get("retry_fit_no") or
+                   "{id} ha giudizio «no» verificato: può essere al più «subordinata»; scegli un'altra «linea»").format(
+            id=refused["id"])
+    else:
+        note = str(labels.get("retry_one_line") or
+                   "La risposta precedente indicava {n} «linea»: serve esattamente una «linea»; le altre linee "
+                   "sostenibili sono «subordinata».").format(n=count.group(1))
     return list(messages[:-1]) + [HumanMessage(content=f"{messages[-1].content}\n\n{note}")], note
 
 
@@ -568,7 +608,7 @@ class FitNoLine(ValueError):
 
 def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]], others: Sequence[Dict[str, Any]],
                 defences: Sequence[Dict[str, Any]] = (), refuse_fit_no: bool = True,
-                over_log: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+                over_log: Optional[List[Dict[str, Any]]] = None, charge_id: str = "") -> Dict[str, Any]:
     """B: {"roles" [{id, article, ruolo, perche, altro, difesa}], "bad_ids", "altro", "read_ids", "ignored", "defence",
     "defence_ignored"} -- an id neither a candidate's nor a listed record's dropped (v79.19.36, row 152: unless it is
     written as one of their articles -- read_id, «read_ids» {written: id}), an id once (its first item); a listed
@@ -628,11 +668,24 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
         roles.append({"id": rid, "article": entry["article"], "ruolo": ruolo, "perche": it["perche"],
                       "altro": kind == "R", "difesa": kind == "D"})
     lines = [r for r in roles if r["ruolo"] == LINEA]
+    forced = ""
+    charge = known.get(charge_id)
+    if not lines and charge and charge[1] == "C" and not charge[0].get("fit_no"):
+        # 4 Dec review (row 168): for an accused «linea» is the charge by the prompt's own rule («linea» indica
+        # l'addebito) -- a reply that names none (the charge «esclusa» or left out, a D id given «linea») keeps its
+        # other roles instead of failing the step. 79.19.37: 3 of 8 accused runs failed so, both attempts alike, and
+        # fell back to one line (no subordinate, no «linea difensiva»); 79.19.36.1: 1 of 4. Never over the fit's
+        # verified «no» (row 125); «charge_forced» the id.
+        roles = [{"id": charge_id, "article": charge[0]["article"], "ruolo": LINEA, "perche": "", "altro": False,
+                  "difesa": False}] + [r for r in roles if r["id"] != charge_id]
+        lines, forced = roles[:1], charge_id
     if len(lines) != 1:
-        raise ValueError(f"{len(lines)} linee valide (una sola richiesta)" + (f"; id sconosciuti: {bad}" if bad else ""))
+        said = ", ".join(f"{r['id']}={r['ruolo']}" for r in roles)       # row 169: what the reply did say
+        raise ValueError(f"{len(lines)} linee valide (una sola richiesta)" + (f"; id sconosciuti: {bad}" if bad else "")
+                         + (f"; ruoli: {said}" if said else ""))
     return {"roles": roles, "bad_ids": bad, "altro": [r["id"] for r in roles if r["altro"]], "read_ids": read,
             "ignored": ignored, "defence": next((r["id"] for r in roles if r["difesa"]), ""),
-            "defence_ignored": off, "over_fit_no": list(over)}
+            "defence_ignored": off, "over_fit_no": list(over), "charge_forced": forced}
 
 
 # --- the analysis -----------------------------------------------------------------------------------------------------
@@ -698,7 +751,11 @@ def analysis_from_roles(inp: Dict[str, Any], got: Dict[str, Any], cands: Sequenc
     own = next((r for r in got["roles"] if r["ruolo"] == DIFENSIVA and r["id"] in entries), None)
     defence = _line(entries[own["id"]], inp, own["perche"], A.VERIFIED) if own else None
     first = next(r for r in got["roles"] if r["ruolo"] == LINEA)
-    lead = _line(entries[first["id"]], inp, first["perche"], A.VERIFIED)
+    why = first["perche"]
+    if not why and got.get("charge_forced") == first["id"]:     # row 168: the charge's thesis as the failed step words it
+        e = entries[first["id"]]
+        why = A.FALLBACK_TESI["penale"].format(rubrica=A._stop(e.get("rubrica") or f"art. {e['article']}"))
+    lead = _line(entries[first["id"]], inp, why, A.VERIFIED)
     subs: List[Dict[str, Any]] = []         # v79.19.36: every «subordinata», in the reply's order, each article once
     # 3 Dec review (row 158): at most max_subordinates of them, at most max_other_subordinates a listed record (an R
     # id: the model saw its rubrica and grade, not its text) -- 0 / null: no bound, as released. On 24 answers 7 steps
@@ -808,12 +865,13 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
         kwargs = request_kwargs()
 
         over: List[Dict[str, Any]] = []         # v79.19.36.2 (addendum): every attempt's «line_over_fit_no»
+        charge_id = charge_candidate(inp, cands)        # 4 Dec review (row 168)
 
         def parse_for(refuse: bool) -> Callable[[Any], Dict[str, Any]]:
             def parse(raw: Any) -> Dict[str, Any]:
                 items, cut = parse_reply(raw)
-                return {**check_roles(items, cands, others, defences, refuse_fit_no=refuse, over_log=over),
-                        "truncated": cut}
+                return {**check_roles(items, cands, others, defences, refuse_fit_no=refuse, over_log=over,
+                                      charge_id=charge_id), "truncated": cut}
             return parse
         first = A.call_once(messages, call, deadline - (time.time() - t0), attempt=1, kwargs=kwargs,
                             parse=parse_for(True))
@@ -824,7 +882,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
                 counters["analysis_retried"] = counters["line_step_retried"] = 1
                 # v79.19.36.2 (addendum): the retry reads a «linea» on a verified «no» as «esclusa»; after such a
                 # refusal its message says so in one line (retry_messages)
-                again_messages, retry_note = retry_messages(messages, over)
+                again_messages, retry_note = retry_messages(messages, over, first["error"])
                 again = A.call_once(again_messages, call, remaining, attempt=2, kwargs=kwargs, parse=parse_for(False))
                 calls.append(_entry(2, again))
                 first = again
@@ -870,6 +928,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
              "truncated": bool((got or {}).get("truncated")), "ignored": (got or {}).get("ignored") or [],
              "subs_dropped": (got or {}).get("subs_dropped") or [],
              "over_fit_no": list(over) if cands else [], "retry_note": retry_note,           # v79.19.36.2
+             "charge_forced": (got or {}).get("charge_forced") or "",                        # 4 Dec review (row 168)
              "fallback": bool(counters["line_step_fallback"]), "tokens_out": counters["line_step_tokens_out"],
              "reserve_s": deadline, "prompt_hash": prompt_hash(), **candidate_order(inp)}     # v79.19.36.2
     result = {"status": status, "error": error, "analysis": analysis, "counters": counters,
@@ -885,6 +944,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
                        "truncated": trace["truncated"], "fallback": trace["fallback"],
                        "subs_dropped": trace["subs_dropped"], "defence": trace["defence"],
                        "over_fit_no": trace["over_fit_no"], "retry_note": trace["retry_note"],
+                       "charge_forced": trace["charge_forced"],
                        "defence_ignored": trace["defence_ignored"],
                        "roles": [{k: r[k] for k in ("id", "article", "ruolo", "perche")} for r in trace["roles"]],
                        "bad_ids": trace["bad_ids"], "read_ids": trace["read_ids"], "tokens_out": trace["tokens_out"],

@@ -41,6 +41,7 @@
     "fit_reason": "; motivo: {reason}",
     "fit_no_unverified": "no (non verificato)",
     "retry_fit_no": "{id} ha giudizio «no» verificato: può essere al più «subordinata»; scegli un'altra «linea»",
+    "retry_one_line": "La risposta precedente indicava {n} «linea»: serve esattamente una «linea»; le altre linee sostenibili sono «subordinata».",
     "fit_words": {
       "si": "sì",
       "no": "no",

@@ -7963,8 +7963,7 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
             records, offences, alternatives_done["fits"] if alternatives_done else None)
         if focus_log:
             _log("procedure_offences", focus_log)
-    facts_cp = procedural_facts.by_number(rows)
-    offence_facts = {n: facts_cp[n] for n, _ in offences if n in facts_cp}
+    offence_facts = offence_facts_of(offences, rows, all_rows)       # 4 Dec review (row 170)
     if records:                 # v60h (1): each d'ufficio condition with its record status, the line's verdict
         offence_facts = {n: procedural_facts.with_statuses(f, (records.get(f"{n} c.p.") or {}).get("procedibilita") or [])
                          for n, f in offence_facts.items()}
@@ -9456,6 +9455,26 @@ def opinion_flag() -> bool:
     """v79.19.9 (Part 2): OPINION_WRITER (opinion_writer.enabled)."""
     from . import opinion_writer
     return opinion_writer.enabled()
+
+
+def offence_facts_of(offences: Sequence[Tuple[str, str]], rows: Sequence[Dict[str, Any]],
+                     all_rows: Sequence[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """4 Dec review (row 170): {number: procedural facts} of the procedure block's offences -- the planned rows'
+    (procedural_facts.by_number(rows), as before), else the offence's own row among all the live rows. posture.
+    procedure_offences keeps the charged offence whether or not the page's cap planned it (capped_refs); read from the
+    planned rows only, a charge that is no planned reference had no facts and the block printed PROCEDURE_UNKNOWN: on
+    the PM's fraud case 5 of 8 saved runs (640 c.p. among «single_shot_cap.planned» 3 of 8: exactly the 3 computed),
+    its record holding the d'ufficio condition in 8 of 8. Logged «procedure_facts_own_row» {articles}."""
+    from . import procedural_facts
+    facts = procedural_facts.by_number(rows)
+    missing = [n for n, _ in offences if n not in facts]
+    if missing:
+        own = procedural_facts.by_number(all_rows)
+        found = [n for n in dict.fromkeys(missing) if n in own]
+        facts.update({n: own[n] for n in found})
+        if found:
+            _log("procedure_facts_own_row", {"articles": [f"{n} c.p." for n in found]})
+    return {n: facts[n] for n, _ in offences if n in facts}
 
 
 def frame_settled_facts(state: Dict[str, Any], offence_facts: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
