@@ -7,15 +7,19 @@ It runs beside the analysis and retrieval (start(): a thread), so it adds no wal
 retrieval ends, waiting at most READ_SECONDS from the start, else none. Every list is bounded and every string cut
 (clean()); a reply that does not parse is no read. The user's request is never one of the facts (not_request()).
 
-79.19.38 (B, READ_TWICE, default on): the read is the one judgement with nothing under it -- on the lent car its
-hypothesis was theft in 6 of 14 saved runs and appropriazione indebita in 6. It is made twice in parallel (same prompt,
-two calls: PairedPending, no wall time beyond the slower) and the two are paired (pair): the institutions and the
-hypotheses are the union, each hypothesis only one reading named marked with it («readings»). posture.choose_charge
-settles a hypothesis charge only when both readings name the same article; otherwise none, and each reading's offence
-is a candidate of the line step (logged first_read_pair). 79.19.38 addendum (Flav, 4 Dec): the agreement is on the
-readings' own hypotheses (the articles their own names designate, posture.named_articles), the scoring after, among
-the agreed; the institutions both readings name searched first (interactive_flow.read_institutions); a reading that
-timed out or failed leaves the other a single read, as before READ_TWICE.
+79.19.38 (B, READ_TWICE, default off since the B2 measure): the read is the one judgement with nothing under it -- on
+the lent car its hypothesis was theft in 6 of 14 saved runs and appropriazione indebita in 6. It is made twice in
+parallel (same prompt, two calls: PairedPending, no wall time beyond the slower) and the two are paired (pair): the
+institutions and the hypotheses are the union, each hypothesis only one reading named marked with it («readings»).
+posture.choose_charge settles a hypothesis charge only when both readings name the same article; otherwise none, and
+each reading's offence is a candidate of the line step (logged first_read_pair). 79.19.38 addendum (Flav, 4 Dec): the
+agreement is on the readings' own hypotheses (the articles their own names designate, posture.named_articles), the
+scoring after, among the agreed; the institutions both readings name searched first
+(interactive_flow.read_institutions); a reading that timed out or failed leaves the other a single read, as before
+READ_TWICE. B2 (4 Dec, the lent car's saved prompt): idle the server repeats itself (calls 2-5 of 5 byte-identical),
+beside other calls never (5 of 5 distinct), and the main hypothesis was «Furto» in all 10 -- two readings agreeing
+confirm the model's pick is stable, not that it is right: READ_TWICE ships off (the flag kept). READ_SECONDS 30 (was
+20): the read took 18-25 s.
 """
 
 import logging
@@ -26,7 +30,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 logger = logging.getLogger(__name__)
 
-READ_SECONDS = 20.0
+READ_SECONDS = 30.0            # 79.19.38 (Flav, 4 Dec): was 20 -- the read took 18-25 s on the lent car's prompt (B2)
 READ_TOKENS = 2200              # v60e: the lines of up to three parties when the client is not known; v60g: four, and
                                 # the alternative qualifications
 LINES = ("principale", "subordinata", "controparte")
@@ -34,7 +38,7 @@ MAX_FACTS, MAX_UNKNOWN, MAX_HYPOTHESES, MAX_ITEMS = 12, 6, 12, 4
 MAX_PARTIES, MAX_ALTERNATIVES = 6, 4
 TOPUP_MIN_SECONDS = 6.0         # v60g (4): the top-up for the parties left without lines, only with this much budget left
 TEXT_CHARS = 220
-# 79.19.38 (B): the first read made twice in parallel, the two paired (pair) -- default on
+# 79.19.38 (B): the first read made twice in parallel, the two paired (pair) -- default off (B2, 4 Dec)
 READ_TWICE_FLAG = "READ_TWICE"
 
 _SYSTEM = (
@@ -304,9 +308,10 @@ class Pending:
 
 
 def read_twice() -> bool:
-    """79.19.38 (B): READ_TWICE (default on) -- the first read made twice, in parallel (start: PairedPending)."""
+    """79.19.38 (B): READ_TWICE (default off: B2, 4 Dec) -- the first read made twice, in parallel (start:
+    PairedPending)."""
     from .feature_flags import enabled
-    return enabled(READ_TWICE_FLAG, True)
+    return enabled(READ_TWICE_FLAG, False)
 
 
 def _hypothesis_key(h: Dict[str, Any]) -> tuple:

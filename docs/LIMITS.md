@@ -198,7 +198,7 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   | step | limit | what happens on timeout |
   |---|---|---|
   | each model call | `src/rag/ai_chat.py:_chat_kwargs["request_timeout"]` = 240 s (default `max_tokens` 1500) | — |
-  | first read of the case | `src/rag/case_read.py:READ_SECONDS` = 20 s | the first call's read stands; the parties' top-up is skipped |
+  | first read of the case | `src/rag/case_read.py:READ_SECONDS` = 30 s (20 s before 79.19.38) | the first call's read stands; the parties' top-up is skipped |
   | linking requisites to facts | `src/rag/issue_records.py:LINK_SECONDS` = 30 s | the record stays as it was |
   | distinctive elements | `DISTINCTIVE_SECONDS` = 45 s | — |
   | circumstances (method) | `src/rag/lawyer_method.py:CIRCUMSTANCES_SECONDS` = 30 s | — |

@@ -1,10 +1,10 @@
 """79.19.38 (Flav, 4 Dec 2026) -- on 76d868b (79.19.37.1 and its addendum):
 
-  B. never a guessed article at the top -- READ_TWICE (default on): the first read made twice in parallel (same prompt,
-     two calls), institutions and hypotheses the union (case_read.pair); a charge from the read settled only when both
-     readings name the same article (posture.choose_charge), otherwise none (rule «readings_disagree») and each
-     reading's offence a candidate of the line step (road «ipotesi di una lettura del caso») with its fit verdict
-     (fit_charged_topup); logged first_read_pair {agree, charges, institutions_union, …};
+  B. never a guessed article at the top -- READ_TWICE (default off since B2, 4 Dec): the first read made twice in
+     parallel (same prompt, two calls), institutions and hypotheses the union (case_read.pair); a charge from the read
+     settled only when both readings name the same article (posture.choose_charge), otherwise none (rule
+     «readings_disagree») and each reading's offence a candidate of the line step (road «ipotesi di una lettura del
+     caso») with its fit verdict (fit_charged_topup); logged first_read_pair {agree, charges, institutions_union, …};
   C. the writer, three mechanical things: (1) a ruling's case sentence quoted in place of its S-id; (2) a ruling
      sentence or passage the prose repeats cut to the first, the computed section's «il caso non dice …» lines one
      line listing the items (logged repetition_removed); (3) the title line «Parere legale per …» on every export.
@@ -103,9 +103,10 @@ def test_read_twice_runs_two_calls_in_parallel_and_pairs_them(monkeypatch):
             n = len(calls)
         time.sleep(0.2)
         return _read(THEFT) if n == 1 else _read(MISAPPROPRIATION)
+    monkeypatch.setenv("READ_TWICE", "true")
     t0 = time.time()
     pending = case_read.start("caso", reader=reader)
-    assert isinstance(pending, case_read.PairedPending)                     # default on
+    assert isinstance(pending, case_read.PairedPending)
     got = pending.result()
     assert len(calls) == 2 and time.time() - t0 < 0.38                      # in parallel: no wall time
     assert {tuple(h["institutions"]) for h in got["hypotheses"]} == {("furto",), ("appropriazione indebita",)}
@@ -115,7 +116,16 @@ def test_read_twice_runs_two_calls_in_parallel_and_pairs_them(monkeypatch):
     assert "READ_TWICE" in __import__("conftest").FLAGS
 
 
+def test_read_twice_ships_off_and_the_first_read_waits_30_seconds(monkeypatch):
+    # 4 Dec (after B2): the flag kept, off by default; READ_SECONDS 30 (was 20)
+    assert case_read.read_twice() is False and case_read.READ_SECONDS == 30.0
+    assert isinstance(case_read.start("caso", reader=lambda *a: {}), case_read.Pending)
+    monkeypatch.setenv("READ_TWICE", "true")
+    assert case_read.read_twice() is True
+
+
 def test_the_pair_is_bounded_as_one_read(monkeypatch):
+    monkeypatch.setenv("READ_TWICE", "true")
     monkeypatch.setattr(case_read, "READ_SECONDS", 0.15)
     slow = case_read.start("caso", reader=lambda *a: time.sleep(0.6) or _read(THEFT))
     t0 = time.time()

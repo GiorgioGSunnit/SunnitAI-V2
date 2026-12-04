@@ -109,6 +109,7 @@ def test_the_institutions_both_readings_name_are_searched_first_the_cap_unchange
 # --- (3) one reading missing: the other a single read ------------------------------------------------------------------------
 
 def test_one_reading_timing_out_leaves_the_other_a_single_read(monkeypatch, events):
+    monkeypatch.setenv("READ_TWICE", "true")         # off by default since B2 (4 Dec)
     monkeypatch.setattr(case_read, "READ_SECONDS", 0.2)
     lock, calls = threading.Lock(), []
 
@@ -128,7 +129,8 @@ def test_one_reading_timing_out_leaves_the_other_a_single_read(monkeypatch, even
     assert _pair_log(events)["single"] is True
 
 
-def test_one_reading_failing_leaves_the_other_a_single_read_too():
+def test_one_reading_failing_leaves_the_other_a_single_read_too(monkeypatch):
+    monkeypatch.setenv("READ_TWICE", "true")
     lock, calls = threading.Lock(), []
 
     def reader(text, request, lang):
