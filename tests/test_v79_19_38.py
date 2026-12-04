@@ -79,14 +79,17 @@ def test_the_pair_is_the_union_each_hypothesis_one_reading_named_marked_with_it(
     assert got["facts"] == one["facts"] and got["unknown"] == one["unknown"]          # the first's, never doubled
     assert got["pair"] == {"n": 2, "hypotheses": [2, 2, 3], "identical": False}
     names = [x["name"] for x in flow.read_institutions(got, 99)]
-    assert names[:3] == ["furto", "appropriazione indebita", "minaccia"] and "truffa" in names
+    # 79.19.38 addendum (B1 (2)): the institution both readings name searched first, then the rest of the union
+    assert names[:3] == ["minaccia", "furto", "appropriazione indebita"] and "truffa" in names
 
 
-def test_two_same_readings_are_the_read_itself_and_one_reading_alone_is_never_corroborated():
+def test_two_same_readings_are_the_read_itself_and_one_reading_alone_is_a_single_read():
     same = case_read.pair(_read(THEFT), _read(THEFT))
     assert same["hypotheses"] == [THEFT] and same["pair"]["identical"] is True
-    alone = case_read.pair({}, _read(MISAPPROPRIATION))
-    assert alone["hypotheses"] == [{**MISAPPROPRIATION, "readings": [1]}] and alone["pair"]["n"] == 1
+    # 79.19.38 addendum (B1 (3)): the other timed out or failed -- this one a single read, as before READ_TWICE
+    alone = case_read.pair({}, _read(MISAPPROPRIATION), ("timeout", ""))
+    assert alone["hypotheses"] == [MISAPPROPRIATION] and alone["pair"] == {
+        "n": 1, "single": True, "missing": "timeout", "hypotheses": [0, 1, 1], "identical": False}
     assert case_read.pair({}, {}) == {}
 
 
@@ -160,11 +163,13 @@ def test_two_readings_apart_settle_nothing_and_each_offence_is_a_candidate(monke
     assert A.inputs(state)["read_charges"] == ["624 c.p.", "646 c.p."]
 
 
-def test_one_reading_alone_settles_nothing(monkeypatch, events):
-    state = _state(monkeypatch, case_read.pair(_read(MISAPPROPRIATION), {}))
+def test_one_reading_alone_decides_as_a_single_read(monkeypatch, events):
+    # 79.19.38 addendum (B1 (3)): one reading timed out -- the other counts as a single reading (on 79.19.38: no charge)
+    state = _state(monkeypatch, case_read.pair(_read(MISAPPROPRIATION), {}, ("", "timeout")))
     posture.mark_sides(state, T105.IMPUTATO)
-    assert state["charge"] == {"article": "", "rule": posture.READ_DISAGREE_RULE, "readings": ["646 c.p."]}
-    assert next(d for e, d in events if e == "first_read_pair")["charges"] == ["646 c.p.", ""]
+    assert state["charge"] == {"article": "646 c.p.", "rule": "read_hypothesis"}
+    log = next(d for e, d in events if e == "first_read_pair")
+    assert (log["single"], log["missing"], log["agree"], log["decides"]) == (True, "timeout", None, True)
 
 
 def test_a_rubrica_match_needs_both_readings_too(monkeypatch, events):
@@ -175,7 +180,8 @@ def test_a_rubrica_match_needs_both_readings_too(monkeypatch, events):
     assert next(d for e, d in events if e == "first_read_pair")["charges"] == ["624 c.p.", "646 c.p."]
     state = _state(monkeypatch, case_read.pair(_read(theft), _read(dict(theft, claim="Altro"))))
     posture.mark_sides(state, T105.IMPUTATO)
-    assert state["charge"] == {"article": "624 c.p.", "rule": "rubrica_match"}
+    # 79.19.38 addendum (B1 (1)): both readings' own names designate 624 c.p. -- agreed, the hypothesis rule's charge
+    assert state["charge"] == {"article": "624 c.p.", "rule": "read_hypothesis"}
 
 
 def test_the_users_article_decides_and_the_pair_is_logged_all_the_same(monkeypatch, events):

@@ -12,7 +12,10 @@ hypothesis was theft in 6 of 14 saved runs and appropriazione indebita in 6. It 
 two calls: PairedPending, no wall time beyond the slower) and the two are paired (pair): the institutions and the
 hypotheses are the union, each hypothesis only one reading named marked with it («readings»). posture.choose_charge
 settles a hypothesis charge only when both readings name the same article; otherwise none, and each reading's offence
-is a candidate of the line step (logged first_read_pair).
+is a candidate of the line step (logged first_read_pair). 79.19.38 addendum (Flav, 4 Dec): the agreement is on the
+readings' own hypotheses (the articles their own names designate, posture.named_articles), the scoring after, among
+the agreed; the institutions both readings name searched first (interactive_flow.read_institutions); a reading that
+timed out or failed leaves the other a single read, as before READ_TWICE.
 """
 
 import logging
@@ -318,23 +321,25 @@ def readings_of(h: Dict[str, Any]) -> List[int]:
     return [int(x) for x in got] if isinstance(got, list) and got else [1, 2]
 
 
-def pair(first: Dict[str, Any], second: Dict[str, Any]) -> Dict[str, Any]:
-    """79.19.38 (B): the two first reads as one -- the first's (the one that answered, when only one did) client, goal,
-    facts and open points; the union of the hypotheses (one both name once, with no «readings»; one only a reading
-    names with «readings» [1] or [2]), of the alternatives (each once by name, «readings» likewise) and of the parties
-    (same_party); «pair» {n: the reads that answered, hypotheses: [first's, second's, union's], identical: the two
-    lists the same}. A hypothesis charge is settled only when both name the same article (posture.choose_charge:
-    first_read_pair). {} when neither answered."""
+def pair(first: Dict[str, Any], second: Dict[str, Any], missing: Sequence[str] = ("", "")) -> Dict[str, Any]:
+    """79.19.38 (B): the two first reads as one -- the first's client, goal, facts and open points; the union of the
+    hypotheses (one both name once, with no «readings»; one only a reading names with «readings» [1] or [2]), of the
+    alternatives (each once by name, «readings» likewise) and of the parties (same_party); «pair» {n: 2, hypotheses:
+    [first's, second's, union's], identical: the two lists the same}. A charge from the read is settled only when both
+    readings' own hypotheses name it (posture.choose_charge: first_read_pair). 79.19.38 addendum (B1 (3)): one read
+    alone answered (the other timed out or failed: missing, its why) -- that read as a single one, as before
+    READ_TWICE: no «readings», «pair» {n: 1, single: True, missing}. {} when neither answered."""
     reads = [r for r in (first, second) if r]
     if not reads:
         return {}
-    one, two = (first, second) if first else (second, {})
-    if not two:                         # one read answered: every line its alone (never corroborated)
-        out = dict(one)
-        out["hypotheses"] = [{**h, "readings": [1]} for h in one.get("hypotheses") or []]
-        out["alternatives"] = [{**a, "readings": [1]} for a in one.get("alternatives") or []]
-        out["pair"] = {"n": 1, "hypotheses": [len(out["hypotheses"]), 0, len(out["hypotheses"])], "identical": False}
+    if len(reads) == 1:                 # 79.19.38 addendum (B1 (3)): the other counts as a single reading
+        out = dict(reads[0])
+        n = len(out.get("hypotheses") or [])
+        out["pair"] = {"n": 1, "single": True, "missing": next((str(w) for r, w in zip((first, second), missing)
+                                                                 if not r), "") or "failed",
+                       "hypotheses": [n, 0, n] if first else [0, n, n], "identical": False}
         return out
+    one, two = first, second
     hyps1, hyps2 = list(one.get("hypotheses") or []), list(two.get("hypotheses") or [])
     keys1, keys2 = [_hypothesis_key(h) for h in hyps1], [_hypothesis_key(h) for h in hyps2]
     hypotheses = [h if k in keys2 else {**h, "readings": [1]} for h, k in zip(hyps1, keys1)]
@@ -384,7 +389,10 @@ class PairedPending:
         if getattr(self, "_out", None) is not None:
             return self._out
         t_wait = time.time()
-        self._out = pair(self.reads[0].result(), self.reads[1].result())
+        got = [p.result() for p in self.reads]
+        # 79.19.38 addendum (B1 (3)): why one is missing, when one is -- the other then a single read
+        missing = ["timeout" if p.timed_out else "failed" for p in self.reads]
+        self._out = pair(got[0], got[1], missing)
         self.wait_ms = (time.time() - t_wait) * 1000
         return self._out
 

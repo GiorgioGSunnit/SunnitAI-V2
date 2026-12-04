@@ -442,6 +442,31 @@ def read_hypotheses(state: Dict[str, Any], posture: Optional[Dict[str, Any]], ro
     return out
 
 
+def named_articles(hypothesis: Dict[str, Any], records: Dict[str, Dict[str, Any]],
+                   labels: Sequence[str] = ()) -> List[str]:
+    """79.19.38 addendum (B1 (1)): the records a first read's hypothesis names itself -- whose rubrica (the store's)
+    holds every content stem of one of its rubricated names or of its institutions (rubricated_match's rule; a name of
+    generic stems only names none), in its names' order; never an article the search brought for its words by another channel
+    (on the lent car «furto» brought 646 c.p. as well). Each name designates the records whose rubrica has exactly its
+    stems first, those whose rubrica holds them only when none has («Furto» is 624 c.p., never 624-bis «Furto in
+    abitazione e furto con strappo» beside it). A hypothesis with no name of its own (read_hypotheses' pleaded claim)
+    names its labels."""
+    from .topic_step import GENERIC_STEMS
+    names = [str(x) for x in list(hypothesis.get("rubricated") or []) + list(hypothesis.get("institutions") or [])
+             if str(x or "").strip()]
+    if not names:
+        return [x for x in labels if x in records]
+    rubriche = {label: _stems(str((rec or {}).get("rubrica") or "")) for label, rec in (records or {}).items()}
+    out: List[str] = []
+    for name in names:
+        stems = _stems(name)
+        if not stems or not (stems - GENERIC_STEMS):
+            continue
+        exact = [label for label, r in rubriche.items() if r == stems]
+        out += [label for label in exact or [x for x, r in rubriche.items() if stems <= r] if label not in out]
+    return out
+
+
 def element_score(rec: Optional[Dict[str, Any]]) -> Tuple[int, int, int]:
     """v79.10.5 (E1): a record's (integrato, escluso, elements) -- its live elements as the reader gets them."""
     from . import lawyer_method
@@ -554,12 +579,15 @@ def choose_charge(state: Dict[str, Any], posture: Optional[Dict[str, Any]], reco
     («event_refused»); among the charged articles the one with the highest maximum pena from the store («exposure»:
     heaviest) sets the exposure and the riti, never the order. Counters charge_event_mismatch (must be 0 off the
     user's article), charge_event_refused, charge_victim_remedies.
-    79.19.38 (B, READ_TWICE): a read made twice (state["read"]["pair"], case_read.pair) -- a charge from the read
-    (read_hypothesis, rubrica_match) stands only when both readings name the same article (each reading's own: its
-    hypotheses' best by the rule above, else its first rubrica match); otherwise no charge (rule READ_DISAGREE_RULE)
-    and the readings' articles in state["charge"]["readings"] (fit_charged_topup judges them, the line step takes them
-    as candidates). Logged first_read_pair {agree, charges, institutions_union, not_searched, n, hypotheses,
-    identical, decides, readings}, the user's article deciding too («decides» False)."""
+    79.19.38 (B, READ_TWICE): a read made twice (state["read"]["pair"], case_read.pair) -- a charge from the read stands
+    only when both readings name it; otherwise no charge (rule READ_DISAGREE_RULE) and each reading's offence in
+    state["charge"]["readings"] (fit_charged_topup judges them, the line step takes them as candidates). 79.19.38
+    addendum (B1): (1) the agreement on the readings' own hypotheses -- the articles their own names designate
+    (named_articles), never what the search brought for them by another channel --, the scoring after: the rule above
+    among the articles both name; a reading's offence, the same rule among its own; (2) the institutions both name
+    searched first (interactive_flow.read_institutions); (3) a read only one call answered is a single read, deciding
+    as before. Logged first_read_pair {agree, agreed, charges, named, single, missing, institutions_union,
+    not_searched, n, hypotheses, identical, decides, readings}, the user's article deciding too («decides» False)."""
     from . import issue_records
     repealed = set(repealed or [])
     records = records or {}
@@ -615,39 +643,46 @@ def choose_charge(state: Dict[str, Any], posture: Optional[Dict[str, Any]], reco
         if keep:
             refused.extend(x for x in named if event_refuses(x, event, attempt) and x not in refused)
         return [x for x in named if not event_refuses(x, event, attempt)]
-    best = best_of(hyps) if not article else None
+    # 79.19.38 (B, READ_TWICE): a read made twice -- the charge from the read only on the two readings' agreement;
+    # 79.19.38 addendum (B1 (1)): the agreement on the readings' own hypotheses (the articles their own names designate:
+    # named_articles), the element scoring after, among the agreed; a single read (B1 (3)) decides as before
+    two = isinstance(read_pair, dict) and read_pair.get("n") == 2
+    best = best_of(hyps) if not article and not two else None
     chosen_h: Optional[Dict[str, Any]] = None
     if not article and best is not None:
         article, rule, extra, chosen_h = best[1], "read_hypothesis", best[2], best[3]
-    if not article:
+    if not article and not two:
         named = by_rubrica()
         if named:
             article, rule, extra, chosen_h = named[0], "rubrica_match", named, attempt
     readings: List[str] = []
-    if isinstance(read_pair, dict):     # 79.19.38 (B, READ_TWICE): a charge from the read stands when both readings
-        from . import case_read         # name it (each reading's own: its hypotheses' best, else its rubrica match)
-        all_hyps = [h for h in ((state or {}).get("read") or {}).get("hypotheses") or [] if isinstance(h, dict)]
-        charges = []
-        for k in (1, 2):
-            got = best_of([(h, labels) for h, labels in hyps if k in case_read.readings_of(h)], keep=False)
-            if got is None:
-                named_k = by_rubrica([h for h in all_hyps if k in case_read.readings_of(h)], keep=False)
-                charges.append(named_k[0] if named_k else "")
-            else:
-                charges.append(got[1])
-        agree = bool(charges[0]) and charges[0] == charges[1]
-        from_read = rule in ("read_hypothesis", "rubrica_match")
-        if from_read and not agree:     # no settled charge: each reading's offence a candidate of the line step
-            readings = [x for x in dict.fromkeys(charges) if x]
-            article, rule, extra, chosen_h = "", READ_DISAGREE_RULE, [], None
+    if isinstance(read_pair, dict):
+        from . import case_read
+        fam = str((posture or {}).get("family") or "")
+        own = [(h, [x for x in named_articles(h, records, labels) if fam != "penale" or penal_article(x)])
+               for h, labels in hyps]
+        mine = [[(h, xs) for h, xs in own if k in case_read.readings_of(h)] for k in (1, 2)]
+        named_k = [list(dict.fromkeys(x for h, xs in m for x in xs if best_of([(h, [x])], keep=False))) for m in mine]
+        agreed = [x for x in named_k[0] if x in named_k[1]] if two else named_k[0]
+        picks = [best_of(m, keep=False) for m in mine]
+        charges = [p[1] if p else "" for p in picks]
+        decides = rule != "user_article"           # the read decides (the user's article not there)
+        if two and decides:
+            got = best_of([(h, [x for x in xs if x in agreed]) for h, xs in own]) if agreed else None
+            if got is not None:         # the scoring after: the most integrato among the articles both name
+                article, rule, extra, chosen_h = got[1], "read_hypothesis", got[2], got[3]
+            else:                       # no settled charge: each reading's offence a candidate of the line step
+                readings = [x for x in dict.fromkeys(charges) if x]
+                rule = READ_DISAGREE_RULE if readings else NO_CHARGE_RULE
         from . import interactive_flow as _flow
         union = [x["name"] for x in _flow.read_institutions((state or {}).get("read") or {}, 99)]
         searched = {x["name"] for x in _flow.read_institutions((state or {}).get("read") or {})}
         interactive_flow_log("first_read_pair", {
-            "agree": agree, "charges": charges, "institutions_union": union,
-            "not_searched": [x for x in union if x not in searched], "n": read_pair.get("n"),
-            "hypotheses": read_pair.get("hypotheses"), "identical": read_pair.get("identical"),
-            "decides": from_read, "readings": readings,
+            "agree": bool(agreed) if two else None, "agreed": agreed if two else [], "charges": charges,
+            "named": named_k, "single": not two, "missing": read_pair.get("missing", ""),
+            "institutions_union": union, "not_searched": [x for x in union if x not in searched],
+            "n": read_pair.get("n"), "hypotheses": read_pair.get("hypotheses"),
+            "identical": read_pair.get("identical"), "decides": decides, "readings": readings,
             "client": (state.get("client_scope") or {}).get("name", "") if isinstance(state, dict) else ""})
     from . import case_frame
     framed = case_frame.bound(state, "addebito_o_domanda", posture) if isinstance(state, dict) else None

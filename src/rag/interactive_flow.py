@@ -591,13 +591,20 @@ def read_institutions(read: Dict[str, Any], top: int = FIRST_READ_MAX) -> List[D
     """The first read's institutions, each once: the main line's, then the subordinate's, then the other side's; each
     {"name": its own wording, "rubricated": its name as the code rubricates it (v60e; "" when the read gave none),
     "claim": the hypothesis sentence}. v60g (7): then the alternative qualifications of the same facts (their «perché»
-    as the claim, "alternative": True), ALTERNATIVES_MAX of them beyond top."""
+    as the claim, "alternative": True), ALTERNATIVES_MAX of them beyond top. 79.19.38 addendum (B1 (2)): a read made
+    twice -- the lines' and the alternatives' institutions both readings give first, then the rest of the union (the
+    caps as they are)."""
     alternatives = []
     for a in (read or {}).get("alternatives") or []:
         if a.get("name"):
             alternatives.append({"name": " ".join(str(a["name"]).split()),
                                  "rubricated": " ".join(str(a.get("rubricated") or "").split()),
-                                 "claim": str(a.get("why") or ""), "alternative": True})
+                                 "claim": str(a.get("why") or ""), "alternative": True,
+                                 **({"_one": True} if a.get("readings") else {})})
+    # 79.19.38 addendum (B1 (2)): a read made twice -- the alternatives both readings give first (stable), then the
+    # others
+    alternatives = [{k: v for k, v in a.items() if k != "_one"} for a in sorted(alternatives, key=lambda a: bool(
+        a.get("_one")))]
     lines = _line_institutions(read, top)
     framed = (read or {}).get("frame_institution") or {}
     if framed.get("testo"):         # v79.14.0 (CASE_FRAME): the frame's institution first, in the lawyer's words
@@ -609,18 +616,29 @@ def read_institutions(read: Dict[str, Any], top: int = FIRST_READ_MAX) -> List[D
 
 
 def _line_institutions(read: Dict[str, Any], top: int) -> List[Dict[str, str]]:
+    """The lines' institutions, each once, the main line's first. 79.19.38 addendum (B1 (2)): a read made twice (its
+    «pair» of two) -- those both readings name first (each in its lines' order), then the rest of the union; the cap
+    unchanged."""
+    from . import case_read
     rank = {"principale": 0, "subordinata": 1, "controparte": 2}
     hyps = sorted(read.get("hypotheses") or [], key=lambda h: rank.get(h.get("line"), 3))
     seen: Dict[str, Dict[str, str]] = {}
+    readings: Dict[str, set] = {}
     for h in hyps:
         rubricated = list(h.get("rubricated") or [])
         for i, inst in enumerate(h.get("institutions") or []):
             key = _low(inst)
-            if key and key not in seen:
+            if not key:
+                continue
+            readings.setdefault(key, set()).update(case_read.readings_of(h))
+            if key not in seen:
                 seen[key] = {"name": " ".join(str(inst).split()),
                              "rubricated": " ".join(str(rubricated[i]).split()) if i < len(rubricated) else "",
                              "claim": str(h.get("claim") or "")}
-    return list(seen.values())[:top]
+    out = list(seen.values())
+    if ((read.get("pair") or {}).get("n") or 0) == 2:       # stable: the shared ones first, each group in line order
+        out.sort(key=lambda x: 0 if readings.get(_low(x["name"])) == {1, 2} else 1)
+    return out[:top]
 
 
 _NOUN_STOP = set("""della dello delle degli dalla dalle nella nelle sulla sulle alla alle questo questa quello quella
