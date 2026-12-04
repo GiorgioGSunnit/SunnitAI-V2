@@ -347,4 +347,6 @@ def test_the_procedural_sections_open_points_read_the_single_shot_way(monkeypatc
     monkeypatch.setattr(render_computed, "render", lambda analysis, party="": rendered)
     text = flow.single_shot("Il caso.")["answer"]
     procedural = dict(answer_ledger.sections_of(text))[flow.ANSWER_TITLES[3]]
-    assert "il caso non dice le date da cui decorre" in procedural and "non nota" not in procedural
+    # 79.19.38 (C2): the three open points in one line (interactive_flow.unknown_once)
+    assert "Da verificare, il caso non dice: le date da cui decorre — Querela (art. 124 c.p.)" in procedural
+    assert procedural.count("il caso non dice") == 1 and "non nota" not in procedural

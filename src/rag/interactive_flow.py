@@ -3619,6 +3619,20 @@ def client_of(state: Dict[str, Any]) -> str:
     return name or (_client_name(_restored_analysis(state["analysis"])) if state.get("analysis") else "")
 
 
+def opinion_client(state: Dict[str, Any]) -> str:
+    """79.19.38 (C3): whom the opinion is for, as its title line names them -- the several clients' names joined
+    («Pio e Esposito»: clients_of), else the client (client_of); "" when none is known."""
+    names: List[str] = []
+    try:
+        names = [str(c.get("name") or "").strip() for c in clients_of(state) if isinstance(c, dict)]
+    except Exception:           # noqa: BLE001 -- no several clients read: the one client
+        names = []
+    names = [n for n in dict.fromkeys(names) if n]
+    if len(names) > 1:
+        return ", ".join(names[:-1]) + " e " + names[-1]
+    return names[0] if names else client_of(state)
+
+
 def _case_first_topics(topics: Sequence[Dict[str, Any]]) -> bool:
     return any("graded" in t for t in topics or [])
 
@@ -8007,6 +8021,11 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     rendered = _isolated("render_computed", lambda: render_computed.render(analysis_p, who), state.get("rendered")) or ""
     if single:                  # v60k: §4's open points in the single-shot form, for the section and the writer alike
         rendered = open_points_wording(rendered)
+        # 79.19.38 (C2): its «il caso non dice …» lines, when more than one, one line listing the items
+        once = _isolated("unknown_once", lambda: unknown_once(rendered), None)
+        if once is not None and once[1]:
+            rendered = once[0]
+            _log("repetition_removed", {"where": "computed", **once[1]})
     # v79.15.0 (build B, ANALYSIS_STEP): the verified analysis step -- after the frame and applicability_fit, on the
     # records as decomposed and linked; its view decides the method's §1, §4's tables, §6, §9, the counts and the
     # answers' line (None: the flag off -- 79.14.3's rendering; no records: the step has no input, «da determinare»)
@@ -9866,7 +9885,9 @@ def fit_charged_topup(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequ
     are), its judgment added to «judgments» (the line step's fit_checks / fit_no_verified read them) and its verdict to
     «verdicts» (the writer's second judge). Never one the fit removed, a dropped record or one left out of the judgment
     («not_judged»: the procedure). Logged «fit_charged_topup» {articles, fit}; counted fit_charged_topup. The labels
-    judged now ([] -- the usual case: on the 72 saved answers of 2-4 Dec every charged record had a judgment)."""
+    judged now ([] -- the usual case: on the 72 saved answers of 2-4 Dec every charged record had a judgment).
+    79.19.38 (B): the readings' offences when the two first readings name different articles (state["charge"]
+    ["readings"]) too."""
     from . import applicability, case_frame
     fit = state.get("applicability")
     records = state.get("records") or {}
@@ -9887,8 +9908,11 @@ def fit_charged_topup(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequ
     skip = keys(fit.get("not_judged") or []) | fit_removed_keys(state)
     charged = [x for x, r in records.items() if isinstance(r, dict) and r.get("charged") and not r.get("dropped")]
     settled = str((state.get("charge") or {}).get("article") or "") if isinstance(state.get("charge"), dict) else ""
-    if settled in records and isinstance(records[settled], dict) and not records[settled].get("dropped"):
-        charged.append(settled)
+    # 79.19.38 (B, READ_TWICE): with the two readings apart, each reading's offence -- a candidate with its fit verdict
+    readings = list((state.get("charge") or {}).get("readings") or []) if isinstance(state.get("charge"), dict) else []
+    for x in [settled] + readings:
+        if x in records and isinstance(records[x], dict) and not records[x].get("dropped"):
+            charged.append(x)
     todo = [x for x in dict.fromkeys(charged) if not keys([x]) & (judged | skip)]
     if not todo:
         return []
@@ -12828,6 +12852,60 @@ def open_points_wording(rendered: str) -> str:
     out = _TERM_UNKNOWN_RE.sub(lead, rendered or "")
     date = C.fill(C.OPEN_POINT, fact=C.OPEN_POINT_FACTS.get("data_fatto") or "la data del fatto")
     return _DATE_UNKNOWN_RE.sub((C.capital(date) + ".") if date else "Data del fatto: non nota.", out)
+
+
+# 79.19.38 (C2): a computed line's open point -- «… — da verificare: il caso non dice <fact> (art. N).», «<label>:
+# da verificare: il caso non dice <fact>.», «- Da verificare: il caso non dice <fact>. <what it decides> (art. N).»
+_UNKNOWN_CLAUSE_RE = re.compile(r"^(?P<head>.*?)\s*(?:—|:)?\s*\bda verificare:\s*il caso non dice\s+(?P<fact>.+?)\s*$",
+                                re.IGNORECASE)
+_TRAILING_REF_RE = re.compile(r"\s*(\(artt?\.[^()]*\))\s*\.?\s*$")
+UNKNOWN_ONCE = "Da verificare, il caso non dice: {facts}."
+
+
+def unknown_once(rendered: str) -> Tuple[str, Dict[str, Any]]:
+    """79.19.38 (C2): the computed section's «il caso non dice …» lines, when more than one, collapsed into one line
+    listing each missing fact with the items it leaves open (UNKNOWN_ONCE: «<fact> — <item>, <item>; <fact> — …»), at
+    the first one's place: a term's line keeps its term and article without the clause, a line that was only the
+    clause goes. (the text, {"facts": [...], "lines": the lines changed or removed}); unchanged with one or none."""
+    lines = (rendered or "").split("\n")
+    hits = [i for i, line in enumerate(lines) if _UNKNOWN_CLAUSE_RE.match(line.strip())]
+    if len(hits) < 2:
+        return rendered, {}
+    facts: Dict[str, Tuple[str, List[str]]] = {}
+    out: List[str] = []
+    first_at, bullet = None, ""
+    for i, line in enumerate(lines):
+        if i not in hits:
+            out.append(line)
+            continue
+        m = _UNKNOWN_CLAUSE_RE.match(line.strip())
+        head, fact = m.group("head").strip(), m.group("fact").strip().rstrip(".")
+        if first_at is None:            # the collapsed line takes the first one's form (an item or a line)
+            bullet = "- " if line.strip().startswith("-") else ""
+        head = re.sub(r"^-\s*", "", head).strip()
+        ref_m = _TRAILING_REF_RE.search(fact)
+        ref = ref_m.group(1) if ref_m else ""
+        fact = fact[:ref_m.start()].strip() if ref_m else fact
+        item = ""
+        if not head:                    # «Da verificare: il caso non dice <fact>. <what it decides> (art. N).»
+            parts = re.split(r"\.\s+(?=[A-ZÀ-Ý])", fact, maxsplit=1)      # never at «dell'art. 2653 c.c. si …»
+            fact, item = (parts[0], (parts[1][:1].lower() + parts[1][1:]).rstrip(".")) if len(parts) > 1 else (fact, "")
+            item = f"{item} {ref}".strip() if item else ref
+        else:
+            label = head.split(":", 1)[0].strip() if ":" in head else head
+            item = f"{label} {ref}".strip() if ref and ref not in label else label
+        key = " ".join(fact.lower().split())
+        facts.setdefault(key, (fact, []))
+        if item and item not in facts[key][1]:
+            facts[key][1].append(item)
+        if ":" in head and head.split(":", 1)[1].strip():       # a term's line: its term and article, no clause
+            out.append(f"- {head}" + (f" {ref}" if ref else "") + "." if line.strip().startswith("-") else
+                       f"{head}" + (f" {ref}" if ref else "") + ".")
+        if first_at is None:
+            first_at = len(out)
+    listed = "; ".join(f"{fact} — {', '.join(items)}" if items else fact for fact, items in facts.values())
+    out.insert(first_at, bullet + C.capital(UNKNOWN_ONCE.format(facts=listed)))
+    return "\n".join(out), {"facts": [f for f, _ in facts.values()], "lines": [lines[i].strip()[:200] for i in hits]}
 
 
 def _snapshot(state: Dict[str, Any]) -> Dict[str, Any]:

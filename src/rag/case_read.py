@@ -6,6 +6,13 @@ numbers) with the facts it needs proven and the evidence to collect.
 It runs beside the analysis and retrieval (start(): a thread), so it adds no wall time; its answer is taken when
 retrieval ends, waiting at most READ_SECONDS from the start, else none. Every list is bounded and every string cut
 (clean()); a reply that does not parse is no read. The user's request is never one of the facts (not_request()).
+
+79.19.38 (B, READ_TWICE, default on): the read is the one judgement with nothing under it -- on the lent car its
+hypothesis was theft in 6 of 14 saved runs and appropriazione indebita in 6. It is made twice in parallel (same prompt,
+two calls: PairedPending, no wall time beyond the slower) and the two are paired (pair): the institutions and the
+hypotheses are the union, each hypothesis only one reading named marked with it («readings»). posture.choose_charge
+settles a hypothesis charge only when both readings name the same article; otherwise none, and each reading's offence
+is a candidate of the line step (logged first_read_pair).
 """
 
 import logging
@@ -24,6 +31,8 @@ MAX_FACTS, MAX_UNKNOWN, MAX_HYPOTHESES, MAX_ITEMS = 12, 6, 12, 4
 MAX_PARTIES, MAX_ALTERNATIVES = 6, 4
 TOPUP_MIN_SECONDS = 6.0         # v60g (4): the top-up for the parties left without lines, only with this much budget left
 TEXT_CHARS = 220
+# 79.19.38 (B): the first read made twice in parallel, the two paired (pair) -- default on
+READ_TWICE_FLAG = "READ_TWICE"
 
 _SYSTEM = (
     "Sei un avvocato esperto. Leggi il caso e la richiesta dell'utente PRIMA di cercare qualsiasi norma, e rispondi con "
@@ -291,8 +300,100 @@ class Pending:
         return out
 
 
-def start(text: str, request: str = "", lang: str = "it", reader=None, topup=None) -> Pending:
-    """The first read beside round 1; with the default reader, the top-up for the parties left without lines (v60g 4)."""
+def read_twice() -> bool:
+    """79.19.38 (B): READ_TWICE (default on) -- the first read made twice, in parallel (start: PairedPending)."""
+    from .feature_flags import enabled
+    return enabled(READ_TWICE_FLAG, True)
+
+
+def _hypothesis_key(h: Dict[str, Any]) -> tuple:
+    return (str(h.get("line") or ""), " ".join(str(h.get("party") or "").lower().split()),
+            tuple(sorted(" ".join(str(i).lower().split()) for i in h.get("institutions") or [])))
+
+
+def readings_of(h: Dict[str, Any]) -> List[int]:
+    """79.19.38 (B): the readings that named the hypothesis -- its «readings» ([1] or [2]: one only); none written:
+    both (pair keeps the key off a hypothesis both name, and off every one of an unpaired read)."""
+    got = (h or {}).get("readings")
+    return [int(x) for x in got] if isinstance(got, list) and got else [1, 2]
+
+
+def pair(first: Dict[str, Any], second: Dict[str, Any]) -> Dict[str, Any]:
+    """79.19.38 (B): the two first reads as one -- the first's (the one that answered, when only one did) client, goal,
+    facts and open points; the union of the hypotheses (one both name once, with no «readings»; one only a reading
+    names with «readings» [1] or [2]), of the alternatives (each once by name, «readings» likewise) and of the parties
+    (same_party); «pair» {n: the reads that answered, hypotheses: [first's, second's, union's], identical: the two
+    lists the same}. A hypothesis charge is settled only when both name the same article (posture.choose_charge:
+    first_read_pair). {} when neither answered."""
+    reads = [r for r in (first, second) if r]
+    if not reads:
+        return {}
+    one, two = (first, second) if first else (second, {})
+    if not two:                         # one read answered: every line its alone (never corroborated)
+        out = dict(one)
+        out["hypotheses"] = [{**h, "readings": [1]} for h in one.get("hypotheses") or []]
+        out["alternatives"] = [{**a, "readings": [1]} for a in one.get("alternatives") or []]
+        out["pair"] = {"n": 1, "hypotheses": [len(out["hypotheses"]), 0, len(out["hypotheses"])], "identical": False}
+        return out
+    hyps1, hyps2 = list(one.get("hypotheses") or []), list(two.get("hypotheses") or [])
+    keys1, keys2 = [_hypothesis_key(h) for h in hyps1], [_hypothesis_key(h) for h in hyps2]
+    hypotheses = [h if k in keys2 else {**h, "readings": [1]} for h, k in zip(hyps1, keys1)]
+    hypotheses += [{**h, "readings": [2]} for h, k in zip(hyps2, keys2) if k not in keys1]
+    alt_key = lambda a: " ".join(str(a.get("name") or "").lower().split())
+    names1, names2 = [alt_key(a) for a in one.get("alternatives") or []], [alt_key(a) for a in two.get("alternatives") or []]
+    alternatives = [a if alt_key(a) in names2 else {**a, "readings": [1]} for a in one.get("alternatives") or []]
+    alternatives += [{**a, "readings": [2]} for a in two.get("alternatives") or [] if alt_key(a) not in names1]
+    parties = list(one.get("parties") or [])
+    for p in two.get("parties") or []:
+        if len(parties) < MAX_PARTIES and not any(same_party(p.get("name"), x.get("name")) for x in parties):
+            parties.append(p)
+    out = {**one, "hypotheses": hypotheses, "alternatives": alternatives, "parties": parties}
+    out["pair"] = {"n": 2, "hypotheses": [len(hyps1), len(hyps2), len(hypotheses)],
+                   "identical": sorted(keys1) == sorted(keys2)}
+    return out
+
+
+class PairedPending:
+    """79.19.38 (B): the first read made twice beside round 1 -- two Pending, started together (same prompt, two
+    calls, each with its own top-up); result() takes both (each bounded as one: no wall time beyond the slower) and
+    pairs them (pair). ms the slower call, wait_ms the wait, llm both calls', timed_out either."""
+
+    def __init__(self, text: str, request: str = "", lang: str = "it", reader=None, topup=None):
+        self.t0 = time.time()
+        self.reads = (Pending(text, request, lang, reader, topup), Pending(text, request, lang, reader, topup))
+        self.wait_ms: Optional[float] = None
+
+    @property
+    def ms(self) -> Optional[float]:
+        got = [p.ms for p in self.reads]
+        return None if any(x is None for x in got) else max(got)
+
+    @property
+    def timed_out(self) -> bool:
+        return any(p.timed_out for p in self.reads)
+
+    @property
+    def llm(self) -> int:
+        return sum(p.llm for p in self.reads)
+
+    @property
+    def first(self) -> Dict[str, Any]:
+        return self.reads[0].first
+
+    def result(self) -> Dict[str, Any]:
+        if getattr(self, "_out", None) is not None:
+            return self._out
+        t_wait = time.time()
+        self._out = pair(self.reads[0].result(), self.reads[1].result())
+        self.wait_ms = (time.time() - t_wait) * 1000
+        return self._out
+
+
+def start(text: str, request: str = "", lang: str = "it", reader=None, topup=None, twice: Optional[bool] = None):
+    """The first read beside round 1; with the default reader, the top-up for the parties left without lines (v60g 4).
+    79.19.38 (B): READ_TWICE (twice None: read_twice()) -- made twice, in parallel, and paired (PairedPending)."""
     if reader is None and topup is None:
         topup = topup_read
+    if read_twice() if twice is None else twice:
+        return PairedPending(text, request, lang, reader, topup)
     return Pending(text, request, lang, reader, topup)

@@ -11,6 +11,9 @@ the session saved it.
                                     studio's name, address, contacts, P.IVA, the rule), the title, the blocks
   build_md(text, profile, case)     str -- the same, in markdown («## », «- », «> »)
   filename(case, ext)               «parere-<the case's first words>.<ext>»
+  with_title(text, client)          79.19.38 (C3): the text with its title line «Parere legale per <client>» first --
+                                    the writer's own when it wrote one, else added (a failed writer's page, a reply
+                                    with none); build_docx / build_md take it
 """
 
 import io
@@ -33,6 +36,23 @@ _ITEM = re.compile(r"^\s*(?:[-•*]|\d+[.)])\s+(.*)$")
 _ARTICLE = re.compile(r"^\s*Art\.\s+(.+?):\s*$")
 _RULING = re.compile(r"^\s*-\s+(.+?)(?:,\s*passaggio della motivazione:\s*«(.+)»)?\.?\s*$")
 _INLINE = re.compile(r"(\*\*[^*]+\*\*|__[^_]+__|\*[^*\s][^*]*\*|_[^_\s][^_]*_)")
+# 79.19.38 (C3): the opinion's title line, as the writer writes it («**Parere legale per Pio e Esposito**»)
+TITLE_LINE = "Parere legale per {client}"
+TITLE_LINE_BARE = "Parere legale"
+_TITLE_LINE_RE = re.compile(r"^[\s#*_]*parere\s+legale\b", re.IGNORECASE)
+
+
+def with_title(text: str, client: str = "") -> str:
+    """79.19.38 (C3): the answer with its title line first -- unchanged when its first line with text is one
+    («Parere legale …», bold or a heading); else «**Parere legale per <client>**» (TITLE_LINE; TITLE_LINE_BARE with no
+    client known) added above it: every export carries it, the writer's failed call (the page) and a reply without one
+    included."""
+    first = next((line for line in str(text or "").splitlines() if line.strip()), "")
+    if _TITLE_LINE_RE.match(first):
+        return text
+    name = " ".join(str(client or "").split())
+    title = TITLE_LINE.format(client=name) if name else TITLE_LINE_BARE
+    return f"**{title}**\n\n{str(text or '').lstrip()}"
 
 
 def find_answer(session: Any, answer_id: str) -> Optional[Tuple[Any, str]]:
@@ -148,10 +168,10 @@ def _letterhead_lines(profile: Optional[Dict[str, Any]]) -> List[str]:
             f"P.IVA: {p.get('vat_number') or PLACEHOLDER}"]
 
 
-def build_docx(text: str, profile: Optional[Dict[str, Any]], case: str = "") -> bytes:
+def build_docx(text: str, profile: Optional[Dict[str, Any]], case: str = "", client: str = "") -> bytes:
     """The answer as a .docx: the letterhead (as api._persist_generated_docx draws it), the title, the case's first
     words and the date, then the blocks -- headings, paragraphs, §5 as a bulleted list, each ruling as a quote with its
-    estremi."""
+    estremi. 79.19.38 (C3): the blocks open on the title line (with_title)."""
     from docx import Document
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.shared import Inches, Pt, RGBColor
@@ -180,7 +200,7 @@ def build_docx(text: str, profile: Optional[Dict[str, Any]], case: str = "") -> 
     if case:
         doc.add_paragraph().add_run(f"Sul caso: {_case_line(case)}").italic = True
     doc.add_paragraph(date.today().strftime("%d/%m/%Y"))
-    for b in blocks(text):
+    for b in blocks(with_title(text, client)):
         if b["kind"] == "heading":
             doc.add_heading(b["text"], level=b["level"])
         elif b["kind"] == "item":
@@ -204,9 +224,9 @@ def _add_runs(para: Any, text: str) -> None:
         run.bold, run.italic = bold or None, italic or None
 
 
-def build_md(text: str, profile: Optional[Dict[str, Any]], case: str = "") -> str:
+def build_md(text: str, profile: Optional[Dict[str, Any]], case: str = "", client: str = "") -> str:
     """The same as markdown: the letterhead's lines, «# Parere», the case and the date, «## » sections, «### Art. …»,
-    «- » items, «> «passage» — estremi» quotes."""
+    «- » items, «> «passage» — estremi» quotes. 79.19.38 (C3): the blocks open on the title line (with_title)."""
     out: List[str] = []
     lines = _letterhead_lines(profile)
     if lines:
@@ -216,7 +236,7 @@ def build_md(text: str, profile: Optional[Dict[str, Any]], case: str = "") -> st
         out += [f"*Sul caso: {_case_line(case)}*", ""]
     out += [date.today().strftime("%d/%m/%Y"), ""]
     previous = ""
-    for b in blocks(text):
+    for b in blocks(with_title(text, client)):
         if b["kind"] != "item" and previous == "item":
             out.append("")
         if b["kind"] == "heading":

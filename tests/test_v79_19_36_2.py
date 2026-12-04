@@ -91,7 +91,7 @@ def test_a_penal_frame_keeps_the_settled_charge_first(events):
     assert not any(c["road"].startswith("tipo di contratto") for c in cands)
     log = _order(events)[0]
     assert log["frame"] == "penale" and log["order"] == list(L.PENAL_ORDER) == [
-        "settled_charge", "claim", "matter_floor", "grade3"]
+        "settled_charge", "read_charges", "claim", "matter_floor", "grade3"]         # 79.19.38 (B): read_charges
     assert log["settled_as"] == "C1"
 
 

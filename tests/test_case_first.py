@@ -57,6 +57,7 @@ def test_the_first_read_is_bounded_and_never_records_the_request_as_a_fact():
 
 
 def test_the_first_read_runs_beside_the_rest_and_never_waits_past_its_budget(monkeypatch):
+    monkeypatch.setenv("READ_TWICE", "false")       # 79.19.38: the single read's timer (the pair's: test_v79_19_38)
     monkeypatch.setattr(case_read, "READ_SECONDS", 0.2)
     slow = case_read.start("caso", reader=lambda *a: time.sleep(1) or {"x": 1})
     t0 = time.time()
@@ -497,6 +498,7 @@ def test_the_answer_logs_its_stages_in_one_line(monkeypatch):
 
 
 def test_the_first_read_timer_measures_the_call_and_the_join_stays_bounded(monkeypatch):
+    monkeypatch.setenv("READ_TWICE", "false")       # 79.19.38: the single read's timer (the pair's: test_v79_19_38)
     done = case_read.start("caso", reader=lambda *a: time.sleep(0.05) or {"hypotheses": []})
     time.sleep(0.3)                                  # the rest of round 1 takes longer than the call
     assert done.result() == {"hypotheses": []}

@@ -118,7 +118,8 @@ def test_the_docx_is_valid_with_its_headings_list_quotes_and_letterhead(client):
     assert paras[0].text == PROFILE["legal_name"] and paras[0].runs[0].bold
     assert any("Via dei Tigli 4" in p.text for p in paras[:5])
     headings = [(p.style.name, p.text) for p in paras if p.style.name.startswith("Heading")]
-    assert headings == [("Heading 1", "Parere"), ("Heading 2", "1. Qualificazione"),
+    # 79.19.38 (C3): the answer had no title line -- the export adds «Parere legale» (no client in its metadata)
+    assert headings == [("Heading 1", "Parere"), ("Heading 2", "Parere legale"), ("Heading 2", "1. Qualificazione"),
                         ("Heading 2", "2. Linea principale e subordinata"),
                         ("Heading 2", "5. Profili processuali e termini"), ("Heading 3", "Termini"),
                         ("Heading 2", "Pronunce sulle norme applicate"), ("Heading 3", "Art. 1490 c.c.")]

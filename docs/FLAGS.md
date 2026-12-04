@@ -19,15 +19,15 @@ Every environment variable the server code (`src/`) reads, plus those read by th
   - any other value (a typo, for example) logs a warning (`NAME='...' is not true/false: using <default>`) and falls
     back to the default, so a typo never switches a feature on.
   - Every boolean flag defaults to `false` except `LEGACY_LAW_HINT_FALLBACK`, `FOOTER_IN_BODY` (v79.12.7),
-    `GRADE3_CITED` (v79.19.16), `DETERMINISTIC_CALLS` (v79.19.24), `WRITER_THINKING` (v79.19.29) and
-    `RULINGS_REASONING` (v79.19.33), which default to `true`.
+    `GRADE3_CITED` (v79.19.16), `DETERMINISTIC_CALLS` (v79.19.24), `WRITER_THINKING` (v79.19.29),
+    `RULINGS_REASONING` (v79.19.33) and `READ_TWICE` (79.19.38), which default to `true`.
 - Three switches do **not** use `feature_flags.enabled()` and accept fewer values:
   - `RERANKER_ENABLED` and `VERBOSE_LOGGING` are on only for `true` (any case), and are read at import.
   - `STRIPE_AUTOMATIC_TAX_ENABLED` is on for `1`/`true`/`yes`/`on`; any other non-empty value means off.
 - `ROLE_FIT` also accepts `shadow` (see below).
 - The test suite starts every test with every boolean flag unset. `tests/conftest.py:_flags()` builds its `FLAGS` set
   by scanning `src/rag/**/*.py` for `enabled("NAME"` / `_enabled("NAME"` and for module constants matching
-  `^[A-Z_]*FLAG[A-Z_]* = "NAME"`. That finds 98 flags, and all of them are listed below. Four boolean flags are
+  `^[A-Z_]*FLAG[A-Z_]* = "NAME"`. That finds 102 flags (79.19.38), and all of them are listed below. Four boolean flags are
   outside that scan, and the suite does not unset them: `CHAT_KEEPALIVE_ENABLED` (it lives in `src/chatbot/`),
   `FACT_ISSUES_RESOLVER_V2_ENABLED` (its constant `RESOLVER_V2_FLAG` contains a digit),
   `RULING_CARDS_CIVIL_STRONG_ONLY` (its constant is `CIVIL_STRONG_ENV`) and `STRIPE_AUTOMATIC_TAX_ENABLED` (it does
@@ -46,6 +46,7 @@ These are the narrative-case path served by `src/rag/interactive_flow.py` and it
 |---|---|---|---|
 | `INTERACTIVE_FLOW` | false | `src/rag/interactive_flow.py:enabled` (constant `FLAG`) | Answers a narrative case without a document in rounds (topics and questions, then the frame, then the answer on the chosen topic). |
 | `INTERACTIVE_CASE_FIRST` | false | `src/rag/interactive_flow.py:case_first_enabled` (`CASE_FIRST_FLAG`) | Round 1 reads the case before anchoring (`case_read`) and grades the pool in two rounds. Topics are graded rows grouped by Sezione/Capo. Implied by `CASE_FIRST_SINGLE_SHOT`. |
+| `READ_TWICE` | **true** | `src/rag/case_read.py:read_twice` (`READ_TWICE_FLAG`; `case_read.start`, `pair`, `PairedPending`; `posture.choose_charge`; `interactive_flow.fit_charged_topup`; `analysis_step.inputs` «read_charges»; `line_step.line_candidates`, road `read_charge`) | 79.19.38 (B): the first read made twice in parallel -- the same prompt, two calls (each with its own top-up), no wall time beyond the slower; the two paired: the client, goal, facts and open points the first's, the hypotheses, the alternatives and the parties the union (a hypothesis only one reading named marked `readings` [1] or [2]; `pair` {n, hypotheses, identical}). `posture.choose_charge` settles a charge from the read (`read_hypothesis`, `rubrica_match`) only when both readings name the same article -- each reading's own: its hypotheses' best, else its first rubrica match; otherwise no charge (rule `readings_disagree`) and the readings' articles in `state["charge"]["readings"]`: the fit judges them (`fit_charged_topup`), the line step offers each in the settled charge's place on a penal view (road «ipotesi di una lettura del caso»), and the step chooses. A read that only one call answered settles nothing. Logged `first_read_pair` {agree, charges, institutions_union, not_searched, n, hypotheses, identical, decides, readings}. `false`: one call, the charge as 79.19.37.1 chose it. |
 | `CASE_FIRST_SINGLE_SHOT` | false | `src/rag/interactive_flow.py:single_shot_enabled` (`SINGLE_SHOT_FLAG`) | One message in, one complete parere out. Round 1 runs inside it and is never shown. When on, this is the narrative path whatever `INTERACTIVE_FLOW` says (`turns_on`). |
 | `TOPIC_STEP` | false | `src/rag/topic_step.py:enabled` | After retrieval, builds 3-6 topics (lawyer's title, at most 8 anchor articles, the computed facts each one touches) from the questioni, the fired regimes and the central issues. |
 | `TOPIC_TABLES` | false | `src/rag/topic_tables.py:enabled` | `topic_step` reads the draft criminal and administrative institution tables (`topic_tables.TABLES`). They supply anchors and question families only. |
@@ -727,7 +728,7 @@ files on the server for the values actually set.
 | `scripts/promote.sh` (live ← test) | Copies the boolean flags of `/root/v38/.env.v45` into `/opt/chatbot/.env`. That means lines `KEY=true\|false\|yes\|no\|on\|off` whose key does not start with `LLM_`, `EMBEDDING_`, `NEO4J_` or `STRIPE_`. It never copies LLM settings. Each change is printed (`scripts/promote.sh` step 3). |
 | `scripts/nightly_sim.py` | Loads `--env` (default `.env`). The docstring requires the server's environment with `LAWYER_METHOD=true`, `CASE_FIRST_SINGLE_SHOT=true` and `LLM_THINKING=per_call` (except in `--answers` mode, which needs no model and no database). |
 | `scripts/diagnose_long.py` | Loads `--env`, then applies `--set NAME=VALUE`. `--interactive-sim` defaults `INTERACTIVE_FLOW=true` and `INTERACTIVE_CASE_FIRST=true`. `--interactive-sim --single-shot` defaults `CASE_FIRST_SINGLE_SHOT=true` and `INTERACTIVE_CASE_FIRST=true`. A `--set` of the same name wins. With `VOTE_POOL_ENABLED` and no readable `VOTE_POOL_IDF_FILE`, it computes the counts once and sets `VOTE_POOL_IDF_FILE` for its child processes. |
-| Tests (`tests/conftest.py`) | Every name in `FLAGS` (the 97 from `_flags()`) is unset before each test. A test that needs a flag sets it with `monkeypatch.setenv`. |
+| Tests (`tests/conftest.py`) | Every name in `FLAGS` (the 102 from `_flags()`, 79.19.38) is unset before each test. A test that needs a flag sets it with `monkeypatch.setenv`. |
 
 ### Turning on `RERANK_CANDIDATES` (v79.19.25, off by default)
 

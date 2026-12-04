@@ -1249,7 +1249,8 @@ def export_opinion_docx(session_id: str, answer_id: str, current_user: dict = De
     sections as headings and paragraphs, §5 «Profili processuali e termini» as a list, the rulings as quotes with their
     estremi (opinion_export). 404 unless the answer is in the requesting user's session."""
     message, case = _opinion_answer(session_id, answer_id, current_user, db)
-    data = opinion_export.build_docx(message.content, _export_profile(current_user), case)
+    data = opinion_export.build_docx(message.content, _export_profile(current_user), case,
+                                     (message.metadata or {}).get("answer_client") or "")      # 79.19.38 (C3)
     logger.info("%sopinion export: docx %s (%d bytes)", answer_log.prefix(session_id), answer_id, len(data))
     return Response(content=data, media_type=DOCX_MEDIA, headers=_attachment(opinion_export.filename(case, "docx")))
 
@@ -1259,7 +1260,8 @@ def export_opinion_md(session_id: str, answer_id: str, current_user: dict = Depe
                       db: Session = Depends(get_db)):
     """v79.19.22: the same answer as markdown (opinion_export.build_md). 404 unless it is the requesting user's."""
     message, case = _opinion_answer(session_id, answer_id, current_user, db)
-    text = opinion_export.build_md(message.content, _export_profile(current_user), case)
+    text = opinion_export.build_md(message.content, _export_profile(current_user), case,
+                                   (message.metadata or {}).get("answer_client") or "")        # 79.19.38 (C3)
     logger.info("%sopinion export: md %s", answer_log.prefix(session_id), answer_id)
     return Response(content=text.encode("utf-8"), media_type="text/markdown; charset=utf-8",
                     headers=_attachment(opinion_export.filename(case, "md")))
@@ -2299,6 +2301,13 @@ def _interactive_reply(session, session_id: str, message: str, result: dict, mod
     # v79.19.22: the parere and each follow-up answer get an id in the session -- the export endpoints find them by it
     answer_id = uuid.uuid4().hex if answer_version else None
     answer_kind = ("follow_up" if mode == "follow_up" else "opinion") if answer_id else None
+    # 79.19.38 (C3): the client(s) the opinion is for -- the exports' title line («Parere legale per …»)
+    answer_client = ""
+    if answer_id:
+        try:
+            answer_client = interactive_flow.opinion_client(result.get("state") or {})
+        except Exception:       # noqa: BLE001 -- no name read: the title line without it
+            answer_client = ""
     session.add_message("user", message, metadata={"type": "interactive", **(user_meta or {})})
     if user_meta and user_meta.get("document_id"):
         mark_document_session(session)
@@ -2308,6 +2317,7 @@ def _interactive_reply(session, session_id: str, message: str, result: dict, mod
         "type": "interactive", "kind": result.get("kind"),
         **({"version": answer_version} if answer_version else {}),                  # v79.12.7 (item 8)
         **({"answer_id": answer_id, "answer_kind": answer_kind} if answer_id else {}),  # v79.19.22
+        **({"answer_client": answer_client} if answer_client else {}),                # 79.19.38 (C3)
         **({"citations": result["citations"]} if result.get("citations") else {}),
         **({"article_citations": result["article_citations"]} if result.get("article_citations") else {})})
     confirmation = session._summarize_if_needed()

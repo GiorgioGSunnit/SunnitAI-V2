@@ -198,6 +198,8 @@ PASSAGES_LEAD = "GIURISPRUDENZA SUI FATTI DEL CASO (principi, senza estremi)"   
 # v79.19.33 (RULINGS_REASONING): the checked rulings as sources -- each with its estremi and its principio (at most
 # rulings.PRINCIPIO_CHARS) under the article it supports; the rail on rulings and the rule on arguing from them
 SOURCES_LEAD = "PRONUNCE SUI FATTI DEL CASO (principio ed estremi; le sole citabili)"
+# 79.19.38 (C1): a ruling's case sentence, quoted in place of its S-id -- the writer's case text is not numbered
+RULING_SENTENCE = "riguarda la frase del caso «{sentence}»"
 NO_RULINGS_RAIL = "Non citare sentenze né numeri di sentenze."
 RULINGS_RAIL = ("Cita solo le pronunce riportate sotto gli articoli, con i loro estremi; non citarne altre né altri "
                 "numeri di sentenze.")
@@ -878,10 +880,13 @@ def element_lines(verified: Optional[Dict[str, Any]], label: str) -> List[str]:
 def annotate(texts: Sequence[Dict[str, Any]], given: Dict[str, Any], verified: Optional[Dict[str, Any]],
              state: Dict[str, Any]) -> List[Dict[str, Any]]:
     """v79.19.20: each article text with its «status» (status_line), a line's «elements» (element_lines) and the checked
-    rulings' «passages» under it (rulings.writer_passages of the record writer_rulings checked: none unchecked)."""
+    rulings' «passages» under it (rulings.writer_passages of the record writer_rulings checked: none unchecked).
+    79.19.38 (C1): each passage with the case sentence its S-id names («fatto», sentence_texts) -- the message quotes
+    it (ruling_ref): the writer's case text carries no S-ids."""
     from . import rulings
     passages = rulings.writer_passages(state.get("rulings_record")) if state.get("rulings_check") is not None else {}
     by_key = {_key(k): v for k, v in passages.items()}
+    said = sentence_texts(state) if by_key else {}
     sources = rulings.reasoning()           # v79.19.33: the passages as sources, with their estremi
     out = []
     for t in texts:
@@ -889,12 +894,32 @@ def annotate(texts: Sequence[Dict[str, Any]], given: Dict[str, Any], verified: O
         extra = {"status": status_line(label, given, verified, state), "tier": tier_of(label, given)}
         if label in (given.get("lines") or []):
             extra["elements"] = element_lines(verified, label)
-        if by_key.get(_key(label)):
-            extra["passages"] = by_key[_key(label)]
+        if by_key.get(_key(label)):         # 79.19.38 (C1): each with its case sentence («fatto»), not its S-id
+            extra["passages"] = [{**p, "fatto": said.get(str(p.get("frase") or "").strip("[] "), "")}
+                                 for p in by_key[_key(label)]]
             if sources:
                 extra["sources"] = True
         out.append({**t, **extra})
     return out
+
+
+def sentence_texts(state: Dict[str, Any]) -> Dict[str, str]:
+    """79.19.38 (C1): {S-id: the case sentence} -- the state's sentences (interactive_flow.case_sentences when none)."""
+    from . import interactive_flow as flow
+    try:
+        sents = state.get("sentences") or flow.case_sentences(state)
+    except Exception:           # noqa: BLE001 -- no sentences read: no ruling carries one
+        return {}
+    return {str(x.get("id")): " ".join(str(x.get("text") or "").split()) for x in sents or []
+            if isinstance(x, dict) and x.get("id") and x.get("text")}
+
+
+def ruling_ref(p: Dict[str, Any]) -> str:
+    """79.19.38 (C1): « (riguarda la frase del caso «…»)» after a passage -- its case sentence (annotate's «fatto»);
+    none when the S-id names no sentence; a passage annotate did not see (no «fatto») keeps its S-id as before."""
+    if "fatto" in p:
+        return f" ({RULING_SENTENCE.format(sentence=p['fatto'])})" if p.get("fatto") else ""
+    return f" (riguarda {p['frase']})" if p.get("frase") else ""
 
 
 def given_rulings(texts: Sequence[Dict[str, Any]]) -> List[str]:
@@ -943,11 +968,9 @@ def article_block(t: Dict[str, Any]) -> str:
     if t.get("passages") and t.get("sources"):          # v79.19.33: each with its estremi, the principio capped
         from .rulings import principio
         out += f"\n{SOURCES_LEAD}:\n" + "\n".join(
-            f"- {p.get('estremi') or ''}: «{principio(p['text'])}»" + (f" (riguarda {p['frase']})" if p.get("frase")
-                                                                         else "") for p in t["passages"])
+            f"- {p.get('estremi') or ''}: «{principio(p['text'])}»" + ruling_ref(p) for p in t["passages"])
     elif t.get("passages"):
-        out += f"\n{PASSAGES_LEAD}:\n" + "\n".join(
-            f"- «{p['text']}»" + (f" (riguarda {p['frase']})" if p.get("frase") else "") for p in t["passages"])
+        out += f"\n{PASSAGES_LEAD}:\n" + "\n".join(f"- «{p['text']}»" + ruling_ref(p) for p in t["passages"])
     return out
 
 
@@ -1009,6 +1032,66 @@ def _sentences(paragraph: str) -> List[str]:
 
 def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", (text or "").lower()).strip()
+
+
+_QUOTED_RE = re.compile(r"[«\"“]([^«»\"“”]+)[»\"”]")
+QUOTE_MIN_WORDS = 6             # 79.19.38 (C2): a quotation of a passage -- at least this many of its words
+
+
+def _words_key(text: str) -> str:
+    return " ".join(re.findall(r"\w+", (text or "").lower()))
+
+
+def repeated_rulings(text: str, rulings: Sequence[str] = (), passages: Sequence[str] = (),
+                     statutes: Sequence[str] = ()) -> Tuple[str, List[str]]:
+    """79.19.38 (C2): a ruling sentence or a ruling's passage the prose gives more than once, cut to the first -- (the
+    text, the sentences removed). A ruling sentence: one citing a given ruling (rulings: their estremi,
+    rulings.cites_ruling) or quoting a given passage (at least QUOTE_MIN_WORDS words of it in «…», words no given
+    article text holds -- statutes: the article's own words a passage quotes are the article's, «perdurante e grave
+    stato di ansia o di paura» of 612-bis c.p.); a later one with the same words is removed, as is a later sentence
+    whose every passage quotation was already given; right after a removed one, a sentence repeating an earlier
+    sentence word for word goes too («Questo principio è applicabile al caso, …», repeated with it). Every other
+    sentence as written; a paragraph left empty is dropped."""
+    from .rulings import cites_ruling
+    given = [k for k in (_words_key(p) for p in passages or []) if k]
+    laws = [k for k in (_words_key(x) for x in statutes or []) if k]
+
+    def quotes(sentence: str) -> List[str]:
+        out = []
+        for q in _QUOTED_RE.findall(sentence):
+            k = _words_key(q)
+            if len(k.split()) >= QUOTE_MIN_WORDS and any(k in p for p in given) and not any(k in x for x in laws):
+                out.append(k)
+        return out
+    seen_rulings: set = set()
+    seen_quotes: set = set()
+    seen_all: set = set()
+    removed: List[str] = []
+    out_paragraphs: List[str] = []
+    for paragraph in (text or "").split("\n"):
+        if not paragraph.strip():
+            out_paragraphs.append(paragraph)
+            continue
+        kept: List[str] = []
+        after_removed = False
+        for sentence in _sentences(paragraph):
+            key = _words_key(sentence)
+            quoted = quotes(sentence)
+            ruling = bool(quoted) or any(cites_ruling(sentence, e) for e in rulings or [])
+            repeat = ruling and (key in seen_rulings or (quoted and all(q in seen_quotes for q in quoted)))
+            if repeat or (after_removed and key in seen_all):
+                removed.append(sentence.strip()[:200])
+                after_removed = True
+                continue
+            after_removed = False
+            if ruling:
+                seen_rulings.add(key)
+            seen_quotes.update(quoted)
+            seen_all.add(key)
+            kept.append(sentence.strip())
+        if kept:
+            out_paragraphs.append(" ".join(kept))
+    return ("\n".join(out_paragraphs) if removed else text), removed
 
 
 def _term_present(term: str, rendered_norm: str) -> bool:
@@ -1562,6 +1645,15 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     if text and state.get("offence_procedure"):
         from . import procedural_facts
         text = procedural_facts.reconcile_prose(text, state["offence_procedure"], log["procedibilita_fixed"])
+    # 79.19.38 (C2): a ruling sentence or passage the prose repeats, cut to the first (logged repetition_removed)
+    log["repetition_removed"] = []
+    if text:
+        all_passages = [str(p.get("text") or "") for t in texts for p in t.get("passages") or []]
+        text, log["repetition_removed"] = repeated_rulings(text, sources, all_passages,
+                                                           [str(t.get("text") or "") for t in texts])
+        if log["repetition_removed"]:
+            from .verbose_logger import vlog
+            vlog("repetition_removed", {"where": "prose", "removed": log["repetition_removed"]})
     cited_tiers = writer_cited_tiers(text, given_material)          # v79.19.35.1: each cited article's group
     if cited_tiers:
         from .verbose_logger import vlog

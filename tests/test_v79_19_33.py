@@ -39,6 +39,8 @@ P1 = ("La servitù per destinazione del padre di famiglia sorge quando le opere 
 P2 = "Il passaggio coattivo presuppone l'interclusione assoluta o relativa del fondo."
 SENTENCES = [("S1", "Il fondo di Carlo Mori e quello di Elena Fabbri appartenevano entrambi al padre di Carlo."),
              ("S2", "Il padre aveva costruito un vialetto lastricato che attraversa il fondo oggi di Elena Fabbri.")]
+# 79.19.38 (C1): a ruling's case sentence, quoted in place of its S-id
+S2_QUOTED = f"(riguarda la frase del caso «{SENTENCES[1][1]}»)"
 
 
 def checked():
@@ -76,7 +78,8 @@ def test_the_prose_cites_a_ruling_by_its_number_and_its_year(text, cites):
 
 def _state():
     return {"records": {"1062 c.c.": {"grade": 3}, "1051 c.c.": {"grade": 3}}, "rulings_record": checked(),
-            "rulings_check": {"kept": [{"id": "R1"}, {"id": "R2"}], "dropped": []}, "applicability": {"verdicts": {}}}
+            "rulings_check": {"kept": [{"id": "R1"}, {"id": "R2"}], "dropped": []}, "applicability": {"verdicts": {}},
+            "sentences": [{"id": i, "text": t} for i, t in SENTENCES]}
 
 
 ROWS = [{"_article": ("1062", "c.c."), "s": {"plain_text": C.ART_1062, "titolo_articolo": "Destinazione del padre di "
@@ -101,7 +104,7 @@ def test_the_writer_gets_each_kept_ruling_with_its_estremi_and_may_cite_it(monke
     prose = ("La servitù è sorta per destinazione del padre di famiglia (art. 1062 c.c.): come afferma Cass. civ., "
              "Sez. II, n. 4321/2025, conta lo stato dei luoghi alla divisione. Non vale Cass. n. 555/2019 qui.")
     out, seen = _write(monkeypatch, prose)
-    assert f"{O.SOURCES_LEAD}:\n- {R1}: «{P1}» (riguarda S2)" in seen["human"]
+    assert f"{O.SOURCES_LEAD}:\n- {R1}: «{P1}» {S2_QUOTED}" in seen["human"]             # 79.19.38 (C1)
     assert O.RULINGS_RAIL in seen["system"] and O.RULINGS_REASONING_RULE in seen["system"]
     assert O.NO_RULINGS_RAIL not in seen["system"] and O.PASSAGES_LEAD not in seen["human"]
     assert "Cass. civ., Sez. II, n. 4321/2025" in out["text"] and "555/2019" not in out["text"]
@@ -131,7 +134,7 @@ def test_off_the_writer_message_and_the_system_text_are_79_19_32_s(monkeypatch):
     monkeypatch.setenv("RULINGS_REASONING", "false")
     out, seen = _write(monkeypatch, "Come afferma Cass. civ., Sez. II, n. 4321/2025, la servitù è sorta.")
     assert seen["system"] == O.SYSTEM and O.NO_RULINGS_RAIL in O.SYSTEM
-    assert f"{O.PASSAGES_LEAD}:\n- «{P1}» (riguarda S2)" in seen["human"] and "4321/2025" not in seen["human"]
+    assert f"{O.PASSAGES_LEAD}:\n- «{P1}» {S2_QUOTED}" in seen["human"] and "4321/2025" not in seen["human"]
     assert "4321/2025" not in out["text"] and "rulings_cited" not in out["checks"] and "rulings_given" not in out
 
 

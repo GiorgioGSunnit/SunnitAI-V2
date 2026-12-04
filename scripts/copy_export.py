@@ -287,6 +287,13 @@ EXTRA = (
                                        "dalla rubrica dell'addebito o della domanda nominati dal quadro, penale / "
                                        "civile (v79.15.1, voce 2)"),
     # v79.15.3 (items 1, 3): the tesi and §7's entries are data -- data/analysis_step.json «rendering» (DATA below)
+    # 79.19.38 (C2, C3): §5's open points in one line; the exports' title line (a module outside src/rag: its path)
+    ("interactive_flow", "UNKNOWN_ONCE", "Risposta, «Profili processuali e termini»: i fatti che il caso non dice, "
+                                         "in una riga con le voci che lasciano aperte (79.19.38, C2)"),
+    ("chatbot/opinion_export", "TITLE_LINE", "Esportazione .docx / .md: la riga del titolo, quando il parere non la "
+                                             "porta (79.19.38, C3)"),
+    ("chatbot/opinion_export", "TITLE_LINE_BARE", "Esportazione .docx / .md: la riga del titolo senza cliente noto "
+                                                  "(79.19.38, C3)"),
 )
 
 # (data file, where): the closed lists' texts kept as data -- the title and each fact's text with its reference
@@ -450,7 +457,7 @@ def copy_rows():
 def extra_rows():
     rows = []
     for module, name, where, *keep in EXTRA:
-        path = SRC / f"{module}.py"
+        path = (ROOT / "src" / f"{module}.py") if "/" in module else SRC / f"{module}.py"     # 79.19.38: src/chatbot
         text = path.read_text(encoding="utf-8")
         tree = ast.parse(text)
         for node in tree.body:

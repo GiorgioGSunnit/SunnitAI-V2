@@ -87,7 +87,8 @@ class Message:
                         "awaiting_clarification", "pending_sections",
                         "pending_calculation", "calculation_conversions",
                         "awaiting_summary_confirmation", "pending_summary",
-                        "type", "answer_id", "answer_kind"):         # v79.19.22: the export's answer
+                        "type", "answer_id", "answer_kind",          # v79.19.22: the export's answer
+                        "answer_client"):                            # 79.19.38 (C3): its title line's client
                 if key in self.metadata:
                     d[key] = self.metadata[key]
         return d
@@ -331,7 +332,8 @@ class ChatSession:
                               "awaiting_clarification", "pending_sections",
                               "pending_calculation", "calculation_conversions",
                               "awaiting_summary_confirmation", "pending_summary",
-                              "type", "answer_id", "answer_kind")    # v79.19.22
+                              "type", "answer_id", "answer_kind",    # v79.19.22
+                              "answer_client")                       # 79.19.38 (C3)
                     if k in m
                 } or None,
             )

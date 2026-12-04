@@ -187,7 +187,8 @@ def test_the_writer_message_carries_the_verdicts_and_the_checked_passages(monkey
     checked = rulings.check_against_case(record(), SENTENCES, reply({"id": "R1", "riguarda": "sì", "frase": "S3"}))[0]
     state = {"records": {"1137 c.c.": {"grade": 3}, "1136 c.c.": {"grade": 3}}, "rulings_record": checked,
              "rulings_check": {"kept": [{"id": "R1"}], "dropped": []},
-             "applicability": {"verdicts": {"1137 c.c.": {"fit": "no", "state": "verified"}}}}
+             "applicability": {"verdicts": {"1137 c.c.": {"fit": "no", "state": "verified"}}},
+             "sentences": [{"id": i, "text": t} for i, t in SENTENCES]}
     monkeypatch.setattr(O, "material", lambda st, v: {"lines": ["1137 c.c."], "general_part": [], "grade3": ["1136 c.c."],
                                                       "grade2": [], "grade2_why": {}, "grade2_withheld": []})
     seen = {}
@@ -202,8 +203,9 @@ def test_the_writer_message_carries_the_verdicts_and_the_checked_passages(monkey
     assert block.startswith("ARTICOLO: 1137 c.c. — Impugnazione delle deliberazioni\n"
                             "STATO: linea verificata (principale); giudizio di applicabilità: contestato\nELEMENTI:\n"
                             "- delibera assembleare contraria alla legge o al regolamento: provato (S2)\n")
+    # 79.19.38 (C1): the case sentence quoted in place of its S-id (the writer's case text is not numbered)
     assert f"{O.PASSAGES_LEAD}:\n- «Il condomino assente può impugnare la delibera entro trenta giorni dalla " \
-           "comunicazione.» (riguarda S3)" in block
+           "comunicazione.» (riguarda la frase del caso «Marta Bellini non era presente all'assemblea.»)" in block
     assert "1001/2025" not in human                                # the writer gets the principle, not the estremi
     assert "ARTICOLO: 1136 c.c. — Costituzione dell'assemblea\nSTATO: grado 3\nL'assemblea" in human
     assert [t["status"] for t in out["texts"]] == ["linea verificata (principale); giudizio di applicabilità: contestato",

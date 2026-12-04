@@ -1118,6 +1118,9 @@ def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
     out["settled_charge"] = str((state.get("charge") or {}).get("article") or "") if isinstance(state.get("charge"),
                                                                                               dict) else ""
     out["settled_charge_rule"] = settled_charge_rule(state)        # 4 Dec review (row 176)
+    # 79.19.38 (B, READ_TWICE): the two first readings apart -- no settled charge, each reading's offence a candidate
+    out["read_charges"] = [str(x) for x in (state.get("charge") or {}).get("readings") or []] \
+        if isinstance(state.get("charge"), dict) else []
     # v79.19.36 (line_step): each live record's grade and reranker place, and the frame's contract type -- the line
     # candidates' order and their fourth road
     out["places"] = {str(label): {k: rec.get(k) for k in ("grade", "rerank", "fused_rank")}

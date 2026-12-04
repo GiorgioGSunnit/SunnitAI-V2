@@ -404,6 +404,9 @@ READ_CANDIDATE_WHY = "ipotesi della prima lettura"
 # v79.10.5 (E1): the rules that choose the charge, in their order
 CHARGE_RULES = ("user_article", "read_hypothesis", "rubrica_match")
 NO_CHARGE_RULE = "none"
+# 79.19.38 (B, READ_TWICE): the two first readings name different articles (or one names none) -- no settled charge,
+# each reading's offence (state["charge"]["readings"]) a candidate of the line step with its fit verdict
+READ_DISAGREE_RULE = "readings_disagree"
 _LINE_RANK = {"principale": 0, "subordinata": 1, "controparte": 2}
 
 
@@ -447,12 +450,14 @@ def element_score(rec: Optional[Dict[str, Any]]) -> Tuple[int, int, int]:
             sum(1 for r in live if r.get("status") == lawyer_method.NON_RISULTA), len(live))
 
 
-def rubricated_match(state: Dict[str, Any], records: Dict[str, Dict[str, Any]]) -> List[str]:
+def rubricated_match(state: Dict[str, Any], records: Dict[str, Dict[str, Any]],
+                     hypotheses: Optional[Sequence[Dict[str, Any]]] = None) -> List[str]:
     """v79.10.5 (E1): the records whose rubrica (the store's) holds every content stem of a name the first read gave a
-    hypothesis's institution as rubricated («Lesione personale»), in the read's order."""
+    hypothesis's institution as rubricated («Lesione personale»), in the read's order. 79.19.38 (B): hypotheses -- only
+    these (one reading's), else every hypothesis of the read."""
     from .topic_step import GENERIC_STEMS
     out: List[str] = []
-    for h in ((state or {}).get("read") or {}).get("hypotheses") or []:
+    for h in hypotheses if hypotheses is not None else ((state or {}).get("read") or {}).get("hypotheses") or []:
         for name in (h.get("rubricated") or []) if isinstance(h, dict) else []:
             stems = _stems(str(name))
             if not stems or not (stems - GENERIC_STEMS):
@@ -548,7 +553,13 @@ def choose_charge(state: Dict[str, Any], posture: Optional[Dict[str, Any]], reco
     certain facts' event does not fit (lawyer_method.event_mismatch: a death and 590) is never the charge
     («event_refused»); among the charged articles the one with the highest maximum pena from the store («exposure»:
     heaviest) sets the exposure and the riti, never the order. Counters charge_event_mismatch (must be 0 off the
-    user's article), charge_event_refused, charge_victim_remedies."""
+    user's article), charge_event_refused, charge_victim_remedies.
+    79.19.38 (B, READ_TWICE): a read made twice (state["read"]["pair"], case_read.pair) -- a charge from the read
+    (read_hypothesis, rubrica_match) stands only when both readings name the same article (each reading's own: its
+    hypotheses' best by the rule above, else its first rubrica match); otherwise no charge (rule READ_DISAGREE_RULE)
+    and the readings' articles in state["charge"]["readings"] (fit_charged_topup judges them, the line step takes them
+    as candidates). Logged first_read_pair {agree, charges, institutions_union, not_searched, n, hypotheses,
+    identical, decides, readings}, the user's article deciding too («decides» False)."""
     from . import issue_records
     repealed = set(repealed or [])
     records = records or {}
@@ -568,38 +579,76 @@ def choose_charge(state: Dict[str, Any], posture: Optional[Dict[str, Any]], reco
     article, rule, extra = "", NO_CHARGE_RULE, []
     if user or by_name:
         article, rule = (user or by_name)[0], "user_article"
-    hyps = [] if article else read_hypotheses(state, posture, (), read_log)
-    best: Optional[Tuple] = None
-    for h, labels in hyps:
-        for label in labels:
-            rec = records.get(label)
-            if label in repealed or not rec or not issue_records.counted(label, str(rec.get("rubrica") or "")):
-                continue
-            if is_victim and not penal_article(label):
-                continue
-            if event_refuses(label, event, h):          # v79.12.4 (item 3): never 590 where the victim died
-                refused.append(label)
-                continue
-            proved, excluded, total = element_score(rec)
-            scores[label] = [proved, excluded, total]
-            key = (-proved, excluded, 0 if total else 1, _LINE_RANK.get(str(h.get("line") or ""), 3), label)
-            if best is None or key < best[0]:
-                best = (key, label, [x for x in labels if x in records and x not in repealed
-                                     and not event_refuses(x, event, h)
-                                     and (not is_victim or penal_article(x))], h)
+    read_pair = ((state or {}).get("read") or {}).get("pair") if isinstance((state or {}).get("read"), dict) else None
+    hyps = read_hypotheses(state, posture, (), read_log) if not article or isinstance(read_pair, dict) else []
+
+    def best_of(pairs: Sequence[Tuple[Dict[str, Any], List[str]]], keep: bool = True) -> Optional[Tuple]:
+        best: Optional[Tuple] = None
+        for h, labels in pairs:
+            for label in labels:
+                rec = records.get(label)
+                if label in repealed or not rec or not issue_records.counted(label, str(rec.get("rubrica") or "")):
+                    continue
+                if is_victim and not penal_article(label):
+                    continue
+                if event_refuses(label, event, h):          # v79.12.4 (item 3): never 590 where the victim died
+                    if keep and label not in refused:
+                        refused.append(label)
+                    continue
+                proved, excluded, total = element_score(rec)
+                if keep:
+                    scores[label] = [proved, excluded, total]
+                key = (-proved, excluded, 0 if total else 1, _LINE_RANK.get(str(h.get("line") or ""), 3), label)
+                if best is None or key < best[0]:
+                    best = (key, label, [x for x in labels if x in records and x not in repealed
+                                         and not event_refuses(x, event, h)
+                                         and (not is_victim or penal_article(x))], h)
+        return best
+
+    attempt = {"case": case} if _ATTEMPT_RE.search(case or "") else None    # (review) a stated attempt
+
+    def by_rubrica(hypotheses: Optional[Sequence[Dict[str, Any]]] = None, keep: bool = True) -> List[str]:
+        named = [x for x in rubricated_match(state, records, hypotheses) if x not in repealed
+                 and issue_records.counted(x, str(records[x].get("rubrica") or ""))
+                 and (str((posture or {}).get("family") or "") != "penale" or penal_article(x))
+                 and (not is_victim or penal_article(x))]
+        if keep:
+            refused.extend(x for x in named if event_refuses(x, event, attempt) and x not in refused)
+        return [x for x in named if not event_refuses(x, event, attempt)]
+    best = best_of(hyps) if not article else None
     chosen_h: Optional[Dict[str, Any]] = None
     if not article and best is not None:
         article, rule, extra, chosen_h = best[1], "read_hypothesis", best[2], best[3]
     if not article:
-        named = [x for x in rubricated_match(state, records) if x not in repealed
-                            and issue_records.counted(x, str(records[x].get("rubrica") or ""))
-                            and (str((posture or {}).get("family") or "") != "penale" or penal_article(x))
-                            and (not is_victim or penal_article(x))]
-        attempt = {"case": case} if _ATTEMPT_RE.search(case or "") else None    # (review) a stated attempt
-        refused += [x for x in named if event_refuses(x, event, attempt) and x not in refused]
-        named = [x for x in named if not event_refuses(x, event, attempt)]
+        named = by_rubrica()
         if named:
             article, rule, extra, chosen_h = named[0], "rubrica_match", named, attempt
+    readings: List[str] = []
+    if isinstance(read_pair, dict):     # 79.19.38 (B, READ_TWICE): a charge from the read stands when both readings
+        from . import case_read         # name it (each reading's own: its hypotheses' best, else its rubrica match)
+        all_hyps = [h for h in ((state or {}).get("read") or {}).get("hypotheses") or [] if isinstance(h, dict)]
+        charges = []
+        for k in (1, 2):
+            got = best_of([(h, labels) for h, labels in hyps if k in case_read.readings_of(h)], keep=False)
+            if got is None:
+                named_k = by_rubrica([h for h in all_hyps if k in case_read.readings_of(h)], keep=False)
+                charges.append(named_k[0] if named_k else "")
+            else:
+                charges.append(got[1])
+        agree = bool(charges[0]) and charges[0] == charges[1]
+        from_read = rule in ("read_hypothesis", "rubrica_match")
+        if from_read and not agree:     # no settled charge: each reading's offence a candidate of the line step
+            readings = [x for x in dict.fromkeys(charges) if x]
+            article, rule, extra, chosen_h = "", READ_DISAGREE_RULE, [], None
+        from . import interactive_flow as _flow
+        union = [x["name"] for x in _flow.read_institutions((state or {}).get("read") or {}, 99)]
+        searched = {x["name"] for x in _flow.read_institutions((state or {}).get("read") or {})}
+        interactive_flow_log("first_read_pair", {
+            "agree": agree, "charges": charges, "institutions_union": union,
+            "not_searched": [x for x in union if x not in searched], "n": read_pair.get("n"),
+            "hypotheses": read_pair.get("hypotheses"), "identical": read_pair.get("identical"),
+            "decides": from_read, "readings": readings,
+            "client": (state.get("client_scope") or {}).get("name", "") if isinstance(state, dict) else ""})
     from . import case_frame
     framed = case_frame.bound(state, "addebito_o_domanda", posture) if isinstance(state, dict) else None
     # v79.14.0 (CASE_FRAME): the frame's charge replaces a read hypothesis or a rubrica match (the rule's logged, loses);
@@ -620,10 +669,12 @@ def choose_charge(state: Dict[str, Any], posture: Optional[Dict[str, Any]], reco
                          and issue_records.counted(x, str(records[x].get("rubrica") or ""))], rows) or article
     out = {"article": article, "rule": rule, "order": order, "scores": scores, "by_name": by_name,
            "from_read": list(dict.fromkeys([article] + extra)) if rule == "read_hypothesis" else [],
-           "exposure": exposure, "event": event, "event_refused": refused, "remedies": remedies}
+           "exposure": exposure, "event": event, "event_refused": refused, "remedies": remedies,
+           "readings": readings if not article else []}
     if isinstance(state, dict):
         state["charge"] = {"article": article, "rule": rule,             # v79.12.4 (item 3): a heavier charged one
-                           **({"exposure": exposure} if exposure and exposure != article else {})}
+                           **({"exposure": exposure} if exposure and exposure != article else {}),
+                           **({"readings": readings} if readings and not article else {})}     # 79.19.38 (B)
         counters = state.setdefault("block_counters", {})
         if not (state.get("client_scope") or {}).get("others") or "charge_rule" not in counters:
             counters["charge_rule"] = rule
@@ -636,6 +687,7 @@ def choose_charge(state: Dict[str, Any], posture: Optional[Dict[str, Any]], reco
     interactive_flow._log("charge_rule", {"article": article, "rule": rule, "order": order, "scores": scores,
                                           "user": user, "by_name": by_name, "exposure": exposure, "event": event,
                                           "event_refused": refused, "remedies": remedies,
+                                          **({"readings": readings} if readings and not article else {}),
                                           "client": (state.get("client_scope") or {}).get("name", "")
                                           if isinstance(state, dict) else ""})
     return out
@@ -862,7 +914,8 @@ def mark_sides(state: Dict[str, Any], posture: Dict[str, Any]) -> Dict[str, Any]
             else:
                 rec.pop(key, None)
         if rec.get("decomposed_for") == READ_CANDIDATE_WHY:    # v79.12.4 (item 3): a hypothesis not chosen is graded,
-            if label in charged:                               # never printed
+            if label in charged or label in (choice.get("readings") or []):    # never printed (79.19.38: a reading's
+                #                                                               offence is a candidate, printed)
                 rec.pop("unprinted", None)
             else:
                 rec["unprinted"] = True

@@ -334,7 +334,7 @@ def other_contract(label: Any, contract_type: Optional[Dict[str, Any]]) -> bool:
     return bool(own and unit and unit != own)
 
 
-PENAL_ORDER = ("settled_charge", "claim", "matter_floor", "grade3")
+PENAL_ORDER = ("settled_charge", "read_charges", "claim", "matter_floor", "grade3")    # 79.19.38 (B): read_charges
 CIVIL_ORDER = ("claim", "matter_floor", "contract_type", "grade3")
 
 
@@ -350,8 +350,10 @@ def candidate_order(inp: Dict[str, Any]) -> Dict[str, Any]:
     """v79.19.36.2: {"frame": «penale» | «civile» (any frame that is not penal: analysis_step.penal_frame on the frame
     and the settled charge), "order": the roads line_candidates takes, in order} -- PENAL_ORDER (the settled charge
     first; no contract type: a penal frame's is its civil part's) or CIVIL_ORDER (no settled charge: the first read's
-    hypothesis is a record like any other, by its grade and the reranker's place)."""
-    penal = _A().penal_frame(inp.get("frame"), inp.get("settled_charge") or "")
+    hypothesis is a record like any other, by its grade and the reranker's place). 79.19.38 (B): with no settled charge,
+    the first of the readings' offences (read_charges) reads the article."""
+    penal = _A().penal_frame(inp.get("frame"), inp.get("settled_charge") or next(iter(inp.get("read_charges") or []),
+                                                                                    ""))
     return {"frame": "penale" if penal else "civile", "order": list(PENAL_ORDER if penal else CIVIL_ORDER)}
 
 
@@ -397,6 +399,11 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
     # read's hypothesis, posture.choose_charge) enters as any record does, by its grade and the reranker's place
     if "settled_charge" in took["order"]:
         add(find(inp.get("settled_charge")), str(roads.get("settled_charge") or "addebito definito"))
+    # 79.19.38 (B, READ_TWICE): the two first readings apart (no settled charge) -- each reading's offence, in the
+    # readings' order, with its fit verdict; the step chooses
+    if "read_charges" in took["order"]:
+        for art in inp.get("read_charges") or []:
+            add(find(art), str(roads.get("read_charge") or "ipotesi di una lettura del caso"))
     for art in (inp.get("institution_claim") or {}).get("articles") or []:
         add(find(art), str(roads.get("claim") or "pretesa o istituto del caso"))
     room = int(cfg.get("max_matter_floor") or 0)       # the map's articles that may take a place (0: no bound)
