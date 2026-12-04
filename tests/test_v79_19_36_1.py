@@ -36,6 +36,12 @@ from src.rag import matter_floor  # noqa: E402
 from src.rag import opinion_writer as OW  # noqa: E402
 import test_v79_19_36 as T36  # noqa: E402
 
+
+@pytest.fixture(autouse=True)
+def _defences_on(monkeypatch):
+    """4 Dec review (row 177): the «difesa» candidates ship off (max_defences 0); these tests are of the mechanism."""
+    monkeypatch.setitem(L.config(), "max_defences", 3)
+
 _REAL_CALL = A._default_call            # conftest refuses the model call in every test; one test fakes the model below
 
 

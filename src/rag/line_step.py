@@ -114,6 +114,9 @@ COUNTERS = ("line_step_candidates", "line_step_others", "line_step_bad_id", "lin
             "line_step_demoted",             # its reply's «linea» on another C / R id, read as «subordinata»
             "line_step_defence_unlisted")    # (row 173): a general-part record graded 2+ not in defence_articles.json
 DEFENCE_FILE = os.path.join(os.path.dirname(DATA_FILE), "defence_articles.json")
+# 4 Dec review (row 176): the charge's rules that are a supposition of the first reading or of the frame, not a charge
+# someone made (interactive_flow.CHARGE_STOPS_METHOD's other side, 79.19.4 rule 3) -- never fixed as the «linea»
+HYPOTHESIS_RULES = ("read_hypothesis", "case_frame")
 _CONFIG: Dict[str, Any] = {}
 _DEFENCES: Dict[str, Any] = {}
 _FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
@@ -456,13 +459,18 @@ def fixed_charge(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]]) -> Dict[s
     """79.19.37.1 (row 172): {"id", "article", "fixed", "why"} of the «addebito definito» candidate (the settled
     charge's road: a penal view only, candidate_order) -- «fixed» True unless the fit verifiably said «no» to it (why
     «fit_no»: the step chooses the «linea», row 125); {} with no such candidate (a civil view, no settled charge, the
-    charge no candidate)."""
+    charge no candidate). 4 Dec review (row 176): nor when the charge is only supposed (the input's
+    «settled_charge_rule» among HYPOTHESIS_RULES, why «hypothesis»): on the lent car the charge was theft in 6 of 14
+    saved runs (5 of them supposed by the first reading), and fixed it was the «linea» of both 79.19.37.1 answers (1.67
+    and 2.00; not fixed: 3.33 to 4.33 on three such runs). The step chooses as on 79.19.37; row 168 still holds for an
+    accused."""
     road = str((config().get("roads") or {}).get("settled_charge") or "addebito definito")
     c = next((c for c in cands if c.get("road") == road), None)
     if c is None:
         return {}
-    return {"id": c["id"], "article": c["article"], "fixed": not c.get("fit_no"), "why": "fit_no" if c.get("fit_no")
-            else ""}
+    why = "fit_no" if c.get("fit_no") else "hypothesis" if str(inp.get("settled_charge_rule") or "") in HYPOTHESIS_RULES \
+        else ""
+    return {"id": c["id"], "article": c["article"], "fixed": not why, "why": why}
 
 
 def defence_candidates(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]] = (),
@@ -473,7 +481,10 @@ def defence_candidates(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]] = ()
     place; at most «max_defences» (0: none). Each a candidate as the C ones (_candidate), road «defence». [] for any
     other client (accused). 79.19.37.1 (row 173): only an article of data/defence_articles.json (defence_listed) -- a
     general-part record graded 2+ not listed is none, logged «line_defence_unlisted» {left_out} (and added to
-    unlisted_out)."""
+    unlisted_out). 4 Dec review (row 177): «max_defences» ships 0 -- a named «linea difensiva» reaches the writer first
+    and the page is built on it: on the four accused cases of 3-4 Dec the ten answers with one graded 2.83, the ten
+    without 3.59 (the stalker case 3.33 / 2.00 / 1.67 with, 4.44 / 4.50 / 4.50 without). The general-part records
+    still reach the writer as «parte generale»."""
     A = _A()
     room = int(config().get("max_defences") or 0)
     if not room or not accused(inp):

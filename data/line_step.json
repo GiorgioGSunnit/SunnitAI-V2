@@ -6,7 +6,7 @@
   "max_matter_floor": 2,
   "max_subordinates": 2,
   "max_other_subordinates": 1,
-  "max_defences": 3,
+  "max_defences": 0,
   "max_fit_chars": 600,
   "max_tokens": 300,
   "reserve_s": 25,

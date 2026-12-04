@@ -35,6 +35,12 @@ import test_v79_19_36 as T36  # noqa: E402
 import test_v79_19_36_1 as T361  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _defences_on(monkeypatch):
+    """4 Dec review (row 177): the «difesa» candidates ship off (max_defences 0); these tests are of the mechanism."""
+    monkeypatch.setitem(L.config(), "max_defences", 3)
+
+
 @pytest.fixture
 def events(monkeypatch):
     got = []

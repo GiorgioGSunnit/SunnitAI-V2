@@ -1047,6 +1047,14 @@ def make_input(frame: Optional[Dict[str, Any]], norms: Sequence[Dict[str, Any]],
             "institution_claim": institution_claim(f, out_norms, charge or charge_hyp, contractual, text)}  # v79.19.32
 
 
+def settled_charge_rule(state: Dict[str, Any]) -> str:
+    """4 Dec review (row 176): how posture.choose_charge settled the charge (state["charge"]["rule"]: user_article,
+    rubrica_match, read_hypothesis, case_frame …; "" with none) -- the line step fixes as the «linea» only a charge
+    someone made (line_step.fixed_charge)."""
+    charge = (state or {}).get("charge")
+    return str(charge.get("rule") or "") if isinstance(charge, dict) else ""
+
+
 def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
     """The input as the flow's state holds it, after applicability_fit: the held frame's verified fields
     (case_frame.held -- CASE_FRAME on), the records not dropped and not removed by a verified «no»
@@ -1109,6 +1117,7 @@ def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
     # fires only when the step's first line is it
     out["settled_charge"] = str((state.get("charge") or {}).get("article") or "") if isinstance(state.get("charge"),
                                                                                               dict) else ""
+    out["settled_charge_rule"] = settled_charge_rule(state)        # 4 Dec review (row 176)
     # v79.19.36 (line_step): each live record's grade and reranker place, and the frame's contract type -- the line
     # candidates' order and their fourth road
     out["places"] = {str(label): {k: rec.get(k) for k in ("grade", "rerank", "fused_rank")}
