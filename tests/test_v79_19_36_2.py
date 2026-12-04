@@ -175,7 +175,7 @@ def test_the_reason_stays_inside_the_same_budget():
     assert note.endswith("…") and ids == []                       # the reason cut short; no room left for a fact
     c = L._candidate(_no(long), "C1", "grado 3", 3, inp)
     assert len(c["fit_note"]) <= L.config()["max_fit_chars"] == 600
-    assert len(c["text"]) + len(c["fit_note"]) == L.config()["max_text_chars"] == 1200
+    assert len(c["text"]) + len(c["fit_note"]) == L.config()["max_text_chars"] == 1800      # 79.19.37.1
     assert L.config()["labels"]["fit_reason"] == "; motivo: {reason}"
 
 

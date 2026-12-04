@@ -112,7 +112,7 @@ def test_a_norm_with_no_check_says_its_verified_fit_without_facts():
     assert cands[0]["fit_note"] == "Giudizio di applicabilità: dipende" and cands[0]["fit_ids"] == []
 
 
-def test_the_note_and_the_text_stay_inside_the_1200_characters():
+def test_the_note_and_the_text_stay_inside_max_text_chars():
     long_facts = [{"id": f"S{i}", "text": f"Fatto numero {i}: " + "parola " * 60} for i in range(1, 6)]
     norms = [T36._norm("1667 c.c.", text="testo " * 400)]
     norms[0]["fit_check"] = {"fit": "si", "state": "verified", "cita_fatti": ["S1", "S2", "S3", "S4", "S5"]}
@@ -120,8 +120,8 @@ def test_the_note_and_the_text_stay_inside_the_1200_characters():
                                           sentences=long_facts))
     c = cands[0]
     cfg = L.config()
-    assert cfg["max_text_chars"] == 1200 and cfg["max_fit_chars"] == 600
-    assert len(c["fit_note"]) <= 600 and len(c["text"]) + len(c["fit_note"]) == 1200
+    assert cfg["max_text_chars"] == 1800 and cfg["max_fit_chars"] == 600            # 79.19.37.1: 1800 (was 1200)
+    assert len(c["fit_note"]) <= 600 and len(c["text"]) + len(c["fit_note"]) == 1800
     assert c["fit_ids"] == ["S1", "S2"] and c["fit_note"].endswith("…»")          # the second cut short, then none
     assert c["fit_note"].count("«") == 2
 

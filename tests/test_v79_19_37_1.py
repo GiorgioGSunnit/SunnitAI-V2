@@ -394,3 +394,15 @@ def test_the_stored_judgment_keeps_its_cited_facts_and_the_fit_note_lists_them(m
     note, verdict, ids = L.fit_note({"article": "646 c.p.", "fit_check": check}, {"sentences": FACTS}, 600)
     assert verdict == "si" and ids == ["S1", "S2"]
     assert note.startswith("Giudizio di applicabilità: sì; fatti citati: S1 «Marta Neri ha prestato")
+
+
+def test_a_full_fit_note_and_an_article_s_whole_text_both_arrive():
+    """79.19.37.1 (Flav, 4 Dec): max_text_chars 1800 -- with the cited facts shown the note fills max_fit_chars (600);
+    at 1200 an article of 1,150 characters kept about 600 of them."""
+    assert L.config()["max_text_chars"] == 1800 and L.config()["max_fit_chars"] == 600
+    long_facts = [{"id": f"S{i}", "text": f"Fatto numero {i}: " + "parola " * 60} for i in range(1, 6)]
+    text = ("testo " * 192).strip()                                                 # 1,151 characters
+    norm = {"article": "646 c.p.", "rubrica": "Appropriazione indebita", "text": text,
+            "fit_check": {"fit": "si", "state": "verified", "cita_fatti": ["S1", "S2", "S3"]}}
+    c = L._candidate(norm, "C1", "addebito definito", 3, {"sentences": long_facts})
+    assert 550 < len(c["fit_note"]) <= 600 and c["text"] == text and c["text_chars"] == len(text)
