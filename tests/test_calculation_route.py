@@ -36,8 +36,14 @@ def chat_classes(monkeypatch):
     monkeypatch.setenv("EMBEDDING_PROVIDER", "openai")
     monkeypatch.setenv("EMBEDDING_API_KEY", "test-key")
     from src.chatbot.session import ChatBot, ChatSession, Message
+    import src.rag as rag_package
 
-    sys.modules.pop("src.rag.ai_chat", None)
+    # 79.19.38: put back, at teardown, the ai_chat module and the package's attribute for it -- popped for good, a
+    # later import made a second ai_chat and the 79.15.0 fixtures' guard (tests/_fixture_79_15_0.py) saw two copies
+    # whenever xdist ran a test of this file and one of po_feedback_leonardo before them on one worker
+    if hasattr(rag_package, "ai_chat"):
+        monkeypatch.setattr(rag_package, "ai_chat", rag_package.ai_chat)
+    monkeypatch.delitem(sys.modules, "src.rag.ai_chat", raising=False)
     return ChatBot, ChatSession, Message
 
 
@@ -118,6 +124,9 @@ def ai_chat_module(monkeypatch):
     monkeypatch.setenv("LLM_API_KEY", "test-key")
     monkeypatch.setenv("EMBEDDING_PROVIDER", "openai")
     monkeypatch.setenv("EMBEDDING_API_KEY", "test-key")
+    import src.rag as rag_package
+    if hasattr(rag_package, "ai_chat"):     # 79.19.38: the package's attribute put back too (see chat_classes)
+        monkeypatch.setattr(rag_package, "ai_chat", rag_package.ai_chat)
     previous = sys.modules.pop("src.rag.ai_chat", None)
     module = importlib.import_module("src.rag.ai_chat")
     try:
