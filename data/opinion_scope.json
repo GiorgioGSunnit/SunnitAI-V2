@@ -1,5 +1,5 @@
 {
-  "_about": "79.19.39.1 (Flav, 7 Dec): the opinion's scope (src/rag/opinion_scope.py, OPINION_SCOPE) -- full / limited / none, computed after the writer's checks from signals the answer already has. marks_max: more «[da verificare]» marks than this in the writer's checked prose is a reason. reasons: each reason's plain-Italian line for the «Non verificabile» list («text») and for «Un parere completo richiede» («needs»), «text_many» / «needs_many» the form for several articles; {article} is «art. N <code> (<rubrica>)» (the templates write «l'{article}», «dell'{article}»), {law} the law as the case writes it. block: the limited opinion's block (a verified line's item, its rulings among the sources after it). none: the none answer's parts. titles: the title line of a limited or a none opinion ({client}: interactive_flow.opinion_client; the bare form with no client known).",
+  "_about": "79.19.39.1 (Flav, 7 Dec): the opinion's scope (src/rag/opinion_scope.py, OPINION_SCOPE) -- full / limited / none, computed after the writer's checks from signals the answer already has. marks_max: more «[da verificare]» marks than this in the writer's checked prose is a reason. reasons: each reason's plain-Italian line for the «Non verificabile» list («text») and for «Un parere completo richiede» («needs»), «text_many» / «needs_many» the form for several articles; {article} is «art. N <code> (<rubrica>)» (the templates write «l'{article}», «dell'{article}»), {law} the law as the case writes it. block: the limited opinion's block (a verified line's item, its rulings among the sources after it). none: the none answer's parts. titles: the title line of a limited or a none opinion ({client}: interactive_flow.opinion_client; the bare form with no client known). 79.19.39.1 addendum (Flav): each reason's «where» -- «opinion» (the whole opinion: the scope, the block, «Un parere completo richiede»), «sources» (a note line in the sources: notes.sources), «procedure» (§5 and the procedure prose: §5's own line and the procedibilità guard say it; nothing added), «log» (logged only); «only_with_lead»: a reason of the whole opinion only beside an unverified leading line, else logged.",
   "marks_max": 4,
   "titles": {
     "limited": "Parere legale (limitato) per {client}",
@@ -23,6 +23,9 @@
     "article_other": "{article}",
     "needs": "Un parere completo richiede:"
   },
+  "notes": {
+    "sources": "Nota: {text}."
+  },
   "roles": {
     "principale": "linea principale",
     "subordinata": "linea subordinata",
@@ -31,54 +34,68 @@
   },
   "reasons": {
     "lead_fallback": {
+      "where": "opinion",
       "text": "la linea principale ({article}) non è stata scelta dall'analisi sui fatti ma in via sussidiaria",
       "needs": "l'analisi della linea principale sui fatti del caso"
     },
     "no_lead": {
+      "where": "opinion",
       "text": "nessuna linea principale è stata determinata",
       "needs": "l'individuazione della norma che regge il caso"
     },
     "lead_fit_no": {
+      "where": "opinion",
       "text": "secondo il giudizio di applicabilità, l'{article} non si adatta ai fatti del caso",
       "needs": "la verifica dell'{article} sui fatti del caso, o un'altra linea"
     },
     "lead_unverified": {
+      "where": "opinion",
       "text": "l'applicabilità dell'{article} ai fatti del caso non è verificata",
       "needs": "la verifica dell'{article} sui fatti del caso"
     },
     "law_absent": {
+      "where": "opinion",
       "text": "{law}, citata nel caso, non è tra le fonti disponibili",
       "needs": "il testo di {law}"
     },
     "no_claim_no_map": {
+      "where": "opinion",
+      "only_with_lead": true,
       "text": "la materia del caso non ha una voce nel registro degli istituti né nella mappa delle materie",
       "needs": "una voce per la materia del caso nel registro degli istituti o nella mappa delle materie"
     },
     "step_failed": {
+      "where": "opinion",
       "text": "l'analisi delle linee sui fatti non è riuscita",
       "needs": "l'analisi delle linee sui fatti del caso"
     },
     "step_cut": {
+      "where": "opinion",
       "text": "la risposta dell'analisi delle linee è stata troncata",
       "needs": "l'analisi delle linee completa"
     },
     "writer_failed": {
+      "where": "opinion",
       "text": "la stesura del parere non è riuscita",
       "needs": "la stesura del parere"
     },
     "writer_cut": {
+      "where": "opinion",
       "text": "il testo del parere è stato troncato al limite di lunghezza",
       "needs": "la stesura completa del parere"
     },
     "marks": {
+      "where": "log",
       "text": "{count} passaggi del parere restano da verificare",
       "needs": "la verifica dei passaggi segnati «[da verificare]»"
     },
     "procedibility_open": {
+      "where": "procedure",
       "text": "la procedibilità del reato dell'{article} dipende da fatti da verificare",
       "needs": "l'accertamento dei fatti da cui dipende la procedibilità del reato dell'{article}"
     },
     "no_line_rulings": {
+      "where": "sources",
       "text": "nessuna pronuncia tra le fonti riguarda la linea del parere ({article})",
       "needs": "giurisprudenza sulla linea del parere ({article})",
       "text_many": "nessuna pronuncia tra le fonti riguarda le linee del parere ({article})",

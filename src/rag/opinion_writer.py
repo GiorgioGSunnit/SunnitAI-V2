@@ -267,8 +267,10 @@ def _default_call(messages: List[Any], max_tokens: int) -> str:
     from . import defensive_generation as dg
     from .lawyer_method import thinking_supported
     think = thinking_supported() and writer_thinking()
-    return dg._call_chat(messages, max_tokens=max_tokens, **({"thinking": True} if think else {}),
-                         **deterministic_calls.sampling())
+    sampling = deterministic_calls.sampling()
+    if draft_temperature() is not None:     # 79.19.39.1 addendum: the second draft's temperature, its seed kept
+        sampling["temperature"] = draft_temperature()
+    return dg._call_chat(messages, max_tokens=max_tokens, **({"thinking": True} if think else {}), **sampling)
 
 
 # --- the material -----------------------------------------------------------------------------------------------------------
@@ -2098,14 +2100,25 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
 # draft whose call failed or left no text is never kept while the other has one. Logged «writer_pick» {drafts [{score,
 # counts, chars, error, cut, call_s}], picked, tie, same (the two replies identical)}. Under DETERMINISTIC_CALLS both
 # calls go at temperature 0 with the same seed: the drafts differ only where the server's batching makes them differ
-# («same» says when they did not). false: one call, as 79.19.39.
+# («same» says when they did not). false: one call, as 79.19.39. Addendum (Flav): the second draft at
+# SECOND_DRAFT_TEMPERATURE (0.4) -- its seed kept under DETERMINISTIC_CALLS --, the first as before; each draft's
+# temperature logged.
 BEST_OF_TWO_FLAG = "WRITER_BEST_OF_TWO"
 SCORE_KEYS = ("articles_removed", "rulings_ungrounded", "references_removed", "rito_removed", "procedibilita_removed",
               "repetition_removed", "pena_flagged", "terms_flagged")
 
 
+SECOND_DRAFT_TEMPERATURE = 0.4
+_DRAFT = threading.local()               # the draft's temperature on this thread (writer_draft), read by _default_call
+
+
 def best_of_two() -> bool:
     return feature_flags.enabled(BEST_OF_TWO_FLAG, default=True)
+
+
+def draft_temperature() -> Optional[float]:
+    """The temperature this thread's writer draft asks (None: the call's own -- deterministic_calls.sampling)."""
+    return getattr(_DRAFT, "temperature", None)
 
 
 def _finish_reason() -> Optional[str]:
@@ -2124,28 +2137,37 @@ def _reset_finish_reason() -> None:
         pass
 
 
-def writer_draft(call: Optional[Callable[[List[Any], int], str]], messages: List[Any]) -> Dict[str, Any]:
-    """One writer call: {raw, error, cut (the reply's finish_reason «length», read on this thread), call_s}."""
+def writer_draft(call: Optional[Callable[[List[Any], int], str]], messages: List[Any],
+                 temperature: Optional[float] = None) -> Dict[str, Any]:
+    """One writer call: {raw, error, cut (the reply's finish_reason «length», read on this thread), call_s,
+    temperature (the one asked; None: the call's own)}. temperature: this thread's draft temperature while it runs."""
     t = time.time()
     _reset_finish_reason()
+    _DRAFT.temperature = temperature
     try:
         raw = str((call or _default_call)(messages, MAX_TOKENS) or "")
-        return {"raw": raw, "error": "", "cut": _finish_reason() == "length", "call_s": round(time.time() - t, 1)}
+        return {"raw": raw, "error": "", "cut": _finish_reason() == "length", "call_s": round(time.time() - t, 1),
+                "temperature": temperature}
     except Exception as exc:        # noqa: BLE001 -- no draft: the other one, else no opinion (the page stands)
         error = f"{type(exc).__name__}: {exc}"[:300]
         logger.warning("opinion_writer: the call failed: %s", error)
-        return {"raw": "", "error": error, "cut": False, "call_s": round(time.time() - t, 1)}
+        return {"raw": "", "error": error, "cut": False, "call_s": round(time.time() - t, 1),
+                "temperature": temperature}
+    finally:
+        _DRAFT.temperature = None
 
 
 def writer_drafts(call: Optional[Callable[[List[Any], int], str]], messages: List[Any], n: int = 2
                   ) -> List[Dict[str, Any]]:
-    """n writer calls at once on the same messages (each in its own thread and context copy), in order."""
+    """n writer calls at once on the same messages (each in its own thread and context copy), in order -- the first
+    at the call's own temperature, every other at SECOND_DRAFT_TEMPERATURE."""
     if n <= 1:
         return [writer_draft(call, messages)]
     import contextvars
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=n, thread_name_prefix="writer_draft") as pool:
-        futures = [pool.submit(contextvars.copy_context().run, writer_draft, call, messages) for _ in range(n)]
+        futures = [pool.submit(contextvars.copy_context().run, writer_draft, call, messages,
+                               None if i == 0 else SECOND_DRAFT_TEMPERATURE) for i in range(n)]
         return [f.result() for f in futures]
 
 
@@ -2171,8 +2193,8 @@ def pick_draft(drafts: Sequence[Dict[str, Any]], finished: Callable[[str], Tuple
     if len(done) > 1:
         scores = [done[i]["score"] for i in with_text]
         pick = {"drafts": [{"score": d["score"] if d["text"].strip() else None, "counts": d["counts"],
-                            "chars": len(d["raw"]), "error": d["error"], "cut": d["cut"], "call_s": d["call_s"]}
-                           for d in done],
+                            "chars": len(d["raw"]), "error": d["error"], "cut": d["cut"], "call_s": d["call_s"],
+                            "temperature": d.get("temperature")} for d in done],
                 "picked": best, "tie": len(with_text) > 1 and scores.count(min(scores)) > 1,
                 "same": len({d["raw"] for d in done}) == 1}
         from .verbose_logger import vlog

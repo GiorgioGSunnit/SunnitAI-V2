@@ -512,7 +512,7 @@ def data_rows():
             continue
         stem = name.rsplit(".", 1)[0]
         if stem == "opinion_scope":                     # 79.19.39.1: its printed parts, then each reason's two lines
-            for part in ("titles", "block", "none", "roles"):
+            for part in ("titles", "block", "none", "notes", "roles"):
                 for key, text in (data.get(part) or {}).items():
                     rows.append((f"data/{stem}.{part}.{key}", text, where))
             for code, spec in (data.get("reasons") or {}).items():

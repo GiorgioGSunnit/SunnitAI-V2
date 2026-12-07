@@ -9581,6 +9581,10 @@ def opinion_answer(state: Dict[str, Any], page: str, rows: Sequence[Dict[str, An
     from . import corpus_laws, opinion_writer
     op = dict(state.get("opinion_writer") or {})
     text = step_aside_answer(state, opinion_writer.final_text(op.get("text") or "", rendered), rows, case, rendered)
+    if op.get("opinion_scope"):         # 79.19.39.1 addendum: the scope's note lines in the sources
+        from . import opinion_scope
+        text = _isolated("opinion_scope_notes", lambda: opinion_scope.with_notes(text, op["opinion_scope"]), text) \
+            or text
     titles: List[Dict[str, str]] = []
     text = corpus_laws.cite_titles(text, titles)
     state["page_text"], state["opinion_text"] = page, text

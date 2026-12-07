@@ -14,20 +14,29 @@ After the writer's checks (opinion_writer.write), a deterministic scope from sig
   marks                     more «[da verificare]» marks in the checked prose than marks_max (4);
   procedibility_open        an offence's §5 line leaves its procedibilità open (procedural_facts.line_verdict: OPEN);
   no_line_rulings           no ruling given under any line (opinion_writer.line_rulings_logged: «line_rulings_given»).
-Scope: «none» when the writer failed or no line is verified (the leading line fails the first three and no subordinate
-or defence line stands); «limited» with any reason; «full» with none.
-  limited  the writer's sections on verified lines kept -- a numbered section («**N. Title**», «### **N. Title**»: units)
-           that cites a verified line's article (cites_line: a special law's by its name or citation too) and not the
-           unverified leading line's; the text before §1 kept, the whole text one section when it has none --, the others
-           replaced by one block («Verificato con le fonti disponibili»: the verified lines; «Non verificabile»: each
-           reason, the article or law named), at the first replaced section's place (at the end when none is
-           replaced); the title line «Parere legale (limitato) per <client>» (the writer's own replaced, else added).
+79.19.39.1 addendum (Flav): where each reason counts (data «where») --
+  the whole opinion   the leading line from a fallback, none, its fit «no» or unverified; the step failed or cut; the
+                      writer failed or cut; a law the case names absent; no claim and no map row only beside an
+                      unverified leading line (else logged);
+  the sources         no ruling under any line: a note line before the sources' closing line (with_notes);
+  §5                  an open procedibilità: §5's own line says it, the .39 guard removes a writer sentence stating
+                      one for that offence -- nothing added, the opinion whole;
+  the log             the «[da verificare]» marks over marks_max.
+Scope: «none» when the writer failed or no line stands verified (the leading line does not stand and no subordinate or
+defence line does); «limited» with a reason of the whole opinion; «full» otherwise.
+  limited  a section replaced only when it argues an unverified article (it cites the leading line that does not stand,
+           or the absent law: limited_text), every other kept -- «Rischi», «Conclusione», «Risposte» with the leading
+           line standing; the text before §1 kept, the whole text one section when it has none. One block in place of
+           the replaced («Verificato con le fonti disponibili»: the verified lines; «Non verificabile»: each reason of
+           the whole opinion, the article or law named), at the first replaced section's place (at the end when none
+           is); the title line «Parere legale (limitato) per <client>» (the writer's own replaced, else added).
   none     the title, the framing (the client, the position, the matter, the counterparts, the questions asked), the
            articles found (the material given to the writer, the lines' roles) and «Un parere completo richiede: …»
-           (each reason's need).
+           (each whole-opinion reason's need).
 The code-made sections after the prose (§5, the rulings) follow as on every opinion (interactive_flow.opinion_answer).
-Wording, threshold: data/opinion_scope.json. Logged «opinion_scope» {scope, reasons [{code, text, …}], kept, replaced};
-the writer's result keeps it («opinion_scope») and the prose before it («text_before_scope»).
+Wording, threshold, each reason's place: data/opinion_scope.json. Logged «opinion_scope» {scope, reasons [{code, where,
+text, …}], lines, kept, replaced, notes}; the writer's result keeps it («opinion_scope») and the prose before it
+(«text_before_scope»).
 
   enabled()                                the flag
   reasons(state, verified, out, case)      ([reason], {"ok": [labels], "bad": [labels]}) -- the lines verified or not
@@ -35,6 +44,7 @@ the writer's result keeps it («opinion_scope») and the prose before it («text
   limited_text(text, lines, found, client, rubriche, line_rulings)   (text, kept, replaced)
   none_text(state, verified, out, found, client)                    the none answer's prose
   apply(state, verified, out, case)        the scope computed, out["text"] rewritten, logged; the log
+  with_notes(answer, log)                  the answer with the notes in its sources (interactive_flow.opinion_answer)
 """
 from __future__ import annotations
 
@@ -50,6 +60,10 @@ FLAG = "OPINION_SCOPE"
 DATA_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data",
                          "opinion_scope.json")
 FULL, LIMITED, NONE = "full", "limited", "none"
+# 79.19.39.1 addendum (Flav): where a reason counts -- the whole opinion (the scope, the block, «Un parere completo
+# richiede»), a note line in the sources (the rulings section), §5 and the procedure prose (its own line and the
+# procedibilità guard already say it), the log only. data/opinion_scope.json «reasons» «where»
+OPINION, SOURCES, PROCEDURE, LOG = "opinion", "sources", "procedure", "log"
 VERIFY_MARK = "[da verificare]"         # opinion_writer.VERIFY_MARK
 STEP_OK = "ok"                          # analysis_step.OK
 LINE_STEP_FALLBACK = "line_step_fallback"       # line_step.FALLBACK_RULE
@@ -214,14 +228,14 @@ def open_procedibility(state: Dict[str, Any]) -> List[str]:
 
 
 def _reason(code: str, many: bool = False, **values: Any) -> Dict[str, Any]:
-    """{code, text, needs, the values} -- the data's two lines filled («text_many» / «needs_many» for many articles);
-    a value named with a leading «_» is kept, never printed."""
+    """{code, where, text, needs, the values} -- the data's two lines filled («text_many» / «needs_many» for many
+    articles), «where» the data's (WHERE); a value named with a leading «_» is kept, never printed."""
     spec = (data().get("reasons") or {}).get(code) or {}
     shown = {k: v for k, v in values.items() if not k.startswith("_")}
     text = (many and spec.get("text_many")) or spec.get("text") or code
     needs = (many and spec.get("needs_many")) or spec.get("needs") or ""
-    return {"code": code, "text": _fill(text, **shown), "needs": _fill(needs, **shown),
-            **{k.lstrip("_"): v for k, v in values.items()}}
+    return {"code": code, "where": str(spec.get("where") or OPINION), "text": _fill(text, **shown),
+            "needs": _fill(needs, **shown), **{k.lstrip("_"): v for k, v in values.items()}}
 
 
 def reasons(state: Dict[str, Any], verified: Optional[Dict[str, Any]], out: Dict[str, Any], case: str
@@ -254,7 +268,12 @@ def reasons(state: Dict[str, Any], verified: Optional[Dict[str, Any]], out: Dict
     for law in laws_absent(case):
         found.append(_reason("law_absent", law=law))
     if isinstance(verified, dict) and not claimed(verified) and not mapped(case, verified):
-        found.append(_reason("no_claim_no_map"))
+        # 79.19.39.1 addendum: a reason of the whole opinion only beside an unverified leading line; else logged
+        r = _reason("no_claim_no_map")
+        spec = (data().get("reasons") or {}).get("no_claim_no_map") or {}
+        if spec.get("only_with_lead") and not bad:
+            r["where"] = LOG
+        found.append(r)
     if isinstance(verified, dict) and str(verified.get("status") or STEP_OK) != STEP_OK:
         found.append(_reason("step_failed", _status=str(verified.get("status"))))
     if ((state.get("analysis_step") or {}).get("line_step") or {}).get("truncated"):
@@ -278,11 +297,18 @@ def reasons(state: Dict[str, Any], verified: Optional[Dict[str, Any]], out: Dict
 
 def scope_of(out: Dict[str, Any], lines: Dict[str, List[str]], found: Sequence[Dict[str, Any]],
              verified: Optional[Dict[str, Any]]) -> str:
+    """«none»: the writer failed, or no line stands verified; «limited»: a reason of the whole opinion; else «full» (a
+    note in the sources, a reason of §5 or one logged only leave the opinion whole)."""
     if any(r["code"] == "writer_failed" for r in found):
         return NONE
     if isinstance(verified, dict) and not lines.get("ok"):
         return NONE
-    return LIMITED if found else FULL
+    return LIMITED if any(r.get("where") == OPINION for r in found) else FULL
+
+
+def whole(found: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The reasons of the whole opinion (where «opinion»)."""
+    return [r for r in found if r.get("where") == OPINION]
 
 
 # --- the texts -------------------------------------------------------------------------------------------------------
@@ -394,26 +420,57 @@ def block(lines: Dict[str, List[str]], found: Sequence[Dict[str, Any]], roles: D
         verified.append(_item(line))
     if not verified:
         verified = [_item(b.get("nothing"))]
-    unverifiable = [_item(r["text"]) for r in found]
+    unverifiable = [_item(r["text"]) for r in whole(found)]
     return (f"**{b.get('verified')}**\n\n" + "\n".join(verified) + f"\n\n**{b.get('unverifiable')}**\n\n"
             + "\n".join(x for x in unverifiable if x))
+
+
+def _law_key(number: str, year: str) -> Tuple[str, str]:
+    return number, (("19" if int(year) > 30 else "20") + year) if len(year) == 2 else year
+
+
+def cites_law(text: str, laws: Sequence[Tuple[str, str]]) -> bool:
+    """The text names one of the laws ((number, year); a year "": any year) -- opinion_writer._LAW_REF_RE."""
+    from .opinion_writer import _LAW_REF_RE
+    for m in _LAW_REF_RE.finditer(text or ""):
+        number, year = _law_key(m.group("n1") or m.group("n2") or "", m.group("y1") or m.group("y2") or m.group("y3")
+                                or "")
+        if any(n == number and (not y or not year or y == year) for n, y in laws):
+            return True
+    return False
+
+
+def unverified(found: Sequence[Dict[str, Any]], lines: Dict[str, List[str]]) -> Tuple[List[str], List[Tuple[str, str]]]:
+    """(the unverified articles' labels, the absent laws' (number, year)) the whole opinion's reasons name: the
+    leading line they say does not stand, the laws the case names that the corpus does not hold."""
+    from .opinion_writer import _LAW_REF_RE
+    laws = []
+    for r in whole(found):
+        m = _LAW_REF_RE.search(r.get("law") or "") if r["code"] == "law_absent" else None
+        if m:
+            laws.append(_law_key(m.group("n1") or m.group("n2") or "", m.group("y1") or m.group("y2") or m.group("y3")
+                                 or ""))
+    return list(lines.get("bad") or []), laws
 
 
 def limited_text(text: str, lines: Dict[str, List[str]], found: Sequence[Dict[str, Any]], client: str,
                  rubriche: Dict[str, str], roles: Dict[str, str], line_rulings: Optional[Dict[str, List[str]]] = None,
                  classify: bool = True) -> Tuple[str, List[str], List[str]]:
     """(the limited opinion, the headings kept, the headings replaced) -- «(testo iniziale)» for the text before the
-    first section. classify False (no step's view): every section kept, the block at the end."""
+    first section. 79.19.39.1 addendum: a section is replaced only when it argues an unverified article (unverified:
+    it cites the leading line that does not stand, or a law the corpus does not hold); every other stays («Rischi»,
+    «Conclusione», «Risposte» with the leading line standing). classify False (no step's view): every section kept;
+    the block at the first replaced section's place, at the end when none is."""
     _, body = split_title(text)
-    ok, bad = lines.get("ok") or [], lines.get("bad") or []
+    bad, laws = unverified(found, lines)
     the_block = block(lines, found, roles, rubriche, line_rulings)
     parts, kept, replaced, placed = [title_line(client)], [], [], False
     sections = units(body)
     for heading, body_text in sections:
         name = heading or "(testo iniziale)"
         opening = not heading and len(sections) > 1      # the text before §1 (a date, the request): no section
-        if not classify or opening or (any(cites_line(body_text, x) for x in ok)
-                                       and not any(cites_line(body_text, x) for x in bad)):
+        if not classify or opening or not (any(cites_line(body_text, x) for x in bad)
+                                           or (laws and cites_law(body_text, laws))):
             parts.append((f"{heading}\n\n{body_text.strip()}" if heading else body_text.strip()))
             kept.append(name)
             continue
@@ -473,12 +530,33 @@ def none_text(state: Dict[str, Any], verified: Optional[Dict[str, Any]], out: Di
             items.append(_item(_fill(n.get("article_line"), article=article(label, rubriche), role=words)))
         else:
             items.append(_item(_fill(n.get("article_other"), article=article(label, rubriche))))
-    needs = list(dict.fromkeys(r["needs"] for r in found if r.get("needs")))
+    needs = list(dict.fromkeys(r["needs"] for r in whole(found) if r.get("needs")))
     parts = [title_line(client), f"**{n.get('framing')}**", framing(state, client)]
     if items:
         parts += [f"**{n.get('articles')}**", "\n".join(items)]
     parts += [f"**{n.get('needs')}**", "\n".join(_item(x).rstrip(".") + ";" for x in needs).rstrip(";") + "."]
     return "\n\n".join(p for p in parts if p and p.strip())
+
+
+def note(reason: Dict[str, Any]) -> str:
+    """A reason's note line (data «notes» «sources»: «Nota: <text>.»)."""
+    text = " ".join(str(reason.get("text") or "").split()).rstrip(" .")
+    return _fill((data().get("notes") or {}).get(SOURCES) or "{text}.", text=text)
+
+
+def with_notes(answer: str, log: Optional[Dict[str, Any]]) -> str:
+    """The answer with the scope's notes in the sources: each note line just before the sources' closing line
+    («Corpus giurisprudenziale disponibile: …», rulings.corpus_line), else at the end under «Pronunce sulle norme
+    applicate» (rulings.SECTION_TITLES) -- a note already there not added again."""
+    from . import rulings
+    notes = [x for x in ((log or {}).get("notes") or {}).get(SOURCES) or [] if x and x not in (answer or "")]
+    if not notes:
+        return answer
+    text = "\n".join(notes)
+    at = (answer or "").rfind(rulings.CORPUS_LEAD + ":")
+    if at >= 0 and (at == 0 or answer[at - 1] == "\n"):
+        return f"{answer[:at]}{text}\n\n{answer[at:]}"
+    return f"{(answer or '').rstrip()}\n\n{rulings.SECTION_TITLES['rulings']}\n\n{text}"
 
 
 def _client(state: Dict[str, Any]) -> str:
@@ -500,7 +578,8 @@ def apply(state: Dict[str, Any], verified: Optional[Dict[str, Any]], out: Dict[s
         scope = scope_of(out, lines, found, verified)
         log: Dict[str, Any] = {"scope": scope,
                                "reasons": [{k: v for k, v in r.items() if k != "needs"} for r in found],
-                               "lines": lines, "kept": [], "replaced": []}
+                               "lines": lines, "kept": [], "replaced": [],
+                               "notes": {SOURCES: [note(r) for r in found if r.get("where") == SOURCES]}}
         if scope != FULL:
             rub = _rubriche(verified, out, state)
             roles = {label: role for role, label in lines_of(verified)}
