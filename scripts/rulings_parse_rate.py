@@ -2,7 +2,7 @@
 """v78: the estremi parse rate on a sample of the graph's rulings, READ-ONLY -- to be reported before RULINGS_RECORD renders
 anything. Per sampled ruling (Document.document_type 'interpretation', random): the Italgiure code of its file name
 (src/rag/rulings.parse_estremi: archive, section code, year, number, act), the chamber the section code maps to
-(data/ruling_sections.json, provisional until Antonelo confirms it), the date_enacted read as a date, whether
+(data/ruling_sections.json, confirmed by Antonelo on 7 Dec 2026), the date_enacted read as a date, whether
 document_number agrees with the file name's number (never trusted over it), whether the linker stamped it
 (cites_linked_at).
 

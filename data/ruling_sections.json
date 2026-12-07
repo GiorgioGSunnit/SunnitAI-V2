@@ -1,7 +1,8 @@
 {
- "_about": "v78: the Italgiure section code of a Cassazione file name (snpen|snciv _ s<C><S> _ a<YYYY> _ n<N> _ t<act>: C the section, S its sub-section, 0 when none) -> the chamber as the estremi print it (src/rag/rulings.py render_estremi). PROVISIONAL: these are the readings src/rag/defensive_generation.py already used (_ITALGIURE_SECTIONS: U = Sezioni Unite, digits = the numbered sections, F feriale, L lavoro, T tributaria), written in the form the PO asked for («Sez. Un.», «Sez. 3»). To be confirmed by Antonelo -- in particular which code is the Sezioni Unite -- then set confirmed to true. A code missing here prints no chamber (the estremi stay court, number and year) and is counted as unmapped by scripts/rulings_parse_rate.py.",
- "confirmed": false,
- "source": "defensive_generation._ITALGIURE_SECTIONS (v59); pending Antonelo",
+ "_about": "v78: the Italgiure section code of a Cassazione file name (snpen|snciv _ s<C><S> _ a<YYYY> _ n<N> _ t<act>: C the section, S its sub-section, 0 when none) -> the chamber as the estremi print it (src/rag/rulings.py render_estremi). First written from the readings src/rag/defensive_generation.py already used (_ITALGIURE_SECTIONS: U = Sezioni Unite, digits = the numbered sections, F feriale, L lavoro, T tributaria), in the form the PO asked for («Sez. Un.», «Sez. 3»); confirmed by Antonelo on 7 Dec 2026 (confirmed_note: the codes the loaded files carry). A code missing here prints no chamber (the estremi stay court, number and year) and is counted as unmapped by scripts/rulings_parse_rate.py.",
+ "confirmed": true,
+ "source": "defensive_generation._ITALGIURE_SECTIONS (v59); confirmed by Antonelo, 7 Dec 2026",
+ "confirmed_note": "Antonelo, 7 Dec 2026: the codes in the loaded files -- penal 10-70, F0, U0; civil 10, 20, 30, 50, L0, U0. T is unused. 61-65 and 6L occur in the 2023 civil files, which are not loaded.",
  "sezioni_unite": ["U"],
  "codes": {
   "U": "Sez. Un.",

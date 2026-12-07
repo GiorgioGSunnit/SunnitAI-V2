@@ -65,9 +65,12 @@ def test_the_estremi_render_as_asked_with_the_date_or_data_nd():
     assert rulings.render_estremi(unmapped) == "Cass. civ., n. 2/2026 (data n.d.)"     # no chamber, never a guess
 
 
-def test_the_section_mapping_is_marked_provisional_until_antonelo_confirms_it():
+def test_the_section_mapping_is_confirmed_by_antonelo():
+    # 7 Dec 2026: confirmed, with his note on the codes the loaded files carry (was: provisional, confirmed false)
     data = json.loads(Path(rulings.SECTIONS_FILE).read_text(encoding="utf-8"))
-    assert data["confirmed"] is False and "Antonelo" in data["source"] and data["sezioni_unite"] == ["U"]
+    assert data["confirmed"] is True and "Antonelo" in data["source"] and data["sezioni_unite"] == ["U"]
+    assert "Antonelo" in data["confirmed_note"] and "not loaded" in data["confirmed_note"]
+    assert rulings.sections_map()["confirmed"] is True
 
 
 # --- a graph and a model, synthetic ---------------------------------------------------------------------------------------------

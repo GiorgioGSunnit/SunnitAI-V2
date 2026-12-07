@@ -8,7 +8,7 @@ Section) written by scripts/link_ruling_citations.py, which stamps Document.cite
                shortlist only). Only a ruling with cites_linked_at is kept (the CITES edges are the linker's: by
                construction); found / linked counted per article.
   2. estremi   from the file name only (parse_estremi): archive, section code, year, number, act; the chamber from
-               data/ruling_sections.json (provisional until Antonelo confirms it); date_enacted gives the date when it
+               data/ruling_sections.json (confirmed by Antonelo, 7 Dec 2026); date_enacted gives the date when it
                reads as one, else «data n.d.»; document_number never overrides the file name.
   3. rank      the abstract is a tag and a quoted passage: it only ranks -- its noun overlap with the elements in
                dispute shortlists, then the linking call grades each shortlisted ruling (pertinenza 0-2, as the
