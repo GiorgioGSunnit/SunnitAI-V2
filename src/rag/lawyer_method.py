@@ -1533,6 +1533,8 @@ COMP_FLOOR = "non meno di un quarto del minimo (art. 67, co. 2, c.p.): {value}"
 COMP_RITE = "meno {fraction} per il rito ({source}): {value}"
 COMP_FURTHER = "meno un ulteriore {noun} se l'imputato non impugna la sentenza ({source}): {value}"
 COMP_LIMIT = {"within": "entro {n} anni", "over": "oltre {n} anni"}
+# 5 Dec review (row 193): the limit of an offence the row lists (art. 444, co. 1-bis, c.p.p.), named with its source
+COMP_LIMITED = "{limit}, il limite per il reato contestato ({source})"
 CONSENT_LINE = "Richiede il consenso del pubblico ministero ({source})."
 CONSENT_UNLIKELY_LINE = ("Richiede il consenso del pubblico ministero ({source}), improbabile per un delitto come quello "
                          "contestato (art. {number} c.p.).")
@@ -1556,8 +1558,19 @@ def computable(p: Dict[str, Any]) -> bool:
         p.get("low") is not None and float(p["low"]) > 0
 
 
-def rite_computation(r: Dict[str, Any], low: float, attenuanti: Sequence[str] = (), contravvenzione: bool = False
-                     ) -> Dict[str, Any]:
+def rite_limit(r: Dict[str, Any], number: str = "") -> Any:
+    """5 Dec review (row 193): the pena the row's rito is read against for the charge's article -- the row's
+    «limited_years» for an offence it lists («limited_offences»: art. 444, co. 1-bis, c.p.p., two years: the page
+    said «4 anni, entro 5 anni» for art. 609-bis c.p. in 8 of 8 saved answers), else its
+    «max_years_after_reduction» (None for a row without one)."""
+    if number and r.get("limited_years") is not None and \
+            str(number) in {str(x) for x in r.get("limited_offences") or []}:
+        return r["limited_years"]
+    return r.get("max_years_after_reduction")
+
+
+def rite_computation(r: Dict[str, Any], low: float, attenuanti: Sequence[str] = (), contravvenzione: bool = False,
+                     number: str = "") -> Dict[str, Any]:
     """v79.12.7 (item 6): one rito's computation on the edittale minimum (years) -- {steps, text, result, after_rite}:
     the minimum (COMP_BASE, BEST_CASE_NONE without an attenuante held), each attenuante held in art. 63's order at its
     measure (attenuante_measures), the floor of art. 67, co. 2 with two or more, the rite's reduction (the row's
@@ -1588,9 +1601,11 @@ def rite_computation(r: Dict[str, Any], low: float, attenuanti: Sequence[str] = 
         pena *= 1 - further
         steps.append(COMP_FURTHER.format(noun=noun, source=comp.get("further_source") or "", value=years_text(pena))
                      .replace(" ()", ""))
-    limit = r.get("max_years_after_reduction")
+    limit = rite_limit(r, number)               # row 193: number, the charge's article -- its own limit when listed
     if limit is not None:
-        steps[-1] += ", " + COMP_LIMIT["over" if after_rite > float(limit) + 1e-9 else "within"].format(n=int(limit))
+        tail = COMP_LIMIT["over" if after_rite > float(limit) + 1e-9 else "within"].format(n=int(limit))
+        steps[-1] += ", " + (tail if limit == r.get("max_years_after_reduction") else
+                             COMP_LIMITED.format(limit=tail, source=r.get("limited_source") or ""))
     return {"steps": steps, "text": "; ".join(steps), "result": pena, "after_rite": after_rite,
             "applied": [x["label"] for x in measures]}
 
@@ -1663,7 +1678,7 @@ def _rite_gate(r: Dict[str, Any], p: Dict[str, Any], number: str, attenuanti: Se
         return TO_VERIFY_RITE, "unknown"
     if p.get("ergastolo"):
         return PRECLUDED, "ergastolo"
-    limit = r.get("max_years_after_reduction")
+    limit = rite_limit(r, number)                   # row 193
     if p.get("pecuniary"):
         return (POSSIBLE, "pecuniary") if limit is not None else (AVAILABLE, "pecuniary")
     cap = r.get("max_edittale_years")
@@ -1675,7 +1690,7 @@ def _rite_gate(r: Dict[str, Any], p: Dict[str, Any], number: str, attenuanti: Se
     if limit is not None:
         if p.get("low") is None:
             return TO_VERIFY_RITE, "unknown"
-        best = rite_computation(r, p["low"], attenuanti, bool(p.get("contravvenzione")))["after_rite"] \
+        best = rite_computation(r, p["low"], attenuanti, bool(p.get("contravvenzione")), number)["after_rite"] \
             if r.get("computation") else \
             best_case(p["low"], attenuanti)["best"]          # v79.12.7 (item 6): the printed numbers decide
         if best > limit + 1e-9:
@@ -1697,9 +1712,11 @@ def rite_statuses(pena_text: str = "", number: str = "", attenuanti: Sequence[st
         line = str(r.get("line") or "")
         name = line.split(":")[0]
         status, why = _rite_gate(r, p, str(number or ""), attenuanti)
+        limit = rite_limit(r, str(number or ""))        # row 193: the listed offences' own limit
+        limited = limit != r.get("max_years_after_reduction")
         # v79.12.7 (item 6): a rito with a computation (the row's «computation») on a pena it can be computed on prints
         # it, step by step -- what the status says is what the numbers show
-        comp = rite_computation(r, p["low"], attenuanti, bool(p.get("contravvenzione"))) \
+        comp = rite_computation(r, p["low"], attenuanti, bool(p.get("contravvenzione")), str(number or "")) \
             if r.get("computation") and computable(p) else None
         if status == AVAILABLE:
             text = str(r.get("listed_line") or line) if why == "listed" else \
@@ -1711,12 +1728,12 @@ def rite_statuses(pena_text: str = "", number: str = "", attenuanti: Sequence[st
                     best=best_case_text(p["low"], attenuanti), computation=comp["text"] if comp else "",
                     consent=consent_line(r, str(number or ""))).strip()
         elif status == TO_VERIFY_RITE:
-            cond = str(r.get("to_verify") or "")
+            cond = str(limited and r.get("to_verify_limited") or r.get("to_verify") or "")
             text = RITE_TO_VERIFY_LINE.format(name=name, condition=cond if _ABBREV_END_RE.search(cond) else
                                               cond.rstrip("."))        # v79.10.7: «c.p.p.» keeps its dot
         else:
             n = r.get("max_minimum_years") if why == "min_edittale" else \
-                r.get("max_edittale_years") if why.startswith("max") else r.get("max_years_after_reduction")
+                r.get("max_edittale_years") if why.startswith("max") else limit
             src = str(r.get("excluded_source") or "")
             text = RITE_PRECLUDED[why].format(
                 name=name, word=str(r.get("precluded_word") or "preclusa"), n=int(n) if n is not None else "",
@@ -1736,11 +1753,11 @@ def rite_statuses(pena_text: str = "", number: str = "", attenuanti: Sequence[st
                     # v79.12.7 (item 6): the computation the line must show, and its result (the counters read them)
                     "computation": comp["text"] if comp else "", "computable": bool(comp),
                     "result": comp["after_rite"] if comp else None,
-                    "limit": r.get("max_years_after_reduction"),
+                    "limit": limit,
                     # (review) the figures a written sentence on this rito may state: the computation's, the
                     # edittale bounds, the limit -- in days (rite_prose_out)
-                    "figures": sorted({figure_days(x) for x in [p.get("low"), p.get("high"),
-                                                                 r.get("max_years_after_reduction")] if x is not None}
+                    "figures": sorted({figure_days(x) for x in [p.get("low"), p.get("high"), limit]
+                                       if x is not None}
                                       | set(figures_in(comp["text"]) if comp else []))})
     return out
 

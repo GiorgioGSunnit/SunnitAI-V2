@@ -997,6 +997,26 @@ def rito_terms(terms: List[Dict[str, Any]], posture: Dict[str, Any]) -> List[Dic
     return list(terms) if penal_rito(posture) else [t for t in terms if str(t.get("id") or "") not in PENAL_TERMS]
 
 
+def querela_terms(terms: List[Dict[str, Any]], analysis: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """5 Dec review (row 194): the terms without the querela's (PENAL_TERMS) when the store holds every offence the
+    section shows (analysis["offences"], the first OFFENCES_MAX) as procedibile d'ufficio (analysis["offence_facts"]:
+    no «querela») -- «querela: termine di 3 mesi …» stood over offences all printed «procedibile d'ufficio» in 11 of
+    the 24 saved answers that print it. With an offence a querela starts, one the store does not hold, or none
+    shown: as before."""
+    shown = [str(tuple(o)[0]) for o in (analysis or {}).get("offences") or []][:OFFENCES_MAX]
+    facts = (analysis or {}).get("offence_facts")
+    if not shown or not isinstance(facts, dict) or any(not facts.get(n) or facts[n].get("querela") for n in shown):
+        return list(terms)
+    kept = [t for t in terms if str(t.get("id") or "") not in PENAL_TERMS]
+    if len(kept) < len(terms):
+        try:
+            from .verbose_logger import vlog
+            vlog("interactive_querela_term_out", {"offences": shown})
+        except Exception:           # noqa: BLE001 -- logging never fails the render
+            pass
+    return kept
+
+
 def mediation_rito(posture: Dict[str, Any]) -> bool:
     """v75: the mediazione and the pre-filing list (ATP, 700) only for the rito intake read (posture.intake_family:
     civile, famiglia), never the frame's area; no posture (the sim's old states, the replay): as before."""
@@ -1034,6 +1054,7 @@ def blocks(analysis: Dict[str, Any], party: str = "") -> List[Tuple[str, str]]:
     from . import special_laws           # v65: a special law's term (the consumer code's) only with its domain signal
     terms = [t for t in terms if special_laws.term_allowed(t, (analysis or {}).get("special_signals"))]
     terms = rito_terms(terms, posture)      # v75b: the querela's term only for a penal intake rito
+    terms = querela_terms(terms, analysis)  # 5 Dec review (row 194): and only with an offence a querela starts
     listed = (analysis or {}).get("listed_topics")
     if listed:              # v59 (v58-l3 §4: the usucapione with no such topic): the terms the listed topics carry
         from . import topic_step

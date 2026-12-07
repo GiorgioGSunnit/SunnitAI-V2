@@ -713,6 +713,18 @@
       "id": "patteggiamento",
       "line": "Applicazione della pena su richiesta (art. 444 c.p.p.): possibile se la pena in concreto, dopo le circostanze e diminuita fino a un terzo, non supera cinque anni.",
       "max_years_after_reduction": 5,
+      "limited_years": 2,
+      "limited_offences": [
+        "600-bis",
+        "600-quinquies",
+        "609-bis",
+        "609-ter",
+        "609-quater",
+        "609-octies"
+      ],
+      "limited_source": "art. 444, co. 1-bis, c.p.p.",
+      "status": "bozza — da verificare dall'avvocato: art. 444, co. 1-bis, c.p.p. come lo riporta il testo aggiornato al 31 ott 2026, per i soli articoli del codice penale che nomina per intero (non 600-ter co. 1, 2, 3 e 5, 600-quater co. 2, 600-quater.1; non i delitti dell'art. 51, co. 3-bis e 3-quater, c.p.p.; non i delinquenti abituali, professionali o per tendenza e i recidivi dell'art. 99, co. 4, c.p.); letto nel senso che per questi reati il rito resta ammesso se la pena non supera due anni",
+      "to_verify_limited": "richiede che la pena in concreto, dopo le circostanze e diminuita fino a un terzo, non superi due anni per il reato contestato, art. 444, co. 1-bis, c.p.p.",
       "to_verify": "richiede che la pena in concreto, dopo le circostanze e diminuita fino a un terzo, non superi cinque anni",
       "possible_line": "Applicazione della pena su richiesta (art. 444 c.p.p.): possibile, dipende dalla pena in concreto. Calcolo nel caso più favorevole: {computation}. {consent}",
       "possible_pecuniary_line": "Applicazione della pena su richiesta (art. 444 c.p.p.): possibile, dipende dalla pena in concreto (il reato contestato è punito con la sola pena pecuniaria).",
