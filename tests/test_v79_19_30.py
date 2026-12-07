@@ -64,6 +64,8 @@ PROSE = ("Il committente può fissare all'appaltatore un congruo termine per con
 
 
 def test_the_flag_is_off_by_default_and_the_writer_makes_its_one_call(monkeypatch):
+    monkeypatch.setenv("OPINION_SCOPE", "false")        # 79.19.39.1: the opinion as 79.19.39 printed it
+    monkeypatch.setenv("WRITER_BEST_OF_TWO", "false")   # 79.19.39.1: the writer's one call
     monkeypatch.delenv(CF.FLAG, raising=False)
     seen = []
 
@@ -100,6 +102,8 @@ JUDGED = json.dumps({"C1": "sì", "C2": "sì", "C3": "sì", "C7": "no"})
 
 
 def test_with_the_flag_three_calls_the_prose_from_the_claims_the_judge_kept(monkeypatch):
+    monkeypatch.setenv("OPINION_SCOPE", "false")        # 79.19.39.1: the opinion as 79.19.39 printed it
+    monkeypatch.setenv("WRITER_BEST_OF_TWO", "false")   # 79.19.39.1: the writer's one call
     monkeypatch.setenv(CF.FLAG, "true")
     seen = []
 
@@ -130,6 +134,8 @@ def test_with_the_flag_three_calls_the_prose_from_the_claims_the_judge_kept(monk
 
 
 def test_a_failed_or_empty_claims_call_falls_back_to_the_single_call(monkeypatch):
+    monkeypatch.setenv("OPINION_SCOPE", "false")        # 79.19.39.1: the opinion as 79.19.39 printed it
+    monkeypatch.setenv("WRITER_BEST_OF_TWO", "false")   # 79.19.39.1: the writer's one call
     monkeypatch.setenv(CF.FLAG, "true")
     for first in ("non è un JSON", None):
         seen = []

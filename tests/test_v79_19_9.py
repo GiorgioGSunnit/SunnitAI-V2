@@ -230,6 +230,8 @@ def test_flag_on_the_opinion_is_the_answer_checked_the_page_kept(monkeypatch, tm
 
 
 def test_a_failed_opinion_call_leaves_the_page(monkeypatch, tmp_path):
+    monkeypatch.setenv("OPINION_SCOPE", "false")        # 79.19.39.1: the opinion as 79.19.39 printed it
+    monkeypatch.setenv("WRITER_BEST_OF_TWO", "false")   # 79.19.39.1: the writer's one call
     def broken(messages, max_tokens):
         raise RuntimeError("the opinion model is down")
     monkeypatch.setattr(O, "_default_call", broken)

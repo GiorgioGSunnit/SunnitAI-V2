@@ -91,6 +91,8 @@ def test_no_vocabulary_no_term_check():
 
 
 def test_the_writer_reads_the_terms_against_what_it_was_given(monkeypatch):
+    monkeypatch.setenv("OPINION_SCOPE", "false")        # 79.19.39.1: the opinion as 79.19.39 printed it
+    monkeypatch.setenv("WRITER_BEST_OF_TWO", "false")   # 79.19.39.1: the writer's one call
     monkeypatch.setenv("RULINGS_REASONING", "false")
     monkeypatch.setattr(O, "PRINT_TERM_MARKS", True)     # 79.19.38.2 (row 191): printed only with the switch on
     rows = [{"_article": ("1137", "c.c."), "s": {"plain_text": "Contro le deliberazioni contrarie alla legge ogni "
@@ -119,6 +121,8 @@ def test_a_sentence_repeated_word_for_word_is_cut_to_the_first():
 
 
 def test_the_writer_cuts_its_repeated_sentences_and_logs_them(monkeypatch):
+    monkeypatch.setenv("OPINION_SCOPE", "false")        # 79.19.39.1: the opinion as 79.19.39 printed it
+    monkeypatch.setenv("WRITER_BEST_OF_TWO", "false")   # 79.19.39.1: the writer's one call
     monkeypatch.setenv("RULINGS_REASONING", "false")
     rows = [{"_article": ("1137", "c.c."), "s": {"plain_text": "Ogni condomino assente può impugnare.",
                                                  "titolo_articolo": "Impugnazione delle deliberazioni"}}]

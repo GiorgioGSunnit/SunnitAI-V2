@@ -326,6 +326,9 @@ DATA = (
     # v79.15.3 (items 1, 3, ANALYSIS_STEP): the printed tesi of a verified line and §7's entries from the verified analysis
     ("analysis_step.json", "Metodo, «Sintesi», «Soluzioni a confronto», «Conclusioni» (tesi) e «Obiezioni e risposte» "
                            "(obiezioni): i testi scritti dal codice dall'analisi verificata (v79.15.3, voci 1 e 3)"),
+    # 79.19.39.1 (OPINION_SCOPE): the limited / none opinion's title, block, framing and each reason's two lines
+    ("opinion_scope.json", "Parere limitato: il titolo, il blocco «Verificato con le fonti disponibili» / «Non "
+                           "verificabile», la risposta senza parere e le ragioni (79.19.39.1)"),
 )
 
 
@@ -508,6 +511,15 @@ def data_rows():
         except (OSError, ValueError):
             continue
         stem = name.rsplit(".", 1)[0]
+        if stem == "opinion_scope":                     # 79.19.39.1: its printed parts, then each reason's two lines
+            for part in ("titles", "block", "none", "roles"):
+                for key, text in (data.get(part) or {}).items():
+                    rows.append((f"data/{stem}.{part}.{key}", text, where))
+            for code, spec in (data.get("reasons") or {}).items():
+                for key in ("text", "needs", "text_many", "needs_many"):
+                    if spec.get(key):
+                        rows.append((f"data/{stem}.reasons.{code}.{key}", spec[key], where))
+            continue
         if "rendering" in data:                         # v79.15.3: analysis_step -- only its «rendering» texts
             rows += rendering_rows(data["rendering"], f"data/{stem}.rendering", where)
             continue

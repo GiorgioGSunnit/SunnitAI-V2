@@ -125,6 +125,8 @@ def test_the_material_is_logged_in_the_opinion_writer_event(monkeypatch, tmp_pat
 
 
 def test_a_writer_with_no_text_logs_its_material_on_the_pages_path(monkeypatch, tmp_path):
+    monkeypatch.setenv("OPINION_SCOPE", "false")        # 79.19.39.1: the opinion as 79.19.39 printed it
+    monkeypatch.setenv("WRITER_BEST_OF_TWO", "false")   # 79.19.39.1: the writer's one call
     monkeypatch.setattr(O, "_default_call", lambda messages, max_tokens: "Si applica l'art. 2043 c.c.")   # all removed
     run = H.run(monkeypatch, tmp_path, N._case(CASE_ID="v791912_empty", ENV={"OPINION_WRITER": "true"}))
     [logged] = [d for e, d, _ in run["events"] if e == "interactive_opinion_writer"]

@@ -101,6 +101,8 @@ def _write(monkeypatch, prose):
 
 
 def test_the_writer_gets_each_kept_ruling_with_its_estremi_and_may_cite_it(monkeypatch):
+    monkeypatch.setenv("OPINION_SCOPE", "false")        # 79.19.39.1: the opinion as 79.19.39 printed it
+    monkeypatch.setenv("WRITER_BEST_OF_TWO", "false")   # 79.19.39.1: the writer's one call
     prose = ("La servitù è sorta per destinazione del padre di famiglia (art. 1062 c.c.): come afferma Cass. civ., "
              "Sez. II, n. 4321/2025, conta lo stato dei luoghi alla divisione. Non vale Cass. n. 555/2019 qui.")
     out, seen = _write(monkeypatch, prose)
@@ -115,6 +117,8 @@ def test_the_writer_gets_each_kept_ruling_with_its_estremi_and_may_cite_it(monke
 
 
 def test_a_given_ruling_s_date_is_no_invented_date(monkeypatch):
+    monkeypatch.setenv("OPINION_SCOPE", "false")        # 79.19.39.1: the opinion as 79.19.39 printed it
+    monkeypatch.setenv("WRITER_BEST_OF_TWO", "false")   # 79.19.39.1: the writer's one call
     # v79.19.35 (row 141): no ruling's date is given (rulings.PRINT_DATES off) -- one the prose writes is the
     # writer's own: taken out with its comma, the reference kept
     out, _ = _write(monkeypatch, "Il passaggio coattivo richiede l'interclusione (Cass. civ., Sez. II, n. 87/2026, "

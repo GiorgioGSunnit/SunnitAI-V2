@@ -9589,6 +9589,7 @@ def opinion_answer(state: Dict[str, Any], page: str, rows: Sequence[Dict[str, An
                             "error": op.get("error") or "", "prompt_chars": op.get("prompt_chars"),
                             "page_chars": len(page or ""), "opinion_chars": len(text), "titles_cited": titles[:20],
                             "material": op.get("material") or {},        # v79.19.12 (item 2)
+                            **{k: op[k] for k in ("opinion_scope", "writer_pick") if op.get(k)},     # 79.19.39.1
                             **{k: op.get(k) for k in WRITER_SIZE_KEYS}})
     return text
 

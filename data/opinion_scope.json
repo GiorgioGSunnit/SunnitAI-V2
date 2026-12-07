@@ -1,0 +1,88 @@
+{
+  "_about": "79.19.39.1 (Flav, 7 Dec): the opinion's scope (src/rag/opinion_scope.py, OPINION_SCOPE) -- full / limited / none, computed after the writer's checks from signals the answer already has. marks_max: more «[da verificare]» marks than this in the writer's checked prose is a reason. reasons: each reason's plain-Italian line for the «Non verificabile» list («text») and for «Un parere completo richiede» («needs»), «text_many» / «needs_many» the form for several articles; {article} is «art. N <code> (<rubrica>)» (the templates write «l'{article}», «dell'{article}»), {law} the law as the case writes it. block: the limited opinion's block (a verified line's item, its rulings among the sources after it). none: the none answer's parts. titles: the title line of a limited or a none opinion ({client}: interactive_flow.opinion_client; the bare form with no client known).",
+  "marks_max": 4,
+  "titles": {
+    "limited": "Parere legale (limitato) per {client}",
+    "limited_bare": "Parere legale (limitato)"
+  },
+  "block": {
+    "verified": "Verificato con le fonti disponibili",
+    "unverifiable": "Non verificabile",
+    "line": "{article}: {role}, verificata sui fatti del caso",
+    "rulings": "pronunce sulla linea tra le fonti: {count}",
+    "nothing": "nessuna linea verificata sui fatti del caso"
+  },
+  "none": {
+    "framing": "Inquadramento",
+    "client": "Assistito: {client}",
+    "role": "posizione: {role}",
+    "rito": "materia: {rito}",
+    "counterparts": "Controparte: {names}",
+    "articles": "Articoli individuati",
+    "article_line": "{article}: {role}",
+    "article_other": "{article}",
+    "needs": "Un parere completo richiede:"
+  },
+  "roles": {
+    "principale": "linea principale",
+    "subordinata": "linea subordinata",
+    "difensiva": "linea difensiva",
+    "unverified": "non verificata sui fatti del caso"
+  },
+  "reasons": {
+    "lead_fallback": {
+      "text": "la linea principale ({article}) non è stata scelta dall'analisi sui fatti ma in via sussidiaria",
+      "needs": "l'analisi della linea principale sui fatti del caso"
+    },
+    "no_lead": {
+      "text": "nessuna linea principale è stata determinata",
+      "needs": "l'individuazione della norma che regge il caso"
+    },
+    "lead_fit_no": {
+      "text": "secondo il giudizio di applicabilità, l'{article} non si adatta ai fatti del caso",
+      "needs": "la verifica dell'{article} sui fatti del caso, o un'altra linea"
+    },
+    "lead_unverified": {
+      "text": "l'applicabilità dell'{article} ai fatti del caso non è verificata",
+      "needs": "la verifica dell'{article} sui fatti del caso"
+    },
+    "law_absent": {
+      "text": "{law}, citata nel caso, non è tra le fonti disponibili",
+      "needs": "il testo di {law}"
+    },
+    "no_claim_no_map": {
+      "text": "la materia del caso non ha una voce nel registro degli istituti né nella mappa delle materie",
+      "needs": "una voce per la materia del caso nel registro degli istituti o nella mappa delle materie"
+    },
+    "step_failed": {
+      "text": "l'analisi delle linee sui fatti non è riuscita",
+      "needs": "l'analisi delle linee sui fatti del caso"
+    },
+    "step_cut": {
+      "text": "la risposta dell'analisi delle linee è stata troncata",
+      "needs": "l'analisi delle linee completa"
+    },
+    "writer_failed": {
+      "text": "la stesura del parere non è riuscita",
+      "needs": "la stesura del parere"
+    },
+    "writer_cut": {
+      "text": "il testo del parere è stato troncato al limite di lunghezza",
+      "needs": "la stesura completa del parere"
+    },
+    "marks": {
+      "text": "{count} passaggi del parere restano da verificare",
+      "needs": "la verifica dei passaggi segnati «[da verificare]»"
+    },
+    "procedibility_open": {
+      "text": "la procedibilità del reato dell'{article} dipende da fatti da verificare",
+      "needs": "l'accertamento dei fatti da cui dipende la procedibilità del reato dell'{article}"
+    },
+    "no_line_rulings": {
+      "text": "nessuna pronuncia tra le fonti riguarda la linea del parere ({article})",
+      "needs": "giurisprudenza sulla linea del parere ({article})",
+      "text_many": "nessuna pronuncia tra le fonti riguarda le linee del parere ({article})",
+      "needs_many": "giurisprudenza sulle linee del parere ({article})"
+    }
+  }
+}

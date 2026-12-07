@@ -78,7 +78,9 @@ REPLY_52 = ("Marco Ferri risponde dell'art. 582 c.p. solo se la lesione non è s
             "Ai sensi dell'art. 52 c.p. non è punibile chi agisce per difendersi da un'offesa ingiusta e attuale.")
 
 
-def test_a_52_cp_sentence_survives_when_the_section_holds_it():
+def test_a_52_cp_sentence_survives_when_the_section_holds_it(monkeypatch):
+    monkeypatch.setenv("OPINION_SCOPE", "false")        # 79.19.39.1: the opinion as 79.19.39 printed it
+    monkeypatch.setenv("WRITER_BEST_OF_TWO", "false")   # 79.19.39.1: the writer's one call
     rows = [{"_article": ("582", "c.p."), "s": {"plain_text": ART_582, "titolo_articolo": "Lesione personale"}}]
     out = O.write(_gp_state(), _gp_verified(), rows, "Marco Ferri ha colpito Luca Sarti.", "",
                   call=lambda messages, max_tokens: REPLY_52)
@@ -166,6 +168,8 @@ def test_flag_on_skips_the_method_and_write_stages_and_keeps_rendered_and_the_ru
 
 
 def test_an_opinion_the_checks_left_empty_builds_the_page(monkeypatch, tmp_path):
+    monkeypatch.setenv("OPINION_SCOPE", "false")        # 79.19.39.1: the opinion as 79.19.39 printed it
+    monkeypatch.setenv("WRITER_BEST_OF_TWO", "false")   # 79.19.39.1: the writer's one call
     monkeypatch.setattr(O, "_default_call", lambda messages, max_tokens: "Si applica l'art. 2043 c.c.")
     run = H.run(monkeypatch, tmp_path, N._case(CASE_ID="v791910_empty", ENV={"OPINION_WRITER": "true"}))
     assert run["state"]["opinion_writer"]["text"] == "" and "opinion_text" not in run["out"]

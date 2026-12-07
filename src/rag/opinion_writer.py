@@ -2000,14 +2000,13 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     fell_back: Dict[str, Any] = {}
     claims = (claims_path(state, case, texts, rendered, call, fell_back=fell_back, reference=reference)  # v79.19.30
               if claims_first.enabled() else None)
+    cut = False
+    drafts: List[Dict[str, Any]] = []
     if claims is not None:
         raw, error = claims.pop("raw"), claims.pop("error")
     else:
-        try:
-            raw = str((call or _default_call)(messages, MAX_TOKENS) or "")
-        except Exception as exc:        # noqa: BLE001 -- no opinion: the page stands
-            error = f"{type(exc).__name__}: {exc}"[:300]
-            logger.warning("opinion_writer: the call failed: %s", error)
+        # 79.19.39.1 (WRITER_BEST_OF_TWO): the call twice at once on the same messages, each draft through the checks
+        drafts = writer_drafts(call, messages, 2 if best_of_two() else 1)
     call_s = round(time.time() - t_call, 1)
     flagged: List[str] = []
     srcs_of_claims = claims.pop("_srcs", []) if claims is not None else []
@@ -2022,26 +2021,36 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     vocabulary = "\n".join([known, rendered or ""] + [str(p.get("text") or "") for t in texts
                                                      for p in t.get("passages") or []])
     rubriche = {_key(t["label"]): str(t.get("rubrica") or "") for t in texts if t.get("text") and t.get("rubrica")}
-    text, log = checks(raw, given, rendered, verified, known=known, dated=dated, rulings=sources,
-                       passages=source_passages(texts), rites=state.get("rites") or (),        # v79.19.37 (A)
-                       offences=state.get("offence_procedure"), vocabulary=vocabulary,         # 79.19.38.1
-                       rubriche=rubriche) if raw.strip() else ("", empty_log())
-    # v79.19.30: an offence the block makes d'ufficio by a proved condition is never «a querela» in the prose
-    log["procedibilita_fixed"] = []
-    if text and state.get("offence_procedure"):
-        from . import procedural_facts
-        text = procedural_facts.reconcile_prose(text, state["offence_procedure"], log["procedibilita_fixed"])
-    # 79.19.38 (C2): a ruling sentence or passage the prose repeats, cut to the first (logged repetition_removed)
-    log["repetition_removed"] = []
-    if text:
-        all_passages = [str(p.get("text") or "") for t in texts for p in t.get("passages") or []]
-        text, log["repetition_removed"] = repeated_rulings(text, sources, all_passages,
-                                                           [str(t.get("text") or "") for t in texts])
-        text, again = repeated_sentences(text)          # 79.19.38.1 (row 184): any sentence, word for word
-        log["repetition_removed"] += again
-        if log["repetition_removed"]:
-            from .verbose_logger import vlog
-            vlog("repetition_removed", {"where": "prose", "removed": log["repetition_removed"]})
+    all_passages = [str(p.get("text") or "") for t in texts for p in t.get("passages") or []]
+
+    def finished(draft: str) -> Tuple[str, Dict[str, Any]]:
+        """The draft as printed and its checks' log: the checks, the procedibilità reconciled, the repetitions cut."""
+        text_, log_ = checks(draft, given, rendered, verified, known=known, dated=dated, rulings=sources,
+                             passages=source_passages(texts), rites=state.get("rites") or (),        # v79.19.37 (A)
+                             offences=state.get("offence_procedure"), vocabulary=vocabulary,         # 79.19.38.1
+                             rubriche=rubriche) if draft.strip() else ("", empty_log())
+        # v79.19.30: an offence the block makes d'ufficio by a proved condition is never «a querela» in the prose
+        log_["procedibilita_fixed"] = []
+        if text_ and state.get("offence_procedure"):
+            from . import procedural_facts
+            text_ = procedural_facts.reconcile_prose(text_, state["offence_procedure"], log_["procedibilita_fixed"])
+        # 79.19.38 (C2): a ruling sentence or passage the prose repeats, cut to the first (logged repetition_removed)
+        log_["repetition_removed"] = []
+        if text_:
+            text_, log_["repetition_removed"] = repeated_rulings(text_, sources, all_passages,
+                                                                 [str(t.get("text") or "") for t in texts])
+            text_, again = repeated_sentences(text_)          # 79.19.38.1 (row 184): any sentence, word for word
+            log_["repetition_removed"] += again
+        return text_, log_
+
+    pick: Dict[str, Any] = {}
+    if claims is not None:
+        text, log = finished(raw)
+    else:
+        raw, error, cut, text, log, pick = pick_draft(drafts, finished)
+    if log["repetition_removed"]:
+        from .verbose_logger import vlog
+        vlog("repetition_removed", {"where": "prose", "removed": log["repetition_removed"]})
     cited_tiers = writer_cited_tiers(text, given_material)          # v79.19.35.1: each cited article's group
     if cited_tiers:
         from .verbose_logger import vlog
@@ -2052,7 +2061,10 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                                                                "elements_called")} for t in texts],
            "checks": log,
            "seconds": round(time.time() - t0, 1), "error": error, "prompt_chars": len(system) + len(human),
-           "max_tokens": MAX_TOKENS, "material_chars": material_chars, "omitted": omitted, "call_s": call_s}
+           "max_tokens": MAX_TOKENS, "material_chars": material_chars, "omitted": omitted, "call_s": call_s,
+           "cut": cut}                  # 79.19.39.1: the kept draft cut at its token limit (finish_reason «length»)
+    if pick:                            # 79.19.39.1 (WRITER_BEST_OF_TWO): the two drafts' scores, the one kept
+        out["writer_pick"] = pick
     out["reference_date"] = reference
     if asked:                           # v79.19.35 (row 128): the engine's questions the writer was given
         out["questions_given"] = asked
@@ -2073,7 +2085,100 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         _log_claims(claims)
     elif fell_back:                     # the claims call failed or held no claim: why, and its reply's length
         out["claims_fallback"] = fell_back
+    from . import opinion_scope
+    if opinion_scope.enabled():         # 79.19.39.1 (OPINION_SCOPE): full / limited / none, after the checks
+        opinion_scope.apply(state, verified, out, case)
     return out
+
+
+# --- 79.19.39.1 (Flav, 7 Dec): best of two ---------------------------------------------------------------------------------
+# WRITER_BEST_OF_TWO (default true): the writer's single call (CLAIMS_FIRST off) made twice at once on the same messages;
+# each draft through the same code checks (write's «finished»: checks, the procedibilità reconciled, the repetitions
+# cut), scored by what they removed or flagged -- SCORE_KEYS, one per entry --, the lower total kept, a tie the first; a
+# draft whose call failed or left no text is never kept while the other has one. Logged «writer_pick» {drafts [{score,
+# counts, chars, error, cut, call_s}], picked, tie, same (the two replies identical)}. Under DETERMINISTIC_CALLS both
+# calls go at temperature 0 with the same seed: the drafts differ only where the server's batching makes them differ
+# («same» says when they did not). false: one call, as 79.19.39.
+BEST_OF_TWO_FLAG = "WRITER_BEST_OF_TWO"
+SCORE_KEYS = ("articles_removed", "rulings_ungrounded", "references_removed", "rito_removed", "procedibilita_removed",
+              "repetition_removed", "pena_flagged", "terms_flagged")
+
+
+def best_of_two() -> bool:
+    return feature_flags.enabled(BEST_OF_TWO_FLAG, default=True)
+
+
+def _finish_reason() -> Optional[str]:
+    try:
+        from . import ai_chat
+        return getattr(ai_chat.last_reply, "finish_reason", None)
+    except Exception:           # noqa: BLE001
+        return None
+
+
+def _reset_finish_reason() -> None:
+    try:
+        from . import ai_chat
+        ai_chat.last_reply.finish_reason = None
+    except Exception:           # noqa: BLE001
+        pass
+
+
+def writer_draft(call: Optional[Callable[[List[Any], int], str]], messages: List[Any]) -> Dict[str, Any]:
+    """One writer call: {raw, error, cut (the reply's finish_reason «length», read on this thread), call_s}."""
+    t = time.time()
+    _reset_finish_reason()
+    try:
+        raw = str((call or _default_call)(messages, MAX_TOKENS) or "")
+        return {"raw": raw, "error": "", "cut": _finish_reason() == "length", "call_s": round(time.time() - t, 1)}
+    except Exception as exc:        # noqa: BLE001 -- no draft: the other one, else no opinion (the page stands)
+        error = f"{type(exc).__name__}: {exc}"[:300]
+        logger.warning("opinion_writer: the call failed: %s", error)
+        return {"raw": "", "error": error, "cut": False, "call_s": round(time.time() - t, 1)}
+
+
+def writer_drafts(call: Optional[Callable[[List[Any], int], str]], messages: List[Any], n: int = 2
+                  ) -> List[Dict[str, Any]]:
+    """n writer calls at once on the same messages (each in its own thread and context copy), in order."""
+    if n <= 1:
+        return [writer_draft(call, messages)]
+    import contextvars
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=n, thread_name_prefix="writer_draft") as pool:
+        futures = [pool.submit(contextvars.copy_context().run, writer_draft, call, messages) for _ in range(n)]
+        return [f.result() for f in futures]
+
+
+def draft_score(log: Dict[str, Any]) -> Tuple[int, Dict[str, int]]:
+    """(the total, {key: entries}) of a draft's checks over SCORE_KEYS."""
+    counts = {k: len(log.get(k) or []) for k in SCORE_KEYS}
+    return sum(counts.values()), counts
+
+
+def pick_draft(drafts: Sequence[Dict[str, Any]], finished: Callable[[str], Tuple[str, Dict[str, Any]]]
+               ) -> Tuple[str, str, bool, str, Dict[str, Any], Dict[str, Any]]:
+    """(raw, error, cut, text, checks' log, the pick's log -- {} for a single draft) of the draft kept: the lowest score
+    among those with text after the checks, a tie the first; none with text: the first draft's."""
+    done = []
+    for d in drafts:
+        text, log = finished(d["raw"])
+        score, counts = draft_score(log)
+        done.append({**d, "text": text, "log": log, "score": score, "counts": counts})
+    with_text = [i for i, d in enumerate(done) if d["text"].strip()]
+    best = min(with_text, key=lambda i: (done[i]["score"], i)) if with_text else 0
+    k = done[best]
+    pick: Dict[str, Any] = {}
+    if len(done) > 1:
+        scores = [done[i]["score"] for i in with_text]
+        pick = {"drafts": [{"score": d["score"] if d["text"].strip() else None, "counts": d["counts"],
+                            "chars": len(d["raw"]), "error": d["error"], "cut": d["cut"], "call_s": d["call_s"]}
+                           for d in done],
+                "picked": best, "tie": len(with_text) > 1 and scores.count(min(scores)) > 1,
+                "same": len({d["raw"] for d in done}) == 1}
+        from .verbose_logger import vlog
+        vlog("writer_pick", pick)
+    error = k["error"] or ("" if k["raw"].strip() else next((d["error"] for d in done if d["error"]), ""))
+    return k["raw"], error, k["cut"], k["text"], k["log"], pick
 
 
 def _claims_call(messages: List[Any], max_tokens: int) -> str:

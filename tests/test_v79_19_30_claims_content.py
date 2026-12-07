@@ -139,6 +139,8 @@ def _state():
 
 
 def test_a_loop_is_asked_again_without_thinking_then_the_single_call_writes(monkeypatch):
+    monkeypatch.setenv("OPINION_SCOPE", "false")        # 79.19.39.1: the opinion as 79.19.39 printed it
+    monkeypatch.setenv("WRITER_BEST_OF_TWO", "false")   # 79.19.39.1: the writer's one call
     monkeypatch.setenv(CF.FLAG, "true")
     for second in ("Parere senza ripetizioni.", "ostativa " * 30, ""):
         seen = []
@@ -262,6 +264,8 @@ def test_the_judge_s_verdicts_by_id_and_what_it_does_not_answer():
 
 
 def test_a_judge_that_gives_no_verdict_hands_the_answer_to_the_single_call(monkeypatch):
+    monkeypatch.setenv("OPINION_SCOPE", "false")        # 79.19.39.1: the opinion as 79.19.39 printed it
+    monkeypatch.setenv("WRITER_BEST_OF_TWO", "false")   # 79.19.39.1: the writer's one call
     monkeypatch.setenv(CF.FLAG, "true")
     for judge in ("nessun JSON", None):
         seen = []

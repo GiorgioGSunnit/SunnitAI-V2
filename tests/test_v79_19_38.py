@@ -300,6 +300,8 @@ def test_a_passage_quoted_twice_is_cut_and_other_repeats_are_left_alone():
 
 
 def test_the_writer_logs_the_repetition_removed(monkeypatch):
+    monkeypatch.setenv("OPINION_SCOPE", "false")        # 79.19.39.1: the opinion as 79.19.39 printed it
+    monkeypatch.setenv("WRITER_BEST_OF_TWO", "false")   # 79.19.39.1: the writer's one call
     sentence = (f"Come afferma {T33.R1}, conta lo stato dei luoghi al momento in cui i fondi hanno cessato di "
                 f"appartenere allo stesso proprietario.")
     out, _ = T33._write(monkeypatch, f"{sentence}\n\n**3. Risposte**\n\n{sentence}")
