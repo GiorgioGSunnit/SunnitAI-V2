@@ -238,6 +238,11 @@ PROCEDURE_OPEN_JOIN = "; o "
 PROCEDURE_CHECK_FACT = "da verificare sul fatto «{fact}»"
 PROCEDURE_CHECK_FACTS = "da verificare sui fatti del caso"                  # a condition no record read
 PROCEDURE_CONTESTED = "contestato"                                           # an allegation of another party only
+# 79.19.39 addendum (Flav's words): no condition open, one no fact of the case shows («non evidenziato») -- a querela
+# save those cases; beside open ones, after «altrimenti a querela …» (my draft)
+PROCEDURE_QUERELA_SAVE = ("procedibile a querela della persona offesa ({comma}); salvo i casi di procedibilità d'ufficio "
+                          "({cases}), che i fatti esposti non evidenziano")                 # comma, cases
+PROCEDURE_OPEN_SAVE = "salvo gli altri casi di procedibilità d'ufficio ({cases}), che i fatti esposti non evidenziano"
 PROCEDURE_PRESCRIZIONE = "prescrizione: {text}"
 SECTION_TITLES = ("Risposta e strategia", "Norme applicate ai fatti", "Obiezioni e repliche", "Profili processuali",
                   "Conclusioni")

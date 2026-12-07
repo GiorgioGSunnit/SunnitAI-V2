@@ -128,11 +128,14 @@ def _facts(status, circ=None, why="lo dice il caso (S2, accertato)"):
 
 
 def test_the_block_says_da_verificare_unless_a_circumstance_is_proved():
-    # 79.19.39 (row 195): a «da provare» no case sentence bears on does not occur -- a querela; one a sentence bears on
-    # is open, the sentence quoted; never «d'ufficio solo se …: da verificare»
+    # 79.19.39 (row 195, addendum): a «da provare» no case sentence bears on is not shown -- a querela save that case;
+    # one a sentence bears on is open, the sentence quoted; never «d'ufficio solo se …: da verificare»
     none = pf.procedibilita_text(_facts("da provare"))
-    assert none == ("procedibile a querela della persona offesa (testo; nessuno dei casi di procedibilità d'ufficio "
-                    "ricorre nei fatti)")
+    assert none == ("procedibile a querela della persona offesa (testo); salvo i casi di procedibilità d'ufficio "
+                    "(testo: ricorre taluna delle circostanze previste dal secondo comma, a eccezione di quella di cui "
+                    "al numero 2-ter)), che i fatti esposti non evidenziano")
+    assert pf.procedibilita_text(_facts("non risulta")) == ("procedibile a querela della persona offesa (testo; nessuno "
+                                                            "dei casi di procedibilità d'ufficio ricorre nei fatti)")
     facts = {"querela": True, "querela_comma": "testo", "ufficio_condizioni": [{"comma": "testo", "opener": "se",
                                                                               "text": COND}]}
     open_ = pf.procedibilita_text(pf.with_statuses(facts, [{"text": COND, "status": "da provare", "supporting": ["S2"]}],

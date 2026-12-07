@@ -3,9 +3,13 @@
   195  The d'ufficio conditions of the governing article read against the case's facts with the records' verdicts
        (provato / contestato / non ricorre / da provare): one provato -- «procedibile d'ufficio (<where>, n. N:
        <condition>, «<fact>»)»; every one «non ricorre» -- «procedibile a querela (…)», its twelve months and its
-       irrevocable querela after it; else the open ones first -- «procedibilità: d'ufficio se <condition> (<where>) —
-       da verificare sul fatto «…»; altrimenti a querela (…)». Never «d'ufficio solo se …: da verificare».
-  guard  A writer sentence stating a procedibilità §5's line contradicts removed, logged «procedibilita_removed».
+       irrevocable querela after it; one open -- the open ones first, «procedibilità: d'ufficio se <condition> (<where>)
+       — da verificare sul fatto «…»; altrimenti a querela (…)». Never «d'ufficio solo se …: da verificare». Addendum
+       (Flav): a «da provare» no case sentence bears on is «non evidenziato», never «non ricorre» -- none open, «procedibile
+       a querela (…); salvo i casi di procedibilità d'ufficio (co. N: …), che i fatti esposti non evidenziano»; beside
+       open ones, «, salvo gli altri casi …» after «altrimenti a querela».
+  guard  A writer sentence stating a procedibilità §5's line contradicts removed, logged «procedibilita_removed»; the
+         addendum's «a querela, salvo i casi …» line is a querela line (the querela required stays, «d'ufficio» goes).
   date   A month and year date the fact (the first of the month, approximate): no «Data del fatto: non nota».
   A      A line's rulings first under «Linee», one line in the writer's system text, the section's line rulings first;
          logged line_rulings_given / _cited.
@@ -80,7 +84,8 @@ def _read(*records):
     return P.with_statuses(facts, [{"text": conds[n - 1]["text"], **r} for n, r in records], SAID)
 
 
-NONE = {"status": "da provare"}                     # no case sentence bears on it: it does not occur
+NONE = {"status": "da provare"}                     # no case sentence bears on it: not shown (never «non ricorre»)
+OUT = {"status": "non risulta", "contradicting": ["S3"]}    # the record: it does not occur
 
 
 # --- row 195: the line ------------------------------------------------------------------------------------------------
@@ -103,14 +108,39 @@ def test_a_proved_condition_makes_it_d_ufficio_with_its_number_and_the_fact_quot
 
 
 def test_every_condition_not_occurring_makes_it_a_querela_with_its_term_and_irrevocable():
-    facts = _read((1, {"status": "non risulta", "contradicting": ["S3"]}), (2, NONE), (3, NONE))
+    facts = _read((1, OUT), (2, OUT), (3, OUT))
     assert facts["ufficio_esito"] == "non risulta"
     assert [c["reading"] for c in facts["ufficio_condizioni"]] == ["non ricorre"] * 3
     line = P.line("609-bis", "Violenza sessuale", facts)
     assert ("procedibile a querela della persona offesa (art. 609-septies c.p., co. 1; nessuno dei casi di "
             "procedibilità d'ufficio ricorre nei fatti)") in line
     assert "querela entro dodici mesi" in line and "irrevocabile" in line and "d'ufficio se" not in line
+    assert P.line_verdict(facts) == P.LINE_QUERELA
 
+
+def test_no_fact_shown_is_never_non_ricorre_a_querela_save_those_cases():
+    facts = _read((1, NONE), (2, NONE), (3, OUT))
+    assert [c["reading"] for c in facts["ufficio_condizioni"]] == ["non evidenziato", "non evidenziato", "non ricorre"]
+    assert facts["ufficio_esito"] == "da provare" and P.line_verdict(facts) == P.LINE_QUERELA_SAVE
+    where = facts["ufficio_condizioni"][0]["comma"]
+    text = P.procedibilita_text(facts)
+    assert text == ("procedibile a querela della persona offesa (art. 609-septies c.p., co. 1); salvo i casi di "
+                    f"procedibilità d'ufficio ({where}: n. 1, il fatto è commesso nei confronti di persona che non ha "
+                    "compiuto gli anni diciotto; n. 2, il fatto è commesso dal tutore della persona offesa), che i "
+                    "fatti esposti non evidenziano")
+    assert "connesso" not in text                       # only the case the record marks «non risulta» drops out
+    line = P.line("609-bis", "Violenza sessuale", facts)
+    assert "querela entro dodici mesi" in line and "da verificare" not in line
+
+
+def test_a_case_is_named_short_and_a_plural_condition_stays_plural():
+    long = {"comma": "co. 2", "numero": "4", "text": "ricorrano circostanze aggravanti ad effetto speciale, diverse "
+                                                     "dalla recidiva, e il fatto è commesso con armi o da persona "
+                                                     "travisata o da più persone riunite"}
+    short = P._short(long)
+    assert short.startswith("n. 4, ricorrono circostanze aggravanti") and short.endswith(" …")
+    assert len(short) <= len("n. 4, ") + P.CONDITION_SHORT_CHARS + 2
+    assert P._only_if({"text": "ricorra taluna delle circostanze"}) == "ricorre taluna delle circostanze"
 
 def test_an_open_condition_leads_the_line_with_the_fact_to_verify():
     facts = _read((1, {"status": "da provare", "supporting": ["S2"]}), (2, NONE), (3, NONE))
@@ -119,8 +149,12 @@ def test_an_open_condition_leads_the_line_with_the_fact_to_verify():
     where = facts["ufficio_condizioni"][0]["comma"]
     assert text == (f"procedibilità: d'ufficio se il fatto è commesso nei confronti di persona che non ha compiuto gli "
                     f"anni diciotto ({where}, n. 1) — da verificare sul fatto «Marta, la cliente, ha sedici anni»; "
-                    "altrimenti a querela della persona offesa (art. 609-septies c.p., co. 1)")
-    assert "tutore" not in text                             # a case not occurring is not listed
+                    "altrimenti a querela della persona offesa (art. 609-septies c.p., co. 1), salvo gli altri casi di "
+                    f"procedibilità d'ufficio ({where}: n. 2, il fatto è commesso dal tutore della persona offesa; n. 3, "
+                    "il fatto è connesso con altro delitto per il quale si deve procedere d'ufficio), che i fatti "
+                    "esposti non evidenziano")
+    assert text.count("da verificare") == 1                 # the cases no fact shows are not left to verify
+    assert P.line_verdict(facts) == P.LINE_OPEN
     line = P.line("609-bis", "Violenza sessuale", facts)
     assert line.split(": ", 1)[1].startswith("procedibilità: d'ufficio se") and "querela entro dodici mesi" in line
 
@@ -179,13 +213,18 @@ def test_querela_needed_is_removed_where_section_5_says_d_ufficio_or_open(record
     assert P.line_verdict(offences["609-bis"]["facts"]) == {"d'ufficio": P.LINE_UFFICIO, "aperta": P.LINE_OPEN}[said]
 
 
-def test_a_querela_line_keeps_the_querela_sentence_and_removes_a_d_ufficio_one():
-    offences = _offences(_read((1, NONE), (2, NONE), (3, NONE)))
-    kept = "Per la violenza sessuale è necessaria la querela della persona offesa."
-    text, log = O.checks(kept, [], "", None, offences=offences)
-    assert text == kept and log["procedibilita_removed"] == []
+@pytest.mark.parametrize("records", [[(1, OUT), (2, OUT), (3, OUT)], [(1, NONE), (2, NONE), (3, NONE)]])
+def test_a_querela_line_keeps_the_querela_sentence_and_removes_a_d_ufficio_one(records):
+    # «a querela» and the addendum's «a querela, salvo i casi … che i fatti esposti non evidenziano» alike
+    offences = _offences(_read(*records))
+    for kept in ("Per la violenza sessuale è necessaria la querela della persona offesa.",
+                 "Se la querela non è stata sporta, il reato non è perseguibile.",
+                 "Si procede d'ufficio se la vittima non ha compiuto diciotto anni."):     # the exception, stated
+        text, log = O.checks(kept, [], "", None, offences=offences)
+        assert text == kept and log["procedibilita_removed"] == [], kept
     text, log = O.checks("La violenza sessuale è procedibile d'ufficio. Altro.", [], "", None, offences=offences)
     assert text == "Altro." and log["procedibilita_removed"][0]["said"] == "d'ufficio"
+    assert log["procedibilita_removed"][0]["line"] == {"609-bis c.p.": P.line_verdict(offences["609-bis"]["facts"])}
 
 
 def test_the_rule_with_its_exception_a_sentence_on_both_and_a_hidden_line_stay():
