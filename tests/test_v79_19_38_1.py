@@ -72,7 +72,8 @@ ARTICLE_1062 = ("La destinazione del padre di famiglia ha luogo quando consta ch
                 "stati posseduti dallo stesso proprietario. Il passaggio coattivo è dovuto al fondo intercluso.")
 
 
-def test_an_invented_term_is_flagged_once_and_not_repeated():
+def test_an_invented_term_is_flagged_once_and_not_repeated(monkeypatch):
+    monkeypatch.setattr(O, "PRINT_TERM_MARKS", True)     # 79.19.38.2 (row 191): printed only with the switch on
     prose = ("**Linea subordinata: Servitù acquavolta per destinazione del padre di famiglia (art. 1062 c.c.)**\n"
              "Se si configurasse una servitù acquavolta, Bruno potrebbe passare. La servitù potrebbe estinguersi. "
              "Resta il passaggio coattivo, una servitù coattiva.")
@@ -91,6 +92,7 @@ def test_no_vocabulary_no_term_check():
 
 def test_the_writer_reads_the_terms_against_what_it_was_given(monkeypatch):
     monkeypatch.setenv("RULINGS_REASONING", "false")
+    monkeypatch.setattr(O, "PRINT_TERM_MARKS", True)     # 79.19.38.2 (row 191): printed only with the switch on
     rows = [{"_article": ("1137", "c.c."), "s": {"plain_text": "Contro le deliberazioni contrarie alla legge ogni "
                                                                "condomino assente può adire l'autorità giudiziaria.",
                                                  "titolo_articolo": "Impugnazione delle deliberazioni"}}]

@@ -184,6 +184,16 @@ def conditions(commi: Sequence[Tuple[Optional[int], str]]) -> List[Dict[str, str
             m = _UFFICIO_RE.search(sentence)
             if m:
                 after = sentence[m.end():].strip(" ,.;")
+                # 79.19.38.2 (row 195): «Si procede tuttavia d'ufficio: 1) se …; 2) se …» -- each item its own condition
+                # (before: the list one condition, cut at CONDITION_CHARS); an item in brackets (repealed) none
+                listed = [(n, t) for n, t, bracketed in _items(after) if not bracketed and t] \
+                    if after.startswith(":") else []
+                if listed:
+                    for _n, item in listed:
+                        opener, cond = _clause(item)
+                        if cond:
+                            out.append({"comma": _label(k), "opener": opener, "text": cond})
+                    continue
                 before = sentence[:m.start()].strip(" ,.;")
                 before = re.sub(r"\s*(?:,\s*)?e\s*$", "", before)
                 clause = after if after else (before if _OPENER_RE.match(before) else "")
@@ -670,12 +680,165 @@ def from_lines(facts: Optional[Dict[str, Any]], label: str) -> List[str]:
 
 def from_row(row: Dict[str, Any]) -> Dict[str, Any]:
     """The facts computed from the row's own text (extract) -- what scripts/fill_procedural_store.py writes; never the
-    schema's procedibilità block (facts_of adds it at run time)."""
+    schema's procedibilità block (facts_of adds it at run time). 79.19.38.2 (row 195): with the procedibilità block of
+    the article that states it for this one when attach read it (RULES_KEY, with_rule)."""
     from . import rule_quote
     ref = row.get("_article")
     if not ref or _code(ref[1]) not in CODES:
         return {}
-    return extract(str(ref[0]), str(ref[1]), rule_quote.row_commi(row, suffixed=True))   # v67: «1-bis» its own
+    facts = extract(str(ref[0]), str(ref[1]), rule_quote.row_commi(row, suffixed=True))   # v67: «1-bis» its own
+    return with_rule(facts, row.get(RULES_KEY), str(ref[0]))
+
+
+# --- 79.19.38.2 (row 195): the procedibilità another article states ---------------------------------------------------
+# An offence whose own text says nothing of its procedibilità was read «d'ufficio (regola generale: l'articolo non
+# prevede la querela)» -- art. 609-bis c.p. on every saved answer of the case charging it -- while art. 609-septies c.p.
+# makes 609-bis and 609-ter punibili a querela, with its own term, an irrevocable querela and its own cases of
+# procedibilità d'ufficio. The articles that state the procedibilità of others, and the offences each one covers: the
+# ones listed, else the c.p. offences its procedibilità sentence names before its «a querela» / «si procede d'ufficio»
+# (named_offences). Each article's block is read from its own text in the graph (attach, one read), never written here.
+PROCEDIBILITA_RULES: Dict[str, Tuple[str, ...]] = {
+    "609-septies": ("609-bis", "609-ter"),
+    "597": (),          # the offences its text names
+    "623-ter": (),      # cases of procedibilità d'ufficio for querela offences: the ones its text names
+    "649-bis": (),      # likewise
+}
+RULES_KEY = "_proc_rules"           # on a row (attach): [rule_block] of the articles stating its procedibilità
+RULES_QUERY = ("UNWIND $items AS it MATCH (d:Document {id: it.doc})-[:CONTAINS]->(s:Section) "
+               "WHERE s.name = it.num OR s.name = it.num + '.0.0' "
+               "RETURN it.doc AS doc, it.num AS num, s.plain_text AS plain_text, s.abstract AS abstract")
+_NAMED_NUMBER_RE = re.compile(r"(?<![\w.\-])(?<!numero )(?<!numeri )(\d{3}(?:-[a-z]+)?)\b", re.IGNORECASE)
+
+
+def _sentences_of(commi: Sequence[Tuple[Optional[Any], str]]) -> List[str]:
+    return [s for _, t in commi or [] for s in re.split(r"(?<=[.;])\s+(?=[A-ZÀ-Ü])", " ".join(str(t or "").split()))]
+
+
+def named_offences(commi: Sequence[Tuple[Optional[Any], str]]) -> List[str]:
+    """The c.p. offences (rule_quote.offence) a rule article's procedibilità sentences name: in each sentence stating «a
+    querela della persona offesa» or «si procede d'ufficio», the article numbers between its first «articol…» and that
+    words -- «Per i fatti perseguibili a querela preveduti dagli articoli 640, terzo comma, 640-ter, …, si procede
+    d'ufficio» -> 640, 640-ter; never a «numero 11», never an article the condition names after them."""
+    from . import rule_quote
+    out: List[str] = []
+    for sentence in _sentences_of(commi):
+        hit = _QUERELA_RE.search(sentence) or _UFFICIO_RE.search(sentence)
+        start = sentence.lower().find("articol")
+        if not hit or start < 0 or start > hit.start():
+            continue
+        for n in _NAMED_NUMBER_RE.findall(sentence[start:hit.start()]):
+            n = n.lower()
+            if rule_quote.offence((n, "c.p.")) and n not in out:
+                out.append(n)
+    return out
+
+
+def rule_block(number: str, commi: Sequence[Tuple[Optional[Any], str]]) -> Dict[str, Any]:
+    """The procedibilità block an article states for others, from its commi as extract reads an offence's -- {"article":
+    «art. N c.p.», "querela": it makes them punibili a querela, "ufficio_condizioni": its cases of procedibilità
+    d'ufficio, and with a querela: "procedibilita", "querela_comma", "querela_termine", "remissione"}, every comma
+    named with its article («art. 609-septies c.p., co. 2»); {} for no text."""
+    where = f"art. {number} c.p."
+    commi = [(k, " ".join(str(t or "").split())) for k, t in commi or [] if str(t or "").strip()]
+    if not commi:
+        return {}
+
+    def at(k: Any) -> str:
+        return f"{where}, {_label(k)}" if k else where
+    conds = [{**c, "comma": where if c["comma"] == _label(None) else f"{where}, {c['comma']}"} for c in conditions(commi)]
+    block: Dict[str, Any] = {"article": where, "querela": False, "ufficio_condizioni": conds}
+    querela = [k for k, t in commi if _QUERELA_RE.search(t)]
+    if not querela:
+        return block
+    ufficio = [k for k, t in commi if _UFFICIO_RE.search(t)]
+    block.update(querela=True, querela_comma=at(querela[0]),
+                 procedibilita=f"a querela della persona offesa ({at(querela[0])})"
+                 + (f"; d'ufficio nei casi indicati all'{at(ufficio[0])}" if ufficio else ""))
+    term = next(((k, m) for k, t in commi for m in [_QUERELA_TERM_RE.search(t)] if m), None)
+    if term:
+        k, m = term
+        qty, unit = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+        block["querela_termine"] = f"{qty} {unit} ({at(k)})"
+    else:
+        block["querela_termine"] = QUERELA_DEFAULT
+    irrevocable = next((k for k, t in commi if _IRREVOCABLE_RE.search(t)), "none")
+    block["remissione"] = f"querela irrevocabile ({at(irrevocable)})" if irrevocable != "none" else REMISSIONE_DEFAULT
+    return block
+
+
+def with_rule(facts: Dict[str, Any], rules: Optional[Sequence[Dict[str, Any]]], number: str = "") -> Dict[str, Any]:
+    """An offence's facts with the block of each article stating its procedibilità (rule_block): a querela the
+    offence's text does not state -- read d'ufficio by the general rule -- is the rule's, with its comma, term,
+    remissione and cases of procedibilità d'ufficio (609-bis by 609-septies); a querela offence takes the rule's cases
+    of procedibilità d'ufficio beside its own, and its term or remissione where its own text states none (640 by
+    649-bis); an offence d'ufficio by its text, a rule stating no querela: as it is. "procedibilita_rule" lists the
+    articles applied (each once); logged «procedibilita_rule» {article, rule, taken}."""
+    if not facts or "procedibilita" not in facts or not rules:
+        return facts
+    out = dict(facts)
+    applied = list(out.get("procedibilita_rule") or [])
+    for block in rules:
+        where = block.get("article") or ""
+        if not where or where in applied:
+            continue
+        taken: List[str] = []
+        if block.get("querela") and not out.get("querela"):
+            own = list(out.get("ufficio_condizioni") or [])     # none for an offence read d'ufficio by its text
+            for k in ("querela", "procedibilita", "querela_comma", "querela_termine", "remissione"):
+                out[k] = block[k]
+                taken.append(k)
+            out["ufficio_condizioni"] = own + list(block.get("ufficio_condizioni") or [])
+            taken.append("ufficio_condizioni")
+        elif out.get("querela"):
+            seen = {(c.get("comma"), " ".join(str(c.get("text") or "").lower().split()))
+                    for c in out.get("ufficio_condizioni") or []}
+            added = [c for c in block.get("ufficio_condizioni") or []
+                     if (c.get("comma"), " ".join(str(c.get("text") or "").lower().split())) not in seen]
+            if added:
+                out["ufficio_condizioni"] = list(out.get("ufficio_condizioni") or []) + added
+                taken.append("ufficio_condizioni")
+            for k, default in (("querela_termine", QUERELA_DEFAULT), ("remissione", REMISSIONE_DEFAULT)):
+                if out.get(k) in ("", None, default) and block.get(k) not in ("", None, default):
+                    out[k] = block[k]
+                    taken.append(k)
+        if not taken:
+            continue
+        applied.append(where)
+        try:
+            from .verbose_logger import vlog
+            vlog("procedibilita_rule", {"article": f"{number} c.p." if number else "", "rule": where, "taken": taken})
+        except Exception:               # noqa: BLE001 -- logging never fails the facts
+            pass
+    if applied:
+        out["procedibilita_rule"] = applied
+    return out
+
+
+def rules_of(session, rows: Iterable[Dict[str, Any]]) -> Dict[Tuple[str, str], List[Dict[str, Any]]]:
+    """{(doc id, offence number): [rule_block]} -- the PROCEDIBILITA_RULES articles of the documents holding the rows'
+    c.p. offences, read in one query, each one's block for the offences it covers."""
+    from . import rule_quote
+    from .topic_groups import unit_key
+    docs = sorted({unit_key(r)[0] for r in rows or [] if r.get("_article") and _code(r["_article"][1]) == "c.p."
+                   and rule_quote.offence((str(r["_article"][0]), "c.p.")) and unit_key(r)[0]})
+    if not docs:
+        return {}
+    out: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+    seen = set()
+    items = [{"doc": d, "num": n} for d in docs for n in PROCEDIBILITA_RULES]
+    for rec in session.run(RULES_QUERY, items=items).data():
+        key = (rec.get("doc"), rec.get("num"))
+        if key in seen or rec.get("num") not in PROCEDIBILITA_RULES:
+            continue
+        seen.add(key)
+        commi = rule_quote.row_commi({"s": {"plain_text": rec.get("plain_text"), "abstract": rec.get("abstract")}},
+                                     suffixed=True)
+        block = clean_facts(rule_block(rec["num"], commi))
+        if not block:
+            continue
+        for n in PROCEDIBILITA_RULES[rec["num"]] or named_offences(commi):
+            out.setdefault((rec["doc"], n), []).append(block)
+    return out
 
 
 # --- v79.12.3: the element schema's procedibilità block as a source ------------------------------------------------------
@@ -856,19 +1019,31 @@ def lookup(session, rows: Iterable[Dict[str, Any]]) -> Dict[Tuple[str, str], Dic
 def attach(session, rows: List[Dict[str, Any]]) -> Dict[str, int]:
     """In place: each row of CODES its "_proc" -- the store's, else computed from its text. {"store", "computed"}.
     v79.12.3: with ELEMENT_SCHEMAS, the schema's procedibilità block applied (with_schema); "schema" (only when one
-    did) counts the rows that took a key from it."""
+    did) counts the rows that took a key from it. 79.19.38.2 (row 195): the block of the article stating an offence's
+    procedibilità (PROCEDIBILITA_RULES, rules_of: one read) on the row (RULES_KEY) and in its facts (with_rule), the
+    store's and the computed alike; "rule" counts the rows that took one. The read failing: the facts as before."""
     from .topic_groups import unit_key
     mine = [r for r in rows if r.get("_article") and _code(r["_article"][1]) in CODES]
     stored = lookup(session, mine) if session is not None and mine else {}
+    try:
+        rules = rules_of(session, mine) if session is not None and mine else {}
+    except Exception as exc:            # noqa: BLE001 -- the offences' own facts stand
+        logger.warning("procedural facts: the procedibilità rule articles not read: %s", exc)
+        rules = {}
     counts = {"store": 0, "computed": 0}
     for row in mine:
+        if rules.get(unit_key(row)):
+            row[RULES_KEY] = rules[unit_key(row)]
         facts = stored.get(unit_key(row))
         if facts:
             if facts.get("querela") and "ufficio_condizioni" not in facts:     # a v1 entry: its conditions from the text
                 computed = from_row(row)
                 facts = {**facts, "ufficio_condizioni": computed.get("ufficio_condizioni") or [],
                          "querela_comma": computed.get("querela_comma") or ""}
-            row["_proc"] = with_schema(row, {**facts, "source": "store"})   # v79.12.3: the schema's block a source
+            facts = with_rule({**facts, "source": "store"}, row.get(RULES_KEY), str(row["_article"][0]))   # row 195
+            row["_proc"] = with_schema(row, facts)   # v79.12.3: the schema's block a source
+            if facts.get("procedibilita_rule"):
+                counts["rule"] = counts.get("rule", 0) + 1
             counts["store"] += 1
             if row["_proc"].get("procedibilita_source") in ("schema", "reviewed"):
                 counts["schema"] = counts.get("schema", 0) + 1
@@ -877,6 +1052,8 @@ def attach(session, rows: List[Dict[str, Any]]) -> Dict[str, int]:
         if facts:
             row["_proc"] = with_schema(row, {**facts, "source": "computed"})
             counts["computed"] += 1
+            if facts.get("procedibilita_rule"):
+                counts["rule"] = counts.get("rule", 0) + 1
             if row["_proc"].get("procedibilita_source") in ("schema", "reviewed"):
                 counts["schema"] = counts.get("schema", 0) + 1
     from .verbose_logger import vlog

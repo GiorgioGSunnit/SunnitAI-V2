@@ -1182,6 +1182,10 @@ def unregistered_refs(sentence: str, known: Optional[set] = None) -> List[str]:
 # whose qualifier no article text, ruling passage or case sentence given to the writer holds is flagged TERM_MARK at
 # its first occurrence; a later one prints the noun alone (the term not repeated): «servitù acquavolta» on a_percorso
 TERM_MARK = "[termine non riscontrato]"
+# 79.19.38.2 (row 191): logged, not printed, until the flagged terms of a larger set are read -- on the 24 answers of
+# 79.19.38.1 its three marks were ordinary phrases («azione principale», «azione collettiva», «reati distinti») and it
+# caught none of the two terms the reviewers named; with False the sentence is left as written, «terms_unknown» logged
+PRINT_TERM_MARKS = False
 _LEGAL_TERM_RE = re.compile(r"\b(?P<noun>servit[uù]|azion[ei]|contratt[oi]|reat[oi])\s+(?P<q>[a-zà-ù]{4,})\b",
                             re.IGNORECASE)
 # not a qualifier: function words, and a past participle (the term's state, «contratto stipulato», «reato commesso»)
@@ -1391,6 +1395,42 @@ def precluded_rites(rites: Sequence[Dict[str, Any]]) -> set:
     admitted = {x.get("id") for x in rites or [] if x.get("status") in LM.ADMITTED}
     return {x.get("id") for x in rites or [] if x.get("status") == LM.PRECLUDED and x.get("id") in LM.RITE_NAMES} \
         - admitted
+
+
+# 79.19.38.2 (row 192): a precluded rito's sentence removed where it opened its paragraph left the paragraph on its
+# second sentence, right under the heading, written to follow the one removed («Tuttavia, …», «In tal caso …») -- the
+# next sentence kept opens the paragraph: one referring back to the removed sentence goes with it (a «rito_removed»
+# entry with «follows»), a connective tying it to it is taken off, its first letter upper-case, the removed sentence's
+# list marker before it («next_opens» {was, now} on the entry)
+_LIST_MARK_RE = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)])\s+")
+_LEAD_MARKUP_RE = re.compile(r"^[*_«\"“(\s]*")
+_OPENING_CONNECTIVE_RE = re.compile(
+    r"^(?:tuttavia|inoltre|peraltro|pertanto|quindi|infatti|invece|comunque|dunque|altresì|del\s+resto|"
+    r"d['’]altra\s+parte|d['’]altro\s+canto|ciò\s+nonostante|ciononostante|nondimeno|in\s+ogni\s+caso|"
+    r"in\s+alternativa|in\s+subordine|di\s+conseguenza|per\s+contro|al\s+contrario|oltre\s+a\s+ciò|"
+    r"allo\s+stesso\s+modo|analogamente|parimenti|ma|però|anzi)\b\s*,?\s*", re.IGNORECASE)
+_BACK_REFERENCE_RE = re.compile(
+    r"^(?:(?:anche\s+)?in\s+(?:tal|tale|questo|quel|simile)\s+(?:caso|ipotesi|evenienza|prospettiva|sede)\b|"
+    r"(?:anche\s+)?in\s+(?:questa|tale|quella|simile)\s+(?:ipotesi|evenienza|prospettiva|sede)\b|"
+    r"a\s+(?:tal|tale|questo)\s+(?:fine|scopo|riguardo|proposito)\b|per\s+accedervi\b|"
+    r"(?:tale|questo|questa|detto|detta|siffatto|siffatta|il\s+medesimo|la\s+medesima|lo\s+stesso|la\s+stessa)\s+"
+    r"(?:rito|riti|procedimento|beneficio|istituto|soluzione|strada|opzione|via|percorso|richiesta|definizione|"
+    r"accordo)\b|ess[oaie]\b|ciò\b|così\b)", re.IGNORECASE)
+
+
+def paragraph_opening(sentence: str, marker: str = "") -> str:
+    """79.19.38.2 (row 192): the sentence as the opening of its paragraph (see above); "" when it refers back to the
+    sentence removed before it."""
+    mark = _LIST_MARK_RE.match(sentence)
+    lead = mark.group(0) if mark else marker
+    body = sentence[mark.end():] if mark else sentence.lstrip()
+    pre = _LEAD_MARKUP_RE.match(body).group(0)
+    rest = _OPENING_CONNECTIVE_RE.sub("", body[len(pre):], count=1)
+    more = _LEAD_MARKUP_RE.match(rest).group(0)          # «Peraltro, **la difesa** …»: the markup after it too
+    pre, rest = pre + more, rest[len(more):]
+    if not rest.strip() or _BACK_REFERENCE_RE.match(rest):
+        return ""
+    return lead + pre + rest[:1].upper() + rest[1:]
 
 
 def offers_precluded(sentence: str, rites: Sequence[Dict[str, Any]]) -> List[str]:
@@ -1630,6 +1670,7 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
             out_paragraphs.append(paragraph)
             continue
         kept: List[str] = []
+        reopen: Optional[str] = None     # row 192: a removed rito sentence opened the paragraph (its list marker)
         for sentence in _sentences(paragraph):
             # v79.19.35.1 (row 138): a citation standing alone on its line («- Cass. …;», «(Cass. …).») belongs to the
             # sentence before it -- grounded on that sentence's content
@@ -1659,6 +1700,9 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
             offered = offers_precluded(sentence, rites) if rites else []
             if offered:                 # v79.19.37 (A): a rito the table precludes is never proposed
                 log["rito_removed"].append({"rites": offered, "sentence": sentence[:200]})
+                if not kept:            # row 192: it opened its paragraph -- the next sentence kept opens it
+                    mark = _LIST_MARK_RE.match(sentence)
+                    reopen = reopen or (mark.group(0) if mark else "")
                 continue
             stripped = sentence
 
@@ -1712,14 +1756,25 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
             for term, noun in (unknown_terms(stripped, vocabulary) if vocabulary else []):
                 first = _fold(term) not in terms_seen           # row 185: flagged once, the noun alone after
                 terms_seen.setdefault(_fold(term), noun)
-                stripped = stripped.replace(term, f"{term} {TERM_MARK}" if first else noun, 1)
-                log["terms_unknown"].append({"term": term, "first": first, "sentence": stripped[:200]})
+                if PRINT_TERM_MARKS:            # row 191: off -- logged only, the sentence as written
+                    stripped = stripped.replace(term, f"{term} {TERM_MARK}" if first else noun, 1)
+                log["terms_unknown"].append({"term": term, "first": first, "printed": PRINT_TERM_MARKS,
+                                             "sentence": stripped[:200]})
             if facts and _UNPROVEN_RE.search(stripped):
                 mine = _stems(stripped)
                 for f in facts:
                     theirs = _stems(f["fact"])
                     if theirs and len(mine & theirs) >= max(2, min(3, len(theirs) // 2)):     # the fact restated
                         log["facts_contested"].append({**f, "sentence": stripped[:200]})
+            if reopen is not None:      # row 192: the paragraph's first sentence now
+                opened = paragraph_opening(stripped, reopen)
+                if not opened:
+                    log["rito_removed"].append({"rites": log["rito_removed"][-1]["rites"], "sentence": stripped[:200],
+                                                "follows": True})
+                    continue
+                if opened != stripped:
+                    log["rito_removed"][-1]["next_opens"] = {"was": stripped[:200], "now": opened[:200]}
+                stripped, reopen = opened, None
             kept.append(stripped)
         if kept:
             out_paragraphs.append(" ".join(kept))
