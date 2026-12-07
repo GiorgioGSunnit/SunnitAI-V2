@@ -252,9 +252,30 @@ DEFAULT_PROCEDURE = ("d'ufficio", "tribunale")        # v58: a delitto not in to
 OFFENCES_MAX = 5
 
 
+# 79.19.39 (Flav): a date of the fact known by its month and year counts (the first of the month, flagged approximate)
+# -- «Data del fatto: non nota» no longer prints when the case gives them; so does any event of the case dated to a day
+# (fact_signals.fact_date), not only one whose words name an offence
+_MONTH_NAMES = ("gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre",
+                "novembre", "dicembre")
+APPROXIMATE_DATE = "{month} (il caso indica solo mese e anno: dal 1° {month}, data approssimativa)"      # my draft
+
+
+def fact_dated(facts: Optional[Dict[str, Any]], dated: bool) -> Tuple[bool, Optional[Dict[str, Any]]]:
+    """(dated, the approximate date or None): dated as read before, or a date of the fact fact_signals.fact_date finds;
+    the approximate one -- that date when it is a month and year only."""
+    from . import fact_signals
+    found = fact_signals.fact_date(facts)
+    return bool(dated or found), (found if found and found.get("approximate") else None)
+
+
+def approximate_words(found: Dict[str, Any]) -> str:
+    d = found["date"]
+    return APPROXIMATE_DATE.format(month=f"{_MONTH_NAMES[d.month - 1]} {d.year}")
+
+
 def procedure_lines(found: Sequence[tuple], offences: Sequence[tuple], dated: bool,
                     facts: Optional[Dict[str, Dict[str, Any]]] = None, procedibilita: bool = True,
-                    querela_term: bool = True) -> List[str]:
+                    querela_term: bool = True, approximate: Optional[Dict[str, Any]] = None) -> List[str]:
     """The «Procedibilità e competenza» lines: each table offence (topic_tables.CRIMINAL_PROCEDURE) found or among the
     chosen topics' delitti, with its own procedibilità and competenza; the other delitti (offences: [(number, rubrica)]),
     by default procedibili d'ufficio before the tribunale, in one line (v59: v58-h7 had five identical lines); while the
@@ -263,7 +284,8 @@ def procedure_lines(found: Sequence[tuple], offences: Sequence[tuple], dated: bo
     from . import topic_tables
     table = topic_tables.CRIMINAL_PROCEDURE
     if facts is not None:
-        return _fact_lines(found, offences, dated, facts, procedibilita=procedibilita, querela_term=querela_term)
+        return _fact_lines(found, offences, dated, facts, procedibilita=procedibilita, querela_term=querela_term,
+                           approximate=approximate)
     shown = list(dict.fromkeys([tuple(r) for r in found] + [(str(n), "c.p.") for n, _ in offences
                                                              if (str(n), "c.p.") in table]))
     lines = []
@@ -282,9 +304,10 @@ def procedure_lines(found: Sequence[tuple], offences: Sequence[tuple], dated: bo
         lines.append(f"- {DEFAULT_LIST_JOIN.join(others)}: "
                      + ((DEFAULT_LINE_MANY if len(others) > 1 else DEFAULT_LINE_ONE).format(*DEFAULT_PROCEDURE)
                         if procedibilita else f"competenza: {DEFAULT_PROCEDURE[1]}") + ".")
-    if not dated:
+    if not dated or approximate:
         querela = procedibilita and querela_term and any("querela" in table[r][1] for r in shown)
-        lines.append("- Data del fatto: non nota. Da essa decorre la prescrizione del reato (art. 157 c.p.)"
+        lines.append(f"- Data del fatto: {approximate_words(approximate) if approximate else 'non nota'}. Da essa "
+                     "decorre la prescrizione del reato (art. 157 c.p.)"
                      + ("; per i reati a querela, i tre mesi per proporla (art. 124 c.p.)" if querela else "") + ".")
     return lines
 
@@ -307,10 +330,11 @@ def store_only(analysis: Optional[Dict[str, Any]]) -> bool:
 
 def _fact_lines(found: Sequence[tuple], offences: Sequence[tuple], dated: bool,
                 facts: Dict[str, Dict[str, Any]], table_lines: bool = True, procedibilita: bool = True,
-                querela_term: bool = True) -> List[str]:
+                querela_term: bool = True, approximate: Optional[Dict[str, Any]] = None) -> List[str]:
     """v60 (C): one line per offence from its procedural facts (procedural_facts: the store, else its text); the table's
     offences (CRIMINAL_PROCEDURE) found in the case without a text of their own keep the table's line; the offences with
-    neither, one line «da verificare». Then the date of the fact, as before."""
+    neither, one line «da verificare». Then the date of the fact, as before. 79.19.39: approximate -- a date of the fact
+    known by its month and year only (fact_signals.fact_date): «Data del fatto: <mese anno> (…, approssimativa)»."""
     from . import interaction_copy as C, procedural_facts, topic_tables
     table = topic_tables.CRIMINAL_PROCEDURE
     names = {str(n): r for n, r in [tuple(o) for o in offences]}
@@ -332,11 +356,12 @@ def _fact_lines(found: Sequence[tuple], offences: Sequence[tuple], dated: bool,
             unknown.append(C.fill(C.PROCEDURE_HEAD, name=name[:1].upper() + name[1:], number=number))
     if unknown:
         lines.append(f"- {DEFAULT_LIST_JOIN.join(unknown)}: {C.PROCEDURE_UNKNOWN}.")
-    if not dated:
+    if not dated or approximate:
         querela = procedibilita and querela_term and (any((facts.get(n) or {}).get("querela") for n in order) or
                                                       table_lines and any(
             "querela" in table[(n, "c.p.")][1] for n in order if (n, "c.p.") in table and not facts.get(n)))
-        lines.append("- Data del fatto: non nota. Da essa decorre la prescrizione del reato (art. 157 c.p.)"
+        lines.append(f"- Data del fatto: {approximate_words(approximate) if approximate else 'non nota'}. Da essa "
+                     "decorre la prescrizione del reato (art. 157 c.p.)"
                      + ("; per i reati a querela, il termine per proporla" if querela else "") + ".")
     return lines
 
@@ -372,9 +397,11 @@ def criminal_procedure(analysis: Dict[str, Any]) -> str:
                                                            + r"|spar|ucci|mort|fatto da cui decorr",
                                                            str(e.get("what") or "").lower()))
                     for e in facts.get("events") or [])
+        dated, approximate = fact_dated(facts, dated)       # 79.19.39: a day or a month and year of the case's events
         stored = (analysis or {}).get("offence_facts")
         return "\n".join(_fact_lines([], offences, dated, dict(stored) if isinstance(stored, dict) else {},
-                                     table_lines=False, procedibilita=procedibilita, querela_term=querela_term))
+                                     table_lines=False, procedibilita=procedibilita, querela_term=querela_term,
+                                     approximate=approximate))
     refs = [tuple(r) for r in (analysis or {}).get("topic_refs") or [] if len(r) == 2]
     criminal = (bool(areas) and fact_signals.family(areas[0]) == "penale"
                 or bool(refs) and all(_code_key(str(c)) in ("c.p.", "c.p.p.") for _, c in refs))
@@ -388,9 +415,10 @@ def criminal_procedure(analysis: Dict[str, Any]) -> str:
     dated = any(str(e.get("date") or "").strip() and fact_signals.parse_date(str(e.get("date")))
                 and re.search(fact_signals._OFFENCE + "|" + fact_signals._DAMAGE + r"|spar|ucci|mort",
                               str(e.get("what") or "").lower()) for e in facts.get("events") or [])
+    dated, approximate = fact_dated(facts, dated)           # 79.19.39: a day or a month and year of the case's events
     facts = (analysis or {}).get("offence_facts")
     return "\n".join(procedure_lines(found, offences, dated, dict(facts) if isinstance(facts, dict) else None,
-                                      procedibilita=procedibilita, querela_term=querela_term))
+                                      procedibilita=procedibilita, querela_term=querela_term, approximate=approximate))
 
 
 # --- v62: the stage (analysis["posture"]: src/rag/posture.py) ------------------------------------------------------------

@@ -128,15 +128,25 @@ def _facts(status, circ=None, why="lo dice il caso (S2, accertato)"):
 
 
 def test_the_block_says_da_verificare_unless_a_circumstance_is_proved():
+    # 79.19.39 (row 195): a «da provare» no case sentence bears on does not occur -- a querela; one a sentence bears on
+    # is open, the sentence quoted; never «d'ufficio solo se …: da verificare»
     none = pf.procedibilita_text(_facts("da provare"))
-    assert none == ("procedibile a querela della persona offesa (testo); d'ufficio solo se ricorre taluna delle "
-                    "circostanze previste dal secondo comma, a eccezione di quella di cui al numero 2-ter): da "
-                    "verificare")
-    assert C.PROCEDURE_TO_VERIFY.endswith(": da verificare")
+    assert none == ("procedibile a querela della persona offesa (testo; nessuno dei casi di procedibilità d'ufficio "
+                    "ricorre nei fatti)")
+    facts = {"querela": True, "querela_comma": "testo", "ufficio_condizioni": [{"comma": "testo", "opener": "se",
+                                                                              "text": COND}]}
+    open_ = pf.procedibilita_text(pf.with_statuses(facts, [{"text": COND, "status": "da provare", "supporting": ["S2"]}],
+                                                   {"S2": "Il cancello era dell'ente."}))
+    assert open_ == ("procedibilità: d'ufficio se ricorra taluna delle circostanze previste dal secondo comma, a "
+                     "eccezione di quella di cui al numero 2-ter) (testo) — da verificare sul fatto «Il cancello era "
+                     "dell'ente»; altrimenti a querela della persona offesa (testo)")
+    assert not hasattr(C, "PROCEDURE_TO_VERIFY") and "solo se" not in none + open_
     proved = pf.procedibilita_text(_facts("provato", {"label": "n. 1", "text": "se il fatto è commesso a danno di un "
                                                                                "ente pubblico", "fatto": "S4"}))
-    assert "per la circostanza del n. 1 («se il fatto è commesso a danno di un ente pubblico»)" in proved
-    assert "lo dice il caso" not in proved and C.PROCEDURE_VERDICTS["provato"] in proved
+    assert proved == ("procedibile d'ufficio (testo: ricorre taluna delle circostanze previste dal secondo comma, a "
+                      "eccezione di quella di cui al numero 2-ter), per la circostanza del n. 1 («se il fatto è commesso "
+                      "a danno di un ente pubblico»))")
+    assert "lo dice il caso" not in proved
 
 
 def test_the_why_never_reaches_the_answer():

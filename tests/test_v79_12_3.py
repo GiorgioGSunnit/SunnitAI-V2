@@ -690,7 +690,10 @@ def test_the_store_reads_the_block_where_its_own_text_reading_is_silent(monkeypa
     assert lawyer_method.procedibility(proved, rows) == {label: "ufficio"}
     assert lawyer_method.procedibility_out(remission, lawyer_method.procedibility({label: {}}, rows), label,
                                            penal=True) == ""
-    assert "d'ufficio solo se il fatto è commesso di notte: da verificare" in pf.procedibilita_text(facts)
+    # 79.19.39 (row 195): the open case first, then «altrimenti a querela» (never «d'ufficio solo se …»)
+    assert pf.procedibilita_text(facts) == ("procedibilità: d'ufficio se il fatto è commesso di notte (co. 2) — da "
+                                            "verificare sui fatti del caso; altrimenti a querela della persona offesa "
+                                            "(co. 2)")
 
 
 def test_the_stores_own_value_wins_unless_the_schema_is_reviewed(monkeypatch, tmp_path, caplog):

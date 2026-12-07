@@ -39,7 +39,9 @@ def test_an_employee_in_the_frame_settles_61_n_11_and_the_verdict_turns_d_uffici
     assert cond["status"] == "provato" and cond["by"] == "frame" and "responsabile del punto vendita" in cond["why"]
     assert got["ufficio_esito"] == "provato"
     line = PF.line("646", "Appropriazione indebita", got)
-    assert "esito: procedibile d'ufficio (condizione provata)" in line
+    # 79.19.39 (row 195): the proved condition named, the frame's reading after it; no querela term
+    assert "procedibile d'ufficio (co. 3: ricorre la circostanza indicata" in line and "responsabile del punto " \
+        "vendita" in line and "querela entro" not in line and "da verificare" not in line
     # furto's own conditions (incapacity; 625 nn. 7 and 7-bis) are not the employment: a querela, as its text says
     furto = PF.settled_by_frame(_facts(COND_624), FRAME)
     assert furto["ufficio_esito"] == "da provare" and all(c["status"] == "da provare"

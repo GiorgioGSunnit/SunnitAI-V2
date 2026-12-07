@@ -8016,17 +8016,26 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
             _log("procedure_offences", focus_log)
     offence_facts = offence_facts_of(offences, rows, all_rows)       # 4 Dec review (row 170)
     if records:                 # v60h (1): each d'ufficio condition with its record status, the line's verdict
-        offence_facts = {n: procedural_facts.with_statuses(f, (records.get(f"{n} c.p.") or {}).get("procedibilita") or [])
+        # 79.19.39 (row 195): each read against the facts, the case sentence it rests on quoted on the line
+        said = {str(s.get("id")): str(s.get("text") or "") for s in state.get("sentences") or []
+                if isinstance(s, dict) and s.get("id")}
+        offence_facts = {n: procedural_facts.with_statuses(f, (records.get(f"{n} c.p.") or {}).get("procedibilita") or [],
+                                                           said)
                          for n, f in offence_facts.items()}
         # v79.19.30: a condition the case frame settles (an employee: art. 61 n. 11; a charged 625) «provato»
         offence_facts = _isolated("procedibilita_frame", lambda: frame_settled_facts(state, offence_facts),
                                   offence_facts) or offence_facts
         _log("procedibilita", {f"{n} c.p.": {"esito": f.get("ufficio_esito") or "", "condizioni": [
             {"comma": c.get("comma"), "text": c.get("text", "")[:160], "status": c.get("status"), "why": c.get("why"),
+             "reading": c.get("reading") or "", "fatto": (c.get("fatto") or "")[:160],      # 79.19.39 (row 195)
              **({"by": c["by"]} if c.get("by") else {})}
             for c in f.get("ufficio_condizioni") or []]} for n, f in offence_facts.items() if f.get("querela")})
-    # v79.19.30: the offences' procedibilità as the block renders it, for the opinion's reconciliation
-    state["offence_procedure"] = {n: {"rubrica": r, "facts": offence_facts[n]} for n, r in offences
+    # v79.19.30: the offences' procedibilità as the block renders it, for the opinion's reconciliation. 79.19.39 (row
+    # 195): «shown» -- §5 prints it (render_computed: never after the decision, nor at the trial on a stated querela);
+    # the writer guard reads only those (procedural_facts.contradicted)
+    shown = (posture or {}).get("stage") not in render_computed.LATE_STAGES and not (
+        (posture or {}).get("stage") == "primo_grado" and (posture or {}).get("querela_stated"))
+    state["offence_procedure"] = {n: {"rubrica": r, "facts": offence_facts[n], "shown": shown} for n, r in offences
                                   if n in offence_facts}
     analysis_p = {**analysis_p, "posture": posture,     # v62: §4 by the stage (render_computed.stage_blocks)
                   "rites": rites,                       # v79.10.3 (C1): §8's riti, the charge's
@@ -9663,7 +9672,8 @@ def step_aside_answer(state: Dict[str, Any], draft: str, rows: Sequence[Dict[str
         merge_removals(state, [e for e in ledger.entries if e["kind"] in ("removed", "rewritten")])
         draft = answer_ledger.rejoin(draft, after)
     if record is not None:
-        section = rulings_mod.section_text(record, used=used)        # v79.19.33: used None -- as before
+        # v79.19.33: used None -- as before; 79.19.39 (lever A): the step's lines' rulings first
+        section = rulings_mod.section_text(record, used=used, lines=step_line_labels(state))
         parts = answer_ledger.sections_of(draft)
         norms = ptw.SECTION_TITLES[2]
         if any(t == norms for t, _ in parts):
@@ -9680,6 +9690,21 @@ def step_aside_answer(state: Dict[str, Any], draft: str, rows: Sequence[Dict[str
                                "rule_statements_removed": rules_log,
                                **({"rulings_used": used} if used is not None else {})})      # v79.19.33
     return draft
+
+
+def step_line_labels(state: Dict[str, Any]) -> List[str]:
+    """79.19.39 (lever A): the step's lines' articles (its own analysis', then the civil part's), as the writer got them
+    (opinion_writer.line_labels); [] without a step."""
+    step = state.get("analysis_step") or {}
+    if not isinstance(step.get("analysis"), dict):
+        return []
+    from . import opinion_writer
+    civil = step.get("civil") or {}
+    parts = [{"matter": "civile", "analysis": civil["analysis"]}] if isinstance(civil.get("analysis"), dict) else []
+    try:
+        return opinion_writer.line_labels({"analysis": step["analysis"], "parts": parts})
+    except Exception:           # noqa: BLE001 -- no order: the record's
+        return []
 
 
 def rulings_writer_block(state: Optional[Dict[str, Any]]) -> str:

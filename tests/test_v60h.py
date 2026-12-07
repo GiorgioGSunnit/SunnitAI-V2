@@ -69,12 +69,14 @@ def test_each_condition_takes_its_record_status_and_the_line_follows_them():
     first, second = facts["ufficio_condizioni"]
     mixed = procedural_facts.with_statuses(facts, [{"text": second["text"], "status": "non risulta"}])
     line = procedural_facts.line("582", "Lesione personale", mixed)
-    # v79.19.37 (A): none proved -- «a querela; d'ufficio solo se ricorre …: da verificare» (test_v79_19_37.py)
-    assert "procedibile a querela della persona offesa (co. 3); d'ufficio solo se ricorre taluna" in line
-    assert "; oppure il fatto è commesso" in line and ": da verificare;" in line and "esito" not in line
+    # 79.19.39 (row 195): the condition the record does not hold is open, «non risulta» does not occur -- the open one
+    # first, then «altrimenti a querela» (test_v79_19_39.py)
+    assert "procedibilità: d'ufficio se ricorre taluna" in line and "— da verificare sui fatti del caso; altrimenti " \
+        "a querela della persona offesa (co. 3)" in line
+    assert "il fatto è commesso" not in line and "esito" not in line and "solo se" not in line
     proved = procedural_facts.with_statuses(facts, [{"text": first["text"], "status": "provato"}])
-    assert proved["ufficio_esito"] == "provato" and C.PROCEDURE_VERDICTS["provato"] in procedural_facts.line(
-        "582", "Lesione personale", proved)
+    assert proved["ufficio_esito"] == "provato" and "procedibile d'ufficio (co. 2: ricorre taluna" in \
+        procedural_facts.line("582", "Lesione personale", proved)
     none = procedural_facts.with_statuses(facts, [{"text": c["text"], "status": "non risulta"}
                                                   for c in facts["ufficio_condizioni"]])
     assert none["ufficio_esito"] == "non risulta"
@@ -568,7 +570,7 @@ def test_the_copy_review_is_generated_and_in_sync(tmp_path):
     assert out.read_text(encoding="utf-8") == (HERE.parent / "docs" / "copy_review.md").read_text(encoding="utf-8")
     rows = export.copy_rows()
     keys = {k for k, _, _ in rows}
-    assert {"PROCEDURE_CONDITIONAL", "SANCTION_LINE", "RESTATE_YES_NO[accesso_alternativo]#2", "CLIENT_ASSUMED",
+    assert {"PROCEDURE_OPEN", "SANCTION_LINE", "RESTATE_YES_NO[accesso_alternativo]#2", "CLIENT_ASSUMED",
             "QUESTION_FROM_READ"} <= keys
     assert "ROUND1_OPENING" not in keys and "QUESTIONS[atto_notifica]" not in keys          # the PO's own texts
     assert all(w for _, _, w in rows) and "| key | text | where it appears |" in out.read_text(encoding="utf-8")

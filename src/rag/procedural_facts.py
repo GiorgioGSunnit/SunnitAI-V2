@@ -190,10 +190,10 @@ def conditions(commi: Sequence[Tuple[Optional[int], str]]) -> List[Dict[str, str
                 listed = [(n, t) for n, t, bracketed in _items(after) if not bracketed and t] \
                     if after.startswith(":") else []
                 if listed:
-                    for _n, item in listed:
+                    for number, item in listed:
                         opener, cond = _clause(item)
-                        if cond:
-                            out.append({"comma": _label(k), "opener": opener, "text": cond})
+                        if cond:        # 79.19.39 (row 195): the item's number kept («co. 4, n. 1» on the line)
+                            out.append({"comma": _label(k), "opener": opener, "text": cond, "numero": number})
                     continue
                 before = sentence[:m.start()].strip(" ,.;")
                 before = re.sub(r"\s*(?:,\s*)?e\s*$", "", before)
@@ -1115,20 +1115,231 @@ def ufficio_verdict(statuses: Sequence[str]) -> str:
     return DA_PROVARE
 
 
-def with_statuses(facts: Dict[str, Any], recorded: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+def with_statuses(facts: Dict[str, Any], recorded: Sequence[Dict[str, Any]],
+                  sentences: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """The offence's facts with each d'ufficio condition's record status (the record's "procedibilita" entries, by
     their text; a condition the record does not hold: da provare) and the verdict ("ufficio_esito"). v79.19.37: the
-    named circumstance a «provato» rests on («circostanza», named_circumstances / circumstance_match) with it."""
+    named circumstance a «provato» rests on («circostanza», named_circumstances / circumstance_match) with it.
+    79.19.39 (row 195): each condition's reading of the case's facts («reading», condition_reading) and the case
+    sentence it rests on («fatto», quoted on the line; sentences {S-id: text}); the verdict from the readings
+    (readings_verdict)."""
     conds = list(facts.get("ufficio_condizioni") or [])
     if not conds:
         return facts
     by_text = {" ".join(str(r.get("text") or "").lower().split()): r for r in recorded or []}
     out = []
     for c in conds:
-        r = by_text.get(" ".join(c["text"].lower().split())) or {}
-        out.append({**c, "status": r.get("status") or DA_PROVARE, "why": r.get("why") or "",
-                    **({"circostanza": dict(r["circostanza"])} if isinstance(r.get("circostanza"), dict) else {})})
-    return {**facts, "ufficio_condizioni": out, "ufficio_esito": ufficio_verdict([c["status"] for c in out])}
+        r = by_text.get(" ".join(c["text"].lower().split()))
+        got = {**c, "status": (r or {}).get("status") or DA_PROVARE, "why": (r or {}).get("why") or "",
+               **({"circostanza": dict(r["circostanza"])} if isinstance((r or {}).get("circostanza"), dict) else {})}
+        got["reading"] = condition_reading(r) if r is not None else ""
+        fact = reading_fact(r or {}, got["reading"], sentences or {})
+        if fact:
+            got["fatto"] = fact
+        out.append(got)
+    return {**facts, "ufficio_condizioni": out, "ufficio_esito": readings_verdict(out)}
+
+
+# --- 79.19.39 (row 195, decided): the d'ufficio conditions read against the case's facts --------------------------------
+# A querela offence's cases of procedibilità d'ufficio (its own and the governing article's: 609-septies for 609-bis /
+# 609-ter, 649-bis, 623-ter, 597) each read with the verdicts the records already carry -- «provato», «contestato», «non
+# ricorre», «da provare»: a record «provato» is provato; «non risulta» (a case sentence says the contrary) does not
+# occur; a «da provare» resting only on another party's allegation is contestato; one a case sentence bears on (for or
+# against, never enough to decide it) da provare; one no sentence of the case bears on does not occur either -- the
+# case states no fact of it. The line (procedibilita_text): a condition provato -- «procedibile d'ufficio (<where>:
+# <condition>, «<the fact>»)»; every one «non ricorre» -- «procedibile a querela della persona offesa (…)», its term and
+# its remissione after it; else the open ones first -- «procedibilità: d'ufficio se <condition> (<where>) — da
+# verificare sul fatto «<the fact>»; altrimenti a querela della persona offesa (…)». Never the bare «d'ufficio solo se
+# …: da verificare» (79.19.37's PROCEDURE_TO_VERIFY, removed).
+NON_RICORRE, CONTESTATO_READING = "non ricorre", "contestato"
+FACT_QUOTE_CHARS = 220
+
+
+def condition_reading(record: Optional[Dict[str, Any]]) -> str:
+    """A record condition's reading of the case's facts (see above); "" for none read."""
+    if not isinstance(record, dict):
+        return ""
+    status = record.get("status") or DA_PROVARE
+    if status == PROVATO:
+        return PROVATO
+    if status == NON_RISULTA:
+        return NON_RICORRE
+    if record.get("contested_by"):
+        return CONTESTATO_READING
+    if record.get("supporting") or record.get("contradicting"):
+        return DA_PROVARE
+    return NON_RICORRE
+
+
+def quote(text: str, cap: int = FACT_QUOTE_CHARS) -> str:
+    """A case sentence as the line quotes it -- at most cap characters, cut at a word with «…» after it."""
+    t = " ".join(str(text or "").split()).rstrip(" .;")
+    if len(t) <= cap:
+        return t
+    return t[:cap - 1].rsplit(" ", 1)[0].rstrip(" ,;:") + " …"
+
+
+def reading_fact(record: Dict[str, Any], reading: str, sentences: Dict[str, str]) -> str:
+    """The case sentence a condition's reading rests on, quoted ("" for none): a «provato» -- the sentence stating the
+    circumstance (its «circostanza»'s «fatto»), else its first support; a «contestato» -- the allegation; a «da provare»
+    -- its first support, else its first contradiction. An S-id naming no sentence is skipped."""
+    if reading == NON_RICORRE or not reading:
+        return ""
+    ids: List[str] = []
+    if reading == PROVATO and isinstance(record.get("circostanza"), dict):
+        ids += [x.strip() for x in str(record["circostanza"].get("fatto") or "").split(",")]
+    if reading == CONTESTATO_READING:
+        ids += [str(x) for x in record.get("contested_ids") or []]
+    ids += [str(x) for x in record.get("supporting") or []] + [str(x) for x in record.get("contradicting") or []]
+    return next((quote(sentences[i]) for i in ids if sentences.get(i)), "")
+
+
+def readings_verdict(conds: Sequence[Dict[str, Any]]) -> str:
+    """The line's verdict from its conditions' readings: one provato -- PROVATO (d'ufficio); every one «non ricorre» --
+    NON_RISULTA (a querela); else DA_PROVARE (open). A condition with no reading counts by its status (ufficio_verdict's
+    rule), never as «non ricorre»."""
+    readings = [c.get("reading") or ({PROVATO: PROVATO, NON_RISULTA: NON_RICORRE}.get(c.get("status") or "") or "")
+                for c in conds or []]
+    if not readings:
+        return ""
+    if PROVATO in readings:
+        return PROVATO
+    if all(r == NON_RICORRE for r in readings):
+        return NON_RISULTA
+    return DA_PROVARE
+
+
+def _condition_words(c: Dict[str, Any]) -> str:
+    """«se <condition>» (its opener; «nei casi …», «nel caso …», «per i fatti …» as written)."""
+    text = " ".join(str(c.get("text") or "").split()).rstrip(" .;")
+    opener = str(c.get("opener") or "")
+    if opener:
+        return f"{opener} {text}"
+    return text if re.match(r"(?:nei?|nel|nell['’]|per)\b", text, re.IGNORECASE) else f"se {text}"
+
+
+def _where(c: Dict[str, Any]) -> str:
+    """The condition's place: its comma, with the item's number («art. 609-septies c.p., co. 4, n. 1»)."""
+    where = str(c.get("comma") or "testo")
+    return where + (f", n. {c['numero']}" if c.get("numero") else "")
+
+
+def _fact_words(c: Dict[str, Any]) -> str:
+    """The proved condition's ground as the line prints it: the case sentence quoted, else the frame's reason."""
+    if c.get("fatto"):
+        return f"«{c['fatto']}»"
+    return str(c.get("why") or "") if c.get("by") == "frame" else ""
+
+
+# --- 79.19.39 (row 195): §5's procedibilità against the writer's sentences (opinion_writer.checks) ----------------------
+# A writer sentence stating an offence's procedibilità -- «a querela» (procedibile, perseguibile, punibile a querela; è
+# necessaria la querela; without the querela it cannot be prosecuted) or «d'ufficio» (procedibile / si procede d'ufficio)
+# -- that the offence's §5 line contradicts is removed (logged «procedibilita_removed», as rito_removed does for the
+# riti): §5 d'ufficio, a sentence calling it «a querela»; §5 a querela, one calling it «d'ufficio»; §5 open (a condition
+# to verify), either flat claim. A sentence stating both, or the rule with its exception («salvo», «tranne», «a meno che»,
+# «nei casi»), contradicts nothing. The offences it names (article or rubrica, _named_at; the article stating its
+# procedibilità, 609-septies for 609-bis, names it too); naming none, it is removed only when it contradicts every
+# offence §5 lines -- never when it names another offence (names_other_offence: another article, 609-quater's
+# «d'ufficio» beside 609-bis's open line; another given article's rubrica, «Resistenza a pubblico ufficiale:
+# procedibile d'ufficio»; «il reato di maltrattamenti …»). Read without its markdown («è **d'ufficio**»).
+LINE_UFFICIO, LINE_QUERELA, LINE_OPEN = "d'ufficio", "a querela", "aperta"
+_UFFICIO_CLAIM_RE = re.compile(
+    r"\b(?:procedibil\w*|perseguibil\w*)\s+(?:(?:è|e['’]|sono|resta|rimane|risulta)\s+)?(?:(?:anche|sempre|comunque|"
+    r"quindi|pertanto|invece)\s+)?d['’]\s*ufficio|\bsi\s+procede\s+(?:(?:anche|sempre|comunque|quindi|invece)\s+)?"
+    r"d['’]\s*ufficio", re.IGNORECASE)
+_QUERELA_NEEDED_RE = re.compile(
+    r"\b(?:senza|in\s+assenza\s+d\w*|in\s+mancanza\s+d\w*)\s+(?:la\s+|una\s+|di\s+)?querela\b[^.;]{0,80}?\bnon\b[^.;]{0,40}?"
+    r"\b(?:perseguibil|procedibil|punibil|proceder|si\s+(?:può\s+)?procede)|"
+    r"\bse\s+(?:la\s+)?querela\s+non\b[^.;]{0,80}?\bnon\b[^.;]{0,40}?\b(?:perseguibil|procedibil|punibil)|"
+    r"\b(?:assenza|mancanza|inesistenza|difetto)\s+(?:della\s+|di\s+)?querela\b[^.;]{0,80}?\b(?:perseguibil|"
+    r"procedibil|improcedibil|punibil)|\bimprocedibil\w*\s+per\s+(?:difetto|mancanza|assenza)\s+di\s+querela",
+    re.IGNORECASE)
+_RULE_EXCEPTION_RE = re.compile(r"\b(?:salvo|tranne|eccett\w*|a\s+meno\s+che|nei\s+casi|aggravant\w*)\b", re.IGNORECASE)
+
+
+def line_verdict(facts: Optional[Dict[str, Any]]) -> str:
+    """What the offence's §5 line says of its procedibilità: LINE_UFFICIO, LINE_QUERELA, LINE_OPEN; "" for none."""
+    if not facts or not facts.get("procedibilita"):
+        return ""
+    if not facts.get("querela"):
+        return LINE_UFFICIO
+    if not facts.get("ufficio_condizioni"):
+        return LINE_QUERELA
+    esito = facts.get("ufficio_esito") or DA_PROVARE
+    return LINE_UFFICIO if esito == PROVATO else LINE_QUERELA if esito == NON_RISULTA else LINE_OPEN
+
+
+_MARKUP_RE = re.compile(r"[*_`]+")
+_ARTICLE_NUMBER_RE = re.compile(r"\bart(?:icol[oi]|t)?\.?\s*(\d+(?:-[a-z]+)?)\b", re.IGNORECASE)
+
+
+def _plain(sentence: str) -> str:
+    """The sentence without its markdown («la procedibilità è **d'ufficio**»)."""
+    return " ".join(_MARKUP_RE.sub("", sentence or "").split())
+
+
+def procedibility_claim(sentence: str) -> str:
+    """LINE_QUERELA or LINE_UFFICIO for a sentence flatly stating one; "" for none, both, or the rule with its
+    exception."""
+    plain = _plain(sentence)
+    q = bool(_QUERELA_SAID_RE.search(plain) or _QUERELA_NEEDED_RE.search(plain))
+    u = bool(_UFFICIO_CLAIM_RE.search(plain))
+    if q == u or _RULE_EXCEPTION_RE.search(plain):
+        return ""
+    return LINE_QUERELA if q else LINE_UFFICIO
+
+
+def _contradicts(claim: str, verdict: str) -> bool:
+    return bool(claim and verdict) and (verdict == LINE_OPEN or claim != verdict)
+
+
+_OFFENCE_NAMED_RE = re.compile(r"\b(?:reat[oi]|delitt[oi]|contravvenzion[ei])\s+(?:di|d['’])\s*\w", re.IGNORECASE)
+_GENERIC_RUBRICA = ("querela", "termine", "diritto", "circostanz", "reato", "estensione", "formalit", "elemento",
+                    "rapporto")
+
+
+def _rubrica_words(rubrica: Any) -> str:
+    """A rubrica's first two words, lower case, its footnote marks and full stop off ("" for a generic one)."""
+    words = re.sub(r"\(\d+\)|[.]", " ", str(rubrica or "")).lower().split()[:2]
+    return "" if not words or words[0].startswith(_GENERIC_RUBRICA) else " ".join(words)
+
+
+def names_other_offence(plain: str, own: Dict[str, set], others: Sequence[str] = ()) -> bool:
+    """The sentence names an offence none of §5's lines speaks of: an article number not theirs, another given article's
+    rubrica (others: their rubriche; its first two words), or «reato di …» / «delitto di …»."""
+    if any(not any(m.group(1) in o for o in own.values()) for m in _ARTICLE_NUMBER_RE.finditer(plain)):
+        return True
+    low = plain.lower()
+    if any(w and w in low for w in (_rubrica_words(r) for r in others)):
+        return True
+    return bool(_OFFENCE_NAMED_RE.search(plain))
+
+
+def contradicted(sentence: str, offences: Optional[Dict[str, Dict[str, Any]]],
+                 others: Sequence[str] = ()) -> List[Dict[str, str]]:
+    """[{article, said, line}] -- the offences whose §5 line the sentence contradicts (see above); offences {number:
+    {"rubrica", "facts", "shown": False when §5 prints no procedibilità}}; others -- the rubriche of the other articles
+    the writer was given (a sentence naming one of them speaks of that offence)."""
+    claim = procedibility_claim(sentence)
+    if not claim or not offences:
+        return []
+    lined = {n: line_verdict(o.get("facts")) for n, o in offences.items() if o.get("shown", True)}
+    lined = {n: v for n, v in lined.items() if v}
+    if not lined:
+        return []
+    plain = _plain(sentence)
+    own = {n: {n} | {m.group(1) for r in (offences[n].get("facts") or {}).get("procedibilita_rule") or []
+                     for m in _ARTICLE_NUMBER_RE.finditer(str(r))} for n in lined}     # its own, its rule article's
+    named = [n for n in lined if _named_at(plain, n, offences[n].get("rubrica") or "") >= 0
+             or any(m.group(1) in own[n] for m in _ARTICLE_NUMBER_RE.finditer(plain))]
+    if named:
+        hit = [n for n in named if _contradicts(claim, lined[n])]
+    elif names_other_offence(plain, own, [r for r in others if _rubrica_words(r) not in
+                                          {_rubrica_words(offences[n].get("rubrica")) for n in lined}]):
+        hit = []                # it names another offence only: none of §5's lines speaks of it
+    else:
+        hit = list(lined) if all(_contradicts(claim, v) for v in lined.values()) else []
+    return [{"article": f"{n} c.p.", "said": claim, "line": lined[n]} for n in hit]
 
 
 # --- v79.19.37 (A, lever 2): a d'ufficio condition is «provato» only on a named circumstance matched to a stated fact ----
@@ -1138,8 +1349,8 @@ def with_statuses(facts: Dict[str, Any], recorded: Sequence[Dict[str, Any]]) -> 
 # number) names them by the article's own list: the numbered items of the comma it names (the article's numbered items
 # when its text holds one comma), less the numbers it excepts and the items in brackets (repealed); a condition naming
 # no comma names itself. «Provato» needs one of them sharing two distinctive words (one, for a circumstance of one) with
-# a certain supporting sentence (issue_records.settle); else «da provare», printed «… d'ufficio solo se …: da
-# verificare» (procedibilita_text). The why never reaches the answer: reconcile_prose names the circumstance.
+# a certain supporting sentence (issue_records.settle); else «da provare» (79.19.39: printed with the open conditions
+# first, procedibilita_text). The why never reaches the answer: reconcile_prose names the circumstance.
 
 _ORDINALS = {"primo": 1, "secondo": 2, "terzo": 3, "quarto": 4, "quinto": 5, "sesto": 6, "settimo": 7, "ottavo": 8,
              "nono": 9, "decimo": 10}
@@ -1262,28 +1473,39 @@ def _only_if(condition: Dict[str, Any]) -> str:
 
 
 def procedibilita_text(facts: Dict[str, Any]) -> str:
-    """The «procedibile …» part: with d'ufficio conditions, «a querela della persona offesa (co. N); d'ufficio se … (co.
-    M: status); oppure … — esito: …» (interaction_copy's PROCEDURE_CONDITION*); else the facts' own text. v79.19.37
-    (A): no condition «provato» and not every one «non risulta» -- «procedibile a querela della persona offesa (co. N);
-    d'ufficio solo se ricorre …: da verificare» (PROCEDURE_TO_VERIFY); a «provato» names its circumstance."""
+    """The «procedibile …» part: the facts' own text; with d'ufficio conditions, 79.19.39 (row 195, decided) by the
+    verdict of their readings -- PROVATO: «procedibile d'ufficio (<where>: <condition>, «<fact>»)» (PROCEDURE_UFFICIO_
+    PROVED); NON_RISULTA: «procedibile a querela della persona offesa (<comma>; …)» (PROCEDURE_QUERELA_ONLY); else the
+    open conditions first, each with the fact to verify (PROCEDURE_OPEN, PROCEDURE_OPEN_ITEM), «altrimenti a querela
+    …». Never 79.19.37's «d'ufficio solo se …: da verificare»."""
     from . import interaction_copy as C
     conds = facts.get("ufficio_condizioni") or []
     if not (facts.get("querela") and conds):
         return C.fill(C.PROCEDURE_PROCEDIBILITA, text=facts.get("procedibilita")) or ""
-    if (facts.get("ufficio_esito") or DA_PROVARE) == DA_PROVARE:
-        return C.fill(C.PROCEDURE_TO_VERIFY, comma=_querela_comma(facts),
-                      conditions=C.PROCEDURE_CONDITION_JOIN.join(_only_if(c) for c in conds)) or ""
+    esito = facts.get("ufficio_esito") or DA_PROVARE
+    comma = _querela_comma(facts)
+    if esito == PROVATO:
+        c = next((c for c in conds if (c.get("reading") or c.get("status")) == PROVATO), conds[0])
+        fact = _fact_words(c)           # «format»: a proved condition may have no sentence to quote (fill drops it)
+        circ = c.get("circostanza") if c.get("by") != "frame" else None      # the named circumstance it rests on
+        circ = circumstance_words(circ) if (circ or {}).get("text") else ""
+        return C.PROCEDURE_UFFICIO_PROVED.format(where=_where(c), fact=f", {fact}" if fact else "",
+                                                 condition=_only_if(c) + (f", per {circ}" if circ else ""))
+    if esito == NON_RISULTA:
+        return C.fill(C.PROCEDURE_QUERELA_ONLY, comma=comma) or ""
     items = []
     for c in conds:
-        where = c["comma"] + (f": {c['status']}" if c.get("status") else "")
-        circ = circumstance_words(c.get("circostanza")) if c.get("status") == PROVATO else ""
-        where += f", per {circ}" if circ else ""
-        items.append(C.fill(C.PROCEDURE_CONDITION, condition=f"{c.get('opener') or ''} {c['text']}".strip(),
-                            where=where) or c["text"])
-    text = C.fill(C.PROCEDURE_CONDITIONAL, comma=_querela_comma(facts),
-                  conditions=C.PROCEDURE_CONDITION_JOIN.join(items)) or ""
-    verdict = C.PROCEDURE_VERDICTS.get(facts.get("ufficio_esito") or "")
-    return text + (C.fill(C.PROCEDURE_VERDICT, verdict=verdict) or "" if verdict else "")
+        reading = c.get("reading") or ""
+        if reading in (PROVATO, NON_RICORRE):
+            continue
+        check = (C.PROCEDURE_CHECK_FACT if c.get("fatto") else C.PROCEDURE_CHECK_FACTS).format(fact=c.get("fatto") or "")
+        if reading == CONTESTATO_READING:
+            check = f"{C.PROCEDURE_CONTESTED}, {check}"
+        items.append(C.fill(C.PROCEDURE_OPEN_ITEM, condition=_condition_words(c), where=_where(c), check=check) or "")
+    items = [x for x in items if x]
+    if not items:               # no open condition after all: as every one «non ricorre»
+        return C.fill(C.PROCEDURE_QUERELA_ONLY, comma=comma) or ""
+    return C.fill(C.PROCEDURE_OPEN, conditions=C.PROCEDURE_OPEN_JOIN.join(items), comma=comma) or ""
 
 
 # v79.19.37 (A, lever 2): the prescription, by code from the pena the article states (lawyer_method.pena_of) and art.
@@ -1353,10 +1575,12 @@ def line(number: str, rubrica: str, facts: Dict[str, Any], procedibilita: bool =
     procedibilità nor querela term."""
     from . import interaction_copy as C
     name = " ".join(str(rubrica or "").split()).rstrip(" .") or "Reato"
+    # 79.19.39 (row 195): a d'ufficio condition proved -- the offence is d'ufficio, no querela term after it
+    ufficio = bool(facts.get("ufficio_condizioni")) and facts.get("ufficio_esito") == PROVATO
     parts = [C.fill(C.PROCEDURE_HEAD, name=name[:1].upper() + name[1:], number=number),
              procedibilita_text(facts) if procedibilita else None,
              C.fill(C.PROCEDURE_QUERELA, term=facts.get("querela_termine"), remissione=facts.get("remissione"))
-             if facts.get("querela") and procedibilita else None,
+             if facts.get("querela") and procedibilita and not ufficio else None,
              C.fill(C.PROCEDURE_COMPETENZA, text=court(number, facts)),
              C.fill(C.PROCEDURE_PENA, text=facts.get("pena")),
              C.fill(C.PROCEDURE_PRESCRIZIONE, text=prescription(number, facts.get("pena")))]     # v79.19.37 (A)
@@ -1521,14 +1745,15 @@ def settled_by_frame(facts: Dict[str, Any], frame: Dict[str, Any], charges: Sequ
         why = frame_reason(str(c.get("text") or ""), frame, charges, charge_words) if c.get("status") != PROVATO else ""
         if why:                 # v79.19.37 (A): the circumstance the frame settles, named for the answer
             label = "art. 61, n. 11 c.p." if _COND_61_11_RE.search(str(c.get("text") or "")) else "art. 625 c.p."
-            out.append({**c, "status": PROVATO, "why": why, "by": "frame",
+            out.append({**{k: v for k, v in c.items() if k != "fatto"}, "status": PROVATO, "why": why, "by": "frame",
+                        "reading": PROVATO,         # 79.19.39 (row 195): the frame's reason is its ground
                         "circostanza": {"label": label, "text": "", "fatto": "quadro"}})
             changed = True
         else:
             out.append(c)
     if not changed:
         return facts
-    return {**facts, "ufficio_condizioni": out, "ufficio_esito": ufficio_verdict([c.get("status") or "" for c in out])}
+    return {**facts, "ufficio_condizioni": out, "ufficio_esito": readings_verdict(out)}
 
 
 _QUERELA_SAID_RE = re.compile(

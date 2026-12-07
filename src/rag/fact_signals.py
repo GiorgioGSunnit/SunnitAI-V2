@@ -969,6 +969,42 @@ def _scheduled(facts: Dict[str, Any]) -> set:
     return out
 
 
+# 79.19.39 (Flav): the date of the fact for §5's «Data del fatto» line -- the earliest event of the case dated to a day
+# or to a month and year («febbraio 2026»: the first of the month, approximate), never a year alone, a step of the
+# proceedings (a querela or denuncia, a notification, a measure, a judgment, a claim or an action) nor an event only
+# scheduled (_scheduled). Before, only an event whose words named an offence or a damage counted (render_computed's
+# «dated»): a case giving «febbraio 2026» for the purchase, or «14 settembre 2026» for the blow, printed «Data del
+# fatto: non nota».
+PROCEEDING_KINDS = ("denuncia/reclamo", "querela", "diffida", "azione giudiziaria", "impugnazione", "sentenza", "notifica",
+                    "provvedimento")
+
+
+OFFENCE_KINDS = ("reato", "lesione", "danneggiamento", "incidente", "decesso")
+
+
+def fact_date(facts: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """{"date": dt.date (a month's first day), "written", "what", "approximate": only the month and year} of the case's
+    event dated to a day or a month (see above) -- the earliest whose kind or words name an offence or a damage
+    (OFFENCE_KINDS, _OFFENCE, _DAMAGE), else the earliest of the others; None for none."""
+    facts = facts or {}
+    skip = _scheduled(facts)
+    found = []
+    for item in facts.get("events") or []:
+        if not isinstance(item, dict) or _low(item.get("kind")) in PROCEEDING_KINDS:
+            continue
+        written = str(item.get("date") or "").strip()
+        parsed = parse_date(written) if written else None
+        if not parsed or len(parsed[2]) == 4:           # a year alone is no date of the fact
+            continue
+        if (" ".join(str(item.get("what") or "").split()[:6]), item.get("date", "")) in skip:
+            continue
+        what = " ".join(str(item.get("what") or "").split())
+        named = _low(item.get("kind")) in OFFENCE_KINDS or bool(re.search(_OFFENCE + "|" + _DAMAGE, _low(what)))
+        found.append({"date": parsed[0], "written": written, "what": what, "approximate": len(parsed[2]) == 7,
+                      "names_offence": named})
+    return min(found, key=lambda x: (not x["names_offence"], x["date"]), default=None)
+
+
 _NON_OWNER_RE = r"a non domino|non (?:era|fosse|è) (?:il |la )?(?:\w+ )?proprietari|non proprietari|da chi non (?:era|fosse)"
 
 

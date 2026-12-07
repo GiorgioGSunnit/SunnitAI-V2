@@ -104,7 +104,8 @@ def test_the_writer_gets_each_kept_ruling_with_its_estremi_and_may_cite_it(monke
     prose = ("La servitù è sorta per destinazione del padre di famiglia (art. 1062 c.c.): come afferma Cass. civ., "
              "Sez. II, n. 4321/2025, conta lo stato dei luoghi alla divisione. Non vale Cass. n. 555/2019 qui.")
     out, seen = _write(monkeypatch, prose)
-    assert f"{O.SOURCES_LEAD}:\n- {R1}: «{P1}» {S2_QUOTED}" in seen["human"]             # 79.19.38 (C1)
+    # 79.19.38 (C1); 79.19.39 (lever A): a line's rulings first, under its own lead
+    assert f"{O.LINE_SOURCES_LEAD}:\n- {R1}: «{P1}» {S2_QUOTED}" in seen["human"]
     assert O.RULINGS_RAIL in seen["system"] and O.RULINGS_REASONING_RULE in seen["system"]
     assert O.NO_RULINGS_RAIL not in seen["system"] and O.PASSAGES_LEAD not in seen["human"]
     assert "Cass. civ., Sez. II, n. 4321/2025" in out["text"] and "555/2019" not in out["text"]
@@ -140,7 +141,8 @@ def test_off_the_writer_message_and_the_system_text_are_79_19_32_s(monkeypatch):
 
 def test_no_ruling_given_the_system_text_is_unchanged():
     assert O.system_text(False) == O.SYSTEM
-    assert O.system_text(True) == O.SYSTEM.replace(O.NO_RULINGS_RAIL, O.RULINGS_RAIL + "\n" + O.RULINGS_REASONING_RULE)
+    assert O.system_text(True) == O.SYSTEM.replace(O.NO_RULINGS_RAIL, O.RULINGS_RAIL + "\n" + O.RULINGS_REASONING_RULE
+                                                   + "\n" + O.LINE_RULINGS_RULE)      # 79.19.39 (lever A)
     assert O.RULINGS_REASONING_RULE == ("Dove una pronuncia tra le fonti enuncia il principio applicabile, argomenta la "
                                         "linea su quel principio, citandola con i suoi estremi.")
 
@@ -165,7 +167,7 @@ def test_pronunce_prints_the_rulings_the_prose_used_and_the_rest_under_altre_pro
 def test_the_opinion_s_section_splits_by_use(monkeypatch):
     seen = {}
 
-    def section(record, points=None, used=None):
+    def section(record, points=None, used=None, lines=()):      # 79.19.39 (lever A): the lines' rulings first
         seen.update(kept=[r["estremi"] for r in record.get("kept") or []], used=used)
         return "SEZIONE PRONUNCE"
     monkeypatch.setattr(rulings, "section_text", section)

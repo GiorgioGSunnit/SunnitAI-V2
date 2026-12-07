@@ -38,6 +38,16 @@ how many equal the first idle reply; whether the idle replies and the loaded one
 different under load points at batching; different when idle, elsewhere. Runs when Flav opens the card.
 
     python scripts/step_replay.py OUT.json --repeat 5 --dump CASE/llm/01_other_read.txt [--load 4] [--load-dumps GLOB]
+
+79.19.39 (lever B, --elements): the elements call (src/rag/line_elements.py) on saved case answers (a run's
+cases/<id>.json): the lines the writer was given (opinion_writer «lines», the leading first), each line's elements its
+record's requisites (no procedibilità condition, none «non pertinente») with the record's verdicts, the case's numbered
+sentences (an allegation with its speaker), the client's side as the posture kept it. --dry: no call -- per case the
+lines, the elements and the two messages with their characters. Without --dry one call each (line_elements.run: the
+strict reader, one retry, its 20 s), reported per case: the status, the verdicts against the records' («changed»), the
+fact ids dropped, the seconds and the reply. The card waits until Flav says.
+
+    python scripts/step_replay.py OUT.json CASE.json [CASE.json ...] --elements [--dry]
 """
 import argparse
 import json
@@ -330,6 +340,55 @@ def repeat(dump_path, n=5, load=4, load_paths=(), call=None, settle_s=2.0):
             "idle": idle, "load": loaded, "summary": summary}
 
 
+def elements_input(result):
+    """79.19.39 (--elements): (inp, analysis) rebuilt from a saved case answer (see above); analysis None with no line."""
+    from src.rag import analysis_step as A, issue_records, line_step as L
+    records = result.get("records") or {}
+    lines = [str(x) for x in (result.get("opinion_writer") or {}).get("lines") or [] if isinstance(records.get(x), dict)]
+    norms, graded = [], []
+    for label in lines:
+        rec = records[label]
+        reqs = [r for r in rec.get("requisites") or [] if isinstance(r, dict) and r.get("id") and r.get("text")
+                and r.get("kind") != "procedibilita"
+                and issue_records.element_status(rec, r) != issue_records.NOT_RELEVANT]
+        norms.append({"article": label, "rubrica": str(rec.get("rubrica") or ""),
+                      "elements": [{"id": str(r["id"]), "testo": " ".join(str(r["text"]).split()),
+                                    "eid": A.element_id(label, i)} for i, r in enumerate(reqs, 1)]})
+        graded.append({"article": label, "grade": rec.get("grade"),
+                       "elements": [{"id": str(r["id"]), "status": str(r.get("status") or ""),
+                                     "contested": bool(r.get("contested_by"))} for r in reqs]})
+    sentences = [{"id": str(s["id"]), "text": str(s.get("text") or ""), "alleged_by": str(s.get("alleged_by") or "")}
+                 for s in result.get("sentences") or [] if isinstance(s, dict) and s.get("id")]
+    posture = result.get("posture") if isinstance(result.get("posture"), dict) else {}
+    client = result.get("client") if isinstance(result.get("client"), dict) else {}
+    inp = {"sentences": sentences, "norms": norms, "graded": graded, "side": str(posture.get("side") or A.SIDE_NEUTRAL),
+           "client": str(client.get("name") or ""), "frame": {}, "charge": str((result.get("charge") or {}).get(
+               "article") or "") if isinstance(result.get("charge"), dict) else ""}
+    if not lines:
+        return inp, None
+    subs = [{"articolo": x} for x in lines[1:]]
+    return inp, L.build_analysis(inp, {"articolo": lines[0]}, subs[0] if subs else None, subs=subs)
+
+
+def elements_replay(result, dry=False, call=None):
+    """79.19.39 (--elements): the call's input rebuilt (elements_input) and, without dry, the call (line_elements.run)."""
+    from src.rag import line_elements as LE
+    inp, analysis = elements_input(result)
+    lines = LE.lines_of(analysis)
+    row = {"lines": [{"id": x["id"], "article": x["article"], "elements": [
+        {"id": e["local"], "text": e["elemento"][:120], "record": e["esito"]} for e in x["elements"]]} for x in lines]}
+    if not lines:
+        return {**row, "why": "no line with an element"}
+    messages = LE.build_messages(inp, lines)
+    row["system_chars"], row["human_chars"] = (len(str(m.content)) for m in messages)
+    if dry:
+        return {**row, "messages": [str(m.content) for m in messages]}
+    got = LE.run(inp, analysis, call=call)
+    return {**row, **{k: got.get(k) for k in ("status", "error", "changed", "bad_fact_ids", "seconds", "calls")},
+            "verdicts": {a: [{"id": e.get("id"), "stato": e["esito"], "fatti": e["cita_fatti"],
+                              "record": e["record_esito"]} for e in els] for a, els in got["elements"].items()}}
+
+
 def main(argv=None, call=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
@@ -342,7 +401,22 @@ def main(argv=None, call=None):
     ap.add_argument("--dump", default="", help="v79.19.37 (--repeat): the saved call (a diagnose_long llm dump)")
     ap.add_argument("--load", type=int, default=4, help="v79.19.37 (--repeat): the calls running beside it")
     ap.add_argument("--load-dumps", default="", help="v79.19.37 (--repeat): their dumps (glob; default: the folder's)")
+    ap.add_argument("--elements", action="store_true", help="79.19.39: the elements call on saved case answers")
     args = ap.parse_args(argv)
+    if args.elements:                   # 79.19.39 (lever B): the positional files are saved case answers
+        rows = []
+        for path in args.recalls:
+            result = json.load(open(path, encoding="utf-8"))
+            row = {"case": result.get("id") or os.path.basename(path), **elements_replay(result, args.dry, call)}
+            rows.append(row)
+            print(json.dumps({k: v for k, v in row.items() if k not in ("messages", "calls", "lines")}
+                             | {"lines": [x["article"] for x in row.get("lines") or []]}, ensure_ascii=False),
+                  flush=True)
+        from src.rag import line_elements as LE
+        with open(args.out, "w", encoding="utf-8") as fh:
+            json.dump({"elements_prompt": LE.prompt_system(), "dry": args.dry, "rows": rows}, fh, ensure_ascii=False,
+                      indent=1)
+        return rows
     if args.repeat:                     # v79.19.37 (D): the server's repeatability
         import glob as _glob
         paths = sorted(_glob.glob(args.load_dumps)) if args.load_dumps else \

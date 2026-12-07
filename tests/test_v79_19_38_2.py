@@ -86,11 +86,13 @@ def test_609_bis_is_no_longer_d_ufficio_by_the_general_rule():
     counts = P.attach(Graph({"609-septies": SEPTIES}), [row])
     assert counts == {"store": 0, "computed": 1, "rule": 1}
     line = P.line("609-bis", "Violenza sessuale", P.by_number([row])["609-bis"])
-    assert "regola generale" not in line and "d'ufficio (" not in line
-    assert line.startswith("- Violenza sessuale (art. 609-bis c.p.): procedibile a querela della persona offesa (art. "
-                           "609-septies c.p., co. 1); d'ufficio solo se il fatto di cui all'articolo 609-bis è commesso "
-                           "nei confronti di persona che non ha compiuto gli anni diciotto; oppure il fatto è commesso da "
-                           "un pubblico ufficiale")
+    assert "regola generale" not in line and "procedibile d'ufficio (" not in line
+    # 79.19.39 (row 195): no record read -- every case open, numbered, then «altrimenti a querela» (test_v79_19_39.py)
+    assert line.startswith("- Violenza sessuale (art. 609-bis c.p.): procedibilità: d'ufficio se il fatto di cui "
+                           "all'articolo 609-bis è commesso nei confronti di persona che non ha compiuto gli anni "
+                           "diciotto (art. 609-septies c.p., co. 2, n. 1) — da verificare sui fatti del caso; o se il "
+                           "fatto è commesso da un pubblico ufficiale")
+    assert "altrimenti a querela della persona offesa (art. 609-septies c.p., co. 1)" in line and "solo se" not in line
     assert "querela entro dodici mesi (art. 609-septies c.p., co. " in line and "querela irrevocabile (art. 609-septies" \
         in line
     assert "reclusione da sei a dodici anni" in line                # its own pena, competenza, prescription stay

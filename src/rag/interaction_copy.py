@@ -223,19 +223,21 @@ PROCEDURE_QUERELA = "querela entro {term}, {remissione}"                     # t
 PROCEDURE_COMPETENZA = "competenza: {text}"                                  # text
 PROCEDURE_PENA = "pena: {text}"                                              # text
 PROCEDURE_JOIN = "; "
-# v60h (1, my draft): a querela offence's d'ufficio conditions, each with its record status, and the line's verdict
-PROCEDURE_CONDITIONAL = "procedibile a querela della persona offesa ({comma}); d'ufficio {conditions}"   # comma, conditions
-PROCEDURE_CONDITION = "{condition} ({where})"                    # v60h (1, my draft): condition, where (comma: status)
-PROCEDURE_CONDITION_JOIN = "; oppure "                                      # v60h (1, my draft)
-PROCEDURE_VERDICT = " — esito: {verdict}"                                    # v60h (1, my draft): verdict
-PROCEDURE_VERDICTS = {"provato": "procedibile d'ufficio (condizione provata)",           # v60h (1, my draft)
-                      "non risulta": "procedibile a querela (nessuna condizione d'ufficio risulta)",
-                      "da provare": "a querela, d'ufficio se una condizione è provata"}
 PROCEDURE_UNKNOWN = "procedibilità e competenza da verificare (non lette dal testo dell'articolo)"
 PROCEDURE_FIXED = "Quanto ai profili processuali: {text}."                   # text: a writer sentence contradicting them
-# v79.19.37 (A, lever 2): no d'ufficio condition proved by a named circumstance -- what the block says (my draft, the
-# brief's words); the prescription by code (procedural_facts.prescription)
-PROCEDURE_TO_VERIFY = "procedibile a querela della persona offesa ({comma}); d'ufficio solo se {conditions}: da verificare"
+# 79.19.39 (row 195, decided: Flav's words, the rest my draft): the conditions read against the facts -- one provato,
+# every one «non ricorre», or the open ones first (procedural_facts.procedibilita_text). They replace v60h's conditional
+# line with its verdicts (PROCEDURE_CONDITIONAL, _CONDITION, _CONDITION_JOIN, _VERDICT, _VERDICTS) and 79.19.37's
+# «d'ufficio solo se …: da verificare» (PROCEDURE_TO_VERIFY), removed
+PROCEDURE_UFFICIO_PROVED = "procedibile d'ufficio ({where}: {condition}{fact})"             # where, condition, fact
+PROCEDURE_QUERELA_ONLY = ("procedibile a querela della persona offesa ({comma}; nessuno dei casi di procedibilità "
+                          "d'ufficio ricorre nei fatti)")                                     # comma
+PROCEDURE_OPEN = "procedibilità: d'ufficio {conditions}; altrimenti a querela della persona offesa ({comma})"
+PROCEDURE_OPEN_ITEM = "{condition} ({where}) — {check}"                    # condition, where, check
+PROCEDURE_OPEN_JOIN = "; o "
+PROCEDURE_CHECK_FACT = "da verificare sul fatto «{fact}»"
+PROCEDURE_CHECK_FACTS = "da verificare sui fatti del caso"                  # a condition no record read
+PROCEDURE_CONTESTED = "contestato"                                           # an allegation of another party only
 PROCEDURE_PRESCRIZIONE = "prescrizione: {text}"
 SECTION_TITLES = ("Risposta e strategia", "Norme applicate ai fatti", "Obiezioni e repliche", "Profili processuali",
                   "Conclusioni")

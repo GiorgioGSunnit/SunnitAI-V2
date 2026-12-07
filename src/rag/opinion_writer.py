@@ -197,6 +197,7 @@ STATUS_LEAD = "STATO"                       # v79.19.20: each article's status l
 ACCUSA_STATUS = "tesi dell'accusa, da contrastare"
 DIFESA_STATUS = "linea difensiva"
 ELEMENTS_LEAD = "ELEMENTI"                  # a line's elements, by esito and S-id
+ELEMENTS_LINE_LEAD = "ELEMENTI DELLA LINEA"     # 79.19.39 (lever B): the elements call's verdicts (line_elements)
 PASSAGES_LEAD = "GIURISPRUDENZA SUI FATTI DEL CASO (principi, senza estremi)"     # the checked rulings' passages
 # v79.19.33 (RULINGS_REASONING): the checked rulings as sources -- each with its estremi and its principio (at most
 # rulings.PRINCIPIO_CHARS) under the article it supports; the rail on rulings and the rule on arguing from them
@@ -209,12 +210,18 @@ RULINGS_RAIL = ("Cita solo le pronunce riportate sotto gli articoli, con i loro 
                 "numeri di sentenze.")
 RULINGS_REASONING_RULE = ("Dove una pronuncia tra le fonti enuncia il principio applicabile, argomenta la linea su quel "
                           "principio, citandola con i suoi estremi.")
+# 79.19.39 (lever A, Flav 7 Dec 2026): a line's rulings first, under «Linee» (article_block: LINE_SOURCES_LEAD before the
+# elements and the text, each passage quoted whole), and this one line in the system text, with the rulings given
+LINE_RULINGS_RULE = ("Quando una linea ha una pronuncia tra le fonti, l'argomentazione della linea la cita e la usa per "
+                     "ciò che il passaggio dice.")
+LINE_SOURCES_LEAD = "PRONUNCE SULLA LINEA (estremi e passaggio; le sole citabili)"     # my draft
 # v79.19.34: a civil matter beside the penal one -- the opinion in two parts, each on its own line
 TWO_PARTS_RULE = ("Il caso ha un profilo penale e uno civile: scrivi il parere in due parti, A) il profilo penale, "
                   "argomentato sulla linea segnata come principale, e B) il profilo civile, argomentato sulla linea "
                   "segnata come civile; ciascuna con la sua qualificazione, la sua linea, le risposte che la riguardano "
                   "e i suoi rischi.")
-ESITI = {"provato": "provato", "contestato": "contestato", "da_provare": "da provare", "escluso": "escluso"}
+ESITI = {"provato": "provato", "contestato": "contestato", "da_provare": "da provare", "escluso": "escluso",
+         "manca": "manca nei fatti (da provare)"}           # 79.19.39 (lever B): the elements call's «manca»
 WEAK_FIT_STATES = ("verified_weak", "unverified")       # applicability.STATE_WEAK, STATE_UNVERIFIED
 CONTESTED_FITS = ("no", "dipende")                      # applicability.NO, DIPENDE
 ELEMENT_CHARS = 160
@@ -226,9 +233,10 @@ def enabled() -> bool:
 
 def system_text(rulings_given: bool, two_parts: bool = False) -> str:
     """v79.19.33: the system text -- SYSTEM; with checked rulings given as sources (RULINGS_REASONING), the rail «Non
-    citare sentenze …» replaced by RULINGS_RAIL and RULINGS_REASONING_RULE. v79.19.34: two_parts -- a civil matter
-    beside the penal one (civil_parts): TWO_PARTS_RULE after it."""
-    out = SYSTEM if not rulings_given else SYSTEM.replace(NO_RULINGS_RAIL, f"{RULINGS_RAIL}\n{RULINGS_REASONING_RULE}", 1)
+    citare sentenze …» replaced by RULINGS_RAIL and RULINGS_REASONING_RULE (79.19.39, lever A: and LINE_RULINGS_RULE).
+    v79.19.34: two_parts -- a civil matter beside the penal one (civil_parts): TWO_PARTS_RULE after it."""
+    out = SYSTEM if not rulings_given else SYSTEM.replace(
+        NO_RULINGS_RAIL, f"{RULINGS_RAIL}\n{RULINGS_REASONING_RULE}\n{LINE_RULINGS_RULE}", 1)     # 79.19.39 (lever A)
     return f"{out}\n{TWO_PARTS_RULE}" if two_parts else out
 
 
@@ -860,13 +868,44 @@ def status_line(label: str, given: Dict[str, Any], verified: Optional[Dict[str, 
     return f"grado 2, {why}" if why else "grado 2"
 
 
+def called_elements(verified: Optional[Dict[str, Any]], label: str) -> Optional[List[Dict[str, Any]]]:
+    """79.19.39 (lever B): the line's elements as the elements call read them (the analysis' «elementi_linea»,
+    line_elements; LINE_ELEMENTS on) -- None when the call did not answer for it (the records' verdicts stand)."""
+    from . import line_elements
+    if not line_elements.enabled():
+        return None
+    for _, a in _analyses(verified):
+        for k, v in (a.get(line_elements.ANALYSIS_KEY) or {}).items():
+            if _key(str(k)) == _key(label) and isinstance(v, list):
+                return v
+    return None
+
+
+def line_rulings_logged(out: Dict[str, Any], texts: Sequence[Dict[str, Any]], text: str) -> None:
+    """79.19.39 (lever A): {line: [estremi]} of the rulings given under each line («line_rulings_given») and of those the
+    prose cites («line_rulings_cited»), kept in the result and logged; nothing for lines with none."""
+    from .rulings import cites_ruling
+    given = {t["label"]: [p["estremi"] for p in t.get("passages") or [] if p.get("estremi")]
+             for t in texts if t.get("line_sources") and t.get("text")}
+    given = {k: list(dict.fromkeys(v)) for k, v in given.items() if v}
+    if not given:
+        return
+    cited = {k: [e for e in v if cites_ruling(text or "", e)] for k, v in given.items()}
+    out["line_rulings_given"], out["line_rulings_cited"] = given, cited
+    from .verbose_logger import vlog
+    vlog("line_rulings_given", given)
+    vlog("line_rulings_cited", cited)
+
+
 def element_lines(verified: Optional[Dict[str, Any]], label: str, said: Optional[Dict[str, str]] = None) -> List[str]:
     """v79.19.20: a line's elements as the step verified them -- «- <element>: provato (S2, S4)», «… : da provare».
     v79.19.34: a matter part's line its part's. 79.19.38.1 (C1): the cited facts quoted -- «provato (fatti del caso:
     «…»; «…»)», ELEMENT_FACTS, their sentences from said (else the view's «sentences»); an id naming no sentence left
     out: no S-id in the writer's message."""
-    items = next((v for _, a in _analyses(verified) for k, v in (a.get("elementi") or {}).items()
-                  if _key(str(k)) == _key(label)), None) or []
+    called = called_elements(verified, label)          # 79.19.39 (lever B): the elements call's, when it answered
+    items = called if called is not None else next((v for _, a in _analyses(verified)
+                                                    for k, v in (a.get("elementi") or {}).items()
+                                                    if _key(str(k)) == _key(label)), None) or []
     view = (verified or {}).get("sentences") if isinstance(verified, dict) else None
     said = {**({str(k): str(v) for k, v in view.items()} if isinstance(view, dict) else {}), **(said or {})}
     out = []
@@ -905,11 +944,15 @@ def annotate(texts: Sequence[Dict[str, Any]], given: Dict[str, Any], verified: O
         extra = {"status": status_line(label, given, verified, state), "tier": tier_of(label, given)}
         if label in (given.get("lines") or []):         # 79.19.38.1 (C1): its cited facts quoted
             extra["elements"] = element_lines(verified, label, sentence_texts(state))
+            if called_elements(verified, label) is not None:        # 79.19.39 (lever B): the elements call's
+                extra["elements_called"] = True
         if by_key.get(_key(label)):         # 79.19.38 (C1): each with its case sentence («fatto»), not its S-id
             extra["passages"] = [{**p, "fatto": said.get(str(p.get("frase") or "").strip("[] "), "")}
                                  for p in by_key[_key(label)]]
             if sources:
                 extra["sources"] = True
+                if label in (given.get("lines") or []):     # 79.19.39 (lever A): a line's rulings, first
+                    extra["line_sources"] = True
         out.append({**t, **extra})
     return out
 
@@ -973,18 +1016,24 @@ def writer_cited_tiers(text: str, given: Dict[str, Any]) -> Dict[str, str]:
 
 def article_block(t: Dict[str, Any]) -> str:
     """One article in the writer's message: its heading, its status line (v79.19.20), a line's elements, the text, the
-    checked rulings' passages."""
+    checked rulings' passages. 79.19.39 (lever A): a line's rulings (annotate's «line_sources») first, after its status
+    -- each with its estremi and its passage quoted whole (LINE_SOURCES_LEAD); 79.19.39 (lever B): the elements the
+    elements call read under ELEMENTS_LINE_LEAD."""
     out = f"ARTICOLO: {t['label']}" + (f" — {t['rubrica']}" if t.get("rubrica") else "")
     if t.get("status"):
         out += f"\n{STATUS_LEAD}: {t['status']}"
+    line_sources = bool(t.get("line_sources") and t.get("passages") and t.get("sources"))
+    if line_sources:
+        out += f"\n{LINE_SOURCES_LEAD}:\n" + "\n".join(
+            f"- {p.get('estremi') or ''}: «{' '.join(str(p['text']).split())}»" + ruling_ref(p) for p in t["passages"])
     if t.get("elements"):
-        out += f"\n{ELEMENTS_LEAD}:\n" + "\n".join(t["elements"])
+        out += f"\n{ELEMENTS_LINE_LEAD if t.get('elements_called') else ELEMENTS_LEAD}:\n" + "\n".join(t["elements"])
     out += f"\n{t['text']}"
-    if t.get("passages") and t.get("sources"):          # v79.19.33: each with its estremi, the principio capped
+    if t.get("passages") and t.get("sources") and not line_sources:     # v79.19.33: with estremi, principio capped
         from .rulings import principio
         out += f"\n{SOURCES_LEAD}:\n" + "\n".join(
             f"- {p.get('estremi') or ''}: «{principio(p['text'])}»" + ruling_ref(p) for p in t["passages"])
-    elif t.get("passages"):
+    elif t.get("passages") and not line_sources:
         out += f"\n{PASSAGES_LEAD}:\n" + "\n".join(f"- «{p['text']}»" + ruling_ref(p) for p in t["passages"])
     return out
 
@@ -1368,7 +1417,8 @@ def empty_log() -> Dict[str, Any]:
             "rito_removed": [], "pena_flagged": [],         # v79.19.37 (A, lever 2)
             # 79.19.38.1: rows 185 (references, terms), 167 (internal labels), 175 (questions), 155 (an article misstated)
             "references_removed": [], "terms_unknown": [], "internal_removed": [], "questions_restated": [],
-            "article_misstated": []}
+            "article_misstated": [],
+            "procedibilita_removed": []}        # 79.19.39 (row 195): a procedibilità §5's line contradicts
 
 
 # --- v79.19.37 (A, lever 2): the rite table and the pena the code read, against the prose ---------------------------------
@@ -1646,8 +1696,9 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
     (the texts given), a legal term whose qualifier none holds flagged TERM_MARK once, the noun alone after («terms_
     unknown», row 185); with rubriche, a sentence stating an article against its rubrica marked («article_misstated»,
     row 155); the writer's message's own labels («internal_removed», row 167) and a question to the user («questions_
-    restated», row 175) never printed."""
-    from . import citations
+    restated», row 175) never printed. 79.19.39 (row 195): offences -- a sentence stating a procedibilità the offence's
+    §5 line contradicts removed («procedibilita_removed», procedural_facts.contradicted), as a precluded rito's."""
+    from . import citations, procedural_facts
     from .rulings import cites_ruling, content_stems, grounded
     # 28 Nov review (row 115): the articles the rendered procedural section names are citable too; a term the case
     # text or a given article states word for word (known) is not marked. 79.19.38.1 (Flav, 4 Dec, after row 155):
@@ -1671,6 +1722,7 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
             continue
         kept: List[str] = []
         reopen: Optional[str] = None     # row 192: a removed rito sentence opened the paragraph (its list marker)
+        reopen_log = "rito_removed"      # 79.19.39: the log of the removal that opened it (or procedibilita_removed)
         for sentence in _sentences(paragraph):
             # v79.19.35.1 (row 138): a citation standing alone on its line («- Cass. …;», «(Cass. …).») belongs to the
             # sentence before it -- grounded on that sentence's content
@@ -1702,7 +1754,18 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                 log["rito_removed"].append({"rites": offered, "sentence": sentence[:200]})
                 if not kept:            # row 192: it opened its paragraph -- the next sentence kept opens it
                     mark = _LIST_MARK_RE.match(sentence)
-                    reopen = reopen or (mark.group(0) if mark else "")
+                    reopen, reopen_log = reopen or (mark.group(0) if mark else ""), "rito_removed"
+                continue
+            contra = procedural_facts.contradicted(sentence, offences, list((rubriche or {}).values())) \
+                if offences else []
+            if contra:                  # 79.19.39 (row 195): a procedibilità §5's line contradicts, as rito_removed
+                log["procedibilita_removed"].append({"articles": [x["article"] for x in contra],
+                                                     "said": contra[0]["said"],
+                                                     "line": {x["article"]: x["line"] for x in contra},
+                                                     "sentence": sentence[:200]})
+                if not kept:
+                    mark = _LIST_MARK_RE.match(sentence)
+                    reopen, reopen_log = reopen or (mark.group(0) if mark else ""), "procedibilita_removed"
                 continue
             stripped = sentence
 
@@ -1768,12 +1831,13 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                         log["facts_contested"].append({**f, "sentence": stripped[:200]})
             if reopen is not None:      # row 192: the paragraph's first sentence now
                 opened = paragraph_opening(stripped, reopen)
+                last = log[reopen_log][-1]          # 79.19.39: the removal that opened it, a rito's or a procedibilità's
                 if not opened:
-                    log["rito_removed"].append({"rites": log["rito_removed"][-1]["rites"], "sentence": stripped[:200],
-                                                "follows": True})
+                    log[reopen_log].append({**{k: last[k] for k in ("rites", "articles", "said") if k in last},
+                                            "sentence": stripped[:200], "follows": True})
                     continue
                 if opened != stripped:
-                    log["rito_removed"][-1]["next_opens"] = {"was": stripped[:200], "now": opened[:200]}
+                    last["next_opens"] = {"was": stripped[:200], "now": opened[:200]}
                 stripped, reopen = opened, None
             kept.append(stripped)
         if kept:
@@ -1984,7 +2048,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         vlog("writer_cited_tiers", cited_tiers)
     out = {"text": text, "raw": raw, "articles": given, "lines": line_labels(verified), "material": given_material,
            "writer_cited_tiers": cited_tiers,
-           "texts": [{k: v for k, v in t.items() if k not in ("text", "elements", "passages", "sources")} for t in texts],
+           "texts": [{k: v for k, v in t.items() if k not in ("text", "elements", "passages", "sources", "line_sources",
+                                                               "elements_called")} for t in texts],
            "checks": log,
            "seconds": round(time.time() - t0, 1), "error": error, "prompt_chars": len(system) + len(human),
            "max_tokens": MAX_TOKENS, "material_chars": material_chars, "omitted": omitted, "call_s": call_s}
@@ -1997,6 +2062,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     if sources:                         # v79.19.33: the rulings given as sources, and those the prose cites
         out["rulings_given"] = sources
         out["rulings_cited"] = list(log.get("rulings_cited") or [])
+        line_rulings_logged(out, texts, text)           # 79.19.39 (lever A): the lines' own, given and cited
         if log.get("rulings_ungrounded"):           # v79.19.35 (row 138)
             from .verbose_logger import vlog
             vlog("rulings_ungrounded", {"rulings": log["rulings_ungrounded"]})

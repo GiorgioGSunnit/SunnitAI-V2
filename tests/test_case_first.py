@@ -177,7 +177,9 @@ def test_the_procedural_facts_come_from_the_articles_own_text():
 def test_the_procedural_section_renders_the_facts_never_the_generic_default():
     facts = {"582": procedural_facts.extract("582", "c.p.", ART_582)}
     lines = render_computed.procedure_lines([], [("582", "Lesione personale"), ("612", "Minaccia")], False, facts)
-    assert lines[0].startswith("- Lesione personale (art. 582 c.p.): procedibile a querela della persona offesa (co. 2)")
+    # 79.19.39 (row 195): no record read -- the d'ufficio cases open first, then «altrimenti a querela»
+    assert lines[0].startswith("- Lesione personale (art. 582 c.p.): procedibilità: d'ufficio se ricorra taluna")
+    assert "; altrimenti a querela della persona offesa (co. 2)" in lines[0]
     assert "querela entro tre mesi (art. 124 c.p.), remissibile (art. 152 c.p.)" in lines[0]
     assert lines[1] == f"- Minaccia (art. 612 c.p.): {C.PROCEDURE_UNKNOWN}."
     assert "procedibile d'ufficio; competenza: tribunale" not in "\n".join(lines)
@@ -190,7 +192,8 @@ def test_a_writer_sentence_contradicting_the_procedural_facts_is_replaced_by_the
                 ("Conclusioni", "Si procede d'ufficio salvo aggravanti (art. 582 c.p.). La competenza è della Corte d'assise.")]
     log = []
     out = procedural_facts.consistency(sections, facts, {"582": "Lesione personale"}, log)
-    assert out[0][1].startswith("Quanto ai profili processuali: Lesione personale (art. 582 c.p.): procedibile a querela")
+    assert out[0][1].startswith("Quanto ai profili processuali: Lesione personale (art. 582 c.p.): procedibilità: "
+                                "d'ufficio se")        # 79.19.39 (row 195): §5's open line
     assert out[0][1].endswith("La difesa regge.")
     assert "Si procede d'ufficio salvo aggravanti" in out[1][1]                    # an exception stated: no conflict
     assert "Corte d'assise" not in out[1][1] and [x["why"].split(",")[0] for x in log] == [

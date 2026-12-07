@@ -1653,9 +1653,13 @@ def landmark_lines(landmarks: Dict[str, List[Dict[str, str]]]) -> List[str]:
             for x in items]
 
 
-def _by_article(title: str, kept: Sequence[Dict[str, Any]]) -> str:
+def _by_article(title: str, kept: Sequence[Dict[str, Any]], first: Sequence[str] = ()) -> str:
+    """The rulings by article under title; 79.19.39 (lever A): the articles in first (the step's lines) before the
+    others, each group in the record's order."""
     lines = [title]
-    for label in dict.fromkeys(r["article"] for r in kept):
+    order = list(dict.fromkeys(r["article"] for r in kept))
+    order = [a for a in order if a in set(first)] + [a for a in order if a not in set(first)]
+    for label in order:
         lines.append(f"\nArt. {label}:")
         lines += [ruling_line(r) for r in kept if r["article"] == label]
     return "\n".join(lines)
@@ -1686,22 +1690,23 @@ def printed_estremi(record: Dict[str, Any]) -> List[str]:
 
 
 def section_text(record: Dict[str, Any], points: Optional[List[str]] = None,
-                 used: Optional[Sequence[str]] = None) -> str:
+                 used: Optional[Sequence[str]] = None, lines: Sequence[str] = ()) -> str:
     """§5, rendered by the code: the rulings by article, the orientations, the lawyer's pronunce di riferimento, the
     corpus line (v79.19.35: corpus_line, from the years of the rulings it prints). points: «Orientamento sul punto: …» for each point to verify (for §10). v79.19.33: used (the
     estremi of the rulings the prose cites, rulings_used) -- «Pronunce sulle norme applicate» holds those only, the
-    other kept rulings under «Altre pronunce»; None: every kept ruling under the first title, as before."""
+    other kept rulings under «Altre pronunce»; None: every kept ruling under the first title, as before. 79.19.39
+    (lever A): lines -- the step's lines' articles: their rulings first under each title."""
     parts = []
     kept = record.get("kept") or []
     if kept and used is not None:
         mine = [r for r in kept if r.get("estremi") in set(used)]
         rest = [r for r in kept if r.get("estremi") not in set(used)]
         if mine:
-            parts.append(_by_article(SECTION_TITLES["rulings"], mine))
+            parts.append(_by_article(SECTION_TITLES["rulings"], mine, lines))
         if rest:
-            parts.append(_by_article(SECTION_TITLES["others"], rest))
+            parts.append(_by_article(SECTION_TITLES["others"], rest, lines))
     elif kept:
-        parts.append(_by_article(SECTION_TITLES["rulings"], kept))
+        parts.append(_by_article(SECTION_TITLES["rulings"], kept, lines))
     else:       # v79.19.20: a checked record whose every passage the check dropped says so
         parts.append(CHECKED_NONE_LINE if record.get("checked") and record.get("checked_dropped") else NO_RULINGS_LINE)
     orients = record.get("orientations") or []

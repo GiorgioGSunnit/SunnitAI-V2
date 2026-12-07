@@ -181,7 +181,8 @@ def writer_checks(state: Dict[str, Any]) -> str:
         return "-"
     checks = op["checks"]
     # v79.19.37 (A): a precluded rito removed counts as removed, a pena / prescription flagged as flagged
-    removed = len(checks.get("articles_removed") or []) + len(checks.get("rito_removed") or [])
+    removed = len(checks.get("articles_removed") or []) + len(checks.get("rito_removed") or []) \
+        + len(checks.get("procedibilita_removed") or [])         # 79.19.39 (row 195)
     flagged = len(checks.get("terms_flagged") or []) + len(checks.get("pena_flagged") or [])
     return f"removed {removed}, flagged {flagged}"
 

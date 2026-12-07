@@ -13,7 +13,7 @@
   "answer_target_s": 240,
   "roads": {
     "settled_charge": "addebito definito",
-  "read_charge": "ipotesi di una lettura del caso",
+    "read_charge": "ipotesi di una lettura del caso",
     "claim": "pretesa o istituto del caso",
     "matter_floor": "mappa della materia: {name}",
     "contract_type": "tipo di contratto: {name}",
@@ -64,5 +64,26 @@
     "- Esattamente una «linea»; le altre linee sostenibili sono «subordinata», dalla più forte; un'«esclusa» porta il motivo nella frase.",
     "- «perché»: una frase sola, al più 15 parole, sui fatti del caso.",
     "- Gli «Altri articoli di grado 2 o 3» (R) non si elencano: un id R compare solo per indicarne uno come «linea» o «subordinata»."
-  ]
+  ],
+  "elements": {
+    "_doc": "79.19.39 (lever B, Flav 7 Dec 2026): src/rag/line_elements.py -- one call after the line step, per line its elements read on the case's facts (provato | contestato | manca, the facts' S-ids); switch LINE_ELEMENTS, default on; its seconds inside the step's reserve_s.",
+    "max_tokens": 400,
+    "seconds": 20,
+    "max_lines": 3,
+    "labels": {
+      "client": "CLIENTE",
+      "facts": "FATTI DEL CASO",
+      "lines": "LINEE (gli elementi di ciascuna)"
+    },
+    "prompt_system": [
+      "Sei un avvocato italiano. Per ogni linea in «LINEE» leggi ciascun elemento (E1, E2, …) sui fatti del caso numerati (S1, S2, …).",
+      "- «provato»: un fatto del caso lo afferma; in «fatti» gli id S che lo provano.",
+      "- «contestato»: un fatto lo afferma e un altro fatto, o un'altra parte, lo nega o lo mette in dubbio; in «fatti» gli id S dell'uno e dell'altro lato.",
+      "- «manca»: nessun fatto del caso lo afferma; «fatti» è [].",
+      "- Un fatto indicato come «allegazione di …» è quanto quella parte afferma: se il cliente o un altro fatto lo nega, l'elemento è «contestato».",
+      "Rispondi solo con un array JSON compatto, senza altro testo prima o dopo: [{\"linea\":\"L1\",\"elementi\":[{\"nome\":\"E1\",\"stato\":\"provato\",\"fatti\":[\"S2\"]}]}]",
+      "- Un oggetto per ogni linea; in «elementi» un oggetto per ogni elemento della linea, «nome» il suo id E.",
+      "- «stato» è «provato», «contestato» o «manca»; «fatti» contiene solo id S dei fatti del caso."
+    ]
+  }
 }

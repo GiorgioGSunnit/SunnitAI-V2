@@ -937,10 +937,30 @@ def _entry(attempt: int, got: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def _elements(inp: Dict[str, Any], analysis: Optional[Dict[str, Any]],
+              call: Optional[Callable[[List[Any], Dict[str, Any]], str]], left: float) -> Dict[str, Any]:
+    """79.19.39 (lever B): the elements call on the step's lines (line_elements.run) within min(its seconds, left);
+    answered, the analysis' «elementi_linea». {} when off or with no analysis; never raises (the records stand)."""
+    from . import line_elements
+    if not analysis or not line_elements.enabled():
+        return {}
+    try:
+        got = line_elements.run(inp, analysis, call=call, budget=max(0.0, min(line_elements.seconds(), left)))
+    except Exception as exc:        # noqa: BLE001 -- the call never fails the step
+        return {"status": _A().FAILED, "error": f"{type(exc).__name__}: {exc}"[:300]}
+    if got["status"] == _A().OK and got["elements"]:
+        analysis[line_elements.ANALYSIS_KEY] = got["elements"]
+    return {k: got[k] for k in ("status", "error", "lines", "seconds", "budget_s", "changed", "bad_fact_ids", "calls")}
+
+
 def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, Any]], str]] = None,
-            started: Optional[float] = None) -> Dict[str, Any]:
+            started: Optional[float] = None,
+            elements_call: Optional[Callable[[List[Any], Dict[str, Any]], str]] = None) -> Dict[str, Any]:
     """B: the step on a ready input (analysis_step.inputs / civil_input) -- analysis_step.analyse's result keys and
-    «line_step»; logged «line_candidates» and «line_step» (and «analysis_step», as the old step)."""
+    «line_step»; logged «line_candidates» and «line_step» (and «analysis_step», as the old step). 79.19.39 (lever B):
+    then, with LINE_ELEMENTS on and a line holding an element, the elements call (line_elements.run, its own model call
+    elements_call -- None: analysis_step's default) within min(its «seconds», the reserve's time left); answered, the
+    analysis' «elementi_linea»; its calls are not the step's («calls», «analysis_calls»): the trace's «elements»."""
     A = _A()
     t0 = started if started is not None else time.time()
     deadline = reserve_s()
@@ -1020,6 +1040,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
             _log("charge_fixed", fixed)
     else:
         counters[A.SKIPPED_REASON] = A.SKIP_NO_INPUT
+    elements = _elements(inp, analysis, elements_call, deadline - (time.time() - t0))     # 79.19.39 (lever B)
     counters["analysis_calls"] = len(calls)
     counters["line_step_tokens_out"] = sum(int(c.get("tokens_out") or 0) for c in calls)
     seconds = round(time.time() - t0, 3)
@@ -1040,7 +1061,8 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
              "charge_forced": (got or {}).get("charge_forced") or "",                        # 4 Dec review (row 168)
              "charge_fixed": fixed, "defence_unlisted": unlisted,                            # 79.19.37.1
              "fallback": bool(counters["line_step_fallback"]), "tokens_out": counters["line_step_tokens_out"],
-             "reserve_s": deadline, "prompt_hash": prompt_hash(), **candidate_order(inp)}     # v79.19.36.2
+             "reserve_s": deadline, "prompt_hash": prompt_hash(), **candidate_order(inp),     # v79.19.36.2
+             "elements": elements}                                                           # 79.19.39 (lever B)
     result = {"status": status, "error": error, "analysis": analysis, "counters": counters,
               "prompt_hash": prompt_hash(), "seconds": seconds, "calls": calls, "reasons": [], "rejected": [],
               "deadline_s": deadline, "line_step": trace}
