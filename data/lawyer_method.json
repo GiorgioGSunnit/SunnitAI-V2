@@ -798,7 +798,11 @@
       "possible_line": "Particolare tenuità del fatto (art. 131-bis c.p.): possibile, il minimo edittale del reato contestato non supera due anni; dipende dalle modalità della condotta, dall'esiguità del danno o del pericolo e dalla non abitualità del comportamento.",
       "possible_pecuniary_line": "Particolare tenuità del fatto (art. 131-bis c.p.): possibile, il reato contestato è punito con la sola pena pecuniaria; dipende dalle modalità della condotta, dall'esiguità del danno o del pericolo e dalla non abitualità del comportamento.",
       "to_verify": "richiede una pena detentiva non superiore nel minimo a due anni o la sola pena pecuniaria (art. 131-bis, co. 1, c.p.)",
-      "status": "bozza — da verificare dall'avvocato: art. 131-bis c.p. come lo legge il grafo (3 dic 2026); la lista del co. 3 per i soli articoli che esclude per intero (non 314 co. 1, 319-quater co. 1, 341-bis, 423-bis, 582 aggravato, 583 co. 2, 600-ter co. 1, 628 co. 3, 629; non 336 e 337, Corte cost. 172/2025)"
+      "conditional_offences": [
+        "341-bis"
+      ],
+      "to_verify_conditional": "esclusa se il fatto è commesso nei confronti di un ufficiale o agente di pubblica sicurezza o di polizia giudiziaria nell'esercizio delle proprie funzioni (art. 131-bis, co. 3, c.p.)",
+      "status": "bozza — da verificare dall'avvocato: art. 131-bis c.p. come lo legge il grafo (3 dic 2026); la lista del co. 3 per i soli articoli che esclude per intero (non 314 co. 1, 319-quater co. 1, 341-bis, 423-bis, 582 aggravato, 583 co. 2, 600-ter co. 1, 628 co. 3, 629; non 336 e 337, Corte cost. 172/2025); 341-bis in conditional_offences: esclusa solo verso un ufficiale o agente di p.s. o p.g. nell'esercizio delle funzioni (Corte cost. 186/2026 ha respinto la questione)"
     },
     {
       "id": "commisurazione",

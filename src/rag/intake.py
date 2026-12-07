@@ -1513,6 +1513,10 @@ _RESIST_TEMPLATES = (
     rf"\b{_DEMAND_VERB}\s+(?:(?:a|al|alla|all['’])\s*{{ref}}\b[^.;]{{{{0,60}}}}?"
     rf"{_DEMAND_OBJECT}|{_DEMAND_OBJECT}(?:[^.;]|(?<=\d)\.(?=\d)){{{{0,100}}}}?\b(?:a|al|alla|all['’]|da|dal|dalla)\s*"
     r"{ref}\b)",
+    # 7 Dec (live patch): «Mevio spedisce a Sempronio una diffida in cui pretende 7.000 euro» -- a writing sent to the client
+    # whose own clause demands a payment
+    rf"\b(?:invi\w*|mand\w*|spedi\w*|indirizz\w*|trasmett\w*|trasmess\w*|recapit\w*)\s+(?:a|al|alla|all['’])\s*{{ref}}\b"
+    rf"(?:[^.;]|(?<=\d)\.(?=\d)){{{{0,80}}}}?\b{_DEMAND_VERB}\b(?:[^.;]|(?<=\d)\.(?=\d)){{{{0,60}}}}?{_DEMAND_OBJECT}",
     r"\b(?:pretend\w*|pretes[oaie])\s+(?:da|dal|dalla)\s*{ref}\b",
     # «Alfa pretende che Tizio paghi la penale»
     rf"\b{_DEMAND_VERB}\s+che\s+{{ref}}\s+(?:\w+\s+)?(?:paghi|versi|restituisca|risarcisca|rilasci|corrisponda|saldi|"
@@ -1869,6 +1873,7 @@ def detect(message: str, upload: str = "", history: Sequence[Dict[str, Any]] = (
             case_frame.conflict(frame, "cliente", "intake.client_rule", client["name"], view["client"])
         client = {**client, "name": view["client"]}
     _refine_frame_role(frame, values, why, client)      # v79.14.0: the rules' finer word for the frame's side
+    _check_frame_side(frame, values, why, confidence, client, f"{message}\n{upload}")     # 7 Dec (live patch)
     take("role", client["role"], RULE, client["why"])
     stage, reason = stage_rule(message, upload)
     case = values.get("deliverable") in CASE_DELIVERABLES or (not values.get("deliverable") and facts)
@@ -1977,6 +1982,42 @@ def _refine_frame_role(frame: Optional[Dict[str, Any]], values: Dict[str, str], 
         role["intake"] = finer
         values["role"] = finer
         why["role"] = f"{why.get('role', '')}; {client.get('why') or ''}".strip("; ")
+
+
+_FRAME_CLAIM_RE = re.compile(r"\b(?:chied\w*|richied\w*|domand\w*|pretend\w*|reclam\w*|agisc\w*|agire|vuole|vorrebbe|"
+                             r"intende|ottenere|recuperare)\b", re.IGNORECASE)
+FRAME_SIDE_WHY = {"convenuto": "il quadro: «attore», ma il cliente resiste a una pretesa («{words}»)",
+                  "attore": "il quadro: «convenuto», ma il testo non mostra un'azione contro il cliente"}
+
+
+def _check_frame_side(frame: Optional[Dict[str, Any]], values: Dict[str, str], why: Dict[str, str],
+                      confidence: Dict[str, str], client: Dict[str, Any], text: str) -> None:
+    """7 Dec (live patch): the frame's civil side held to the two rules every other reading of the side obeys -- an
+    «attore» resisting a demand made of it is the convenuto (v79.10.2 B1: resisting), a «convenuto» nobody sues, serves
+    or asks a payment of is the attore (v79 C5: sued). The frame's model read the claimant for a client sent a demand
+    (4 of 4 runs) and the defendant for a buyer seeking remedies (2 of 4). In the frame's own intake value too, as a
+    refinement (settle logs it); logged frame_side_checked."""
+    if confidence.get("role") != FRAME or values.get("role") not in ("attore", "convenuto"):
+        return
+    from . import posture
+    if posture.family(str(values.get("rito") or "")) not in ("civile", ""):
+        return
+    role = values["role"]
+    resist = resisting(text, str(client.get("name") or ""))
+    # a client both claiming and resisting (a damages claim against a contractor demanding the balance) stays the
+    # frame's attore when the frame's own evidence shows its claim -- only an «attore» resting on no claim yields
+    claims = bool(_FRAME_CLAIM_RE.search(str(why.get("role") or "")))
+    new = "convenuto" if role == "attore" and resist and not claims else \
+        "attore" if role == "convenuto" and not resist and not sued(text) else ""
+    if not new:
+        return
+    inner = frame.get("frame") if isinstance(frame, dict) else None
+    ruolo = inner.get("ruolo") if isinstance(inner, dict) else None
+    if isinstance(ruolo, dict) and ruolo.get("intake") == role:
+        ruolo["refined_from"], ruolo["intake"] = role, new
+    values["role"] = new
+    why["role"] = FRAME_SIDE_WHY[new].format(words=resist[:80])
+    vlog("frame_side_checked", {"frame": role, "role": new, "resisting": resist[:100]})
 
 
 def _frame_wanted(message: str, upload: str = "", refers_to_upload: bool = False) -> bool:

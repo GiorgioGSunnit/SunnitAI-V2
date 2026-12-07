@@ -61,8 +61,9 @@ _IRREVOCABLE_RE = re.compile(r"querela (?:proposta )?è irrevocabile|remissione 
                              r"|la remissione può essere soltanto processuale", re.IGNORECASE)
 _PENA_RE = re.compile(
     r"(ergastolo)"
-    r"|reclusione da " + _QTY + r"(?: (mesi|anni|giorni))? a " + _QTY + r" (mesi|anni)"
-    r"|reclusione fino a " + _QTY + r" (mesi|anni)"
+    # 7 Dec (live patch): «ad» before a vowel too -- «reclusione da sei mesi ad otto anni» was read as a fine only
+    r"|reclusione da " + _QTY + r"(?: (mesi|anni|giorni))? ad? " + _QTY + r" (mesi|anni)"
+    r"|reclusione fino ad? " + _QTY + r" (mesi|anni)"
     r"|reclusione non inferiore (?:a " + _QTY + r" (mesi|anni)|ad? (anni|mesi) " + _QTY + r")"
     r"|(arresto) (?:da|fino a) [^,.;]{1,40}"
     r"|(multa|ammenda) (?:da|fino a) (?:euro )?[\d.]+(?: a (?:euro )?[\d.]+)?", re.IGNORECASE)

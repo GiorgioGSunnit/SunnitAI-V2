@@ -546,6 +546,20 @@ def code_scope(rows: Sequence[Dict[str, Any]], case: str, first_read: Optional[D
     return {**log, "_rows": kept}
 
 
+# 7 Dec (live patch): the case speaks of a denuncia or a querela (to file, filed, not yet filed) -- the criminal route
+# is the case's too, whatever the frame's area (a civil-framed case lost its c.p. articles and the querela's
+# term). The civil «denuncia» (dei vizi, di sinistro, di infortunio, di nuova opera, di danno
+# temuto, di successione, dei redditi) and the «querela di falso» are none.
+_COMPLAINT_RE = re.compile(
+    r"\b(?:denunc(?:ia|e|iare|iato|iata)|querel(?:a|e|are|ato|ata))\b(?!\s+(?:di\s+falso|de[il]\s+(?:vizi\w*|difett\w*)|"
+    r"di\s+(?:sinistro|infortunio|nuova\s+opera|danno\s+temuto|successione)|dei\s+redditi))", re.IGNORECASE)
+COMPLAINT_WHY = "il caso parla di denuncia o querela"
+
+
+def complaint_named(case: str) -> bool:
+    return bool(_COMPLAINT_RE.search(case or ""))
+
+
 def area_gate(rows: Sequence[Dict[str, Any]], analysis: Dict[str, Any], case: str,
               named_by_rules: Optional[Dict[Tuple[str, str], str]] = None, log: Optional[Dict[str, Any]] = None
               ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
@@ -558,6 +572,9 @@ def area_gate(rows: Sequence[Dict[str, Any]], analysis: Dict[str, Any], case: st
     if not families:
         log["off"] = "areas unknown"
         return list(rows or []), []
+    if "penale" not in families and complaint_named(case):     # 7 Dec (live patch)
+        families = families + ["penale"]
+        log["penale_added"] = COMPLAINT_WHY
     named = {_key(r) for r in dg._refs_in(case or "") if len(r) == 2}
     rules = named_by_rules or {}
     kept, outside = [], []

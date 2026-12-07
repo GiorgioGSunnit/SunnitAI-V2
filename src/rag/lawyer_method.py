@@ -1403,12 +1403,13 @@ def pena_of(text: str) -> Dict[str, Any]:
     m = re.search(r"\bergastolo\b", t, re.I)
     if m:
         found.append((m.start(), {"known": True, "ergastolo": True}))
-    m = re.search(r"\b(reclusione|arresto) da " + q + r"(?: " + unit + r")? a " + q + r" " + unit, t, re.I)
+    # 7 Dec (live patch): «ad» before a vowel too («reclusione da sei mesi ad otto anni»)
+    m = re.search(r"\b(reclusione|arresto) da " + q + r"(?: " + unit + r")? ad? " + q + r" " + unit, t, re.I)
     if m:
         found.append((m.start(), {"known": True, "low": pf._years(m.group(2), m.group(3) or m.group(5)),
                                   "high": pf._years(m.group(4), m.group(5)),
                                   "contravvenzione": m.group(1).lower() == "arresto"}))
-    m = re.search(r"\b(reclusione|arresto) fino a " + q + r" " + unit, t, re.I)
+    m = re.search(r"\b(reclusione|arresto) fino ad? " + q + r" " + unit, t, re.I)
     if m:
         found.append((m.start(), {"known": True, "low": _DETENTION_MIN[m.group(1).lower()],
                                   "high": pf._years(m.group(2), m.group(3)),
@@ -1431,6 +1432,7 @@ POSSIBLE = "possibile"
 ADMITTED = (AVAILABLE, POSSIBLE)                                # what a written sentence may offer (unavailable_rites)
 RITE_TO_VERIFY = "da verificare sulla pena edittale"            # the brief's words: never «ammesso» without the pena
 RITE_TO_VERIFY_LINE = "{name}: da verificare sulla pena edittale del reato contestato ({condition})."   # my draft
+RITE_CONDITIONAL_LINE = "{name}: da verificare, {condition}."      # 7 Dec (live patch): an exclusion in some cases only
 RITI_PRECLUDED_TITLE = "RITI PRECLUSI DALLA PENA DEL REATO CONTESTATO (non proporli):"     # my draft (writer material)
 RITI_PRECLUDED_HEAD = "Riti alternativi preclusi dalla pena edittale"                       # my draft (§8)
 # my draft (§10); (review) in the rito's own words -- a §10 point naming a rito without them is one rites_out drops
@@ -1658,14 +1660,20 @@ def _rite_gate(r: Dict[str, Any], p: Dict[str, Any], number: str, attenuanti: Se
         if number and number in {str(x) for x in r.get("excluded_offences") or []}:
             return PRECLUDED, "excluded_listed"
         if not p.get("known"):
-            return TO_VERIFY_RITE, "unknown"
-        if p.get("ergastolo"):
-            return PRECLUDED, "ergastolo"
-        if p.get("pecuniary"):
-            return POSSIBLE, "pecuniary"
-        if p.get("low") is None:
-            return TO_VERIFY_RITE, "unknown"
-        return (PRECLUDED, "min_edittale") if p["low"] > float(r["max_minimum_years"]) + 1e-9 else (POSSIBLE, "pena")
+            got = TO_VERIFY_RITE, "unknown"
+        elif p.get("ergastolo"):
+            got = PRECLUDED, "ergastolo"
+        elif p.get("pecuniary"):
+            got = POSSIBLE, "pecuniary"
+        elif p.get("low") is None:
+            got = TO_VERIFY_RITE, "unknown"
+        else:
+            got = (PRECLUDED, "min_edittale") if p["low"] > float(r["max_minimum_years"]) + 1e-9 else (POSSIBLE, "pena")
+        # 7 Dec (live patch): an offence the row excludes only in some cases («conditional_offences»: 341-bis c.p.
+        # against an officer on duty) -- never «possibile» unconditionally
+        if got[0] == POSSIBLE and number and number in {str(x) for x in r.get("conditional_offences") or []}:
+            return TO_VERIFY_RITE, "excluded_if"
+        return got
     if r.get("excluded_ergastolo"):
         if not p.get("known"):
             return TO_VERIFY_RITE, "unknown"
@@ -1727,6 +1735,8 @@ def rite_statuses(pena_text: str = "", number: str = "", attenuanti: Sequence[st
                 str(r.get("possible_line") or line).format(
                     best=best_case_text(p["low"], attenuanti), computation=comp["text"] if comp else "",
                     consent=consent_line(r, str(number or ""))).strip()
+        elif status == TO_VERIFY_RITE and why == "excluded_if":        # 7 Dec (live patch)
+            text = RITE_CONDITIONAL_LINE.format(name=name, condition=str(r.get("to_verify_conditional") or ""))
         elif status == TO_VERIFY_RITE:
             cond = str(limited and r.get("to_verify_limited") or r.get("to_verify") or "")
             text = RITE_TO_VERIFY_LINE.format(name=name, condition=cond if _ABBREV_END_RE.search(cond) else
