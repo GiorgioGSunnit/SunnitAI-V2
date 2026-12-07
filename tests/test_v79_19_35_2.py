@@ -119,8 +119,7 @@ def test_a_verified_no_of_the_fit_still_takes_a_rule_s_article_out():
 @pytest.mark.parametrize("domanda", [
     "il committente chiede la riparazione dei difetti del tetto",
     "chiede la sistemazione delle difformità riscontrate dal direttore dei lavori",
-    "domanda il ripristino delle difformità e il risarcimento delle spese",
-])
+])      # 5 Dec review (row 189): the domanda naming the damages too is in test_v79_19_38_1_review.py
 def test_the_repair_of_the_works_is_the_vizi_entry_and_its_appalto_article(domanda):
     frame = {"rito": {"valore": "civile"}, "addebito_o_domanda": {"articolo": None, "descrizione": domanda}}
     p, got = A.pretesa_entry(frame, "Il contratto di appalto per il rifacimento del tetto.", True)

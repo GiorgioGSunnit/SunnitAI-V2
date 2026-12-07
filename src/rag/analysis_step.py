@@ -358,14 +358,28 @@ def resolve_pretesa(entry: Dict[str, Any], frame: Optional[Dict[str, Any]], text
 def pretesa_entry(frame: Optional[Dict[str, Any]], text: str = "", contractual: bool = False
                   ) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
     """v79.19.34: (the verified pretesa read -- frame_pretese's item --, the resolved «pretese» entry that names it):
-    the frame's pretese in order, each against the entries in order; ({}, None) when none matches."""
+    the frame's pretese in order, each against the entries in order; ({}, None) when none matches. 5 Dec review (row
+    189): every entry the frame's pretese name, not the first alone -- the first as before (its name, its contract,
+    its articles first, its pretesa returned), the articles of the others after, their names in «also». A pretesa
+    naming the works' defects and the damages claimed 1668 c.c. alone (the vizi entry is the first in the file): on
+    the PM's works contract, 2 of 8 saved runs, 1218 and 1223 c.c. -- graded 3, the reranker's places 1-2 and 6-7 --
+    stayed in the never-a-line set (make_input: claims_entry_article) and were no candidate of the line step."""
+    first: Dict[str, Any] = {}
+    named: List[Dict[str, Any]] = []
     for p in frame_pretese(frame):
         for e in pretesa_claims():
             if any(re.search(pat, p["testo"], re.IGNORECASE) for pat in e.get("patterns") or []):
                 got = resolve_pretesa(e, frame, text, contractual)
-                if got:
-                    return p, got
-    return {}, None
+                if got and got["name"] not in [g["name"] for g in named]:
+                    named.append(got)
+                    first = first or p
+    if not named:
+        return {}, None
+    out = dict(named[0])
+    if len(named) > 1:
+        out["articles"] = list(dict.fromkeys(a for g in named for a in g["articles"]))
+        out["also"] = [g["name"] for g in named[1:]]
+    return first, out
 
 
 def claim_of(frame: Optional[Dict[str, Any]], charge: str = "", text: str = "", contractual: bool = False
@@ -547,7 +561,8 @@ def institution_claim(frame: Dict[str, Any], norms: Sequence[Dict[str, Any]], ch
     out: Dict[str, Any] = {"istituto": got["istituto"], "entry": entry["name"], "quote": got["quote"], "articles": [],
                            "not_fitted": [], "via_rule": [], "key": got["key"],
                            **({"pretesa": got["pretesa"]} if got["key"] == "pretesa" else {}),
-                           **({"contract": entry["contract"]} if entry.get("contract") else {})}
+                           **({"contract": entry["contract"]} if entry.get("contract") else {}),
+                           **({"also": list(entry["also"])} if entry.get("also") else {})}     # row 189
     for art in entry.get("articles") or []:
         n = next((x for x in norms if claim_article(x["article"], art)), None)
         if n is None:

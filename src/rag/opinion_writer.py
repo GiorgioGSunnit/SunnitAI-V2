@@ -1522,11 +1522,20 @@ _DANGLING_END_RE = re.compile(r"\b(?:entro|il|lo|la|l['’]|dal|dall['’]|al|al
                               re.IGNORECASE)
 
 
+# 5 Dec review (row 190): the date taken out with the verb of its own clause («… il termine per l'impugnazione scade il
+# <data>.» -> «… il termine per l'impugnazione.») leaves a subject with no verb -- the sentence goes; a relative («…,
+# che scade il <data>, …») loses its clause only, as before
+_DATE_VERB_RE = r"(?<!che\s)\bscad\w*\s+(?:il\s+|l['’]|in\s+)?\*{0,2}\s*"
+
+
 def without_dates(sentence: str, dates: Sequence[str]) -> str:
     """The sentence with each date (as written) and the words leading to it taken out; "" when what is left is no
-    sentence (under four words, or ending on a preposition or an article)."""
+    sentence (under four words, or ending on a preposition or an article), or when the date goes with the verb of
+    its own clause (_DATE_VERB_RE)."""
     out = sentence
     for d in dates:
+        if re.search(_DATE_VERB_RE + re.escape(d), out, re.IGNORECASE):
+            return ""
         rx = re.compile(_DATE_LEAD + r"\*{0,2}\s*" + re.escape(d) + r"\*{0,2}(?:\s*\([^)]*\))?", re.IGNORECASE)
         out = rx.sub(" ", out, count=1)
     out = re.sub(r"[,;:]\s*\)", ")", out)          # v79.19.35: «(Cass. …, n. 87/2026, )» -> «(… n. 87/2026)»
