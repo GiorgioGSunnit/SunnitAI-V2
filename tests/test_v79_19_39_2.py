@@ -90,7 +90,8 @@ def _verified(inp, analysis):
 
 
 def test_the_format_line_shows_two_lines_as_placeholders():
-    """79.19.39.3: per candidate (and one object with a single one: tests/test_v79_19_39_3.py)."""
+    """79.19.39.3: per candidate (and one object with a single one, the format each call gets since 79.19.39.3 runs one
+    call per candidate: tests/test_v79_19_39_3.py)."""
     line = next(x for x in LE.prompt_system().splitlines() if "<id del primo candidato>" in x)
     shape = json.loads(line[line.index("[{"):])
     assert [x["id"] for x in shape] == ["<id del primo candidato>", "<id del secondo candidato>"]
@@ -98,10 +99,13 @@ def test_the_format_line_shows_two_lines_as_placeholders():
 
 
 def test_a_reply_answering_the_first_line_alone_is_read_and_the_second_keeps_its_records():
+    """79.19.39.3: one call per candidate -- C2's call gets the reply on C1 alone: C1 an id not its own, dropped,
+    nothing read; malformed twice, C2's records stand."""
     inp = _inp()
     call, seen = _replies(json.dumps([LINE_1]))
     got = LE.run(inp, _cands(inp), call=call)
-    assert got["status"] == "ok" and len(seen) == 1
+    assert got["status"] == "ok" and len(seen) == 3
+    assert [(c["id"], c["status"]) for c in got["calls"]] == [("C1", "ok"), ("C2", "malformed"), ("C2", "malformed")]
     assert list(got["elements"]) == ["901 c.c."] and got["missing"] == ["902 c.c."]
     assert got["missing_elements"] == {} and got["changed"] == 1
     analysis = _analysis(inp)
@@ -133,7 +137,7 @@ def test_a_reply_answering_no_line_is_malformed_then_the_records_stand():
         LE.parse_reply("[]", lines, ["S1", "S2", "S3"])
     call, seen = _replies("[]")
     got = LE.run(inp, _cands(inp), call=call)
-    assert got["status"] == "malformed" and len(seen) == 2 and got["elements"] == {}
+    assert got["status"] == "malformed" and len(seen) == 4 and got["elements"] == {}      # two candidates, twice each
 
 
 # --- (2) the penal order, the contract type ---------------------------------------------------------------------------

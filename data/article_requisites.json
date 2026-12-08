@@ -1,0 +1,47 @@
+{
+  "_about": "79.19.39.3 (Flav, 8 Dec 2026): an article's requisites written from its own text, comma by comma, where the text path (issue_records._requisites: rule_quote.article_rules) loses part of a comma -- read by issue_records.fixed_requisites before the text path (after the schema path, ELEMENT_SCHEMAS, off on the server). Each entry: «source_hash» the article's raw text hash (element_schemas.text_hash of row s.plain_text, the hash data/article_schemas.jsonl keeps as source_hash): a different text makes the entry stale -- ignored, logged «article_requisites_stale», the text path runs; «commi» in the article's order, each {comma (the number the text path gives it; null for a one-comma article), alternativa_di (the commi whose requisites are its alternatives, never required with it: issue_records.alternative_open / alternative_satisfied), requisiti [{testo (the article's words), rami (the alternatives inside one requisite, rule_quote.branches' shape)}]}. «checked»: the articles looked at and left to the text path, with why. The 8 Dec card: 1809 c.c.'s elements were its co. 2 (early restitution for the comodante's urgent need) and co. 1's «quando se ne è servito» alone -- «alla scadenza del termine convenuto» lost; the step read 1809 as not met and led 1168 c.c.",
+  "articles": {
+    "1809 c.c.": {
+      "rubrica": "Restituzione",
+      "source_hash": "e2bac7771d337159",
+      "commi": [
+        {
+          "comma": 1,
+          "alternativa_di": [2],
+          "requisiti": [
+            {
+              "testo": "alla scadenza del termine convenuto o, in mancanza di termine, quando se ne è servito in conformità del contratto",
+              "rami": ["alla scadenza del termine convenuto", "in mancanza di termine, quando se ne è servito in conformità del contratto"]
+            }
+          ]
+        },
+        {
+          "comma": 2,
+          "alternativa_di": [1],
+          "requisiti": [
+            {"testo": "durante il termine convenuto o prima che il comodatario abbia cessato di servirsi della cosa",
+             "rami": ["durante il termine convenuto", "prima che il comodatario abbia cessato di servirsi della cosa"]},
+            {"testo": "sopravviene un urgente e impreveduto bisogno al comodante"}
+          ]
+        }
+      ]
+    },
+    "1810 c.c.": {
+      "rubrica": "Comodato senza determinazione di durata",
+      "source_hash": "4ce2d1ee8932b2f5",
+      "commi": [
+        {
+          "comma": null,
+          "requisiti": [
+            {"testo": "non è stato convenuto un termine né questo risulta dall'uso a cui la cosa doveva essere destinata"},
+            {"testo": "il comodante la richiede"}
+          ]
+        }
+      ]
+    }
+  },
+  "checked": {
+    "1803 c.c.": "8 Dec: the text path keeps the whole definition (the consegna, the use for a time or a purpose, the obligation to restore the same thing, the gratuità) as one element -- nothing of the text lost; left to it.",
+    "1804 c.c.": "8 Dec: the text path keeps co. 1 and co. 2 whole (the custody with the diligenza del buon padre di famiglia and the use the contract or the thing determines; no third party without the comodante's consent) and co. 3's condition («il comodatario non adempie gli obblighi suddetti») -- nothing of the text lost; left to it."
+  }
+}

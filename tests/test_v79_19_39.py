@@ -22,6 +22,7 @@ the irrevocable querela, a numbered list of d'ufficio cases), the case sentences
 
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -390,6 +391,19 @@ def _replies(*texts):
     return call, seen
 
 
+def _per_candidate(**replies):
+    """79.19.39.3: the elements calls run one per candidate, at once -- each candidate's replies in turn, by the id its
+    message shows."""
+    seen = []
+
+    def call(messages, kwargs):
+        cid = re.search(r"^\[([A-Z]\d+)\] art\.", messages[1].content, re.MULTILINE).group(1)
+        seen.append((cid, messages, kwargs))
+        texts = replies[cid]
+        return texts[min(sum(1 for x in seen if x[0] == cid), len(texts)) - 1]
+    return call, seen
+
+
 def test_the_candidates_and_their_elements_are_numbered_in_the_message():
     inp = _inp()
     lines = LE.candidate_lines(inp, _cands(inp))
@@ -401,9 +415,10 @@ def test_the_candidates_and_their_elements_are_numbered_in_the_message():
 
 def test_a_good_reply_is_read_strictly_and_replaces_the_verdicts():
     inp = _inp()
-    call, seen = _replies(json.dumps(GOOD))
+    call, seen = _per_candidate(C1=[json.dumps([GOOD[0]])], C2=[json.dumps([GOOD[1]])])
     got = LE.run(inp, _cands(inp), call=call)
-    assert got["status"] == "ok" and len(seen) == 1 and seen[0][1]["max_tokens"] == 600
+    assert got["status"] == "ok" and sorted(x[0] for x in seen) == ["C1", "C2"]     # 79.19.39.3: a call each
+    assert all(x[2]["max_tokens"] == 600 for x in seen) and got["dropped_ids"] == []
     els = got["elements"]["901 c.c."]
     assert [(e["esito"], e["cita_fatti"], e["record_esito"]) for e in els] == [
         ("provato", ["S1"], "provato"), ("contestato", ["S2", "S3"], "da_provare"), ("manca", [], "da_provare")]
@@ -420,7 +435,8 @@ def test_a_good_reply_is_read_strictly_and_replaces_the_verdicts():
     (json.dumps([{**GOOD[0], "elementi": [{"nome": "E1", "stato": "provato", "fatti": ["S9"]}] + GOOD[0]["elementi"][1:]},
                  GOOD[1]]), "senza un fatto del caso"),
     (json.dumps([GOOD[0], GOOD[0], GOOD[1]]), "ripetuto"),
-    (json.dumps([GOOD[0], {**GOOD[1], "id": "C9"}]), "sconosciuto"),
+    # 79.19.39.3: an id naming no candidate is dropped, the real ones read (tests/test_v79_19_39_3.py)
+    (json.dumps([{**GOOD[0], "id": "C9"}]), "nessun candidato letto"),
     (json.dumps({"id": "C1"}), "non è un array"),
     ("[]", "nessun candidato letto"),
 ])
@@ -440,12 +456,15 @@ def test_a_fenced_reply_is_read():
 
 def test_one_retry_then_the_records_stand():
     inp = _inp()
-    call, seen = _replies("non so", json.dumps(GOOD))
+    call, seen = _per_candidate(C1=["non so", json.dumps([GOOD[0]])], C2=[json.dumps([GOOD[1]])])
     got = LE.run(inp, _cands(inp), call=call)
-    assert got["status"] == "ok" and len(seen) == 2 and [c["status"] for c in got["calls"]] == ["malformed", "ok"]
+    assert got["status"] == "ok" and len(seen) == 3        # 79.19.39.3: each candidate's call its own retry
+    assert [(c["id"], c["attempt"], c["status"]) for c in got["calls"]] == [
+        ("C1", 1, "malformed"), ("C1", 2, "ok"), ("C2", 1, "ok")]
     call, seen = _replies("non so")
     got = LE.run(inp, _cands(inp), call=call)
-    assert got["status"] == "malformed" and len(seen) == 2 and got["elements"] == {}
+    assert got["status"] == "malformed" and len(seen) == 4 and got["elements"] == {}
+    assert got["error"].startswith("C1: ") and "; C2: " in got["error"]
 
 
 def test_the_budget_is_at_most_twenty_seconds_and_none_left_calls_nothing():
@@ -453,8 +472,8 @@ def test_the_budget_is_at_most_twenty_seconds_and_none_left_calls_nothing():
     call, seen = _replies(json.dumps(GOOD))
     assert LE.run(inp, _cands(inp), call=call, budget=300)["budget_s"] == 20.0
     got = LE.run(inp, _cands(inp), call=call, budget=0)
-    assert got["status"] == "timeout" and len(seen) == 1                # the first run's call only
-    assert LE.run(inp, [], call=call)["status"] == "no_input" and len(seen) == 1
+    assert got["status"] == "timeout" and len(seen) == 2                # the first run's calls only (one a candidate)
+    assert LE.run(inp, [], call=call)["status"] == "no_input" and len(seen) == 2
 
 
 def test_the_line_step_runs_it_with_its_own_call_inside_the_reserve():
@@ -462,9 +481,9 @@ def test_the_line_step_runs_it_with_its_own_call_inside_the_reserve():
     roles = json.dumps([{"id": "C1", "ruolo": "linea", "perché": "Il debitore non ha pagato."},
                         {"id": "C2", "ruolo": "subordinata", "perché": "Il danno resta."}])
     call, seen = _replies(roles)
-    el_call, el_seen = _replies(json.dumps(GOOD))
+    el_call, el_seen = _per_candidate(C1=[json.dumps([GOOD[0]])], C2=[json.dumps([GOOD[1]])])
     res = L.analyse(inp, call=call, elements_call=el_call)
-    assert len(seen) == 1 and len(el_seen) == 1 and res["counters"]["analysis_calls"] == 1 and len(res["calls"]) == 1
+    assert len(seen) == 1 and len(el_seen) == 2 and res["counters"]["analysis_calls"] == 1 and len(res["calls"]) == 1
     assert res["line_step"]["elements"]["status"] == "ok" and res["line_step"]["elements"]["changed"] == 1
     assert res["analysis"][LE.ANALYSIS_KEY]["901 c.c."][1]["esito"] == "contestato"
     assert [e["esito"] for e in res["analysis"]["elementi"]["901 c.c."]] == ["provato", "da_provare", "da_provare"]

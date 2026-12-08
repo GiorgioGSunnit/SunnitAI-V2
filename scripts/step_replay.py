@@ -43,10 +43,11 @@ different under load points at batching; different when idle, elsewhere. Runs wh
 cases/<id>.json): the lines the writer was given (opinion_writer «lines», the leading first), each line's elements its
 record's requisites (no procedibilità condition, none «non pertinente») with the record's verdicts, the case's numbered
 sentences (an allegation with its speaker), the client's side as the posture kept it (79.19.39.3: the lines given as
-the call's candidates, C1.. in order). --dry: no call -- per case the
-lines, the elements and the two messages with their characters. Without --dry one call each (line_elements.run: the
-strict reader, one retry, its 20 s), reported per case: the status, the verdicts against the records' («changed»), the
-fact ids dropped, the seconds and the reply. The card waits until Flav says.
+the call's candidates, C1.. in order). --dry: no call -- per case the lines, the elements and the messages with their
+characters (79.19.39.3: one call per candidate, each its own message). Without --dry the calls (line_elements.run: the
+strict reader, one retry each, the 20 s shared), reported per case: the status, the verdicts against the records'
+(«changed»), the fact ids dropped, the invented candidate ids dropped, the seconds and the calls. The card waits until
+Flav says.
 
     python scripts/step_replay.py OUT.json CASE.json [CASE.json ...] --elements [--dry]
 """
@@ -383,13 +384,15 @@ def elements_replay(result, dry=False, call=None):
         {"id": e["local"], "text": e["elemento"][:120], "record": e["esito"]} for e in x["elements"]]} for x in lines]}
     if not lines:
         return {**row, "why": "no line with an element"}
-    messages = LE.build_messages(inp, lines)
-    row["system_chars"], row["human_chars"] = (len(str(m.content)) for m in messages)
+    # 79.19.39.3: one call per candidate (line_elements.run), each its own one-object message
+    messages = [LE.build_messages(inp, [x]) for x in lines]
+    row["system_chars"] = len(str(messages[0][0].content))
+    row["human_chars"] = [len(str(m[1].content)) for m in messages]
     if dry:
-        return {**row, "messages": [str(m.content) for m in messages]}
+        return {**row, "messages": [[str(x.content) for x in m] for m in messages]}
     got = LE.run(inp, cands, call=call)
     return {**row, **{k: got.get(k) for k in ("status", "error", "changed", "bad_fact_ids", "seconds", "calls",
-                                               "missing", "missing_elements")},
+                                               "missing", "missing_elements", "dropped_ids")},
             "verdicts": {a: [{"id": e.get("id"), "stato": e["esito"], "fatti": e["cita_fatti"],
                               "record": e["record_esito"]} for e in els] for a, els in got["elements"].items()}}
 

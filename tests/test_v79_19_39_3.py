@@ -4,12 +4,19 @@ candidates (C, at most six, then D when present): per candidate elementi [{nome,
 candidate's elements table (facts quoted) as its main evidence, the fit's verdict one line; after the step the chosen
 lines' readings go to the writer (no second call). LINE_ELEMENTS the switch.
 
+After the card (Flav, 8 Dec): (1) one call per candidate, all at once -- a one-object reply each, the wall time of one
+call; (2) an id naming no candidate dropped (counted), the real ones read; (3) data/article_requisites.json -- an
+article's requisites written from its text, comma by comma, where the text path loses part of a comma (1809 c.c.'s co.
+1), its raw text's hash checked.
+
 Every text below is this file's own: the articles, the elements and the case sentences invented. No model, no graph.
 """
 
 import json
 import os
+import re
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -21,6 +28,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import pytest  # noqa: E402
 
 from src.rag import analysis_step as A  # noqa: E402
+from src.rag import element_schemas as ES  # noqa: E402
+from src.rag import interactive_flow as IF  # noqa: E402
+from src.rag import issue_records as IR  # noqa: E402
 from src.rag import line_elements as LE  # noqa: E402
 from src.rag import line_step as L  # noqa: E402
 
@@ -67,8 +77,14 @@ ROLES = [{"id": "C1", "ruolo": "linea", "perché": "La barca non è stata ricons
          {"id": "C3", "ruolo": "subordinata", "perché": "Il custode risponde della colpa."}]
 
 
+def _cid(messages):
+    """The candidate an elements call's message shows (one a call)."""
+    return re.findall(r"^\[([A-Z]\d+)\] art\.", messages[1].content, re.MULTILINE)
+
+
 class _Calls:
-    """The step's and the elements call's stand-ins, recording the order they ran in."""
+    """The step's and the elements calls' stand-ins, recording the order they ran in; an elements call answers its
+    candidate's object from «read» (a string: that text to every call; no object: «[]», none read)."""
 
     def __init__(self, roles=ROLES, read=READ):
         self.order, self.step, self.elements = [], [], []
@@ -82,22 +98,67 @@ class _Calls:
     def elements_call(self, messages, kwargs):
         self.order.append("elements")
         self.elements.append((messages, kwargs))
-        return self.read if isinstance(self.read, str) else json.dumps(self.read)
+        if isinstance(self.read, str):
+            return self.read
+        return json.dumps([x for x in self.read if x["id"] in _cid(messages)])
+
+    def asked(self):
+        """The candidates the elements calls were given, a list per call, sorted by candidate."""
+        return sorted(_cid(m) for m, _ in self.elements)
 
 
 def _run(calls, inp=None, **kw):
     return L.analyse(inp or _inp(), call=calls.step_call, elements_call=calls.elements_call, **kw)
 
 
-def test_the_call_runs_once_before_the_step_on_its_candidates():
+def test_the_calls_run_before_the_step_one_per_candidate():
     calls = _Calls()
     res = _run(calls)
-    assert calls.order == ["elements", "step"] and calls.elements[0][1]["max_tokens"] == 600
-    human = calls.elements[0][0][1].content
-    assert "[C1] art. 901 c.c." in human and "[C2] art. 902 c.c." in human and "[C3] art. 903 c.c." in human
+    assert calls.order == ["elements"] * 4 + ["step"]       # C1, C2, C3 and C3's retry (its object missing)
+    assert calls.asked() == [["C1"], ["C2"], ["C3"], ["C3"]]
+    assert all(m[0].content == LE.prompt_system(1) and k["max_tokens"] == 600 for m, k in calls.elements)
     trace = res["line_step"]["elements"]
     assert trace["status"] == "ok" and trace["candidates"] == ["901 c.c.", "902 c.c.", "903 c.c."]
-    assert trace["missing"] == ["903 c.c."] and len(trace["calls"]) == 1
+    assert trace["missing"] == ["903 c.c."] and trace["dropped_ids"] == []
+    assert [(c["id"], c["attempt"], c["status"], c["read"]) for c in trace["calls"]] == [
+        ("C1", 1, "ok", ["C1"]), ("C2", 1, "ok", ["C2"]), ("C3", 1, "malformed", []), ("C3", 2, "malformed", [])]
+    assert trace["error"].startswith("C3: nessun candidato letto")
+
+
+def test_the_calls_run_at_once():
+    """Three candidates, three calls each waiting for the other two: run one after another, the first would wait alone
+    and fail."""
+    gate = threading.Barrier(3, timeout=5)
+    read = READ[:2] + [{"id": "C3", "elementi": [{"nome": "E1", "stato": "provato", "fatti": ["S2"]}]}]
+
+    def call(messages, kwargs):
+        gate.wait()
+        return json.dumps([x for x in read if x["id"] in _cid(messages)])
+    inp = _inp()
+    got = LE.run(inp, L.line_candidates(inp)[0], call=call)
+    assert got["status"] == "ok" and got["missing"] == [] and len(got["calls"]) == 3
+    assert list(got["elements"]) == ["901 c.c.", "902 c.c.", "903 c.c."] and got["seconds"] < 5
+
+
+def test_an_invented_id_is_dropped_and_the_real_one_read():
+    """The 8 Dec card: a one-candidate call read C1 and added a copy as an invented C2 -- the whole reply was
+    malformed."""
+    read = READ + [{"id": "C3", "elementi": [{"nome": "E1", "stato": "manca", "fatti": []}]}]
+    calls = _Calls(read=read)
+
+    def elements_call(messages, kwargs):        # each candidate's own object, then its copy under an invented id
+        own = json.loads(_Calls.elements_call(calls, messages, kwargs))
+        return json.dumps(own + [{**own[0], "id": "C9"}])
+    res = L.analyse(_inp(), call=calls.step_call, elements_call=elements_call)
+    trace = res["line_step"]["elements"]
+    assert trace["status"] == "ok" and trace["missing"] == [] and len(trace["calls"]) == 3
+    assert trace["dropped_ids"] == ["C1>C9", "C2>C9", "C3>C9"] and all(c["dropped_ids"] == ["C9"]
+                                                                          for c in trace["calls"])
+    assert [e["esito"] for e in res["analysis"][LE.ANALYSIS_KEY]["901 c.c."]] == ["provato", "provato", "contestato"]
+    inp = _inp()
+    lines = LE.candidate_lines(inp, L.line_candidates(inp)[0])
+    got = LE.parse_reply(json.dumps([READ[0], {"id": "L2", "elementi": [{"nome": "E9"}]}]), lines, ["S1", "S2", "S3"])
+    assert list(got["read"]) == ["C1"] and got["dropped_ids"] == ["L2"] and got["missing"] == ["C2", "C3"]
 
 
 def test_the_step_s_message_shows_the_table_and_the_fit_as_one_line():
@@ -126,7 +187,8 @@ def test_the_chosen_lines_readings_go_to_the_writer_with_no_second_call():
         "903 c.c."]
     assert list(an[LE.ANALYSIS_KEY]) == ["901 c.c."]        # 902 excluded; 903 chosen, not read: its records stand
     assert [e["esito"] for e in an[LE.ANALYSIS_KEY]["901 c.c."]] == ["provato", "provato", "contestato"]
-    assert res["line_step"]["elements"]["lines"] == ["901 c.c."] and calls.order.count("elements") == 1
+    assert res["line_step"]["elements"]["lines"] == ["901 c.c."] and calls.order.index("step") == 4
+    assert calls.order[4:] == ["step"]                                          # no elements call after the step
     assert [e["esito"] for e in an["elementi"]["901 c.c."]] == ["provato", "da_provare", "da_provare"]  # the records'
 
 
@@ -152,7 +214,7 @@ def test_the_d_candidates_are_read_too(monkeypatch):
     read = READ + [{"id": "D1", "elementi": [{"nome": "E1", "stato": "manca", "fatti": []}]}]
     calls = _Calls(read=read)
     res = _run(calls, inp)
-    assert "[D1] art. 50 c.p." in calls.elements[0][0][1].content
+    assert ["D1"] in calls.asked()
     assert res["line_step"]["elements"]["candidates"][-1] == "50 c.p."
     text = calls.step[0][0][1].content
     assert f"{HEAD}\n- il consenso dell'avente diritto: manca nei fatti" in text[text.index("[D1]"):]
@@ -161,7 +223,7 @@ def test_the_d_candidates_are_read_too(monkeypatch):
 def test_a_failed_call_or_the_switch_off_leaves_the_message_as_before(monkeypatch):
     calls = _Calls(read="non so")
     res = _run(calls)
-    assert calls.order == ["elements", "elements", "step"] and res["line_step"]["elements"]["status"] == "malformed"
+    assert calls.order == ["elements"] * 6 + ["step"] and res["line_step"]["elements"]["status"] == "malformed"
     text = calls.step[0][0][1].content
     assert "Elementi sui fatti" not in text and "fatti citati: S1" in text and LE.ANALYSIS_KEY not in res["analysis"]
     monkeypatch.setenv("LINE_ELEMENTS", "false")
@@ -206,9 +268,79 @@ def test_the_table_keeps_to_its_room():
     assert len(least) <= 60 and least.endswith("…")
 
 
-@pytest.mark.parametrize("reply", [json.dumps([{"id": "L2", "elementi": []}]), json.dumps([READ[0], READ[0]])])
-def test_the_reader_stays_strict(reply):
+@pytest.mark.parametrize("reply,error", [
+    (json.dumps([{"id": "L2", "elementi": []}]), r"nessun candidato letto \(id non tra i candidati: \['L2'\]\)"),
+    (json.dumps([READ[0], READ[0]]), "candidato ripetuto: 'C1'"),        # a real id twice: two readings, no choice
+    (json.dumps([READ[0], {"id": "C2", "elementi": "manca"}]), "senza «elementi»"),
+    (json.dumps([READ[0], "C2"]), "senza «elementi»"),
+])
+def test_the_reader_stays_strict(reply, error):
     inp = _inp()
     lines = LE.candidate_lines(inp, L.line_candidates(inp)[0])
-    with pytest.raises(ValueError, match="sconosciuto o ripetuto"):
+    with pytest.raises(ValueError, match=error):
         LE.parse_reply(reply, lines, ["S1", "S2", "S3"])
+
+
+# --- (3) data/article_requisites.json -----------------------------------------------------------------------------------
+
+TEXT = ("Il custode deve riconsegnare la cosa alla scadenza del termine convenuto o, in mancanza di termine, quando "
+        "il deposito ha raggiunto il suo scopo.\nSe tuttavia prima della scadenza sopravviene al deponente un bisogno "
+        "urgente, questi può esigerne la restituzione immediata.")
+ENTRY = {"rubrica": "Riconsegna", "source_hash": ES.text_hash(TEXT), "commi": [
+    {"comma": 1, "alternativa_di": [2], "requisiti": [
+        {"testo": "alla scadenza del termine convenuto o, in mancanza di termine, quando il deposito ha raggiunto il "
+                  "suo scopo", "rami": ["alla scadenza del termine convenuto",
+                                        "in mancanza di termine, quando il deposito ha raggiunto il suo scopo"]}]},
+    {"comma": 2, "alternativa_di": [1], "requisiti": [
+        {"testo": "prima della scadenza"}, {"testo": "sopravviene al deponente un bisogno  urgente"}]}]}
+
+
+@pytest.fixture
+def requisites(monkeypatch):
+    logged = []
+    monkeypatch.setattr(IR, "_ARTICLE_REQUISITES", {"articles": {"9901 c.c.": ENTRY}})
+    monkeypatch.setattr(IF, "_log", lambda event, data, *a: logged.append((event, data)))
+    return logged
+
+
+def _row(text=TEXT, article=("9901", "c.c.")):
+    return {"_article": article, "s": {"plain_text": text}}
+
+
+def test_the_data_s_requisites_are_the_article_s_with_its_text_s_hash(requisites):
+    got = IR._requisites(_row(), {})
+    assert [(r["comma"], r["text"], r["kind"], r["split"]) for r in got] == [
+        (1, ENTRY["commi"][0]["requisiti"][0]["testo"], "requisito", "dati"),
+        (2, "prima della scadenza", "requisito", "dati"),
+        (2, "sopravviene al deponente un bisogno urgente", "requisito", "dati")]      # spaces as the text path's
+    assert got[0]["branches"] == ENTRY["commi"][0]["requisiti"][0]["rami"] and "branches" not in got[1]
+    assert got[0]["alt_commi"] == [2] and got[1]["alt_commi"] == [1]
+    assert got[0]["alternatives"] == [got[1]["text"], got[2]["text"]] and got[1]["alternatives"] == [got[0]["text"]]
+    assert all(r["facts_status"] == r["status"] for r in got)
+    assert requisites == [("article_requisites", {"article": "9901 c.c.", "requisites": 3})]
+
+
+def test_a_changed_text_leaves_the_text_path(requisites, monkeypatch):
+    from src.rag import rule_quote
+    monkeypatch.setattr(rule_quote, "article_rules", lambda *a, **k: [])        # the text path, here reading nothing
+    assert IR.fixed_requisites(_row(TEXT + " Salvo patto contrario."), {}) is None
+    assert IR._requisites(_row(TEXT + " Salvo patto contrario."), {}) == []
+    assert [e for e, _ in requisites] == ["article_requisites_stale"] * 2
+    assert requisites[0][1]["data"] == ENTRY["source_hash"] and requisites[0][1]["hash"] != ENTRY["source_hash"]
+    assert IR.fixed_requisites(_row(article=("9902", "c.c.")), {}) is None and len(requisites) == 2   # not held
+
+
+def test_the_data_file_is_well_formed():
+    """Shape only: each entry's hash 16 hex, its commi with requisites, an alternative comma one of the entry's, each
+    branch the requisite's own words."""
+    IR._ARTICLE_REQUISITES.clear()
+    data = IR.article_requisites()
+    assert data["articles"] and set(data["checked"]).isdisjoint(data["articles"])
+    for label, entry in data["articles"].items():
+        assert re.fullmatch(r"[0-9a-f]{16}", entry["source_hash"]), label
+        commi = [c["comma"] for c in entry["commi"]]
+        assert entry["commi"] and len(set(commi)) == len(commi), label
+        for c in entry["commi"]:
+            assert c["requisiti"] and set(c.get("alternativa_di") or []) <= set(commi) - {c["comma"]}, label
+            for r in c["requisiti"]:
+                assert r["testo"].strip() and all(b in r["testo"] for b in r.get("rami") or []), label

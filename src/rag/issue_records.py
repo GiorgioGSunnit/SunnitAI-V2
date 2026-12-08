@@ -47,6 +47,7 @@ import contextvars
 import hashlib
 import json
 import logging
+import os
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
@@ -225,6 +226,9 @@ def _requisites(row: Dict[str, Any], analysis: Dict[str, Any], fragments: Option
     schema_reqs = _schema_requisites(row, analysis, fragments)          # v79.11 (6): ELEMENT_SCHEMAS only
     if schema_reqs is not None:
         return schema_reqs
+    fixed = fixed_requisites(row, analysis)         # 79.19.39.3: data/article_requisites.json, the text's hash checked
+    if fixed is not None:
+        return fixed
     sec = row.get("s") or {}
     if sec.get("plain_text"):
         row = {**row, "s": {**sec, "plain_text": rule_quote.clean_text(sec.get("plain_text"))}}
@@ -273,6 +277,60 @@ def _requisites(row: Dict[str, Any], analysis: Dict[str, Any], fragments: Option
 # disjunctions inside one element are rule_quote.branches (v79.6); the two sets feed demote_contradicted, the record's
 # verdict (unmet_in_anchor) and the elements the reader gets (element_status).
 _ALT_COMMA_RE = re.compile(r"^\W*(?:in\s+alternativa|ovvero|oppure|o,)\b", re.IGNORECASE)
+
+
+ARTICLE_REQUISITES_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                                       "data", "article_requisites.json")
+_ARTICLE_REQUISITES: Dict[str, Any] = {}
+
+
+def article_requisites() -> Dict[str, Any]:
+    """data/article_requisites.json, read once ({} when missing or unreadable)."""
+    if not _ARTICLE_REQUISITES:
+        try:
+            with open(ARTICLE_REQUISITES_FILE, encoding="utf-8") as fh:
+                _ARTICLE_REQUISITES.update(json.load(fh))
+        except (OSError, ValueError):
+            _ARTICLE_REQUISITES.update({"articles": {}})
+    return _ARTICLE_REQUISITES
+
+
+def fixed_requisites(row: Dict[str, Any], analysis: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:
+    """79.19.39.3 (Flav, 8 Dec): the article's requisites as data/article_requisites.json writes them from its text,
+    comma by comma (see its «_about») -- each the text path's element shape (kind «requisito», its facts' status,
+    «branches» its «rami», «alt_commi» its comma's «alternativa_di», «split» «dati»); None (the text path runs) for an
+    article it does not hold, or one whose raw text's hash (element_schemas.text_hash of s.plain_text) is not its
+    «source_hash» -- logged «article_requisites_stale». Logged «article_requisites» when used."""
+    from .interactive_flow import _log, facts_status
+    art = tuple(row.get("_article") or ())
+    label = " ".join(str(x) for x in art if x)
+    entry = (article_requisites().get("articles") or {}).get(label)
+    if not isinstance(entry, dict):
+        return None
+    from . import element_schemas
+    got = element_schemas.text_hash(str(((row.get("s") or {}).get("plain_text")) or ""))
+    if got != entry.get("source_hash"):
+        _log("article_requisites_stale", {"article": label, "hash": got, "data": entry.get("source_hash")})
+        return None
+    out: List[Dict[str, Any]] = []
+    for c in entry.get("commi") or []:
+        k = c.get("comma")
+        alt = list(c.get("alternativa_di") or [])
+        for r in c.get("requisiti") or []:
+            text = " ".join(str(r.get("testo") or "").split())
+            if not text:
+                continue
+            status = facts_status(text, analysis)
+            out.append({"id": "", "comma": k, "text": text, "kind": "requisito", "facts_status": status,
+                        "status": status, "why": "", "supporting": [], "contradicting": [], "missing": "",
+                        "question": "", "split": "dati",
+                        **({"branches": [" ".join(str(b).split()) for b in r["rami"]]} if r.get("rami") else {}),
+                        **({"alt_commi": alt} if alt else {})})
+    for r in out:               # as the text path: each requisite of an alternative comma knows the other's
+        if r.get("alt_commi"):
+            r["alternatives"] = [x["text"] for x in out if str(x.get("comma")) in {str(c) for c in r["alt_commi"]}]
+    _log("article_requisites", {"article": label, "requisites": len(out)})
+    return out or None
 
 
 def alternative_commi(texts: Dict[Any, str], selected: Sequence[Any]) -> Dict[Any, List[Any]]:
