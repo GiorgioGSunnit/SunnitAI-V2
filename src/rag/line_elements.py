@@ -12,27 +12,34 @@ each candidate's elements table, facts quoted, as its main evidence -- the fit's
 line_step.chosen_elements) -- no second call. 79.19.39 ran the call after the step, on the lines it chose (lines_of,
 gone).
 
-The reply is read strictly (parse_reply): one JSON array (a ```json fence the only wrapping), one object per candidate
-it answers ({"id": the candidate's id, "elementi": [...]}; 79.19.39.3 (Flav, 8 Dec): an id that is no candidate's
-dropped, counted «dropped_ids», the real ones read -- on the card a one-candidate call read C1 and added a copy as an
-invented C2, which made the whole reply malformed; a real id repeated with the same object, whitespace aside, is a copy,
-dropped, counted «copies» -- on the re-run the model sent its one object twice, byte for byte (the appalto lead's call,
-both attempts; 646's first); a real id repeated with a different object malformed -- two readings of one candidate, no
-ground to choose), each element once (nome: its id as given, E1..; or its text whole), stato one of the three, fatti a
-list of the facts' ids -- an id naming no fact dropped (counted «bad_fact_ids»), a «provato» or «contestato» left with
-none malformed, a «manca»'s ids ignored. 79.19.39.2: a partial reply is read -- a candidate it leaves out keeps the
-records' verdicts («missing»), an element it leaves out of an answered candidate keeps its record's (origine «record»,
+The reply is read strictly (parse_reply): JSON (a ```json fence the only wrapping), one object per candidate it answers
+({"id": the candidate's id, "elementi": [...]}; 79.19.39.3 (Flav, 8 Dec): an id that is no candidate's dropped, counted
+«dropped_ids», the real ones read -- on the card a one-candidate call read C1 and added a copy as an invented C2, which
+made the whole reply malformed; a real id repeated with the same object, whitespace aside, is a copy, dropped, counted
+«copies» -- on the re-run the model sent its one object twice, byte for byte (the appalto lead's call, both attempts;
+646's first); a real id repeated with a different object malformed -- two readings of one candidate, no ground to
+choose), each element once (nome: its id as given, E1..; or its text whole), stato one of the three, fatti a list of the
+facts' ids -- an id naming no fact dropped (counted «bad_fact_ids»), a «provato» or «contestato» left with none
+malformed, a «manca»'s ids ignored. 79.19.39.2: a partial reply is read -- a candidate it leaves out keeps the records'
+verdicts («missing»), an element it leaves out of an answered candidate keeps its record's (origine «record»,
 «missing_elements»); a reply answering none is malformed. The format line shows two objects as placeholders, one with a
 single candidate (prompt_system: «prompt_format_many» / «prompt_format_one») -- on 8 Dec the two-object example made a
 one-line call copy its line as an invented «L2», malformed twice; run sends one candidate a call, so the one-object
 line. Each candidate's call has one retry with the same input; then that candidate's records' verdicts stand
-(«missing»). The calls share the seconds: at most «seconds» (20), inside the step's reserve (line_step.reserve_s),
-before the step's call. opinion_writer reads «elementi_linea» first (called_elements) and prints it under «ELEMENTI
-DELLA LINEA» with the fact sentences quoted; the records, §1's counts and the page keep the records' verdicts. Logged
-«line_elements» {status, error, seconds, budget_s, candidates: {article: [{id, stato, fatti, record}]}, changed,
-bad_fact_ids, missing, missing_elements, dropped_ids, copies, calls: [{id, article, attempt, status, seconds, error,
-read, dropped_ids, copies, tokens_out}]}. scripts/step_replay.py --elements rebuilds it from saved answers (--dry: the
-messages only).
+(«missing»). 79.19.39.3 addendum (Flav, 8 Dec, row 196 as principles on the per-candidate calls): a reply is read value
+by value -- several arrays or objects one after another, spaces or commas between them, are one reply (_values; on the
+24 answers of 8 Dec four replies were «non è un JSON: Extra data»: a whole value, then more); a defective candidate
+drops that candidate only («dropped» {id: why}; a defect of one of its elements, or two different objects under its id),
+the others read; malformed only when no candidate is read, the first defect the message (NothingRead); an identical
+repeat is a copy; a retry asks only what was not read -- one candidate a call, retried only when not read. The calls
+share the seconds: at most «seconds» (20), inside the step's reserve (line_step.reserve_s), before the step's call.
+opinion_writer reads «elementi_linea» first (called_elements) and prints it under «ELEMENTI DELLA LINEA» with the fact
+sentences quoted; the records, §1's counts and the page keep the records' verdicts. Logged «line_elements» {status,
+error, seconds, budget_s, candidates: {article: [{id, stato, fatti, record}]}, changed, bad_fact_ids, missing,
+missing_elements, dropped_ids, copies, calls: [{id, article, attempt, status, seconds, error, read, missing, dropped,
+dropped_ids, copies, tokens_out}]} -- per call «missing» (its candidates not read) and «dropped» ({id: why}, a reply
+that read nothing included). scripts/step_replay.py --elements rebuilds it from saved answers (--dry: the messages
+only).
 """
 from __future__ import annotations
 
@@ -41,7 +48,7 @@ import json
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .feature_flags import enabled as _flag_enabled
 
@@ -53,6 +60,7 @@ NEEDS_FACT = ("provato", "contestato")
 FORMAT_SLOT = "{format}"            # the prompt_system line the format line takes (prompt_system)
 _FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
 _EID_RE = re.compile(r"^\s*\[?E(\d+)\]?\s*$", re.IGNORECASE)
+_DECODER = json.JSONDecoder()
 
 
 def enabled() -> bool:
@@ -152,71 +160,131 @@ def _element_of(nome: Any, line: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         if want else None
 
 
+class NothingRead(ValueError):
+    """79.19.39.3 addendum: a reply that read no candidate -- its message the first defect (or «nessun candidato
+    letto»); «dropped» {candidate id (or «#n», the n-th object): why} and «dropped_ids» kept for the call's log."""
+
+    def __init__(self, message: str, dropped: Dict[str, str], dropped_ids: List[str]):
+        super().__init__(message)
+        self.dropped, self.dropped_ids = dropped, dropped_ids
+
+
+def _values(text: str) -> List[Any]:
+    """79.19.39.3 addendum (row 196): the reply's JSON values in order -- one array, or several arrays or objects one
+    after another, spaces or commas between them (one reply); ValueError when the first is no JSON; text after the last
+    value is not read."""
+    out: List[Any] = []
+    i = 0
+    while i < len(text):
+        try:
+            value, i = _DECODER.raw_decode(text, i)
+        except ValueError:
+            if not out:
+                raise
+            break
+        out.append(value)
+        while i < len(text) and text[i] in " \t\r\n,":
+            i += 1
+    return out
+
+
+def _cid(item: Dict[str, Any]) -> str:
+    return str(item.get("id") or "").strip().strip("[]")
+
+
 def parse_reply(raw: Any, lines: Sequence[Dict[str, Any]], known: Sequence[str]) -> Dict[str, Any]:
-    """The reply read strictly (see above): {"read": {candidate id: {element local id: {"stato", "fatti"}}},
-    "bad_fact_ids", "missing" (the candidates it left out), "missing_elements" {candidate id: [E..]}, "dropped_ids" (the
-    ids naming no candidate, their objects not read), "copies" (the ids whose object came again identical -- the copy
-    not read)}; ValueError for any other reply."""
+    """The reply read value by value, each candidate whole or not at all (see above): {"read": {candidate id: {element
+    local id: {"stato", "fatti"}}}, "bad_fact_ids" (of the candidates read), "missing" (the candidates not read: left
+    out or dropped), "missing_elements" {candidate id: [E..]}, "dropped" {candidate id (or «#n», the n-th object, not
+    an object): why -- a defect, or two different objects under one id}, "dropped_ids" (the ids naming no candidate,
+    their objects not read), "copies" (the ids whose object came again identical -- the copy not read)}; NothingRead (a
+    ValueError) when no candidate is read, the first defect its message."""
     text = str(raw or "").strip()
     fence = _FENCE_RE.match(text)
     if fence:
         text = fence.group(1).strip()
     try:
-        data = json.loads(text)
+        values = _values(text)
     except ValueError as exc:
-        raise ValueError(f"non è un JSON: {exc}") from exc
-    if not isinstance(data, list):
-        raise ValueError("la risposta non è un array")
+        raise NothingRead(f"non è un JSON: {exc}", {}, []) from exc
+    items: List[Any] = []
+    for value in values:            # row 196: several arrays or objects one after another are one reply
+        items.extend(value if isinstance(value, list) else [value])
     by_id = {line["id"]: line for line in lines}
     known_ids = set(known)
+    objects: Dict[str, List[Tuple[str, Dict[str, Any]]]] = {}     # candidate id: its distinct objects, in order
+    defects: List[Tuple[int, str, str]] = []                        # (the object's place, the key, why)
+    first_at: Dict[str, int] = {}
+    dropped_ids: List[str] = []
+    copies: List[str] = []
+    for n, item in enumerate(items, 1):
+        if not isinstance(item, dict):
+            defects.append((n, f"#{n}", "un oggetto senza «elementi»"))
+            continue
+        cid = _cid(item)
+        if cid not in by_id:            # 79.19.39.3 (Flav, 8 Dec): an invented id dropped -- the real ones still read
+            dropped_ids.append(cid)
+            continue
+        same = _same_object(item)
+        held = objects.setdefault(cid, [])
+        first_at.setdefault(cid, n)
+        if any(same == t for t, _ in held):         # 79.19.39.3 (Flav, 8 Dec): an identical copy is a copy
+            copies.append(cid)
+            continue
+        held.append((same, item))
     got: Dict[str, Dict[str, Dict[str, Any]]] = {}
     bad: List[str] = []
     missing_elements: Dict[str, List[str]] = {}
-    dropped: List[str] = []
-    copies: List[str] = []
-    first: Dict[str, str] = {}
-    for item in data:
-        if not isinstance(item, dict):
-            raise ValueError("un oggetto senza «elementi»")
-        cid = str(item.get("id") or "").strip().strip("[]")
-        if cid not in by_id:            # 79.19.39.3 (Flav, 8 Dec): an invented id dropped -- the real ones still read
-            dropped.append(cid)
+    for cid, held in objects.items():
+        try:
+            if len(held) > 1:           # two readings of one candidate, no ground to choose: neither read
+                raise ValueError(f"candidato ripetuto con un'altra lettura: {cid!r}")
+            seen, bad_one, missing = _read_candidate(held[0][1], by_id[cid], known_ids)
+        except ValueError as exc:       # row 196: a defective candidate drops that candidate only
+            defects.append((first_at[cid], cid, str(exc)))
             continue
-        if not isinstance(item.get("elementi"), list):
-            raise ValueError("un oggetto senza «elementi»")
-        if cid in first:
-            if _same_object(item) == first[cid]:        # 79.19.39.3 (Flav, 8 Dec): an identical copy is a copy
-                copies.append(cid)
-                continue
-            raise ValueError(f"candidato ripetuto con un'altra lettura: {cid!r}")
-        first[cid] = _same_object(item)
-        line, seen = by_id[cid], {}
-        for el in item["elementi"]:
-            if not isinstance(el, dict):
-                raise ValueError("un elemento non è un oggetto")
-            target = _element_of(el.get("nome"), line)
-            if target is None or target["local"] in seen:
-                raise ValueError(f"{cid}: elemento sconosciuto o ripetuto: {el.get('nome')!r}")
-            stato = str(el.get("stato") or "").strip().lower()
-            if stato not in STATI:
-                raise ValueError(f"{cid} {target['local']}: stato {stato!r}")
-            facts = el.get("fatti") if el.get("fatti") is not None else []
-            if not isinstance(facts, list):
-                raise ValueError(f"{cid} {target['local']}: «fatti» non è una lista")
-            ids = [str(x).strip().strip("[]") for x in facts]
-            bad += [x for x in ids if x not in known_ids]
-            ids = list(dict.fromkeys(x for x in ids if x in known_ids)) if stato in NEEDS_FACT else []
-            if stato in NEEDS_FACT and not ids:
-                raise ValueError(f"{cid} {target['local']}: «{stato}» senza un fatto del caso")
-            seen[target["local"]] = {"stato": stato, "fatti": ids}
-        missing = [e["local"] for e in line["elements"] if e["local"] not in seen]
+        got[cid] = seen
+        bad += bad_one
         if missing:                 # 79.19.39.2: kept -- those elements keep the records' verdicts (elements_from)
             missing_elements[cid] = missing
-        got[cid] = seen
+    dropped = {key: why for _, key, why in sorted(defects, key=lambda d: d[0])}
     if not got:
-        raise ValueError("nessun candidato letto" + (f" (id non tra i candidati: {dropped})" if dropped else ""))
+        message = next(iter(dropped.values()), "") or "nessun candidato letto" + (
+            f" (id non tra i candidati: {dropped_ids})" if dropped_ids else "")
+        raise NothingRead(message, dropped, dropped_ids)
     return {"read": got, "bad_fact_ids": bad, "missing": [cid for cid in by_id if cid not in got],
-            "missing_elements": missing_elements, "dropped_ids": dropped, "copies": copies}
+            "missing_elements": missing_elements, "dropped": dropped, "dropped_ids": dropped_ids, "copies": copies}
+
+
+def _read_candidate(item: Dict[str, Any], line: Dict[str, Any],
+                    known_ids: set) -> Tuple[Dict[str, Dict[str, Any]], List[str], List[str]]:
+    """One candidate's object, read whole: (its elements' readings, the fact ids naming no fact, the elements it left
+    out); ValueError for any defect -- «elementi» not a list, an element not an object, unknown or twice, a stato not
+    one of the three, «fatti» not a list, a «provato» / «contestato» with no fact of the case."""
+    cid = line["id"]
+    if not isinstance(item.get("elementi"), list):
+        raise ValueError("un oggetto senza «elementi»")
+    seen: Dict[str, Dict[str, Any]] = {}
+    bad: List[str] = []
+    for el in item["elementi"]:
+        if not isinstance(el, dict):
+            raise ValueError("un elemento non è un oggetto")
+        target = _element_of(el.get("nome"), line)
+        if target is None or target["local"] in seen:
+            raise ValueError(f"{cid}: elemento sconosciuto o ripetuto: {el.get('nome')!r}")
+        stato = str(el.get("stato") or "").strip().lower()
+        if stato not in STATI:
+            raise ValueError(f"{cid} {target['local']}: stato {stato!r}")
+        facts = el.get("fatti") if el.get("fatti") is not None else []
+        if not isinstance(facts, list):
+            raise ValueError(f"{cid} {target['local']}: «fatti» non è una lista")
+        ids = [str(x).strip().strip("[]") for x in facts]
+        bad += [x for x in ids if x not in known_ids]
+        ids = list(dict.fromkeys(x for x in ids if x in known_ids)) if stato in NEEDS_FACT else []
+        if stato in NEEDS_FACT and not ids:
+            raise ValueError(f"{cid} {target['local']}: «{stato}» senza un fatto del caso")
+        seen[target["local"]] = {"stato": stato, "fatti": ids}
+    return seen, bad, [e["local"] for e in line["elements"] if e["local"] not in seen]
 
 
 def _same_object(item: Dict[str, Any]) -> str:
@@ -244,13 +312,18 @@ def elements_from(lines: Sequence[Dict[str, Any]], data: Dict[str, Any]) -> Dict
     return out
 
 
-def _entry(line: Dict[str, Any], attempt: int, got: Dict[str, Any]) -> Dict[str, Any]:
+def _entry(line: Dict[str, Any], attempt: int, got: Dict[str, Any],
+           unread: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """One attempt's log entry; unread: what a reply that read nothing dropped (NothingRead's dropped / dropped_ids).
+    79.19.39.3 addendum (row 196): «missing» (the call's candidates not read) and «dropped» ({id: why}) per call."""
     out = {"id": line["id"], "article": line["article"], "attempt": attempt, "status": got["status"],
            "seconds": got["seconds"], "error": got["error"]}
-    data = got.get("data") if got["status"] == _A().OK else None
-    out["read"] = sorted((data or {}).get("read") or {})
-    out["dropped_ids"] = list((data or {}).get("dropped_ids") or [])
-    out["copies"] = list((data or {}).get("copies") or [])
+    data = (got.get("data") if got["status"] == _A().OK else None) or {}
+    out["read"] = sorted(data.get("read") or {})
+    out["missing"] = list(data.get("missing") or []) if data else [line["id"]]
+    out["dropped"] = dict(data.get("dropped") or (unread or {}).get("dropped") or {})
+    out["dropped_ids"] = list(data.get("dropped_ids") or (unread or {}).get("dropped_ids") or [])
+    out["copies"] = list(data.get("copies") or [])
     if got["status"] != _A().OK:
         out.update({k: got.get(k) for k in ("reply", "finish_reason", "max_tokens") if got.get(k) is not None})
     for k in ("tokens_in", "tokens_out"):
@@ -263,20 +336,28 @@ def _read_one(inp: Dict[str, Any], line: Dict[str, Any], known: Sequence[str],
               call: Optional[Callable[[List[Any], Dict[str, Any]], str]], budget: float,
               t0: float) -> Dict[str, Any]:
     """One candidate's call (its one-object message), one retry with the same input inside the shared budget's time
-    left: {"got" (the last attempt), "calls" (its entries)}."""
+    left -- the retry asks only what was not read: the call asks one candidate, and is retried only when that one was
+    not read (row 196's principle on the per-candidate calls): {"got" (the last attempt), "calls" (its entries)}."""
     A = _A()
     messages = build_messages(inp, [line])
+    unread: Dict[str, Any] = {}
 
     def parse(raw: Any) -> Dict[str, Any]:
-        return parse_reply(raw, [line], known)
+        unread.clear()
+        try:
+            return parse_reply(raw, [line], known)
+        except NothingRead as exc:      # what it dropped, for the call's log
+            unread.update(dropped=exc.dropped, dropped_ids=exc.dropped_ids)
+            raise
     calls: List[Dict[str, Any]] = []
     got: Dict[str, Any] = {}
     for attempt in (1, 2):
         left = budget - (time.time() - t0)
         if attempt == 2 and left <= 0:
             break
+        unread.clear()
         got = A.call_once(messages, call, left, attempt=attempt, kwargs=request_kwargs(), parse=parse)
-        calls.append(_entry(line, attempt, got))
+        calls.append(_entry(line, attempt, got, unread))
         if got["status"] == A.OK:
             break
     return {"got": got, "calls": calls}
@@ -344,7 +425,8 @@ def run(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]],
         "changed": out["changed"], "bad_fact_ids": out["bad_fact_ids"], "missing": out["missing"],
         "missing_elements": out["missing_elements"], "dropped_ids": out["dropped_ids"], "copies": out["copies"],
         "calls": [{k: c.get(k) for k in ("id", "article", "attempt", "status", "seconds", "error", "read",
-                                         "dropped_ids", "copies", "tokens_out")} for c in out["calls"]]})
+                                         "missing", "dropped", "dropped_ids", "copies", "tokens_out")}
+                  for c in out["calls"]]})
     return out
 
 

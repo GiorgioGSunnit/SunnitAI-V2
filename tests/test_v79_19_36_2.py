@@ -90,8 +90,9 @@ def test_a_penal_frame_keeps_the_settled_charge_first(events):
     assert (cands[0]["article"], cands[0]["road"]) == ("646 c.p.", "addebito definito")
     assert not any(c["road"].startswith("tipo di contratto") for c in cands)
     log = _order(events)[0]
+    # 79.19.38 (B): read_charges; 79.19.39.3 addendum: read_alternatives
     assert log["frame"] == "penale" and log["order"] == list(L.PENAL_ORDER) == [
-        "settled_charge", "read_charges", "claim", "matter_floor", "grade3"]         # 79.19.38 (B): read_charges
+        "settled_charge", "read_charges", "read_alternatives", "claim", "matter_floor", "grade3"]
     assert log["settled_as"] == "C1"
 
 
@@ -141,7 +142,7 @@ def test_the_reply_s_format_is_unchanged():
         assert kept in lines, kept
     system = L.prompt_system()
     assert "«subordinate»" not in system and "Un id D compare solo per questo." in system
-    assert L.request_kwargs()["max_tokens"] == 300 and L.RUOLI == ("linea", "subordinata", "esclusa", "linea difensiva")
+    assert L.request_kwargs()["max_tokens"] == 450 and L.RUOLI == ("linea", "subordinata", "esclusa", "linea difensiva")
 
 
 # --- 3. the fit's reason for a «no» -----------------------------------------------------------------------------------------

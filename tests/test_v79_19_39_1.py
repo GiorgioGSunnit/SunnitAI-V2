@@ -203,6 +203,8 @@ def test_no_claim_and_no_map_row_for_the_matter():
 
 def test_the_step_cut_the_writer_failed_or_cut():
     assert _codes(state=_state(analysis_step={"line_step": {"truncated": True}})) == ["step_cut"]
+    found, _ = S.reasons(_state(analysis_step={"line_step": {"truncated": True}}), _verified(), _out(), CASE)
+    assert found[0]["where"] == S.LOG        # 8 Dec (row 197): logged; the opinion is not limited for it
     assert _codes(out=_out(cut=True)) == ["writer_cut"]
     assert _codes(out=_out(text="", error="RuntimeError: down")) == ["writer_failed"]
 
@@ -280,7 +282,7 @@ def test_with_the_lead_standing_every_section_stays_and_the_block_closes_the_opi
     assert out["text"].endswith(
         "**Verificato con le fonti disponibili**\n\n- Art. 1453 c.c. (Risolubilità del contratto): linea principale, "
         "verificata sui fatti del caso; pronunce sulla linea tra le fonti: 1.\n\n**Non verificabile**\n\n"
-        "- Il testo del parere è stato troncato al limite di lunghezza.")
+        "- L'analisi non ha potuto essere completata con le fonti disponibili.")     # row 197 (addendum)
     assert out["text_before_scope"] == text
 
 
@@ -356,7 +358,7 @@ def test_the_data_holds_every_reason_s_two_lines_and_its_place():
     data = S.data()
     assert data["marks_max"] == 4 and data["notes"]["sources"] == "Nota: {text}."
     where = {"lead_fallback": S.OPINION, "no_lead": S.OPINION, "lead_fit_no": S.OPINION, "lead_unverified": S.OPINION,
-             "law_absent": S.OPINION, "no_claim_no_map": S.OPINION, "step_failed": S.OPINION, "step_cut": S.OPINION,
+             "law_absent": S.OPINION, "no_claim_no_map": S.OPINION, "step_failed": S.OPINION, "step_cut": S.LOG,
              "writer_failed": S.OPINION, "writer_cut": S.OPINION, "marks": S.LOG, "procedibility_open": S.PROCEDURE,
              "no_line_rulings": S.SOURCES}
     for code, place in where.items():

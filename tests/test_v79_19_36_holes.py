@@ -216,7 +216,7 @@ def test_the_prompt_asks_roles_for_the_c_candidates_only_and_an_r_id_only_as_a_l
     assert "Un oggetto per ogni candidato C;" in system
     assert ("Gli «Altri articoli di grado 2 o 3» (R) non si elencano: un id R compare solo per indicarne uno come "
             "«linea» o «subordinata».") in system
-    assert L.request_kwargs()["max_tokens"] == 300
+    assert L.request_kwargs()["max_tokens"] == 450
 
 
 CUT = ('[{"id": "C1", "ruolo": "linea", "perché": "Il recesso è senza preavviso."}, '

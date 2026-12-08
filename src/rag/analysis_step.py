@@ -1150,6 +1150,10 @@ def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
     # 79.19.38 (B, READ_TWICE): the two first readings apart -- no settled charge, each reading's offence a candidate
     out["read_charges"] = [str(x) for x in (state.get("charge") or {}).get("readings") or []] \
         if isinstance(state.get("charge"), dict) else []
+    # 79.19.39.3 addendum (Flav, 8 Dec): the first read's alternative qualifications (posture: the live records it marks
+    # «alternative») -- on a penal view each one graded 2 or more is a candidate (line_step.line_candidates)
+    out["read_alternatives"] = [str(label) for label, rec in (state.get("records") or {}).items()
+                                if isinstance(rec, dict) and rec.get("alternative") and not rec.get("dropped")]
     # v79.19.36 (line_step): each live record's grade and reranker place, and the frame's contract type -- the line
     # candidates' order and their fourth road
     out["places"] = {str(label): {k: rec.get(k) for k in ("grade", "rerank", "fused_rank")}

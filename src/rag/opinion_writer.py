@@ -1076,6 +1076,10 @@ def human_message(case: str, texts: Sequence[Dict[str, Any]], rendered: str, que
 _RULING_RE = re.compile(
     r"\(?\s*(?:Cass(?:azione)?\.?(?:\s*(?:pen|civ)\.?)?(?:\s*,?\s*[Ss]ez\.?\s*[\w.]+)?\s*,?\s*(?:n\.?\s*)?\d+[\w./-]*"
     r"(?:\s*/\s*\d{2,4})?|\b(?:sent|ord)\.\s*(?:n\.?\s*)?\d+[\w./-]*(?:\s*/\s*\d{2,4})?)\s*\)?", re.IGNORECASE)
+# 8 Dec (row 199): a citing lead-in left with no object once its ruling reference is taken out («…, come espresso dalla»)
+_LEAD_IN_LEFT_RE = re.compile(
+    r",?\s*\b(?:così\s+come|come|secondo\s+quanto|secondo|cfr\.?|v\.)\s+(?:[^\W\d_]+\s+){0,3}?"
+    r"(?:dalla|dallo|dal|dalle|dai|dagli|della|del|nella|nel|in|da|la|il|lo)(?=\s*(?:[.;:,)]|$))", re.IGNORECASE)
 _NUMBER_WORDS = (r"(?:\d+|un[oa]?|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|undici|dodici|quindici|venti|trenta|"
                  r"quaranta|sessanta|novanta|cento|centoventi|centottanta)")
 _TERM_RE = re.compile(
@@ -1787,12 +1791,18 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                     return m.group(0)
                 log["rulings_stripped"].append(m.group(0).strip())
                 return ""
+            cut = len(log["rulings_ungrounded"]) + len(log["rulings_stripped"])
             stripped = _RULING_RE.sub(ruling, stripped)
             for e in rulings or ():
                 if cites_ruling(stripped, e) and e not in log["rulings_cited"]:
                     log["rulings_cited"].append(e)
             stripped = re.sub(r"\(\s*\)", "", stripped)
             stripped = re.sub(r"\s+([,.;:])", r"\1", re.sub(r"\s{2,}", " ", stripped)).strip()
+            if len(log["rulings_ungrounded"]) + len(log["rulings_stripped"]) > cut:    # 8 Dec (row 199)
+                stripped = re.sub(r"^((?:[-*•]|\d+[.)])\s+)?[,;:]\s*", r"\1", _LEAD_IN_LEFT_RE.sub("", stripped).strip())
+                stripped = stripped[:1].upper() + stripped[1:]
+                if sentence.rstrip().endswith(".") and stripped and not stripped.endswith((".", "!", "?", ":", ";")):
+                    stripped += "."     # the reference took the full stop with it ([\w./-]* after its number)
             # v79.19.31: a date neither the case nor the block nor the reference date has is removed -- the sentence
             # rewritten without it, or dropped (without_dates) -- and counted; the writer's instruction stays
             invented = invented_dates(stripped, ctx)

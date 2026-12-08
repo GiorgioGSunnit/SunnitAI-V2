@@ -429,23 +429,34 @@ def test_a_good_reply_is_read_strictly_and_replaces_the_verdicts():
 
 @pytest.mark.parametrize("reply,error", [
     ("Ecco: " + json.dumps(GOOD), "non è un JSON"),
-    # 79.19.39.2: a candidate or an element left out is no longer malformed -- it keeps the records' verdicts
-    # (tests/test_v79_19_39_2.py)
-    (json.dumps([{**GOOD[0], "elementi": [{"nome": "E1", "stato": "forse", "fatti": []}]}, GOOD[1]]), "stato"),
-    (json.dumps([{**GOOD[0], "elementi": [{"nome": "E1", "stato": "provato", "fatti": ["S9"]}] + GOOD[0]["elementi"][1:]},
-                 GOOD[1]]), "senza un fatto del caso"),
-    # 79.19.39.3: the same object twice is a copy, read once (tests/test_v79_19_39_3.py); a different one malformed
-    (json.dumps([GOOD[0], {**GOOD[0], "elementi": GOOD[0]["elementi"][:1]}, GOOD[1]]), "ripetuto con un'altra lettura"),
+    # 79.19.39.3 addendum (row 196): malformed only when no candidate is read, the first defect the message
+    (json.dumps([{**GOOD[0], "elementi": [{"nome": "E1", "stato": "forse", "fatti": []}]}]), "stato"),
+    (json.dumps([GOOD[0], {**GOOD[0], "elementi": GOOD[0]["elementi"][:1]}]), "ripetuto con un'altra lettura"),
     # 79.19.39.3: an id naming no candidate is dropped, the real ones read (tests/test_v79_19_39_3.py)
     (json.dumps([{**GOOD[0], "id": "C9"}]), "nessun candidato letto"),
-    (json.dumps({"id": "C1"}), "non è un array"),
+    (json.dumps({"id": "C1"}), "senza «elementi»"),        # row 196: an object alone is a reply (was «non è un array»)
     ("[]", "nessun candidato letto"),
 ])
-def test_any_other_reply_is_malformed(reply, error):
+def test_a_reply_with_no_candidate_read_is_malformed(reply, error):
     inp = _inp()
     lines = LE.candidate_lines(inp, _cands(inp))
     with pytest.raises(ValueError, match=error):
         LE.parse_reply(reply, lines, ["S1", "S2", "S3"])
+
+
+@pytest.mark.parametrize("first,error", [          # row 196: a defect of C1 drops C1 only, C2 is read
+    ({**GOOD[0], "elementi": [{"nome": "E1", "stato": "forse", "fatti": []}]}, "stato"),
+    ({**GOOD[0], "elementi": [{"nome": "E1", "stato": "provato", "fatti": ["S9"]}] + GOOD[0]["elementi"][1:]},
+     "senza un fatto del caso"),
+    ({**GOOD[0], "elementi": {"E1": "provato"}}, "senza «elementi»"),
+    ({**GOOD[0], "elementi": [{"nome": "E7", "stato": "manca", "fatti": []}]}, "elemento sconosciuto"),
+])
+def test_a_defect_drops_its_candidate_only(first, error):
+    inp = _inp()
+    lines = LE.candidate_lines(inp, _cands(inp))
+    got = LE.parse_reply(json.dumps([first, GOOD[1]]), lines, ["S1", "S2", "S3"])
+    assert list(got["read"]) == ["C2"] and got["missing"] == ["C1"] and error in got["dropped"]["C1"]
+    assert got["bad_fact_ids"] == []                # a dropped candidate's ids are not counted
 
 
 def test_a_fenced_reply_is_read():

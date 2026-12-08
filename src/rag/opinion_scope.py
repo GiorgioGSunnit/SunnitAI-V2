@@ -9,20 +9,24 @@ After the writer's checks (opinion_writer.write), a deterministic scope from sig
   law_absent                a law the case names by number (and year) that data/corpus_expected.json does not hold;
   no_claim_no_map           no institution claim (the line step's «institution_claim») and no matter-map row
                             (data/matter_floor.json: a matter the case's words name, of the frame's matters);
-  step_failed / step_cut    the analysis step not «ok» / the line step's reply truncated (79.19.39.2: the whole opinion
-                            only when the lead was lost -- a charge forced, a fallback; else logged);
+  step_failed / step_cut    the analysis step not «ok» / the line step's reply truncated (79.19.39.3 addendum, row 197:
+                            logged only -- 79.19.39.2's «only when the lead was lost» gone);
   writer_failed / writer_cut  no checked prose / the kept draft cut at its token limit (finish_reason «length»);
   marks                     more «[da verificare]» marks in the checked prose than marks_max (4);
   procedibility_open        an offence's §5 line leaves its procedibilità open (procedural_facts.line_verdict: OPEN);
   no_line_rulings           no ruling given under any line (opinion_writer.line_rulings_logged: «line_rulings_given»).
 79.19.39.1 addendum (Flav): where each reason counts (data «where») --
-  the whole opinion   the leading line from a fallback, none, its fit «no» or unverified; the step failed or cut; the
+  the whole opinion   the leading line from a fallback, none, its fit «no» or unverified; the step failed; the
                       writer failed or cut; a law the case names absent; no claim and no map row only beside an
                       unverified leading line (else logged);
   the sources         no ruling under any line: a note line before the sources' closing line (with_notes);
   §5                  an open procedibilità: §5's own line says it, the .39 guard removes a writer sentence stating
                       one for that offence -- nothing added, the opinion whole;
-  the log             the «[da verificare]» marks over marks_max.
+  the log             the «[da verificare]» marks over marks_max; the line step's reply cut at its token limit (8 Dec,
+                      row 197: a cut reply that was read gave the lines it holds; one not read is «step_failed»).
+79.19.39.3 addendum (Flav, 8 Dec, row 197): the «Non verificabile» lines are written for the client -- step_failed,
+writer_failed and writer_cut read «l'analisi non ha potuto essere completata con le fonti disponibili», never
+«troncata» / «non è riuscita»; a line two reasons share is printed once (block).
 Scope: «none» when the writer failed or no line stands verified (the leading line does not stand and no subordinate or
 defence line does); «limited» with a reason of the whole opinion; «full» otherwise.
   limited  a section replaced only when it argues an unverified article (it cites the leading line that does not stand,
@@ -279,15 +283,11 @@ def reasons(state: Dict[str, Any], verified: Optional[Dict[str, Any]], out: Dict
         found.append(_reason("step_failed", _status=str(verified.get("status"))))
     trace = (state.get("analysis_step") or {}).get("line_step") or {}
     if trace.get("truncated"):
-        # 79.19.39.2 (Flav, 8 Dec): a cut reply limits the opinion only when the lead was lost -- the reply as read held
-        # no «linea» of its own (the charge forced into it, line_step «charge_forced») or the step fell back; a cut
-        # reply read with its «linea» (line_step.parse_reply: up to its last complete item) is logged only. On the card
-        # the lent car's step reply was cut after its «linea» and the opinion came out «limitato»
-        lost = bool(trace.get("charge_forced") or trace.get("fallback"))
-        r = _reason("step_cut", _lead_lost=lost)
-        if ((data().get("reasons") or {}).get("step_cut") or {}).get("only_when_lead_lost") and not lost:
-            r["where"] = LOG
-        found.append(r)
+        # 79.19.39.3 addendum (Flav, 8 Dec, row 197): a cut reply is logged only (data «where» «log») -- one that was
+        # read gave the lines it holds (line_step.parse_reply: up to its last complete item), one not read is
+        # step_failed, a lead lost to a fallback is lead_fallback's. 79.19.39.2 limited the opinion when the lead was
+        # lost; on the 24 answers of 8 Dec both «limited» opinions came from a cut reply read with its «linea»
+        found.append(_reason("step_cut", _lead_lost=bool(trace.get("charge_forced") or trace.get("fallback"))))
     text = str(out.get("text") or "")
     if not text.strip():
         found.append(_reason("writer_failed", _error=str(out.get("error") or "")[:200]))
@@ -430,7 +430,7 @@ def block(lines: Dict[str, List[str]], found: Sequence[Dict[str, Any]], roles: D
         verified.append(_item(line))
     if not verified:
         verified = [_item(b.get("nothing"))]
-    unverifiable = [_item(r["text"]) for r in whole(found)]
+    unverifiable = [_item(t) for t in dict.fromkeys(r["text"] for r in whole(found))]   # row 197: a shared line once
     return (f"**{b.get('verified')}**\n\n" + "\n".join(verified) + f"\n\n**{b.get('unverifiable')}**\n\n"
             + "\n".join(x for x in unverifiable if x))
 

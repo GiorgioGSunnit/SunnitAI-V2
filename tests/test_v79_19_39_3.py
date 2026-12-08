@@ -289,8 +289,10 @@ def test_the_table_keeps_to_its_room():
     (json.dumps([{"id": "L2", "elementi": []}]), r"nessun candidato letto \(id non tra i candidati: \['L2'\]\)"),
     (json.dumps([READ[0], {**READ[0], "elementi": READ[0]["elementi"][::-1]}]),     # two readings of C1: no choice
      "candidato ripetuto con un'altra lettura: 'C1'"),
-    (json.dumps([READ[0], {"id": "C2", "elementi": "manca"}]), "senza «elementi»"),
-    (json.dumps([READ[0], "C2"]), "senza «elementi»"),
+    # 79.19.39.3 addendum (row 196): a defective candidate drops itself only -- beside a read C1 these are read
+    # (tests/test_v79_19_39_3_addendum.py); alone, malformed
+    (json.dumps([{"id": "C2", "elementi": "manca"}]), "senza «elementi»"),
+    (json.dumps(["C2"]), "senza «elementi»"),
 ])
 def test_the_reader_stays_strict(reply, error):
     inp = _inp()

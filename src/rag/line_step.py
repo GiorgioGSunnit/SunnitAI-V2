@@ -16,7 +16,9 @@ A. Candidates (line_candidates), after the records, ordered, at most «max_candi
    general-part one, as the candidates), grade 3 first, each grade by the reranker's place -- the .35 dry run lost three
    grade-2 key leads (2103, 699 c.p., 484) for want of a road.
 B. The step (analyse): one call -- the facts (S-ids), the quesiti, the candidates -- answered with a JSON array only,
-   [{id, ruolo: linea | subordinata | esclusa, perché}], max_tokens «max_tokens» (300). parse_roles reads it strictly
+   [{id, ruolo: linea | subordinata | esclusa, perché}], max_tokens «max_tokens» (450: 79.19.39.3 addendum, row 197 --
+   300 was reached in one answer in ten on the 8 Dec review and hid 646 c.p. among the car's subordinates; ~1 s more).
+   parse_roles reads it strictly
    (the whole reply one array, a ```json fence the only wrapping allowed; every item an object with a string id, a
    ruolo of the three and a string perché); checked: an id neither a candidate's nor a listed record's is dropped
    (line_step_bad_id), a listed record is «altro» (line_step_altro), exactly one «linea» must remain -- else the reply
@@ -168,7 +170,7 @@ def request_kwargs() -> Dict[str, Any]:
     """The fit's kwargs (temperature 0, thinking off) with this step's reply budget."""
     from . import applicability
     out = dict(applicability.request_kwargs())
-    out["max_tokens"] = int(config().get("max_tokens") or 300)
+    out["max_tokens"] = int(config().get("max_tokens") or 450)
     return out
 
 
@@ -435,7 +437,8 @@ def other_contract(label: Any, contract_type: Optional[Dict[str, Any]]) -> bool:
     return bool(own and unit and unit != own)
 
 
-PENAL_ORDER = ("settled_charge", "read_charges", "claim", "matter_floor", "grade3")    # 79.19.38 (B): read_charges
+# 79.19.38 (B): read_charges; 79.19.39.3 addendum: read_alternatives
+PENAL_ORDER = ("settled_charge", "read_charges", "read_alternatives", "claim", "matter_floor", "grade3")
 CIVIL_ORDER = ("claim", "matter_floor", "contract_type", "grade3")
 
 
@@ -516,6 +519,18 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
     if "read_charges" in took["order"]:
         for art in inp.get("read_charges") or []:
             add(find(art), str(roads.get("read_charge") or "ipotesi di una lettura del caso"))
+    # 79.19.39.3 addendum (Flav, 8 Dec): the first read's alternative offences (posture: a record «alternative») graded
+    # read_alternative_min_grade (2) or more, each a penal provision, by grade then the reranker's place -- the principle
+    # of READ_TWICE's (each reading's offence enters as a candidate). c_auto_documento run 2 of the 8 Dec review: 646
+    # c.p. was the read's alternative and never a candidate (624 c.p. settled, five grade-3 c.c. records took the other
+    # places) -- the step had only the furto to lead with
+    if "read_alternatives" in took["order"]:
+        floor = int(cfg.get("read_alternative_min_grade") or 2)
+        alts = [n["article"] for n in (find(x) for x in inp.get("read_alternatives") or []) if n
+                and isinstance(grades.get(n["article"]), int) and grades[n["article"]] >= floor
+                and A._penal_label(n["article"])]
+        for label in sorted(dict.fromkeys(alts), key=lambda x: (-grades[x],) + _place(x, places, order)):
+            add(by_label[label], str(roads.get("read_alternative") or "qualificazione alternativa della lettura"))
     for art in (inp.get("institution_claim") or {}).get("articles") or []:
         add(find(art), str(roads.get("claim") or "pretesa o istituto del caso"))
     room = int(cfg.get("max_matter_floor") or 0)       # the map's articles that may take a place (0: no bound)
@@ -555,6 +570,7 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
     settled = find(inp.get("settled_charge")) if inp.get("settled_charge") else None
     _log("line_candidate_order", {      # v79.19.36.2: the order used, and where the settled charge went
         **took, "settled_charge": str(inp.get("settled_charge") or ""),
+        "read_alternatives": list(inp.get("read_alternatives") or []),       # 79.19.39.3 addendum
         "settled_as": next((x["id"] for x in out + others if settled and x["article"] == settled["article"]), ""),
         "candidates": [{"id": c["id"], "article": c["article"], "road": c["road"]} for c in out]})
     return out, others

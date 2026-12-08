@@ -252,12 +252,12 @@ def _out():
             "texts": [{"label": "1453 c.c.", "rubrica": "Risolubilità del contratto"}]}
 
 
-@pytest.mark.parametrize("trace,where", [({}, S.LOG), ({"charge_forced": True}, S.OPINION),
-                                         ({"fallback": True}, S.OPINION)])
-def test_a_cut_step_reply_limits_the_opinion_only_when_the_lead_was_lost(trace, where):
+@pytest.mark.parametrize("trace,lost", [({}, False), ({"charge_forced": True}, True), ({"fallback": True}, True)])
+def test_a_cut_step_reply_is_logged_only(trace, lost):
+    # 79.19.39.3 addendum (row 197): logged whether or not the lead was lost (79.19.39.2 limited the opinion then)
     found, _ = S.reasons(_scope_state(**trace), _scope_verified(), _out(), CASE)
     cut = [r for r in found if r["code"] == "step_cut"]
-    assert len(cut) == 1 and cut[0]["where"] == where
+    assert len(cut) == 1 and cut[0]["where"] == S.LOG and cut[0]["lead_lost"] is lost
 
 
 # --- (3) the map road ---------------------------------------------------------------------------------------------------
