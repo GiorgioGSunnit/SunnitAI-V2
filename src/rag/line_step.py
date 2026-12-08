@@ -78,6 +78,15 @@ F. 79.19.37.1 (Flav, 4 Dec; rows 172-173 of the 4 Dec review). Row 172: on a pen
    aggravanti, the recidiva, the concorso di persone, the querela and the sentencing rules are not in it) -- a
    general-part record graded 2+ that is not listed is no D candidate (logged «line_defence_unlisted», counted
    line_step_defence_unlisted); analysis_step.in_defence_set (the grading) and the general-part section unchanged.
+G. 79.19.39.3 (Flav, 8 Dec). The elements call (src/rag/line_elements.py, LINE_ELEMENTS) runs before the step's call,
+   on the candidates (C, then D when present): each candidate's record elements read on the numbered facts, one call
+   (max_tokens 600, the strict reader, a partial reply accepted), at most 20 s inside reserve_s. In the step's message a
+   candidate it read shows its elements table -- «Elementi sui fatti (prova principale):», each element's stato with
+   the facts quoted (elements_table, at most «max_elements_chars») -- as its main evidence, the fit's verdict as one
+   line (its «no»'s reason kept, no fact), then the record's text (with_elements); a candidate it did not read shows
+   the fit note as before. After the step the chosen lines' readings are the analysis' «elementi_linea» (chosen_elements) -- no second
+   call. The table's head says it is the main evidence («elements_head»); the system text is unchanged (its 1,500
+   characters, tests/test_v79_19_36_2).
 """
 from __future__ import annotations
 
@@ -256,7 +265,7 @@ def _book(inp: Dict[str, Any]) -> Tuple[List[str], Dict[str, Dict[str, Any]], Di
     return labels, {n["article"]: n for n in norms}, grades, places, {label: i for i, label in enumerate(labels)}
 
 
-def fit_note(n: Dict[str, Any], inp: Dict[str, Any], room: int) -> Tuple[str, str, List[str]]:
+def fit_note(n: Dict[str, Any], inp: Dict[str, Any], room: int, facts_shown: bool = True) -> Tuple[str, str, List[str]]:
     """v79.19.36.1 (row 161): (the line «Giudizio di applicabilità: <verdict>[; motivo: …][; fatti citati: S3 «…»;
     …]», the verdict -- FIT_WORDS, "" not verified --, the S-ids it gives) of a norm: its «fit_check»
     (analysis_step.fit_checks -- a verified judgment's fit and the S-ids it cited, those among the input's sentences,
@@ -265,7 +274,8 @@ def fit_note(n: Dict[str, Any], inp: Dict[str, Any], room: int) -> Tuple[str, st
     v79.19.36.2: a «no» shown carries the judgment's one sentence (its «perche», label «fit_reason») right after the
     verdict, before the facts, in the same room -- cut short with «…» when longer (20 characters of it at least, else
     left out). v79.19.36.2 (addendum): a «no» not verified (unverified / weak) reads «no (non verificato)» (label
-    «fit_no_unverified») with its reason, no fact; the verdict returned stays ""."""
+    «fit_no_unverified») with its reason, no fact; the verdict returned stays "". 79.19.39.3: facts_shown False -- the
+    one line, no fact (a candidate whose elements the call read: its table quotes the facts, with_elements)."""
     labels = config().get("labels") or {}
     check = n.get("fit_check") if isinstance(n.get("fit_check"), dict) else None
     if check is not None:
@@ -290,7 +300,7 @@ def fit_note(n: Dict[str, Any], inp: Dict[str, Any], room: int) -> Tuple[str, st
             if isinstance(s, dict) and s.get("id")}
     items: List[str] = []
     ids: List[str] = []
-    for sid in dict.fromkeys(str(i) for i in ((check or {}).get("cita_fatti") or []) if verdict):
+    for sid in dict.fromkeys(str(i) for i in ((check or {}).get("cita_fatti") or []) if verdict and facts_shown):
         if sid not in said:
             continue
         item = f"{sid} «{said[sid]}»"
@@ -321,6 +331,80 @@ def _candidate(n: Dict[str, Any], cid: str, road: str, grade: Any, inp: Dict[str
             "text": body[:max(0, text_cap - len(note))], "text_chars": len(body), "grade": grade, "road": road,
             "fit": verdict, "fit_ids": ids, "fit_note": note, "fit_no": no,
             "fit_reason": " ".join(str(check.get("perche") or "").split()) if no else ""}
+
+
+def elements_table(els: Sequence[Dict[str, Any]], inp: Dict[str, Any], room: int) -> str:
+    """79.19.39.3: a candidate's elements as the call read them on the facts -- «Elementi sui fatti (prova
+    principale):» (label «elements_head»), one row per element «- <elemento>: <stato> — S2 «<the fact's sentence>»; …» (labels
+    «element_words»; an element the reply left out: its record's verdict and «element_record»); at most room
+    characters -- the sentences whole, else each cut to «element_quote_cut» characters, else the S-ids alone, else the
+    rows that fit and «…»."""
+    labels = config().get("labels") or {}
+    words = labels.get("element_words") or {}
+    said = {str(s.get("id")): " ".join(str(s.get("text") or "").split()) for s in inp.get("sentences") or []
+            if isinstance(s, dict) and s.get("id")}
+    head = str(labels.get("elements_head") or "Elementi sui fatti (prova principale):")
+
+    def row(e: Dict[str, Any], cut: Optional[int]) -> str:
+        esito = str(e.get("esito") or "")
+        word = str(words.get(esito) or esito.replace("_", " "))
+        if e.get("origine") == RECORD_ORIGIN:
+            word += str(labels.get("element_record") or " (non letto sui fatti)")
+        quoted = []
+        for sid in e.get("cita_fatti") or []:
+            if str(sid) not in said:
+                continue
+            text = said[str(sid)]
+            if cut == 0:
+                quoted.append(str(sid))
+                continue
+            if cut is not None and len(text) > cut:
+                text = text[:cut].rstrip() + "…"
+            quoted.append(f"{sid} «{text}»")
+        name = " ".join(str(e.get("elemento") or "").split())
+        return f"- {name}: {word}" + (f" — {'; '.join(quoted)}" if quoted else "")
+    rows: List[str] = []
+    for cut in (None, int(config().get("element_quote_cut") or 80), 0):
+        rows = [row(e, cut) for e in els]
+        table = "\n".join([head] + rows)
+        if len(table) <= room:
+            return table
+    kept = [head]
+    for r in rows:
+        if len("\n".join(kept + [r, "…"])) > room:
+            break
+        kept.append(r)
+    return "\n".join(kept + ["…"])
+
+
+def with_elements(c: Dict[str, Any], els: Optional[Sequence[Dict[str, Any]]], inp: Dict[str, Any]) -> Dict[str, Any]:
+    """79.19.39.3 (Flav, 8 Dec): a candidate whose elements the call read (line_elements.run, before the step's call) --
+    «elements_table» its main evidence (elements_table, at most «max_elements_chars»), «fit_note» the fit's verdict as
+    one line (fit_note: the verdict, a «no»'s reason; no fact -- the table quotes them), the record's text cut to what
+    the two leave of «max_text_chars». No reading (left out, the call failed or off): the candidate as it was."""
+    if not els:
+        return c
+    cfg = config()
+    text_cap = int(cfg.get("max_text_chars") or 1200)
+    n = next((x for x in inp.get("norms") or [] if x.get("article") == c["article"]), None) or {}
+    table = elements_table(els, inp, int(cfg.get("max_elements_chars") or 900))
+    note, _, _ = fit_note(n, inp, min(int(cfg.get("max_fit_chars") or text_cap), text_cap), facts_shown=False)
+    body = " ".join(str(n.get("text") or "").split())
+    return {**c, "elements_table": table, "fit_note": note, "fit_ids": [],
+            "text": body[:max(0, text_cap - len(note) - len(table))]}
+
+
+def chosen_elements(analysis: Optional[Dict[str, Any]], read: Dict[str, List[Dict[str, Any]]]
+                    ) -> Dict[str, List[Dict[str, Any]]]:
+    """79.19.39.3: {article: the call's reading} of the analysis' lines (the «linea», the «subordinate», the «linea
+    difensiva»: analysis_step.line_entries) the call read -- the writer's «elementi_linea»; a line it did not read (an R
+    id named, a candidate left out) keeps the records' verdicts."""
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    for _, x in _A().line_entries(analysis or {}):
+        article = str((x or {}).get("articolo") or "")
+        if article and article in read and article not in out:
+            out[article] = read[article]
+    return out
 
 
 # 3 Dec review (row 157): the typed contract a c.c. article belongs to -- Libro IV, Titolo III by its Capo
@@ -567,7 +651,10 @@ def _block(c: Dict[str, Any], labels: Dict[str, Any]) -> List[str]:
     road = str(labels.get("road") or "strada: {road}").format(road=c["road"])
     head = f"[{c['id']}] art. {c['article']}" + (f" — {c['rubrica']}" if c.get("rubrica") else "")
     out = [f"{head} ({_grade_word(c.get('grade'))}; {road})"]
-    if c.get("fit_note"):               # v79.19.36.1 (row 161): the fit's verdict and the facts it cited
+    if c.get("elements_table"):         # 79.19.39.3: the elements read on the facts -- the main evidence
+        out.append(c["elements_table"])
+    if c.get("fit_note"):               # v79.19.36.1 (row 161): the fit's verdict and the facts it cited (79.19.39.3:
+        #                                 one line beside a table)
         out.append(c["fit_note"])
     if c.get("text"):
         out.append(f"{labels.get('text') or 'Testo'}: {c['text']}")
@@ -969,30 +1056,41 @@ def _entry(attempt: int, got: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
-def _elements(inp: Dict[str, Any], analysis: Optional[Dict[str, Any]],
-              call: Optional[Callable[[List[Any], Dict[str, Any]], str]], left: float) -> Dict[str, Any]:
-    """79.19.39 (lever B): the elements call on the step's lines (line_elements.run) within min(its seconds, left);
-    answered, the analysis' «elementi_linea». {} when off or with no analysis; never raises (the records stand)."""
+def _read_elements(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]],
+                   call: Optional[Callable[[List[Any], Dict[str, Any]], str]], left: float) -> Dict[str, Any]:
+    """79.19.39.3 (Flav, 8 Dec): the elements call on the step's candidates (C, then D; line_elements.run), before the
+    step's call, within min(its seconds, left) -- the result ({} off or with no candidate); never raises (the records
+    stand, the candidates as they were)."""
     from . import line_elements
-    if not analysis or not line_elements.enabled():
+    if not cands or not line_elements.enabled():
         return {}
     try:
-        got = line_elements.run(inp, analysis, call=call, budget=max(0.0, min(line_elements.seconds(), left)))
+        return line_elements.run(inp, cands, call=call, budget=max(0.0, min(line_elements.seconds(), left)))
     except Exception as exc:        # noqa: BLE001 -- the call never fails the step
-        return {"status": _A().FAILED, "error": f"{type(exc).__name__}: {exc}"[:300]}
-    if got["status"] == _A().OK and got["elements"]:
-        analysis[line_elements.ANALYSIS_KEY] = got["elements"]
-    return {k: got[k] for k in ("status", "error", "lines", "seconds", "budget_s", "changed", "bad_fact_ids", "calls")}
+        return {"status": _A().FAILED, "error": f"{type(exc).__name__}: {exc}"[:300], "elements": {}}
+
+
+def _elements_trace(read: Dict[str, Any], lines: Dict[str, Any]) -> Dict[str, Any]:
+    """The trace's «elements»: the call's result without its readings, and «lines» -- the articles handed to the writer
+    («elementi_linea»)."""
+    if not read:
+        return {}
+    keys = ("status", "error", "candidates", "seconds", "budget_s", "changed", "bad_fact_ids", "missing",
+            "missing_elements", "calls")
+    return {**{k: read.get(k) for k in keys if k in read}, "lines": list(lines)}
 
 
 def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, Any]], str]] = None,
             started: Optional[float] = None,
             elements_call: Optional[Callable[[List[Any], Dict[str, Any]], str]] = None) -> Dict[str, Any]:
     """B: the step on a ready input (analysis_step.inputs / civil_input) -- analysis_step.analyse's result keys and
-    «line_step»; logged «line_candidates» and «line_step» (and «analysis_step», as the old step). 79.19.39 (lever B):
-    then, with LINE_ELEMENTS on and a line holding an element, the elements call (line_elements.run, its own model call
-    elements_call -- None: analysis_step's default) within min(its «seconds», the reserve's time left); answered, the
-    analysis' «elementi_linea»; its calls are not the step's («calls», «analysis_calls»): the trace's «elements»."""
+    «line_step»; logged «line_candidates» and «line_step» (and «analysis_step», as the old step). 79.19.39.3 (Flav,
+    8 Dec): with LINE_ELEMENTS on, before the step's call, the elements call on the candidates (C, then D;
+    line_elements.run, its own model call elements_call -- None: analysis_step's default) within min(its «seconds», the
+    reserve's time left); each candidate it read shows its elements table in the step's message (with_elements); after
+    the step the chosen lines' readings are the analysis' «elementi_linea» (chosen_elements) -- no second call; its
+    calls are not the step's («calls», «analysis_calls»): the trace's «elements» (79.19.39: the call ran after the step,
+    on its lines)."""
     A = _A()
     t0 = started if started is not None else time.time()
     deadline = reserve_s()
@@ -1014,6 +1112,13 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
     calls: List[Dict[str, Any]] = []
     status, error, analysis, got = A.NO_INPUT, "", None, None
     retry_note = ""
+    # 79.19.39.3 (Flav, 8 Dec): the elements read on the facts before the step's call, on its candidates (C, then D);
+    # each candidate read shows its table as the main evidence, the fit's verdict one line (with_elements)
+    read = _read_elements(inp, list(cands) + list(defences), elements_call, deadline - (time.time() - t0))
+    readings = read.get("elements") or {}
+    if readings:
+        cands = [with_elements(c, readings.get(c["article"]), inp) for c in cands]
+        defences = [with_elements(d, readings.get(d["article"]), inp) for d in defences]
     if cands:
         messages = build_messages(inp, cands, others, defences)
         kwargs = request_kwargs()
@@ -1072,7 +1177,12 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
             _log("charge_fixed", fixed)
     else:
         counters[A.SKIPPED_REASON] = A.SKIP_NO_INPUT
-    elements = _elements(inp, analysis, elements_call, deadline - (time.time() - t0))     # 79.19.39 (lever B)
+    # 79.19.39.3: the chosen lines' readings to the writer -- no second call
+    chosen = chosen_elements(analysis, readings) if analysis else {}
+    if chosen:
+        from . import line_elements
+        analysis[line_elements.ANALYSIS_KEY] = chosen
+    elements = _elements_trace(read, chosen)
     counters["analysis_calls"] = len(calls)
     counters["line_step_tokens_out"] = sum(int(c.get("tokens_out") or 0) for c in calls)
     seconds = round(time.time() - t0, 3)

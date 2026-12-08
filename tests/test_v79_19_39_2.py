@@ -66,10 +66,14 @@ def _analysis(inp):
     return L.build_analysis(inp, {"articolo": "901 c.c."}, {"articolo": "902 c.c."})
 
 
-LINE_1 = {"linea": "L1", "elementi": [{"nome": "E1", "stato": "provato", "fatti": ["S1"]},
+def _cands(inp):                    # 79.19.39.3: the call reads the step's candidates (C1 901, C2 902 here)
+    return L.line_candidates(inp)[0]
+
+
+LINE_1 = {"id": "C1", "elementi": [{"nome": "E1", "stato": "provato", "fatti": ["S1"]},
                                       {"nome": "E2", "stato": "contestato", "fatti": ["S2", "S3"]},
                                       {"nome": "E3", "stato": "manca", "fatti": []}]}
-LINE_2 = {"linea": "L2", "elementi": [{"nome": "E1", "stato": "manca", "fatti": []}]}
+LINE_2 = {"id": "C2", "elementi": [{"nome": "E1", "stato": "manca", "fatti": []}]}
 
 
 def _replies(*texts):
@@ -86,18 +90,19 @@ def _verified(inp, analysis):
 
 
 def test_the_format_line_shows_two_lines_as_placeholders():
-    line = next(x for x in LE.prompt_system().splitlines() if "<id della prima linea>" in x)
+    """79.19.39.3: per candidate (and one object with a single one: tests/test_v79_19_39_3.py)."""
+    line = next(x for x in LE.prompt_system().splitlines() if "<id del primo candidato>" in x)
     shape = json.loads(line[line.index("[{"):])
-    assert [x["linea"] for x in shape] == ["<id della prima linea>", "<id della seconda linea>"]
-    assert all(set(x) == {"linea", "elementi"} and set(x["elementi"][0]) == {"nome", "stato", "fatti"} for x in shape)
+    assert [x["id"] for x in shape] == ["<id del primo candidato>", "<id del secondo candidato>"]
+    assert all(set(x) == {"id", "elementi"} and set(x["elementi"][0]) == {"nome", "stato", "fatti"} for x in shape)
 
 
 def test_a_reply_answering_the_first_line_alone_is_read_and_the_second_keeps_its_records():
     inp = _inp()
     call, seen = _replies(json.dumps([LINE_1]))
-    got = LE.run(inp, _analysis(inp), call=call)
+    got = LE.run(inp, _cands(inp), call=call)
     assert got["status"] == "ok" and len(seen) == 1
-    assert list(got["elements"]) == ["901 c.c."] and got["missing_lines"] == ["902 c.c."]
+    assert list(got["elements"]) == ["901 c.c."] and got["missing"] == ["902 c.c."]
     assert got["missing_elements"] == {} and got["changed"] == 1
     analysis = _analysis(inp)
     analysis[LE.ANALYSIS_KEY] = got["elements"]
@@ -110,8 +115,8 @@ def test_a_reply_answering_the_first_line_alone_is_read_and_the_second_keeps_its
 def test_an_element_left_out_keeps_its_record_s_verdict():
     inp = _inp()
     call, _ = _replies(json.dumps([{**LINE_1, "elementi": LINE_1["elementi"][:2]}, LINE_2]))
-    got = LE.run(inp, _analysis(inp), call=call)
-    assert got["status"] == "ok" and got["missing_lines"] == [] and got["missing_elements"] == {"901 c.c.": ["E3"]}
+    got = LE.run(inp, _cands(inp), call=call)
+    assert got["status"] == "ok" and got["missing"] == [] and got["missing_elements"] == {"901 c.c.": ["E3"]}
     els = got["elements"]["901 c.c."]
     assert [(e["esito"], e["origine"]) for e in els] == [("provato", LE.ORIGIN), ("contestato", LE.ORIGIN),
                                                          ("da_provare", L.RECORD_ORIGIN)]
@@ -123,11 +128,11 @@ def test_an_element_left_out_keeps_its_record_s_verdict():
 
 def test_a_reply_answering_no_line_is_malformed_then_the_records_stand():
     inp = _inp()
-    lines = LE.lines_of(_analysis(inp))
-    with pytest.raises(ValueError, match="nessuna linea letta"):
+    lines = LE.candidate_lines(inp, _cands(inp))
+    with pytest.raises(ValueError, match="nessun candidato letto"):
         LE.parse_reply("[]", lines, ["S1", "S2", "S3"])
     call, seen = _replies("[]")
-    got = LE.run(inp, _analysis(inp), call=call)
+    got = LE.run(inp, _cands(inp), call=call)
     assert got["status"] == "malformed" and len(seen) == 2 and got["elements"] == {}
 
 

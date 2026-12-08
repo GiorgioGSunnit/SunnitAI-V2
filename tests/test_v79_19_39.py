@@ -370,10 +370,15 @@ def _analysis(inp):
     return L.build_analysis(inp, lead, sub)
 
 
-GOOD = [{"linea": "L1", "elementi": [{"nome": "E1", "stato": "provato", "fatti": ["S1"]},
-                                     {"nome": "E2", "stato": "contestato", "fatti": ["S2", "S3", "S9"]},
-                                     {"nome": "E3", "stato": "manca", "fatti": []}]},
-        {"linea": "L2", "elementi": [{"nome": "il danno", "stato": "manca", "fatti": []}]}]
+def _cands(inp):
+    return L.line_candidates(inp)[0]
+
+
+# 79.19.39.3: the call reads the step's candidates (C1 901, C2 902 here: the claim road), before the step's call
+GOOD = [{"id": "C1", "elementi": [{"nome": "E1", "stato": "provato", "fatti": ["S1"]},
+                                  {"nome": "E2", "stato": "contestato", "fatti": ["S2", "S3", "S9"]},
+                                  {"nome": "E3", "stato": "manca", "fatti": []}]},
+        {"id": "C2", "elementi": [{"nome": "il danno", "stato": "manca", "fatti": []}]}]
 
 
 def _replies(*texts):
@@ -385,20 +390,20 @@ def _replies(*texts):
     return call, seen
 
 
-def test_the_lines_and_their_elements_are_numbered_in_the_message():
+def test_the_candidates_and_their_elements_are_numbered_in_the_message():
     inp = _inp()
-    lines = LE.lines_of(_analysis(inp))
-    assert [(x["id"], x["article"]) for x in lines] == [("L1", "901 c.c."), ("L2", "902 c.c.")]
+    lines = LE.candidate_lines(inp, _cands(inp))
+    assert [(x["id"], x["article"]) for x in lines] == [("C1", "901 c.c."), ("C2", "902 c.c.")]
     text = LE.human_text(inp, lines)
-    assert "[L1] art. 901 c.c. — Rubrica 901 c.c.\nE1. il contratto\nE2. l'inadempimento\nE3. la gravità" in text
+    assert "[C1] art. 901 c.c. — Rubrica 901 c.c.\nE1. il contratto\nE2. l'inadempimento\nE3. la gravità" in text
     assert "S3 (allegazione di il debitore). Il debitore dice di aver pagato." in text and "S1. Le parti" in text
 
 
 def test_a_good_reply_is_read_strictly_and_replaces_the_verdicts():
     inp = _inp()
     call, seen = _replies(json.dumps(GOOD))
-    got = LE.run(inp, _analysis(inp), call=call)
-    assert got["status"] == "ok" and len(seen) == 1 and seen[0][1]["max_tokens"] == 400
+    got = LE.run(inp, _cands(inp), call=call)
+    assert got["status"] == "ok" and len(seen) == 1 and seen[0][1]["max_tokens"] == 600
     els = got["elements"]["901 c.c."]
     assert [(e["esito"], e["cita_fatti"], e["record_esito"]) for e in els] == [
         ("provato", ["S1"], "provato"), ("contestato", ["S2", "S3"], "da_provare"), ("manca", [], "da_provare")]
@@ -409,46 +414,47 @@ def test_a_good_reply_is_read_strictly_and_replaces_the_verdicts():
 
 @pytest.mark.parametrize("reply,error", [
     ("Ecco: " + json.dumps(GOOD), "non è un JSON"),
-    # 79.19.39.2: a line or an element left out is no longer malformed -- it keeps the records' verdicts
+    # 79.19.39.2: a candidate or an element left out is no longer malformed -- it keeps the records' verdicts
     # (tests/test_v79_19_39_2.py)
     (json.dumps([{**GOOD[0], "elementi": [{"nome": "E1", "stato": "forse", "fatti": []}]}, GOOD[1]]), "stato"),
     (json.dumps([{**GOOD[0], "elementi": [{"nome": "E1", "stato": "provato", "fatti": ["S9"]}] + GOOD[0]["elementi"][1:]},
                  GOOD[1]]), "senza un fatto del caso"),
-    (json.dumps([GOOD[0], GOOD[0], GOOD[1]]), "ripetuta"),
-    (json.dumps({"linea": "L1"}), "non è un array"),
+    (json.dumps([GOOD[0], GOOD[0], GOOD[1]]), "ripetuto"),
+    (json.dumps([GOOD[0], {**GOOD[1], "id": "C9"}]), "sconosciuto"),
+    (json.dumps({"id": "C1"}), "non è un array"),
+    ("[]", "nessun candidato letto"),
 ])
 def test_any_other_reply_is_malformed(reply, error):
     inp = _inp()
-    lines = LE.lines_of(_analysis(inp))
+    lines = LE.candidate_lines(inp, _cands(inp))
     with pytest.raises(ValueError, match=error):
         LE.parse_reply(reply, lines, ["S1", "S2", "S3"])
 
 
 def test_a_fenced_reply_is_read():
     inp = _inp()
-    lines = LE.lines_of(_analysis(inp))
+    lines = LE.candidate_lines(inp, _cands(inp))
     got = LE.parse_reply("```json\n" + json.dumps(GOOD) + "\n```", lines, ["S1", "S2", "S3"])
-    assert got["lines"]["L1"]["E2"] == {"stato": "contestato", "fatti": ["S2", "S3"]}
+    assert got["read"]["C1"]["E2"] == {"stato": "contestato", "fatti": ["S2", "S3"]}
 
 
 def test_one_retry_then_the_records_stand():
     inp = _inp()
     call, seen = _replies("non so", json.dumps(GOOD))
-    got = LE.run(inp, _analysis(inp), call=call)
+    got = LE.run(inp, _cands(inp), call=call)
     assert got["status"] == "ok" and len(seen) == 2 and [c["status"] for c in got["calls"]] == ["malformed", "ok"]
     call, seen = _replies("non so")
-    analysis = _analysis(inp)
-    got = LE.run(inp, analysis, call=call)
+    got = LE.run(inp, _cands(inp), call=call)
     assert got["status"] == "malformed" and len(seen) == 2 and got["elements"] == {}
 
 
 def test_the_budget_is_at_most_twenty_seconds_and_none_left_calls_nothing():
     inp = _inp()
     call, seen = _replies(json.dumps(GOOD))
-    assert LE.run(inp, _analysis(inp), call=call, budget=300)["budget_s"] == 20.0
-    got = LE.run(inp, _analysis(inp), call=call, budget=0)
+    assert LE.run(inp, _cands(inp), call=call, budget=300)["budget_s"] == 20.0
+    got = LE.run(inp, _cands(inp), call=call, budget=0)
     assert got["status"] == "timeout" and len(seen) == 1                # the first run's call only
-    assert LE.run(inp, {"elementi": {}}, call=call)["status"] == "no_input" and len(seen) == 1
+    assert LE.run(inp, [], call=call)["status"] == "no_input" and len(seen) == 1
 
 
 def test_the_line_step_runs_it_with_its_own_call_inside_the_reserve():
@@ -482,7 +488,7 @@ def test_the_writer_prints_the_called_elements_with_the_facts_quoted(monkeypatch
     inp = _inp()
     call, _ = _replies(json.dumps(GOOD))
     analysis = _analysis(inp)
-    analysis[LE.ANALYSIS_KEY] = LE.run(inp, analysis, call=call)["elements"]
+    analysis[LE.ANALYSIS_KEY] = LE.run(inp, _cands(inp), call=call)["elements"]
     verified = {"analysis": analysis, "sentences": {s["id"]: s["text"] for s in inp["sentences"]}}
     lines = O.element_lines(verified, "901 c.c.")
     assert lines == ["- il contratto: provato (fatti del caso: «Le parti hanno firmato il contratto.»)",

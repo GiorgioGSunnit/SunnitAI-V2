@@ -42,7 +42,8 @@ different under load points at batching; different when idle, elsewhere. Runs wh
 79.19.39 (lever B, --elements): the elements call (src/rag/line_elements.py) on saved case answers (a run's
 cases/<id>.json): the lines the writer was given (opinion_writer «lines», the leading first), each line's elements its
 record's requisites (no procedibilità condition, none «non pertinente») with the record's verdicts, the case's numbered
-sentences (an allegation with its speaker), the client's side as the posture kept it. --dry: no call -- per case the
+sentences (an allegation with its speaker), the client's side as the posture kept it (79.19.39.3: the lines given as
+the call's candidates, C1.. in order). --dry: no call -- per case the
 lines, the elements and the two messages with their characters. Without --dry one call each (line_elements.run: the
 strict reader, one retry, its 20 s), reported per case: the status, the verdicts against the records' («changed»), the
 fact ids dropped, the seconds and the reply. The card waits until Flav says.
@@ -372,9 +373,12 @@ def elements_input(result):
 
 def elements_replay(result, dry=False, call=None):
     """79.19.39 (--elements): the call's input rebuilt (elements_input) and, without dry, the call (line_elements.run)."""
-    from src.rag import line_elements as LE
+    from src.rag import analysis_step as A, line_elements as LE
     inp, analysis = elements_input(result)
-    lines = LE.lines_of(analysis)
+    # 79.19.39.3: the call reads the step's candidates -- here the writer's lines, in order, as C1..
+    cands = [{"id": f"C{i}", "article": str(x.get("articolo"))}
+             for i, (_, x) in enumerate(A.line_entries(analysis or {}), 1) if (x or {}).get("articolo")]
+    lines = LE.candidate_lines(inp, cands)
     row = {"lines": [{"id": x["id"], "article": x["article"], "elements": [
         {"id": e["local"], "text": e["elemento"][:120], "record": e["esito"]} for e in x["elements"]]} for x in lines]}
     if not lines:
@@ -383,8 +387,9 @@ def elements_replay(result, dry=False, call=None):
     row["system_chars"], row["human_chars"] = (len(str(m.content)) for m in messages)
     if dry:
         return {**row, "messages": [str(m.content) for m in messages]}
-    got = LE.run(inp, analysis, call=call)
-    return {**row, **{k: got.get(k) for k in ("status", "error", "changed", "bad_fact_ids", "seconds", "calls")},
+    got = LE.run(inp, cands, call=call)
+    return {**row, **{k: got.get(k) for k in ("status", "error", "changed", "bad_fact_ids", "seconds", "calls",
+                                               "missing", "missing_elements")},
             "verdicts": {a: [{"id": e.get("id"), "stato": e["esito"], "fatti": e["cita_fatti"],
                               "record": e["record_esito"]} for e in els] for a, els in got["elements"].items()}}
 
