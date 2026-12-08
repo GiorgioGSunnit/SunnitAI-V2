@@ -121,12 +121,71 @@ def test_check_roles_refuses_a_linea_on_an_r_id_whose_fit_is_no(events):
     assert [d["outcome"] for d in got["over_fit_no"]] == ["refused", "esclusa"][1:]
 
 
-def test_a_charge_the_fit_said_no_to_is_neither_fixed_nor_forced_and_the_fallback_takes_it_last():
-    road = str((L.config().get("roads") or {}).get("settled_charge") or "addebito definito")
-    charge = {"id": "C1", "article": "646 c.p.", "road": road, "fit_no": False, "fit_said_no": True}
+def test_another_candidate_the_fit_said_no_to_is_not_forced_and_the_fallback_takes_it_last():
+    cand = {"id": "C1", "article": "646 c.p.", "road": "grado 3", "fit_no": False, "fit_said_no": True}
     other = {"id": "C2", "article": "624 c.p.", "road": "grado 3", "fit_no": False, "fit_said_no": False}
-    assert L.fixed_charge({}, [charge, other]) == {"id": "C1", "article": "646 c.p.", "fixed": False, "why": "fit_no"}
-    with pytest.raises(ValueError):             # no «linea» said: the charge is not made one over the fit's «no»
-        L.check_roles([{"id": "C2", "ruolo": "subordinata", "perche": "x"}], [charge, other], [], charge_id="C1")
-    assert L.fallback_candidate({"charge": "646 c.p."}, [charge, other])["id"] == "C2"
-    assert L.fallback_candidate({"charge": "646 c.p."}, [charge])["id"] == "C1"       # the only one left: it
+    with pytest.raises(ValueError):             # no «linea» said: it is not made one over the fit's «no»
+        L.check_roles([{"id": "C2", "ruolo": "subordinata", "perche": "x"}], [cand, other], [], charge_id="C1")
+    assert L.fallback_candidate({"charge": "646 c.p."}, [cand, other])["id"] == "C2"
+    assert L.fallback_candidate({"charge": "646 c.p."}, [cand])["id"] == "C1"         # the only one left: it
+
+
+# --- 79.19.40.1: the fixed charge and a user-named article are as on 79.19.38 -------------------------------------------------
+
+PENAL = {"rito": {"valore": "penale"}}
+
+
+def _penal(state="unverified", **over):
+    norms = [T36._norm("646 c.p."), T36._norm("624 c.p.")]
+    norms[0]["fit_check"] = {"fit": "no", "state": state, "cita_fatti": [], "perche": REASON + "."}
+    inp = T36._inp(frame=PENAL, norms=norms, graded=[{"article": n["article"], "grade": 3} for n in norms], places={},
+                   settled_charge="646 c.p.", institution_claim={}, contract_type={}, sentences=SENTENCES,
+                   charge="646 c.p.", side="difesa", claimant=False)
+    inp.update(over)
+    return inp
+
+
+def test_the_fixed_charge_leads_over_an_unverified_no(events):
+    inp = _penal()
+    cands, _ = L.line_candidates(inp)
+    charge = cands[0]
+    assert (charge["article"], charge["fit_no"], charge["fit_said_no"]) == ("646 c.p.", False, False)
+    assert charge["fit_reason"] == REASON + "."                             # its reason still shown
+    assert L.fixed_charge(inp, cands) == {"id": "C1", "article": "646 c.p.", "fixed": True, "why": ""}
+    call, seen = T36._replies(json.dumps([{"id": "C1", "ruolo": "linea", "perché": "È l'addebito."}]))
+    res = L.analyse(inp, call=call)
+    assert len(seen) == 1 and res["status"] == "ok" and res["analysis"]["linea_principale"]["articolo"] == "646 c.p."
+    assert not [d for e, d in events if e == "line_over_fit_no"]
+
+
+def test_the_fixed_charge_is_still_refused_on_a_verified_no():
+    inp = _penal("verified")
+    inp["norms"][0]["fit_no_verified"] = True
+    cands, _ = L.line_candidates(inp)
+    assert cands[0]["fit_no"] and L.fixed_charge(inp, cands)["why"] == "fit_no"
+
+
+def test_a_user_named_article_leads_and_is_listed_over_an_unverified_no(events):
+    inp = _inp(user_named=["art. 903 c.c."])
+    cands, _ = L.line_candidates(inp)
+    no = next(c for c in cands if c["article"] == "903 c.c.")
+    assert (no["fit_no"], no["fit_said_no"]) == (False, False)
+    call, seen = T36._replies(json.dumps([{"id": no["id"], "ruolo": "linea", "perché": "L'utente lo indica."}]))
+    res = L.analyse(inp, call=call)
+    assert len(seen) == 1 and res["analysis"]["linea_principale"]["articolo"] == "903 c.c."
+    # (b): listed among the R records as on 79.19.38; another unverified «no» is still left out
+    norms = [T36._norm(f"{n} c.c.") for n in range(901, 910)]
+    for i in (7, 8):
+        norms[i]["fit_check"] = {"fit": "no", "state": "unverified", "perche": REASON}
+    inp = T36._inp(frame=CIVIL, norms=norms, graded=[{"article": n["article"], "grade": 2} for n in norms],
+                   places={}, settled_charge="", institution_claim={"articles": [f"{n} c.c." for n in range(901, 907)]},
+                   contract_type={}, sentences=SENTENCES, charge="", user_named=["908 c.c."])
+    _, others = L.line_candidates(inp)
+    listed = [o["article"] for o in others]
+    assert "908 c.c." in listed and "909 c.c." not in listed
+    assert [d for e, d in events if e == "line_others_fit_no"] == [{"left_out": ["909 c.c."]}]
+    named_no = T36._inp(frame=CIVIL, norms=[T36._norm("902 c.c."), T36._norm("903 c.c.", fit_no=True)],
+                        graded=[{"article": "902 c.c.", "grade": 3}, {"article": "903 c.c.", "grade": 3}], places={},
+                        settled_charge="", institution_claim={"articles": ["902 c.c."]}, contract_type={},
+                        sentences=SENTENCES, charge="", user_named=["903 c.c."])
+    assert next(c for c in L.line_candidates(named_no)[0] if c["article"] == "903 c.c.")["fit_no"]     # verified: held

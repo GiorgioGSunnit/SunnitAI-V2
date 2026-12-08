@@ -1118,6 +1118,12 @@ def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
     out["settled_charge"] = str((state.get("charge") or {}).get("article") or "") if isinstance(state.get("charge"),
                                                                                               dict) else ""
     out["settled_charge_rule"] = settled_charge_rule(state)        # 4 Dec review (row 176)
+    # 79.19.40.1 (row 200): the articles the user names (interactive_flow.user_named: intake's, the case text's) -- the
+    # line step's any-«no» rule does not apply to them
+    try:
+        out["user_named"] = [flow._label(k) for k in flow.user_named(state)]
+    except Exception:           # noqa: BLE001 -- none read: none exempt
+        out["user_named"] = []
     # 79.19.38 (B, READ_TWICE): the two first readings apart -- no settled charge, each reading's offence a candidate
     out["read_charges"] = [str(x) for x in (state.get("charge") or {}).get("readings") or []] \
         if isinstance(state.get("charge"), dict) else []

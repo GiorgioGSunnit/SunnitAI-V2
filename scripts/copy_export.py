@@ -317,7 +317,15 @@ DATA = (
     # v79.15.3 (items 1, 3, ANALYSIS_STEP): the printed tesi of a verified line and §7's entries from the verified analysis
     ("analysis_step.json", "Metodo, «Sintesi», «Soluzioni a confronto», «Conclusioni» (tesi) e «Obiezioni e risposte» "
                            "(obiezioni): i testi scritti dal codice dall'analisi verificata (v79.15.3, voci 1 e 3)"),
+    # 79.19.40.1: the opinion's note and closing line, and every text a follow-up turn prints (drafts for the lawyer)
+    ("opinion_note.json", "Parere (OPINION_NOTE): la nota in testa e la riga di chiusura scritte dal codice — bozza da "
+                          "approvare dall'avvocato"),
+    ("followup.json", "Approfondimento sul materiale del parere (FOLLOWUP_NARROW): i testi scritti dal codice — bozza "
+                      "da approvare dall'avvocato"),
 )
+# 79.19.40.1: the keys of a data file that are printed to the user (the rest: prompts, patterns, settings)
+PRINTED_KEYS = {"opinion_note": ("note", "closing", "line_names", "line_item", "article_item", "rubrica"),
+                "followup": ("answers",)}
 
 
 def _comments(source: str):
@@ -499,6 +507,10 @@ def data_rows():
         except (OSError, ValueError):
             continue
         stem = name.rsplit(".", 1)[0]
+        if stem in PRINTED_KEYS:                        # 79.19.40.1: the printed texts, keyed by their path
+            for key in PRINTED_KEYS[stem]:
+                rows += rendering_rows(data.get(key), f"data/{stem}.{key}", where)
+            continue
         if "rendering" in data:                         # v79.15.3: analysis_step -- only its «rendering» texts
             rows += rendering_rows(data["rendering"], f"data/{stem}.rendering", where)
             continue

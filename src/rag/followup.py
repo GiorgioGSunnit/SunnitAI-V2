@@ -112,6 +112,17 @@ def element_items(state: Dict[str, Any], label: str) -> List[Dict[str, Any]]:
     rec = (state.get("records") or {}).get(label) or {}
     reqs = {str(r.get("id")): r for r in rec.get("requisites") or [] if isinstance(r, dict)}
     out = []
+    if not found:               # 79.19.40.1: a line the step gave no elements -- its record's requisites, as linked
+        for r in rec.get("requisites") or []:
+            if not isinstance(r, dict) or not str(r.get("text") or "").strip():
+                continue
+            status = str(r.get("status") or "")
+            ids = [str(x) for x in list(r.get("supporting") or []) + list(r.get("contradicting") or [])]
+            out.append({"id": str(r.get("id") or ""), "testo": " ".join(str(r["text"]).split()),
+                        "esito": "provato" if status == "provato" else "escluso" if status == "non risulta" else MISSING,
+                        "fatti": [said[i] for i in dict.fromkeys(ids) if said.get(i)],
+                        "manca": " ".join(str(r.get("missing") or "").split())})
+        return out
     for e in found or []:
         if not isinstance(e, dict):
             continue
@@ -321,7 +332,7 @@ def select(message: str, ws: Dict[str, Any], call: Optional[Callable[[List[Any],
     proof = proof_asked(message)
     fact = fact_opened(message)
     out = {"ids": list(got["ids"]), "missing": list(got["missing"]), "fuori": False, "fact": fact, "proof": proof,
-           "how": "code", "calls": 0, "bad_ids": []}
+           "how": "code", "calls": 0, "bad_ids": [], "capped": 0}
     bare = len(got["rest"]) <= int(cfg.get("bare_max") or 0)
     if proof or ((out["ids"] or out["missing"]) and (bare or fact)):
         return out
@@ -340,7 +351,14 @@ def select(message: str, ws: Dict[str, Any], call: Optional[Callable[[List[Any],
     out["how"] = "model"
     out["bad_ids"] = parsed["bad_ids"]
     known = [i["id"] for i in ws.get("items") or []] + [PROCEDURE_ID]
-    out["ids"] = [k for k in known if k in set(out["ids"]) | set(parsed["ids"])]
+    # 79.19.40.1: a mapping that returns more than the lines is capped to the lines, by code (what the message names
+    # by code stays) -- the set-aside line names the rest
+    line_ids = [i["id"] for i in lines_of(ws)]
+    mapped = list(parsed["ids"])
+    if line_ids and len(mapped) > len(line_ids):
+        out["capped"] = len([x for x in mapped if x not in line_ids])
+        mapped = line_ids
+    out["ids"] = [k for k in known if k in set(out["ids"]) | set(mapped)]
     out["fact"] = fact or parsed["fatto"]
     # a message that states a fact asks for nothing the set lacks: never «fuori» (the first server run searched for one)
     out["fuori"] = parsed["fuori"] and not out["ids"] and not out["missing"] and not out["fact"]
@@ -549,6 +567,15 @@ def add_items(ws: Dict[str, Any], rows: Sequence[Dict[str, Any]], turn: int) -> 
     return added
 
 
+def untied_items(rows: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """79.19.40.1: the named articles the fit did not tie to the facts, as items of this turn only (ids X<n>; never
+    in the working set) -- the writer reads their text with a status that says so; expand returns them as «untied»."""
+    status = str((config().get("labels") or {}).get("untied_status") or "")
+    return [{"id": f"X{n}", "label": r["label"], "rubrica": str(r.get("rubrica") or "").strip(), "text": str(r["text"]),
+             "status": status, "tier": "", "line": "", "elements": [], "passages": [], "sources": False}
+            for n, r in enumerate(rows or [], 1) if r.get("label") and r.get("text")]
+
+
 def turn(message: str, state: Dict[str, Any], select_call: Optional[Callable] = None,
          write_call: Optional[Callable] = None, reread: Optional[Callable] = None,
          expand: Optional[Callable] = None) -> Dict[str, Any]:
@@ -593,6 +620,7 @@ def turn(message: str, state: Dict[str, Any], select_call: Optional[Callable] = 
     # beyond the set: «fuori», or a named article the set does not hold
     expanded = bool(sel["fuori"] or sel["missing"])
     added: List[Dict[str, Any]] = []
+    untied: List[Dict[str, Any]] = []
     if expanded:
         got: Dict[str, Any] = {}
         if expand is not None:
@@ -604,6 +632,7 @@ def turn(message: str, state: Dict[str, Any], select_call: Optional[Callable] = 
         else:
             got = {"lacking": list(sel["missing"])}
         added = add_items(ws, got.get("rows") or [], n)
+        untied = untied_items(got.get("untied") or [])
         by_id = {i["id"]: i for i in ws["items"]}
         by_key = {_key(i["label"]): i for i in ws["items"]}
         for label in got.get("in_set") or []:           # the search found what the set already holds: kept, not added
@@ -617,7 +646,7 @@ def turn(message: str, state: Dict[str, Any], select_call: Optional[Callable] = 
             head.append(str(a.get("beyond")).format(articles=("l'" if len(added) == 1 else "gli ") + "; ".join(names),
                                                     verb=verb))
         for key_, labels_ in (("lacking", got.get("lacking")), ("abrogated", got.get("abrogated")),
-                              ("not_passed", got.get("not_passed"))):
+                              ("not_passed", got.get("not_passed")), ("untied", [i["label"] for i in untied])):
             head += [str(a.get(key_)).format(article=x) for x in labels_ or []]
         if sel["fuori"] and not added and not (got.get("in_set") or []):
             head.append(str(a.get("nothing_found")))
@@ -630,13 +659,15 @@ def turn(message: str, state: Dict[str, Any], select_call: Optional[Callable] = 
         kept_ids = [x for x in order if x in {i["id"] for i in lines} | set(kept_ids)]
         kept = [by_id[x] for x in kept_ids if x in by_id]
         body = proof_text(lines)
-    elif kept or PROCEDURE_ID in kept_ids:
-        written = write_subset(state, ws, kept, PROCEDURE_ID in kept_ids, message, write_call)
+    elif kept or untied or PROCEDURE_ID in kept_ids:
+        # 79.19.40.1: a named article the fit did not tie to the facts is answered from its text, this turn only
+        written = write_subset(state, ws, kept + untied, PROCEDURE_ID in kept_ids, message, write_call)
         body = written["text"] or str(a.get("no_answer"))
     else:
         body = "" if head else str(a.get("nothing_found"))
     answer = "\n\n".join(x for x in ["\n".join(head), body, set_aside(ws, kept_ids)] if x)
-    log = {"turn": n, "set_size": len(ws["items"]), "kept": len(kept), "expanded": expanded, "added": len(added),
+    log = {"turn": n, "set_size": len(ws["items"]), "kept": len(kept) + len(untied), "expanded": expanded,
+           "added": len(added), "untied": [i["label"] for i in untied], "capped": sel.get("capped") or 0,
            "cited_outside_subset": len((written or {}).get("cited_outside_subset") or []),
            "seconds": round(time.time() - t0, 1),
            # beyond the brief's seven: how the subset was chosen and what the turn did

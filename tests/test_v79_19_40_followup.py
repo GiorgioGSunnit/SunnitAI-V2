@@ -534,7 +534,9 @@ def test_the_retrieval_beyond_the_set_goes_through_grading_and_fit(state, monkey
                                    fetch=lambda refs: [_row("910", T910)], grade=exempting,
                                    judge=lambda st, posture, labels, have: {"910 c.c.": {"fit": "no",
                                                                                         "state": "verified"}})
-    assert refused["rows"] == [] and refused["not_passed"] == ["910 c.c."]
+    # 79.19.40.1: refused by the fit -- its text for the turn's answer, never a row of the set
+    assert refused["rows"] == [] and refused["not_passed"] == []
+    assert refused["untied"] == [{"label": "910 c.c.", "rubrica": "Rubrica", "text": T910, "grade": None, "fit": "no"}]
 
 
 def test_a_verified_no_keeps_a_grade_2_article_out_and_the_search_marks_what_the_set_holds(state, monkeypatch):
@@ -548,6 +550,85 @@ def test_a_verified_no_keeps_a_grade_2_article_out_and_the_search_marks_what_the
     assert [r["label"] for r in got["rows"]] == ["911 c.c."]                 # a weak «no» removes nothing
     assert got["in_set"] == ["904 c.c."] and got["searched"] == ["904 c.c.", "910 c.c.", "911 c.c."]
     assert got["not_passed"] == [] and got["lacking"] == []                  # none of them was named
+
+
+# --- 79.19.40.1 ------------------------------------------------------------------------------------------------------------
+
+def test_a_named_article_the_fit_does_not_tie_to_the_facts_is_answered_from_its_text(state):
+    expand = lambda st, message, named, free: {"rows": [], "untied": [
+        {"label": "910 c.c.", "rubrica": "Macchine in prova", "text": T910, "grade": None, "fit": "no"}]}
+    call, seen = _writer("Chi riceve macchine in prova le custodisce fino alla restituzione (art. 910 c.c.).")
+    got = F.turn("Parlami dell'art. 910 c.c.", state, select_call=_no_call, write_call=call, expand=expand)
+    human = seen[0][0][1].content
+    assert T910 in human and T901 not in human
+    assert "STATO: nominato dall'utente; il giudizio di applicabilità non lo collega ai fatti del caso" in human
+    parts = got["answer"].split("\n\n")
+    assert parts[0] == F.config()["answers"]["untied"].format(article="910 c.c.") == (
+        "L'art. 910 c.c. non è stato collegato ai fatti del caso descritto: la risposta ne illustra il contenuto, non "
+        "la sua applicazione al caso.")
+    assert parts[1] == "Chi riceve macchine in prova le custodisce fino alla restituzione (art. 910 c.c.)."
+    assert len(F.held(state)["items"]) == 4                                  # it did not join the set
+    assert {k: got["log"][k] for k in ("kept", "expanded", "added", "cited_outside_subset", "untied")} == {
+        "kept": 1, "expanded": True, "added": 0, "cited_outside_subset": 0, "untied": ["910 c.c."]}
+    assert "linea principale (art. 901 c.c.)" in parts[-1]                   # the whole set was set aside
+
+
+def test_a_mapping_that_returns_more_than_the_lines_is_capped_to_the_lines(state):
+    everything = '{"ids": ["L1", "L2", "A1", "A2", "P"], "fuori": false, "fatto": ""}'
+    got = F.select("Quali sono i punti deboli della mia posizione?", F.held(state), call=lambda m, t: everything)
+    assert (got["ids"], got["capped"], got["how"]) == (["L1", "L2"], 3, "model")
+    others = F.select("Quali sono i punti deboli?", F.held(state),
+                      call=lambda m, t: '{"ids": ["L1", "A1", "A2"], "fuori": false}')
+    assert others["ids"] == ["L1", "L2"] and others["capped"] == 2
+    within = F.select("Il fornitore può sostituire i telai?", F.held(state),
+                      call=lambda m, t: '{"ids": ["A1", "A2"], "fuori": false}')
+    assert within["ids"] == ["A1", "A2"] and within["capped"] == 0            # no more than the lines: as mapped
+    named = F.select("Per l'art. 904 c.c.: quali sono i punti deboli della mia posizione nel complesso?",
+                     F.held(state), call=lambda m, t: everything)
+    assert named["ids"] == ["L1", "L2", "A2"]                                # what the message names by code stays
+    call, _ = _writer("Il punto debole è la differenza di valore (art. 901 c.c.).")
+    turn = F.turn("Quali sono i punti deboli della mia posizione?", state, select_call=lambda m, t: everything,
+                  write_call=call)
+    assert turn["log"]["kept"] == 2 and turn["log"]["capped"] == 3
+    assert turn["answer"].endswith("Non trattati in questa risposta: artt. 903, 904 c.c.; i profili processuali.")
+
+
+def test_a_line_with_no_step_elements_lists_its_record_s_requisites():
+    s = _state()
+    del s["analysis_step"]["analysis"]["elementi"]["902 c.c."]
+    s["records"]["902 c.c."]["requisites"] = [
+        {"id": "r0", "text": "la denuncia entro trenta giorni", "status": "provato", "supporting": ["S3"]},
+        {"id": "r1", "text": "la consegna delle macchine", "status": "da provare", "supporting": [],
+         "missing": "la data della consegna"}]
+    F.build(s, _texts(), RENDERED)
+    sub = F.held(s)["items"][1]
+    assert [(e["testo"], e["esito"]) for e in sub["elements"]] == [("la denuncia entro trenta giorni", "provato"),
+                                                                  ("la consegna delle macchine", "da_provare")]
+    got = F.turn("Cosa resta da provare per la linea subordinata?", s, select_call=_no_call, write_call=_no_call)
+    assert "- la consegna delle macchine — la data della consegna" in got["answer"]
+    assert "non sono stati letti" not in got["answer"]
+    bare = _state()                                                          # neither elements nor requisites
+    del bare["analysis_step"]["analysis"]["elementi"]["902 c.c."]
+    F.build(bare, _texts(), RENDERED)
+    said = F.turn("Cosa devo provare?", bare, select_call=_no_call, write_call=_no_call)["answer"]
+    assert "non sono stati letti" not in said and "non sono stati letti" not in json.dumps(F.config(), ensure_ascii=False)
+    assert ("- per questa linea non sono stati individuati elementi distinti: resta da provare il fatto che l'articolo "
+            "descrive.") in said
+
+
+def test_the_copy_review_lists_the_note_and_the_follow_up_s_printed_texts():
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import copy_export
+    rows = {k: t for k, t, _ in copy_export.data_rows()}
+    assert rows["data/opinion_note.note"] == N.note() and rows["data/opinion_note.closing"] == N.data()["closing"]
+    assert rows["data/opinion_note.line_names.linea_principale"] == "la linea principale"
+    for key, text in F.config()["answers"].items():
+        if isinstance(text, str):
+            assert rows[f"data/followup.answers.{key}"] == text
+    assert rows["data/followup.answers.beyond_verb.one"] == "è stato aggiunto"
+    assert not any(k.startswith("data/followup.prompt") or k.startswith("data/followup.labels") for k in rows)
+    review = (Path(__file__).resolve().parent.parent / "docs" / "copy_review.md").read_text(encoding="utf-8")
+    assert "`data/opinion_note.note`" in review and "`data/followup.answers.untied`" in review
 
 
 # --- the two-turn count script -----------------------------------------------------------------------------------------------

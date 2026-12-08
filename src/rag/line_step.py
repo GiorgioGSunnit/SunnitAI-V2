@@ -63,6 +63,8 @@ E. v79.19.36.2 (Flav, 3 Dec). The «addebito definito» slot only on a penal fra
    «fit_said_no»), a C or an R id alike, as for the verified «no»: the retry's note on the first attempt (label
    «retry_fit_no_unverified»), «esclusa» on the retry; the charge so judged is not fixed nor forced (why «fit_no»), the
    failed step's fallback takes it last. (b) The R list leaves out an unverified «no» (logged «line_others_fit_no»).
+   79.19.40.1: neither (a) nor (b) applies to the settled charge's candidate or to an article the user names
+   (no_rule_exempt; the input's «user_named») -- it leads unless its fit is a verified «no», as on 79.19.38.
    Addendum (Flav, 3 Dec): a «no» not verified reads «no (non verificato); motivo: …». A norm the fit verifiably said
    «no» to is a candidate (C, by its road; never a listed record nor a «difesa» one) with its reason; the step may give
    it «subordinata» only -- a «linea» on it refused and retried once (FitNoLine), the retry's read as «esclusa»; a
@@ -303,6 +305,19 @@ def said_no(n: Optional[Dict[str, Any]]) -> bool:
     return bool(n.get("fit_no_verified")) or str(check.get("fit") or "") == "no"
 
 
+def user_named(article: Any, inp: Dict[str, Any]) -> bool:
+    """79.19.40.1: the article is one the user names (the input's «user_named»: analysis_step.inputs)."""
+    A = _A()
+    return any(A.same_article(article, x) for x in inp.get("user_named") or [])
+
+
+def no_rule_exempt(article: Any, road: str, inp: Dict[str, Any]) -> bool:
+    """79.19.40.1 (row 200): the any-«no» rule does not apply to the settled charge's candidate (its road) nor to an
+    article the user names -- either leads unless its fit is a verified «no», as on 79.19.38."""
+    settled = str((config().get("roads") or {}).get("settled_charge") or "addebito definito")
+    return road == settled or user_named(article, inp)
+
+
 def _candidate(n: Dict[str, Any], cid: str, road: str, grade: Any, inp: Dict[str, Any]) -> Dict[str, Any]:
     """A candidate: {"id", "article", "rubrica", "text", "text_chars" (the record's whole), "grade", "road", "fit",
     "fit_ids", "fit_note", "fit_no", "fit_reason"} -- v79.19.36.1: the fit's note (fit_note, at most max_fit_chars)
@@ -318,7 +333,8 @@ def _candidate(n: Dict[str, Any], cid: str, road: str, grade: Any, inp: Dict[str
     check = n.get("fit_check") if isinstance(n.get("fit_check"), dict) else {}
     return {"id": cid, "article": n["article"], "rubrica": str(n.get("rubrica") or ""),
             "text": body[:max(0, text_cap - len(note))], "text_chars": len(body), "grade": grade, "road": road,
-            "fit": verdict, "fit_ids": ids, "fit_note": note, "fit_no": no, "fit_said_no": said_no(n),
+            "fit": verdict, "fit_ids": ids, "fit_note": note, "fit_no": no,
+            "fit_said_no": said_no(n) and not no_rule_exempt(n["article"], road, inp),      # 79.19.40.1
             "fit_reason": " ".join(str(check.get("perche") or "").split()) if no or said_no(n) else ""}
 
 
@@ -397,7 +413,9 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
         # 3 Dec review (row 157): never a record of another typed contract than the case's. v79.19.36.2 (addendum): a
         # verified «no» is a candidate, with its reason (at most «subordinata»: check_roles) -- never a listed record
         # 79.19.40 (row 200 b): nor a «no» not verified (said_no) -- it was listed, and could be named the «linea»
-        return bool(n) and not A.never_line(n) and (candidate or not said_no(n)) and \
+        # 79.19.40.1: an article the user names is listed as on 79.19.38 (out only on a verified «no»)
+        return bool(n) and not A.never_line(n) and (candidate or not (
+            n.get("fit_no_verified") or (said_no(n) and not user_named(n.get("article"), inp)))) and \
             not other_contract(n.get("article"), ct_of) and not (beside and civil_code(n.get("article")))
 
     def find(raw: Any) -> Optional[Dict[str, Any]]:
@@ -447,7 +465,8 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
     others = [{"id": f"R{i + 1}", "article": label, "rubrica": str(by_label[label].get("rubrica") or ""),
                "grade": grades[label]} for i, label in enumerate(rest)]
     unverified_no = [label for label in labels if grades.get(label) in (2, 3) and label not in seen
-                     and said_no(by_label[label]) and not by_label[label].get("fit_no_verified")]
+                     and said_no(by_label[label]) and not by_label[label].get("fit_no_verified")
+                     and not user_named(label, inp)]
     if unverified_no:       # 79.19.40 (row 200 b)
         _log("line_others_fit_no", {"left_out": unverified_no})
     left = [label for label in labels if grades.get(label) in (2, 3) and other_contract(label, ct_of)]

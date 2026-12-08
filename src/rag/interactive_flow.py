@@ -13148,7 +13148,8 @@ def followup_expand(state: Dict[str, Any], message: str, named: Sequence[str], f
     text, grade, fit}] what passed (grade data «pass_grade» or more -- an article the user names is exempt from the
     grade, as in the first turn: grade None --, no counting «no»), "lacking" (named, not in the
     corpus), "abrogated" (named, repealed), "not_passed" (named, below the grade or refused by the fit), "in_set" (found
-    by the search, already in the set), "searched", "graded" {label: grade}, "fit" {label: verdict}}; the rows that
+    by the search, already in the set), "untied" (79.19.40.1: named, refused by the fit -- its text for this turn's
+    answer, never joined to the set), "searched", "graded" {label: grade}, "fit" {label: verdict}}; the rows that
     passed join state["rows"]. Logged followup_expand."""
     from . import applicability, cenni, defensive_generation as dg, followup, opinion_writer
     from .article_text import row_abrogated, row_misaligned
@@ -13185,6 +13186,7 @@ def followup_expand(state: Dict[str, Any], message: str, named: Sequence[str], f
     grades: Dict[str, Any] = {}
     verdicts: Dict[str, Dict[str, Any]] = {}
     passed: List[Dict[str, Any]] = []
+    untied: List[Dict[str, Any]] = []
     if rows:
         def default_grade(state_, rows_):
             limits = {"graded": True}
@@ -13210,21 +13212,27 @@ def followup_expand(state: Dict[str, Any], message: str, named: Sequence[str], f
             verdicts = (judge or _co_cited_judge)(state, state.get("posture") or {}, ask, have) or {}
         for label, r, g in ok:
             v = verdicts.get(label)
+            entry = {"label": label, "rubrica": _row_rubrica(r),
+                     "text": " ".join(str((r.get("s") or {}).get("plain_text") or "").split())[
+                         :opinion_writer.PER_ARTICLE_CHARS],
+                     "grade": g, "fit": str((v or {}).get("fit") or ""), "_row": r}
             if applicability.counts_for_no(v, 2 if g is None else g, opinion_writer.procedure_article(label, None)):
+                if _key(r["_article"]) in named_keys:       # 79.19.40.1: answered from its text, not joined to the set
+                    untied.append(entry)
                 continue
-            passed.append({"label": label, "rubrica": _row_rubrica(r),
-                           "text": " ".join(str((r.get("s") or {}).get("plain_text") or "").split())[
-                               :opinion_writer.PER_ARTICLE_CHARS],
-                           "grade": g, "fit": str((v or {}).get("fit") or ""), "_row": r})
+            passed.append(entry)
     passed_labels = {p["label"] for p in passed}
-    not_passed = [_label(k) for k in named_keys if _label(k) in grades and _label(k) not in passed_labels]
+    not_passed = [_label(k) for k in named_keys if _label(k) in grades and _label(k) not in passed_labels
+                  and _label(k) not in {u["label"] for u in untied}]
     if passed:
         state["rows"] = list(state.get("rows") or []) + [_compact_row(p["_row"]) for p in passed]
-    out = {"rows": [{k: v for k, v in p.items() if k != "_row"} for p in passed], "lacking": lacking,
+    out = {"rows": [{k: v for k, v in p.items() if k != "_row"} for p in passed],
+           "untied": [{k: v for k, v in u.items() if k != "_row"} for u in untied], "lacking": lacking,
            "abrogated": [x for x in abrogated if _key(_parse_label(x)) in named_keys], "not_passed": not_passed,
            "in_set": found_in_set, "searched": searched, "graded": grades,
            "fit": {k: (v or {}).get("fit") for k, v in verdicts.items()}}
-    _log("followup_expand", {**{k: v for k, v in out.items() if k != "rows"},
+    _log("followup_expand", {**{k: v for k, v in out.items() if k not in ("rows", "untied")},
+                             "untied_labels": [u["label"] for u in untied],
                              "named": list(named), "free": free, "passed": sorted(passed_labels)})
     return out
 
