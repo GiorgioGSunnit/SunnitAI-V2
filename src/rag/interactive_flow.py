@@ -10060,6 +10060,11 @@ def analysis_step_run(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     _log("frame_matters", {"matters": matters})
     if inp is not None:         # v79.19.36.1 (row 166): the line step's map places only for these matters
         inp["frame_matters"] = matters
+        # 79.19.39.2 (Flav, 8 Dec): the contract type read again now that the matters are known -- a penal matter makes
+        # it the civil matter's (opinion_writer.contract_type); analysis_step.inputs read it before them
+        from . import opinion_writer
+        inp["contract_type"] = _isolated("contract_type", lambda: opinion_writer.contract_type(state) or {},
+                                         inp.get("contract_type") or {}) or {}
     civ_inp = _isolated("civil_input", lambda: analysis_step.civil_input(inp or {}, matters), None) if inp else None
     civil = None
     if civ_inp is not None:

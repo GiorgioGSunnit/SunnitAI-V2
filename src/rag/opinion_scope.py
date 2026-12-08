@@ -9,7 +9,8 @@ After the writer's checks (opinion_writer.write), a deterministic scope from sig
   law_absent                a law the case names by number (and year) that data/corpus_expected.json does not hold;
   no_claim_no_map           no institution claim (the line step's «institution_claim») and no matter-map row
                             (data/matter_floor.json: a matter the case's words name, of the frame's matters);
-  step_failed / step_cut    the analysis step not «ok» / the line step's reply truncated;
+  step_failed / step_cut    the analysis step not «ok» / the line step's reply truncated (79.19.39.2: the whole opinion
+                            only when the lead was lost -- a charge forced, a fallback; else logged);
   writer_failed / writer_cut  no checked prose / the kept draft cut at its token limit (finish_reason «length»);
   marks                     more «[da verificare]» marks in the checked prose than marks_max (4);
   procedibility_open        an offence's §5 line leaves its procedibilità open (procedural_facts.line_verdict: OPEN);
@@ -276,8 +277,17 @@ def reasons(state: Dict[str, Any], verified: Optional[Dict[str, Any]], out: Dict
         found.append(r)
     if isinstance(verified, dict) and str(verified.get("status") or STEP_OK) != STEP_OK:
         found.append(_reason("step_failed", _status=str(verified.get("status"))))
-    if ((state.get("analysis_step") or {}).get("line_step") or {}).get("truncated"):
-        found.append(_reason("step_cut"))
+    trace = (state.get("analysis_step") or {}).get("line_step") or {}
+    if trace.get("truncated"):
+        # 79.19.39.2 (Flav, 8 Dec): a cut reply limits the opinion only when the lead was lost -- the reply as read held
+        # no «linea» of its own (the charge forced into it, line_step «charge_forced») or the step fell back; a cut
+        # reply read with its «linea» (line_step.parse_reply: up to its last complete item) is logged only. On the card
+        # the lent car's step reply was cut after its «linea» and the opinion came out «limitato»
+        lost = bool(trace.get("charge_forced") or trace.get("fallback"))
+        r = _reason("step_cut", _lead_lost=lost)
+        if ((data().get("reasons") or {}).get("step_cut") or {}).get("only_when_lead_lost") and not lost:
+            r["where"] = LOG
+        found.append(r)
     text = str(out.get("text") or "")
     if not text.strip():
         found.append(_reason("writer_failed", _error=str(out.get("error") or "")[:200]))

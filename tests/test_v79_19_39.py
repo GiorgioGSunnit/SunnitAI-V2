@@ -409,8 +409,8 @@ def test_a_good_reply_is_read_strictly_and_replaces_the_verdicts():
 
 @pytest.mark.parametrize("reply,error", [
     ("Ecco: " + json.dumps(GOOD), "non è un JSON"),
-    (json.dumps(GOOD[:1]), "linee mancanti"),
-    (json.dumps([{**GOOD[0], "elementi": GOOD[0]["elementi"][:2]}, GOOD[1]]), "elementi mancanti"),
+    # 79.19.39.2: a line or an element left out is no longer malformed -- it keeps the records' verdicts
+    # (tests/test_v79_19_39_2.py)
     (json.dumps([{**GOOD[0], "elementi": [{"nome": "E1", "stato": "forse", "fatti": []}]}, GOOD[1]]), "stato"),
     (json.dumps([{**GOOD[0], "elementi": [{"nome": "E1", "stato": "provato", "fatti": ["S9"]}] + GOOD[0]["elementi"][1:]},
                  GOOD[1]]), "senza un fatto del caso"),

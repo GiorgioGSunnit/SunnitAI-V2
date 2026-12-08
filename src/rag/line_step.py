@@ -5,7 +5,8 @@ A. Candidates (line_candidates), after the records, ordered, at most «max_candi
    (posture.choose_charge's, the input's «settled_charge»; the civil part's: its pretesa's claim article); (2) the
    istituto / pretesa claim article (analysis_step.institution_claim: «articles»); (3) the matter map's articles
    (matter_floor: data/matter_floor.json) for the matters the case's words name, each matter's by its rulings, at most
-   «max_matter_floor» (2) of them; (4) the
+   «max_matter_floor» (2) of them (79.19.39.2: the words are the facts and the quesiti; a matter's institutions -- the
+   rows «institution_of» it -- before its own articles); (4) the
    frame's contract-type article (opinion_writer.contract_type); (5) the grade-3 records by the reranker's place
    (opinion_writer.no_road_order's key: rerank, then the fused rank, then the records' order), to fill. Each a fitted
    norm of the input -- never a remedy / general-part one (analysis_step.never_line), never one the fit verifiably said
@@ -198,17 +199,30 @@ def _place(label: str, places: Dict[str, Any], order: Dict[str, int]) -> tuple:
 def _matter_articles(text: str, frame_matters: Any = None) -> List[Tuple[str, str]]:
     """(3): [(article, matter name)] -- the matter map's articles for the matters the words name, each by its rulings.
     v79.19.36.1 (row 166): only a matter among the frame's matters (matter_floor.in_frame: its family; no frame matter
-    known: every one); the others logged «line_matter_off_frame»."""
+    known: every one); the others logged «line_matter_off_frame».
+    79.19.39.2 (Flav, 8 Dec, mm_servitu): a matter's institutions first -- the map's rows «institution_of» it
+    (servitù: destinazione del padre di famiglia, 1061 / 1062 c.c.), each by its rulings, then the matter's own
+    articles by theirs; an article once, under the first matter that gives it. By the rulings alone the servitù row's
+    two places went to 1027 (24) and 1051 (22), and 1061 (10) / 1062 (7) took none."""
     from . import matter_floor
+    rows = matter_floor.data().get("matters") or {}
     out: List[Tuple[str, str]] = []
     off: List[str] = []
+    seen: set = set()
+
+    def by_rulings(m: Dict[str, Any]) -> List[str]:
+        return [label for label, _ in sorted((m.get("articles") or {}).items(), key=lambda kv: -(kv[1] or 0))]
     for mid in matter_floor.matters_of(text):
         if not matter_floor.in_frame(mid, frame_matters):
             off.append(mid)
             continue
-        m = (matter_floor.data().get("matters") or {}).get(mid) or {}
-        arts = sorted((m.get("articles") or {}).items(), key=lambda kv: -(kv[1] or 0))
-        out += [(label, str(m.get("name") or mid)) for label, _ in arts]
+        m = rows.get(mid) or {}
+        institutions = [a for r in rows.values() if isinstance(r, dict) and r.get("institution_of") == mid
+                        for a in by_rulings(r)]
+        for label in institutions + by_rulings(m):
+            if label not in seen:
+                seen.add(label)
+                out.append((label, str(m.get("name") or mid)))
     if off:
         _log("line_matter_off_frame", {"matters": off,
                                        "families": sorted(matter_floor.frame_families(frame_matters))})
@@ -347,14 +361,25 @@ def civil_code(label: Any) -> bool:
 
 
 def candidate_order(inp: Dict[str, Any]) -> Dict[str, Any]:
-    """v79.19.36.2: {"frame": «penale» | «civile» (any frame that is not penal: analysis_step.penal_frame on the frame
-    and the settled charge), "order": the roads line_candidates takes, in order} -- PENAL_ORDER (the settled charge
+    """v79.19.36.2: {"frame": «penale» | «civile» (any frame that is not penal: 79.19.39.2 penal_view -- a verified rito,
+    else the settled charge / a reading's offence / a penal matter), "order": the roads line_candidates takes, in
+    order} -- PENAL_ORDER (the settled charge
     first; no contract type: a penal frame's is its civil part's) or CIVIL_ORDER (no settled charge: the first read's
     hypothesis is a record like any other, by its grade and the reranker's place). 79.19.38 (B): with no settled charge,
     the first of the readings' offences (read_charges) reads the article."""
-    penal = _A().penal_frame(inp.get("frame"), inp.get("settled_charge") or next(iter(inp.get("read_charges") or []),
-                                                                                    ""))
+    penal = penal_view(inp)
     return {"frame": "penale" if penal else "civile", "order": list(PENAL_ORDER if penal else CIVIL_ORDER)}
+
+
+def penal_view(inp: Dict[str, Any], *labels: Any) -> bool:
+    """79.19.39.2 (Flav, 8 Dec): the input's frame read as penal (analysis_step.penal_view) -- a verified rito decides;
+    an unverified one («sconosciuto») gives way to a settled charge or a reading's offence that is a penal provision
+    (labels, else the input's settled charge and readings), or to a «penale» matter among the case's matters (a penal
+    hypothesis: frame_matters_of)."""
+    text = " ".join(str(s.get("text") or "") for s in inp.get("sentences") or [] if isinstance(s, dict))
+    charges = [x for x in labels if x] or [inp.get("settled_charge")] + list(inp.get("read_charges") or [])
+    hint = any(isinstance(m, dict) and m.get("matter") == "penale" for m in frame_matters_of(inp, text) or [])
+    return _A().penal_view(inp.get("frame"), [str(x) for x in charges if x], hint)
 
 
 def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
@@ -407,7 +432,10 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
     for art in (inp.get("institution_claim") or {}).get("articles") or []:
         add(find(art), str(roads.get("claim") or "pretesa o istituto del caso"))
     room = int(cfg.get("max_matter_floor") or 0)       # the map's articles that may take a place (0: no bound)
-    for art, name in _matter_articles(text, frame_matters_of(inp, text)):
+    # 79.19.39.2 (Flav, 8 Dec, mm_servitu): the map reads the quesiti too -- the facts said «passando sul fondo del
+    # vicino», only the question said «servitù», and the map named no matter
+    asked = " ".join(str(q) for q in inp.get("questions") or [] if q)
+    for art, name in _matter_articles(f"{text} {asked}".strip(), frame_matters_of(inp, text)):
         if room and sum(1 for c in out if c["road"].startswith("mappa")) >= room:
             break
         add(find(art), str(roads.get("matter_floor") or "mappa della materia: {name}").format(name=name))
@@ -449,7 +477,7 @@ def accused(inp: Dict[str, Any]) -> bool:
     """v79.19.36.1: the client is the accused -- side «difesa» and a penal frame (as analysis_step.make_input reads
     it: the settled charge, else the text's article, else the hypothesis)."""
     A = _A()
-    return inp.get("side") == A.SIDE_DEFENCE and A.penal_frame(inp.get("frame"), str(
+    return inp.get("side") == A.SIDE_DEFENCE and penal_view(inp, str(          # 79.19.39.2: penal_view
         inp.get("settled_charge") or inp.get("charge") or inp.get("charge_hypothesis") or ""))
 
 
@@ -920,7 +948,7 @@ def fallback_candidate(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]]) -> 
 
 def fallback_analysis(inp: Dict[str, Any], cand: Dict[str, Any]) -> Dict[str, Any]:
     A = _A()
-    tesi = A.FALLBACK_TESI["penale" if A.penal_frame(inp.get("frame"), cand["article"]) else "civile"].format(
+    tesi = A.FALLBACK_TESI["penale" if penal_view(inp, cand["article"]) else "civile"].format(     # 79.19.39.2
         rubrica=A._stop(cand.get("rubrica") or f"art. {cand['article']}"))
     lead = {**_line(cand, inp, tesi, FALLBACK_STATO), "regola": FALLBACK_RULE, "tesi_modello": ""}
     return build_analysis(inp, lead, None, fallback=True)

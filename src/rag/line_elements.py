@@ -8,6 +8,10 @@ strictly (parse_reply): one JSON array (a ```json fence the only wrapping), one 
 object per element of that line (nome: the element's id as given, E1..; or its text whole), stato one of the three,
 fatti a list of the facts' ids -- an id naming no fact dropped (counted «bad_fact_ids»), a «provato» or «contestato»
 left with none malformed, a «manca»'s ids ignored. One retry with the same input; then the records' verdicts stand.
+79.19.39.2 (Flav, 8 Dec: on the card 3 of 5 replies on two or more lines answered L1 alone, the format line showing a
+one-object array): the format line shows two lines, as placeholders; a partial reply is read -- the lines it answers
+replace the records' verdicts, a line it leaves out keeps them (absent from «elementi_linea»), an element it leaves out
+of an answered line keeps its record's verdict (origine «record»); a reply answering no line is malformed.
 Its seconds: at most «seconds» (20), inside what the step's reserve has left (line_step.reserve_s). The answer replaces
 the element verdicts handed to the writer -- the analysis' «elementi_linea» (ANALYSIS_KEY), which opinion_writer reads
 first (called_elements) and prints under «ELEMENTI DELLA LINEA» with the fact sentences quoted; nothing else reads it
@@ -152,6 +156,7 @@ def parse_reply(raw: Any, lines: Sequence[Dict[str, Any]], known: Sequence[str])
     known_ids = set(known)
     got: Dict[str, Dict[str, Dict[str, Any]]] = {}
     bad: List[str] = []
+    missing_elements: Dict[str, List[str]] = {}
     for item in data:
         if not isinstance(item, dict) or not isinstance(item.get("elementi"), list):
             raise ValueError("un oggetto senza «elementi»")
@@ -178,13 +183,15 @@ def parse_reply(raw: Any, lines: Sequence[Dict[str, Any]], known: Sequence[str])
                 raise ValueError(f"{lid} {target['local']}: «{stato}» senza un fatto del caso")
             seen[target["local"]] = {"stato": stato, "fatti": ids}
         missing = [e["local"] for e in line["elements"] if e["local"] not in seen]
-        if missing:
-            raise ValueError(f"{lid}: elementi mancanti {missing}")
+        if missing:                 # 79.19.39.2: kept -- those elements keep the records' verdicts (elements_from)
+            missing_elements[lid] = missing
         got[lid] = seen
+    if not got:
+        raise ValueError("nessuna linea letta")
+    # 79.19.39.2 (Flav, 8 Dec): a partial reply is read -- the lines it answers replace the records' verdicts, the
+    # others keep them (on the card, 3 of 5 replies on two or more lines answered L1 alone)
     absent = [lid for lid in by_id if lid not in got]
-    if absent:
-        raise ValueError(f"linee mancanti {absent}")
-    return {"lines": got, "bad_fact_ids": bad}
+    return {"lines": got, "bad_fact_ids": bad, "missing_lines": absent, "missing_elements": missing_elements}
 
 
 def elements_from(lines: Sequence[Dict[str, Any]], data: Dict[str, Any]) -> Dict[str, List[Dict[str, Any]]]:
@@ -192,11 +199,16 @@ def elements_from(lines: Sequence[Dict[str, Any]], data: Dict[str, Any]) -> Dict
     «origine» ORIGIN, «record_esito» the records' verdict it replaces]} in the line's order."""
     out: Dict[str, List[Dict[str, Any]]] = {}
     for line in lines:
-        read = data["lines"][line["id"]]
+        read = data["lines"].get(line["id"])
+        if read is None:            # 79.19.39.2: a line the reply left out -- its records' verdicts stand
+            continue
         out[line["article"]] = [
-            {**{k: v for k, v in e.items() if k not in ("local", "esito", "cita_fatti", "origine")},
-             "esito": read[e["local"]]["stato"], "cita_fatti": read[e["local"]]["fatti"], "origine": ORIGIN,
-             "record_esito": str(e.get("esito") or "")}
+            ({**{k: v for k, v in e.items() if k not in ("local", "esito", "cita_fatti", "origine")},
+              "esito": read[e["local"]]["stato"], "cita_fatti": read[e["local"]]["fatti"], "origine": ORIGIN,
+              "record_esito": str(e.get("esito") or "")} if e["local"] in read else
+             # 79.19.39.2: an element the reply left out keeps its record's verdict
+             {**{k: v for k, v in e.items() if k != "local"}, "esito": str(e.get("esito") or ""),
+              "origine": _LS().RECORD_ORIGIN, "record_esito": str(e.get("esito") or "")})
             for e in line["elements"]]
     return out
 
@@ -214,15 +226,17 @@ def _entry(attempt: int, got: Dict[str, Any]) -> Dict[str, Any]:
 def run(inp: Dict[str, Any], analysis: Optional[Dict[str, Any]], call: Optional[Callable[[List[Any], Dict[str, Any]],
         str]] = None, budget: Optional[float] = None) -> Dict[str, Any]:
     """The call on the step's lines (see above): {"status" (analysis_step's OK / MALFORMED / TIMEOUT / FAILED, NO_INPUT
-    with no line holding an element), "error", "elements" {article: [...]} (ok only), "lines", "calls", "seconds",
-    "changed", "bad_fact_ids"}; logged «line_elements». call: the step's model call (None: analysis_step's default);
+    with no line holding an element), "error", "elements" {article: [...]} (ok only: the lines the reply answered),
+    "lines", "calls", "seconds", "changed", "bad_fact_ids", "missing_lines" / "missing_elements" (79.19.39.2: what a
+    partial reply left out, by article)}; logged «line_elements». call: the step's model call (None: analysis_step's default);
     budget: the seconds it may take, the retry inside them (default «seconds»)."""
     A = _A()
     t0 = time.time()
     budget = seconds() if budget is None else max(0.0, min(float(budget), seconds()))
     lines = lines_of(analysis)
     out: Dict[str, Any] = {"status": A.NO_INPUT, "error": "", "elements": {}, "lines": [l["article"] for l in lines],
-                           "calls": [], "seconds": 0.0, "changed": 0, "bad_fact_ids": [], "budget_s": round(budget, 1)}
+                           "calls": [], "seconds": 0.0, "changed": 0, "bad_fact_ids": [], "budget_s": round(budget, 1),
+                           "missing_lines": [], "missing_elements": {}}
     if lines:
         messages = build_messages(inp, lines)
         known = [str(s.get("id")) for s in inp.get("sentences") or [] if isinstance(s, dict) and s.get("id")]
@@ -242,12 +256,17 @@ def run(inp: Dict[str, Any], analysis: Optional[Dict[str, Any]], call: Optional[
             out["bad_fact_ids"] = got["data"]["bad_fact_ids"]
             out["changed"] = sum(1 for els in out["elements"].values() for e in els
                                  if _same(e["record_esito"]) != _same(e["esito"]))
+            # 79.19.39.2: what a partial reply left out (the records' verdicts stand there), by article
+            article = {line["id"]: line["article"] for line in lines}
+            out["missing_lines"] = [article[x] for x in got["data"].get("missing_lines") or []]
+            out["missing_elements"] = {article[k]: v for k, v in (got["data"].get("missing_elements") or {}).items()}
     out["seconds"] = round(time.time() - t0, 3)
     _A()._log("line_elements", {
         "status": out["status"], "error": out["error"], "seconds": out["seconds"], "budget_s": round(budget, 1),
         "lines": {a: [{"id": e.get("id"), "stato": e["esito"], "fatti": e["cita_fatti"], "record": e["record_esito"]}
                       for e in els] for a, els in out["elements"].items()} or out["lines"],
         "changed": out["changed"], "bad_fact_ids": out["bad_fact_ids"],
+        "missing_lines": out["missing_lines"], "missing_elements": out["missing_elements"],       # 79.19.39.2
         "calls": [{k: c.get(k) for k in ("attempt", "status", "seconds", "error", "tokens_out")} for c in out["calls"]]})
     return out
 

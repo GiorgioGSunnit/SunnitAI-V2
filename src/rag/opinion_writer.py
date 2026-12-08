@@ -624,15 +624,21 @@ def contract_type(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     "read" (the frame's words), "field"}: its «istituto» testo, else its «addebito_o_domanda» descrizione
     (type_named); None with no frame (CASE_FRAME off), a penal frame (rito PENAL_RITI, or a charge that is a penal
     provision: case_frame.is_penal -- a civil claim, «1453 c.c.», is no offence) or no type named. v79.19.35.2 (row
-    148): a penal frame -- the civil matter's contract (matter_contract), when the frame's matters hold one."""
+    148): a penal frame -- the civil matter's contract (matter_contract), when the frame's matters hold one. 79.19.39.2:
+    a «penale» matter among the case's matters (state «frame_matters») makes the frame penal here too."""
     from . import case_frame
     held = case_frame.held(state)
     frame = (held or {}).get("frame") if isinstance((held or {}).get("frame"), dict) else {}
     if not frame:
         return None
     rito = frame.get("rito") if isinstance(frame.get("rito"), dict) else {}
+    # 79.19.39.2 (Flav, 8 Dec): a penal matter among the case's matters (analysis_step.frame_matters: a rito unverified,
+    # «sconosciuto», is penal by the settled charge) is a penal frame too -- the lent car's «prestito di automobile» was
+    # read as the frame's own contract (mutuo) and 1809 c.c., the comodato's restitution, left every step as another
+    # typed contract's article (line_step.other_contract)
     if str(rito.get("valore") or "") in PENAL_RITI or \
-            any(case_frame.is_penal(case_frame.parse_article(x)) for x in case_frame.charges(state)):
+            any(case_frame.is_penal(case_frame.parse_article(x)) for x in case_frame.charges(state)) or \
+            any(isinstance(m, dict) and m.get("matter") == "penale" for m in state.get("frame_matters") or []):
         return matter_contract(state)
     for field, part, key in (("istituto", frame.get("istituto"), "testo"),
                              ("addebito_o_domanda", frame.get("addebito_o_domanda"), "descrizione")):

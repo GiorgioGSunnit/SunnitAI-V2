@@ -981,6 +981,20 @@ def penal_frame(frame: Optional[Dict[str, Any]], label: Any = "") -> bool:
         return False
 
 
+def penal_view(frame: Optional[Dict[str, Any]], charges: Sequence[Any] = (), penal_hint: bool = False) -> bool:
+    """79.19.39.2 (Flav, 8 Dec): the frame read as penal for the line's candidates -- a verified rito decides (as
+    penal_frame); a rito the frame could not verify («sconosciuto», UNKNOWN_RITI) or none: penal when one of the charges
+    (the settled charge, the readings' offences, the frame's own article) is a penal provision, or with a penal
+    hypothesis (penal_hint: a «penale» matter among the case's matters, frame_matters). On the 8 Dec card the lent car's
+    frame read the rito «sconosciuto»: penal_frame took it for a verified civil rito, the first read's 646 c.p. lost the
+    «addebito definito» place and the step led 624 c.p."""
+    rito = (frame or {}).get("rito") or {}
+    known = [str(v) for v in (rito.get("valore"), rito.get("intake")) if v and str(v) not in UNKNOWN_RITI]
+    if known:
+        return any(v in _cf().PENAL_RITI for v in known)
+    return any(_penal_label(x) for x in charges or () if x) or bool(penal_hint)
+
+
 def named_issues(frame: Optional[Dict[str, Any]], older: Sequence[str] = ()) -> List[str]:
     """v79.15.1 (item 2): the frame's verified named charges / claims, in order: addebito_o_domanda.descrizione,
     istituto.testo (both verified by the 79.14 frame: words in the text), then `older` (the older frame's
