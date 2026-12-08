@@ -392,7 +392,7 @@ def elements_replay(result, dry=False, call=None):
         return {**row, "messages": [[str(x.content) for x in m] for m in messages]}
     got = LE.run(inp, cands, call=call)
     return {**row, **{k: got.get(k) for k in ("status", "error", "changed", "bad_fact_ids", "seconds", "calls",
-                                               "missing", "missing_elements", "dropped_ids")},
+                                               "missing", "missing_elements", "dropped_ids", "copies")},
             "verdicts": {a: [{"id": e.get("id"), "stato": e["esito"], "fatti": e["cita_fatti"],
                               "record": e["record_esito"]} for e in els] for a, els in got["elements"].items()}}
 

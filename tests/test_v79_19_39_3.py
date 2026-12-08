@@ -161,6 +161,23 @@ def test_an_invented_id_is_dropped_and_the_real_one_read():
     assert list(got["read"]) == ["C1"] and got["dropped_ids"] == ["L2"] and got["missing"] == ["C2", "C3"]
 
 
+def test_an_identical_copy_is_a_copy():
+    """The re-run: a one-candidate call sent its one object twice, byte for byte -- the copy dropped, counted, the
+    candidate read; whitespace between tokens is no difference."""
+    one = json.dumps(READ[0], separators=(",", ":"))
+    spaced = json.dumps(READ[0], indent=1)
+    calls = _Calls()
+
+    def elements_call(messages, kwargs):
+        own = json.loads(_Calls.elements_call(calls, messages, kwargs))
+        return "[" + ",".join([one, spaced] if _cid(messages) == ["C1"] else [json.dumps(x) for x in own]) + "]"
+    res = L.analyse(_inp(), call=calls.step_call, elements_call=elements_call)
+    trace = res["line_step"]["elements"]
+    assert trace["copies"] == ["C1"] and trace["dropped_ids"] == [] and trace["calls"][0]["copies"] == ["C1"]
+    assert [(c["id"], c["attempt"], c["status"]) for c in trace["calls"]][0] == ("C1", 1, "ok")
+    assert [e["esito"] for e in res["analysis"][LE.ANALYSIS_KEY]["901 c.c."]] == ["provato", "provato", "contestato"]
+
+
 def test_the_step_s_message_shows_the_table_and_the_fit_as_one_line():
     calls = _Calls()
     _run(calls)
@@ -270,7 +287,8 @@ def test_the_table_keeps_to_its_room():
 
 @pytest.mark.parametrize("reply,error", [
     (json.dumps([{"id": "L2", "elementi": []}]), r"nessun candidato letto \(id non tra i candidati: \['L2'\]\)"),
-    (json.dumps([READ[0], READ[0]]), "candidato ripetuto: 'C1'"),        # a real id twice: two readings, no choice
+    (json.dumps([READ[0], {**READ[0], "elementi": READ[0]["elementi"][::-1]}]),     # two readings of C1: no choice
+     "candidato ripetuto con un'altra lettura: 'C1'"),
     (json.dumps([READ[0], {"id": "C2", "elementi": "manca"}]), "senza «elementi»"),
     (json.dumps([READ[0], "C2"]), "senza «elementi»"),
 ])

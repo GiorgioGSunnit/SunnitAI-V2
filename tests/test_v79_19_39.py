@@ -434,7 +434,8 @@ def test_a_good_reply_is_read_strictly_and_replaces_the_verdicts():
     (json.dumps([{**GOOD[0], "elementi": [{"nome": "E1", "stato": "forse", "fatti": []}]}, GOOD[1]]), "stato"),
     (json.dumps([{**GOOD[0], "elementi": [{"nome": "E1", "stato": "provato", "fatti": ["S9"]}] + GOOD[0]["elementi"][1:]},
                  GOOD[1]]), "senza un fatto del caso"),
-    (json.dumps([GOOD[0], GOOD[0], GOOD[1]]), "ripetuto"),
+    # 79.19.39.3: the same object twice is a copy, read once (tests/test_v79_19_39_3.py); a different one malformed
+    (json.dumps([GOOD[0], {**GOOD[0], "elementi": GOOD[0]["elementi"][:1]}, GOOD[1]]), "ripetuto con un'altra lettura"),
     # 79.19.39.3: an id naming no candidate is dropped, the real ones read (tests/test_v79_19_39_3.py)
     (json.dumps([{**GOOD[0], "id": "C9"}]), "nessun candidato letto"),
     (json.dumps({"id": "C1"}), "non è un array"),

@@ -1076,7 +1076,7 @@ def _elements_trace(read: Dict[str, Any], lines: Dict[str, Any]) -> Dict[str, An
     if not read:
         return {}
     keys = ("status", "error", "candidates", "seconds", "budget_s", "changed", "bad_fact_ids", "missing",
-            "missing_elements", "dropped_ids", "calls")
+            "missing_elements", "dropped_ids", "copies", "calls")
     return {**{k: read.get(k) for k in keys if k in read}, "lines": list(lines)}
 
 

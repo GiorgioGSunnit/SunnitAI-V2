@@ -13,10 +13,12 @@ line_step.chosen_elements) -- no second call. 79.19.39 ran the call after the st
 gone).
 
 The reply is read strictly (parse_reply): one JSON array (a ```json fence the only wrapping), one object per candidate
-it answers ({"id": the candidate's id, "elementi": [...]}; a real id repeated malformed -- two readings of one
-candidate, no ground to choose; 79.19.39.3 (Flav, 8 Dec): an id that is no candidate's dropped, counted «dropped_ids»,
-the real ones read -- on the card a one-candidate call read C1 and added a copy as an invented C2, which made the whole
-reply malformed), each element once (nome: its id as given, E1..; or its text whole), stato one of the three, fatti a
+it answers ({"id": the candidate's id, "elementi": [...]}; 79.19.39.3 (Flav, 8 Dec): an id that is no candidate's
+dropped, counted «dropped_ids», the real ones read -- on the card a one-candidate call read C1 and added a copy as an
+invented C2, which made the whole reply malformed; a real id repeated with the same object, whitespace aside, is a copy,
+dropped, counted «copies» -- on the re-run the model sent its one object twice, byte for byte (the appalto lead's call,
+both attempts; 646's first); a real id repeated with a different object malformed -- two readings of one candidate, no
+ground to choose), each element once (nome: its id as given, E1..; or its text whole), stato one of the three, fatti a
 list of the facts' ids -- an id naming no fact dropped (counted «bad_fact_ids»), a «provato» or «contestato» left with
 none malformed, a «manca»'s ids ignored. 79.19.39.2: a partial reply is read -- a candidate it leaves out keeps the
 records' verdicts («missing»), an element it leaves out of an answered candidate keeps its record's (origine «record»,
@@ -28,8 +30,9 @@ line. Each candidate's call has one retry with the same input; then that candida
 before the step's call. opinion_writer reads «elementi_linea» first (called_elements) and prints it under «ELEMENTI
 DELLA LINEA» with the fact sentences quoted; the records, §1's counts and the page keep the records' verdicts. Logged
 «line_elements» {status, error, seconds, budget_s, candidates: {article: [{id, stato, fatti, record}]}, changed,
-bad_fact_ids, missing, missing_elements, dropped_ids, calls: [{id, article, attempt, status, seconds, error, read,
-dropped_ids, tokens_out}]}. scripts/step_replay.py --elements rebuilds it from saved answers (--dry: the messages only).
+bad_fact_ids, missing, missing_elements, dropped_ids, copies, calls: [{id, article, attempt, status, seconds, error,
+read, dropped_ids, copies, tokens_out}]}. scripts/step_replay.py --elements rebuilds it from saved answers (--dry: the
+messages only).
 """
 from __future__ import annotations
 
@@ -152,7 +155,8 @@ def _element_of(nome: Any, line: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 def parse_reply(raw: Any, lines: Sequence[Dict[str, Any]], known: Sequence[str]) -> Dict[str, Any]:
     """The reply read strictly (see above): {"read": {candidate id: {element local id: {"stato", "fatti"}}},
     "bad_fact_ids", "missing" (the candidates it left out), "missing_elements" {candidate id: [E..]}, "dropped_ids" (the
-    ids naming no candidate, their objects not read)}; ValueError for any other reply."""
+    ids naming no candidate, their objects not read), "copies" (the ids whose object came again identical -- the copy
+    not read)}; ValueError for any other reply."""
     text = str(raw or "").strip()
     fence = _FENCE_RE.match(text)
     if fence:
@@ -169,6 +173,8 @@ def parse_reply(raw: Any, lines: Sequence[Dict[str, Any]], known: Sequence[str])
     bad: List[str] = []
     missing_elements: Dict[str, List[str]] = {}
     dropped: List[str] = []
+    copies: List[str] = []
+    first: Dict[str, str] = {}
     for item in data:
         if not isinstance(item, dict):
             raise ValueError("un oggetto senza «elementi»")
@@ -178,8 +184,12 @@ def parse_reply(raw: Any, lines: Sequence[Dict[str, Any]], known: Sequence[str])
             continue
         if not isinstance(item.get("elementi"), list):
             raise ValueError("un oggetto senza «elementi»")
-        if cid in got:
-            raise ValueError(f"candidato ripetuto: {cid!r}")
+        if cid in first:
+            if _same_object(item) == first[cid]:        # 79.19.39.3 (Flav, 8 Dec): an identical copy is a copy
+                copies.append(cid)
+                continue
+            raise ValueError(f"candidato ripetuto con un'altra lettura: {cid!r}")
+        first[cid] = _same_object(item)
         line, seen = by_id[cid], {}
         for el in item["elementi"]:
             if not isinstance(el, dict):
@@ -206,7 +216,13 @@ def parse_reply(raw: Any, lines: Sequence[Dict[str, Any]], known: Sequence[str])
     if not got:
         raise ValueError("nessun candidato letto" + (f" (id non tra i candidati: {dropped})" if dropped else ""))
     return {"read": got, "bad_fact_ids": bad, "missing": [cid for cid in by_id if cid not in got],
-            "missing_elements": missing_elements, "dropped_ids": dropped}
+            "missing_elements": missing_elements, "dropped_ids": dropped, "copies": copies}
+
+
+def _same_object(item: Dict[str, Any]) -> str:
+    """The object as its text, whitespace between tokens aside (keys in the reply's order) -- two equal texts are one
+    object sent twice."""
+    return json.dumps(item, ensure_ascii=False, separators=(",", ":"))
 
 
 def elements_from(lines: Sequence[Dict[str, Any]], data: Dict[str, Any]) -> Dict[str, List[Dict[str, Any]]]:
@@ -234,6 +250,7 @@ def _entry(line: Dict[str, Any], attempt: int, got: Dict[str, Any]) -> Dict[str,
     data = got.get("data") if got["status"] == _A().OK else None
     out["read"] = sorted((data or {}).get("read") or {})
     out["dropped_ids"] = list((data or {}).get("dropped_ids") or [])
+    out["copies"] = list((data or {}).get("copies") or [])
     if got["status"] != _A().OK:
         out.update({k: got.get(k) for k in ("reply", "finish_reason", "max_tokens") if got.get(k) is not None})
     for k in ("tokens_in", "tokens_out"):
@@ -273,7 +290,8 @@ def run(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]],
     holding an element), "error" (each unread candidate's last error, «C1: ..»), "elements" {article: [...]} (the
     candidates read), "candidates" (the articles given), "calls" (each attempt, its candidate's id and article, in the
     candidates' order), "seconds", "budget_s", "changed", "bad_fact_ids", "missing" (the articles not read: a call
-    failed twice, or its reply answered none), "missing_elements" {article: [E..]}, "dropped_ids" (the invented ids
+    failed twice, or its reply answered none), "missing_elements" {article: [E..]}, "copies" (the candidates whose
+    object a reply sent again identical, the copy dropped), "dropped_ids" (the invented ids
     the replies carried, «C1>C2» -- the call's candidate, the id)}; logged «line_elements». call: the model call (None:
     analysis_step's default); budget: the seconds the calls share, each one's retry inside them (default «seconds»)."""
     A = _A()
@@ -283,7 +301,7 @@ def run(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]],
     out: Dict[str, Any] = {"status": A.NO_INPUT, "error": "", "elements": {},
                            "candidates": [line["article"] for line in lines], "calls": [], "seconds": 0.0,
                            "budget_s": round(budget, 1), "changed": 0, "bad_fact_ids": [], "missing": [],
-                           "missing_elements": {}, "dropped_ids": []}
+                           "missing_elements": {}, "dropped_ids": [], "copies": []}
     if lines:
         known = [str(s.get("id")) for s in inp.get("sentences") or [] if isinstance(s, dict) and s.get("id")]
         with ThreadPoolExecutor(max_workers=len(lines), thread_name_prefix="line_elements") as pool:
@@ -302,6 +320,7 @@ def run(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]],
                 data["bad_fact_ids"] += one["bad_fact_ids"]
                 data["missing_elements"].update(one.get("missing_elements") or {})
                 out["dropped_ids"] += [f"{line['id']}>{x}" for x in one.get("dropped_ids") or []]
+                out["copies"] += list(one.get("copies") or [])
             else:
                 data["missing"].append(line["id"])
                 errors.append(f"{line['id']}: {got.get('error') or got.get('status')}")
@@ -323,9 +342,9 @@ def run(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]],
                             "record": e["record_esito"]} for e in els] for a, els in out["elements"].items()}
         or out["candidates"],
         "changed": out["changed"], "bad_fact_ids": out["bad_fact_ids"], "missing": out["missing"],
-        "missing_elements": out["missing_elements"], "dropped_ids": out["dropped_ids"],
+        "missing_elements": out["missing_elements"], "dropped_ids": out["dropped_ids"], "copies": out["copies"],
         "calls": [{k: c.get(k) for k in ("id", "article", "attempt", "status", "seconds", "error", "read",
-                                         "dropped_ids", "tokens_out")} for c in out["calls"]]})
+                                         "dropped_ids", "copies", "tokens_out")} for c in out["calls"]]})
     return out
 
 
