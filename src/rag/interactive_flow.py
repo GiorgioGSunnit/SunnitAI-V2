@@ -13145,7 +13145,8 @@ def followup_expand(state: Dict[str, Any], message: str, named: Sequence[str], f
     turn's grading (grade: defensive_generation._filter_applicable_articles under grading_limits, the request the
     user's question) and fit (judge: _co_cited_judge -- applicability.judge, the writer's second judge; a procedure
     article not judged; applicability.counts_for_no decides, as for the writer's material). {"rows" [{label, rubrica,
-    text, grade, fit}] what passed (grade data «pass_grade» or more, no counting «no»), "lacking" (named, not in the
+    text, grade, fit}] what passed (grade data «pass_grade» or more -- an article the user names is exempt from the
+    grade, as in the first turn: grade None --, no counting «no»), "lacking" (named, not in the
     corpus), "abrogated" (named, repealed), "not_passed" (named, below the grade or refused by the fit), "in_set" (found
     by the search, already in the set), "searched", "graded" {label: grade}, "fit" {label: verdict}}; the rows that
     passed join state["rows"]. Logged followup_expand."""
@@ -13197,16 +13198,19 @@ def followup_expand(state: Dict[str, Any], message: str, named: Sequence[str], f
         for r in rows:
             label = _label(_key(r["_article"]))
             g = (by_key.get(_key(r["_article"])) or {}).get("_grade")
-            grades[label] = g if isinstance(g, int) else 0
-            if isinstance(g, int) and g >= floor:
-                ok.append((label, by_key[_key(r["_article"])], g))
+            # an article the user names is exempt from the grade, as in the first turn (defensive_generation.
+            # _exempt_articles: the grader returns it with no grade) -- it goes on to the fit (grade None)
+            exempt = not isinstance(g, int) and _key(r["_article"]) in named_keys
+            grades[label] = g if isinstance(g, int) else (None if exempt else 0)
+            if exempt or (isinstance(g, int) and g >= floor):
+                ok.append((label, by_key.get(_key(r["_article"])) or r, g if isinstance(g, int) else None))
         ask = [label for label, _, _ in ok if not opinion_writer.procedure_article(label, None)]
         if ask and applicability.enabled():
             have = {_key(r["_article"]): r for _, r, _ in ok}
             verdicts = (judge or _co_cited_judge)(state, state.get("posture") or {}, ask, have) or {}
         for label, r, g in ok:
             v = verdicts.get(label)
-            if applicability.counts_for_no(v, g, opinion_writer.procedure_article(label, None)):
+            if applicability.counts_for_no(v, 2 if g is None else g, opinion_writer.procedure_article(label, None)):
                 continue
             passed.append({"label": label, "rubrica": _row_rubrica(r),
                            "text": " ".join(str((r.get("s") or {}).get("plain_text") or "").split())[

@@ -341,8 +341,9 @@ def select(message: str, ws: Dict[str, Any], call: Optional[Callable[[List[Any],
     out["bad_ids"] = parsed["bad_ids"]
     known = [i["id"] for i in ws.get("items") or []] + [PROCEDURE_ID]
     out["ids"] = [k for k in known if k in set(out["ids"]) | set(parsed["ids"])]
-    out["fuori"] = parsed["fuori"] and not out["ids"] and not out["missing"]
     out["fact"] = fact or parsed["fatto"]
+    # a message that states a fact asks for nothing the set lacks: never «fuori» (the first server run searched for one)
+    out["fuori"] = parsed["fuori"] and not out["ids"] and not out["missing"] and not out["fact"]
     return out
 
 
@@ -373,6 +374,17 @@ def proof_text(items: Sequence[Dict[str, Any]]) -> str:
     return "\n".join(out)
 
 
+def grouped(labels: Sequence[str]) -> List[str]:
+    """The labels by code, in their order: «artt. 903, 904 c.c.», «art. 47 Codice del Consumo 2026»."""
+    from .interactive_flow import _parse_label
+    by_code: Dict[str, List[str]] = {}
+    for label in labels:
+        number, code = _parse_label(label)
+        by_code.setdefault(code, []).append(number)
+    return [("artt. " if len(numbers) > 1 else "art. ") + ", ".join(numbers) + (f" {code}" if code else "")
+            for code, numbers in by_code.items()]
+
+
 def set_aside(ws: Dict[str, Any], kept: Sequence[str]) -> str:
     """The answer's last line: what of the working set this turn did not treat -- the lines by name, the other
     articles by label, the procedural section."""
@@ -380,9 +392,7 @@ def set_aside(ws: Dict[str, Any], kept: Sequence[str]) -> str:
     kept = set(kept)
     rest = [i for i in ws.get("items") or [] if i["id"] not in kept]
     parts = [f"{_line_name(i['line'])} (art. {i['label']})" for i in rest if i.get("line")]
-    others = [i["label"] for i in rest if not i.get("line")]
-    if others:
-        parts.append(("artt. " if len(others) > 1 else "art. ") + ", ".join(others))
+    parts += grouped([i["label"] for i in rest if not i.get("line")])
     if ws.get("procedure") and PROCEDURE_ID not in kept:
         parts.append(str(a.get("set_aside_procedure") or ""))
     parts = [p for p in parts if p]
@@ -452,6 +462,14 @@ def without_outside(text: str, allowed: Sequence[str]) -> Tuple[str, List[Dict[s
     return ("\n\n".join(paragraphs) if removed else text), removed
 
 
+_EMPTY_ITEM_RE = re.compile(r"^[ \t]*(?:\d+[.)]|[-*•])[ \t]*$\n?", re.MULTILINE)
+
+
+def without_empty_items(text: str) -> str:
+    """The text without the list markers a removed sentence left alone on their line («2.», «-»)."""
+    return re.sub(r"\n{3,}", "\n\n", _EMPTY_ITEM_RE.sub("", text or ""))
+
+
 def write_subset(state: Dict[str, Any], ws: Dict[str, Any], items: Sequence[Dict[str, Any]], procedure: bool,
                  message: str, call: Optional[Callable[[List[Any], int], str]] = None) -> Dict[str, Any]:
     """The turn's answer on its subset only: opinion_writer's message (the case with its precisazioni, the subset's
@@ -499,6 +517,7 @@ def write_subset(state: Dict[str, Any], ws: Dict[str, Any], items: Sequence[Dict
     from . import citations
     allowed = list(given) + [citations.label(r) for r in citations.article_refs(rendered)]
     text, removed = without_outside(text, allowed)
+    text = without_empty_items(text)
     return {"text": text.strip(), "raw": raw, "error": error, "checks": log, "given": given,
             "outside_removed": removed, "cited_outside_subset": outside(text, allowed),
             "prompt_chars": len(system) + len(human), "call_s": call_s}
@@ -519,9 +538,11 @@ def add_items(ws: Dict[str, Any], rows: Sequence[Dict[str, Any]], turn: int) -> 
         have.add(_key(r["label"]))
         n += 1
         fit = str(labels.get("added_fit") or "").format(fit=r["fit"]) if r.get("fit") else ""
+        how = str(labels.get("added_named") or "") if r.get("grade") is None else \
+            str(labels.get("added_grade") or "").format(grade=r.get("grade"))
         item = {"id": f"A{n}", "label": r["label"], "rubrica": str(r.get("rubrica") or "").strip(),
                 "text": str(r["text"]), "tier": "", "line": "", "elements": [], "passages": [], "sources": False,
-                "status": str(labels.get("added_status") or "").format(turn=turn, grade=r.get("grade"), fit=fit),
+                "status": str(labels.get("added_status") or "").format(turn=turn, how=how, fit=fit),
                 "turn": turn, "grade": r.get("grade"), "fit": r.get("fit") or ""}
         ws["items"].append(item)
         added.append(item)
@@ -592,8 +613,9 @@ def turn(message: str, state: Dict[str, Any], select_call: Optional[Callable] = 
         kept_ids += [i["id"] for i in added]
         if added:
             verb = (a.get("beyond_verb") or {}).get("one" if len(added) == 1 else "many") or ""
-            head.append(str(a.get("beyond")).format(articles=("l'art. " if len(added) == 1 else "gli artt. ")
-                                                    + ", ".join(i["label"] for i in added), verb=verb))
+            names = grouped([i["label"] for i in added])
+            head.append(str(a.get("beyond")).format(articles=("l'" if len(added) == 1 else "gli ") + "; ".join(names),
+                                                    verb=verb))
         for key_, labels_ in (("lacking", got.get("lacking")), ("abrogated", got.get("abrogated")),
                               ("not_passed", got.get("not_passed"))):
             head += [str(a.get(key_)).format(article=x) for x in labels_ or []]

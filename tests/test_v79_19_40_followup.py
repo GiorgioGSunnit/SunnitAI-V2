@@ -211,6 +211,9 @@ def test_a_fact_is_kept_only_in_the_message_s_own_words(state):
     reply = {"ids": ["L2"], "fuori": False, "fatto": "la lettera è stata spedita il 10 marzo con raccomandata"}
     got = F.select(message, F.held(state), call=lambda m, t: json.dumps(reply))
     assert got["fact"] == reply["fatto"] and got["ids"] == ["L2"]
+    stated = {**reply, "ids": [], "fuori": True}                             # a fact is never «fuori»
+    got = F.select(message, F.held(state), call=lambda m, t: json.dumps(stated))
+    assert got["fact"] == reply["fatto"] and not got["fuori"]
     reply["fatto"] = "la lettera è stata ricevuta dal fornitore l'11 marzo"
     assert F.select(message, F.held(state), call=lambda m, t: json.dumps(reply))["fact"] == ""
     opened = F.select("Preciso che i telai sono stati pagati per intero, sulla linea principale", F.held(state),
@@ -285,6 +288,12 @@ def test_the_guard_alone_removes_what_cites_outside():
     assert F.without_outside(text, ["903 c.c.", "901 c.c."]) == (text, [])
 
 
+def test_a_list_marker_left_alone_by_a_removal_goes():
+    text = "Premessa.\n1. Primo punto.\n2.\n3. \n- \n\nChiusura."
+    assert F.without_empty_items(text) == "Premessa.\n1. Primo punto.\n\nChiusura."
+    assert F.without_empty_items("1. Uno\n2. Due") == "1. Uno\n2. Due"
+
+
 def test_the_procedural_section_reaches_the_writer_only_when_kept(state):
     call, seen = _writer("La prescrizione ordinaria è di dieci anni (art. 2946 c.c.).")
     got = F.turn("Dimmi di più sui profili processuali", state, select_call=_no_call, write_call=call)
@@ -309,12 +318,13 @@ def test_a_named_article_outside_the_set_is_retrieved_joins_the_set_and_the_answ
     ws = F.held(state)
     new = ws["items"][-1]
     assert len(ws["items"]) == 5 and (new["id"], new["label"], new["turn"], new["line"]) == ("A3", "910 c.c.", 2, "")
-    assert new["status"] == "aggiunto al turno 2 su richiesta dell'utente: grado 2, giudizio di applicabilità: si"
+    assert new["status"] == ("aggiunto al turno 2 dalla ricerca per la domanda dell'utente: grado 2, giudizio di "
+                             "applicabilità: si")
     human = seen[0][0][1].content
     assert T910 in human and T901 not in human and T903 not in human         # the turn's subset only
     assert got["answer"].startswith("Questa risposta va oltre le fonti del parere originario: l'art. 910 c.c. è stato "
                                     "aggiunto dalla ricerca fatta per questa domanda.\n\nChi riceve macchine in prova")
-    assert "artt. 903 c.c., 904 c.c." in got["answer"].split("\n\n")[-1]
+    assert "artt. 903, 904 c.c." in got["answer"].split("\n\n")[-1]
     assert {k: got["log"][k] for k in ("turn", "set_size", "kept", "expanded", "added", "cited_outside_subset")} == {
         "turn": 2, "set_size": 5, "kept": 1, "expanded": True, "added": 1, "cited_outside_subset": 0}
     # the next turn finds it in the set: no retrieval
@@ -400,7 +410,7 @@ def test_what_must_be_proved_is_listed_by_code_for_each_kept_line(state):
         "- la differenza di valore — il valore dei telai consegnati rispetto al campione\n\n"
         "La linea subordinata (art. 902 c.c., Denuncia della difformità):\n"
         "- nessun elemento risulta mancante sui fatti descritti.\n\n"
-        "Non trattati in questa risposta: artt. 903 c.c., 904 c.c.; i profili processuali.")
+        "Non trattati in questa risposta: artt. 903, 904 c.c.; i profili processuali.")
     assert got["written"] is None and got["log"]["proof"] and got["log"]["kept"] == 2
     one = F.turn("Cosa resta da provare per la linea subordinata?", state, select_call=_no_call, write_call=_no_call)
     assert "La linea principale" not in one["answer"] and "La linea subordinata (art. 902 c.c." in one["answer"]
@@ -496,6 +506,9 @@ def test_the_retrieval_beyond_the_set_goes_through_grading_and_fit(state, monkey
         graded.append([r["_article"][0] for r in rows])
         return [{**r, "_grade": {"910": 2, "911": 1}[r["_article"][0]]} for r in rows]
 
+    def exempting(st, rows):                    # the grader leaves a user-named article ungraded, as in the first turn
+        return list(rows)
+
     def judge(st, posture, labels, have):
         judged.append(list(labels))
         return {"910 c.c.": {"fit": "si", "state": "verified"}}
@@ -507,6 +520,21 @@ def test_the_retrieval_beyond_the_set_goes_through_grading_and_fit(state, monkey
     assert got["rows"] == [{"label": "910 c.c.", "rubrica": "Macchine in prova", "text": T910, "grade": 2, "fit": "si"}]
     assert (got["lacking"], got["abrogated"], got["not_passed"]) == (["913 c.c."], ["912 c.c."], ["911 c.c."])
     assert state["rows"][-1]["_article"] == ["910", "c.c."]
+    named = flow.followup_expand(_state(), "Parlami dell'art. 910 c.c.", ["910 c.c."], False,
+                                 fetch=lambda refs: [_row("910", T910, "Macchine in prova")], grade=exempting,
+                                 judge=lambda st, posture, labels, have: {"910 c.c.": {"fit": "dipende",
+                                                                                      "state": "verified"}})
+    assert named["rows"] == [{"label": "910 c.c.", "rubrica": "Macchine in prova", "text": T910, "grade": None,
+                              "fit": "dipende"}] and named["not_passed"] == []
+    ws = {"items": [], "turn": 2}
+    assert F.add_items(ws, named["rows"], 2)[0]["status"] == (
+        "aggiunto al turno 2 dalla ricerca per la domanda dell'utente: articolo nominato dall'utente, giudizio di "
+        "applicabilità: dipende")
+    refused = flow.followup_expand(_state(), "Parlami dell'art. 910 c.c.", ["910 c.c."], False,
+                                   fetch=lambda refs: [_row("910", T910)], grade=exempting,
+                                   judge=lambda st, posture, labels, have: {"910 c.c.": {"fit": "no",
+                                                                                        "state": "verified"}})
+    assert refused["rows"] == [] and refused["not_passed"] == ["910 c.c."]
 
 
 def test_a_verified_no_keeps_a_grade_2_article_out_and_the_search_marks_what_the_set_holds(state, monkeypatch):

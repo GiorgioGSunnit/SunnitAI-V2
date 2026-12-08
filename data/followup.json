@@ -1,5 +1,5 @@
 {
-  "_doc": "79.19.40 (FOLLOWUP_NARROW, default off; src/rag/followup.py): the follow-up on the working set, opinion path only. The first turn's material is saved with the session as the working set; each later message selects a subset of it. line_words: the words that name a line (matched in the message by code, accent- and case-folded). request_words: the words of a bare request («approfondisci l'art. 1490 c.c.»: what is left once the named articles, lines and rubriche and these words are out is at most bare_max words -- no model call). proof_patterns: «what must be proved» (regular expressions; answered by code: each kept line's elements marked «manca»). fact_openers: a message that opens with one adds or corrects a fact (its rest is the fact). rubrica_min_chars: a rubrica shorter than this never matches by name. prompt_select: the one model call's system text for free text -- a JSON object {ids, fuori, fatto}; labels: its message's parts. prompt_system: the writer's system text for a turn (joined with newlines; opinion_writer's rails, the dates rule and the rulings rail follow it). max_tokens / select_max_tokens: the two calls' reply budgets. pass_grade: the grade an article found beyond the set needs (the first turn's writable grade). search_k: the articles the question's search may bring to the grader. answers: every text the code prints -- drafts («status»), for the lawyer's approval like data/opinion_note.json.",
+  "_doc": "79.19.40 (FOLLOWUP_NARROW, default off; src/rag/followup.py): the follow-up on the working set, opinion path only. The first turn's material is saved with the session as the working set; each later message selects a subset of it. line_words: the words that name a line (matched in the message by code, accent- and case-folded). request_words: the words of a bare request («approfondisci l'art. 1490 c.c.»: what is left once the named articles, lines and rubriche and these words are out is at most bare_max words -- no model call). proof_patterns: «what must be proved» (regular expressions; answered by code: each kept line's elements marked «manca»). fact_openers: a message that opens with one adds or corrects a fact (its rest is the fact). rubrica_min_chars: a rubrica shorter than this never matches by name. prompt_select: the one model call's system text for free text -- a JSON object {ids, fuori, fatto}; labels: its message's parts. prompt_system: the writer's system text for a turn (joined with newlines; opinion_writer's rails, the dates rule and the rulings rail follow it). max_tokens / select_max_tokens: the two calls' reply budgets. pass_grade: the grade an article found beyond the set needs (the first turn's writable grade; an article the user names is exempt from the grade, as in the first turn, and goes to the fit). search_k: the articles the question's search may bring to the grader. answers: every text the code prints -- drafts («status»), for the lawyer's approval like data/opinion_note.json.",
   "status": "bozza — da approvare dall'avvocato",
   "line_words": {
     "linea_principale": ["linea principale", "tesi principale", "prima linea", "linea di fondo"],
@@ -33,7 +33,9 @@
     "procedure": "{id} — profili processuali e termini (calcolati)",
     "question": "DOMANDA DELL'UTENTE",
     "elements": "manca",
-    "added_status": "aggiunto al turno {turn} su richiesta dell'utente: grado {grade}{fit}",
+    "added_status": "aggiunto al turno {turn} dalla ricerca per la domanda dell'utente: {how}{fit}",
+    "added_grade": "grado {grade}",
+    "added_named": "articolo nominato dall'utente",
     "added_fit": ", giudizio di applicabilità: {fit}",
     "facts": " (fatti: {facts})"
   },
@@ -41,7 +43,8 @@
     "Ricevi il messaggio di un utente che ha già ricevuto un parere e l'elenco, per id, del materiale su cui il parere è costruito.",
     "Indica a quali id si riferisce il messaggio. Rispondi con un solo oggetto JSON, senza altro testo:",
     "{\"ids\": [<id dell'elenco>], \"fuori\": <true|false>, \"fatto\": \"<frase>\"}",
-    "- «ids»: solo id dell'elenco, quelli che il messaggio riguarda; mai un id inventato.",
+    "- «ids»: solo id dell'elenco, i soli che il messaggio riguarda direttamente; mai un id inventato.",
+    "- Per una domanda generale sulla posizione, sul parere o sulla strategia indica le sole linee (gli id che iniziano con L).",
     "- «fuori»: true solo se il messaggio chiede qualcosa che nessun id dell'elenco contiene; allora «ids» è vuoto.",
     "- «fatto»: se il messaggio aggiunge o corregge un fatto del caso, la frase del messaggio che lo dice, copiata parola per parola; altrimenti stringa vuota."
   ],
@@ -49,6 +52,7 @@
     "Sei un avvocato italiano. Hai già reso un parere sul caso; l'utente ora pone una domanda di approfondimento.",
     "Rispondi alla sola domanda dell'utente, in prosa, usando soltanto il caso e i testi riportati nel messaggio: gli articoli con il loro stato, gli elementi con i fatti che li riguardano, le pronunce.",
     "Non ripetere il parere per intero e non trattare articoli o linee che non sono nel messaggio.",
+    "Niente titoli né intestazioni; non aggiungere una parte sui profili processuali o sui termini se il messaggio non la riporta.",
     "Un elemento segnato «da provare» va presentato come non ancora dimostrato dai fatti del caso."
   ],
   "answers": {
