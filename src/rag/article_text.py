@@ -17,7 +17,10 @@ The row returned keeps the canonical Section ("N.0.0", else "N") with that text 
 keeps its dot fragments ("N.1", "N.2"), the first 3.
 """
 
+import json
+import os
 import re
+from functools import lru_cache
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 IN_FORCE_RE = re.compile(r"\s*(?:in vigore dal\s+\d{1,2}\s+\w+\s+\d{4}\.?\s*)+", re.IGNORECASE)
@@ -199,12 +202,38 @@ def is_abrogated(text: Any) -> bool:
         and not re.search(r"\bcomm[ai]\b", words, re.IGNORECASE)
 
 
+# 79.19.39.3 addendum (Flav, 8 Dec): the articles no longer in force whose text the graph holds whole (559 c.p., struck
+# down by the Corte costituzionale) -- data/repealed_articles.json, «<number> <code>»
+REPEALED_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data",
+                             "repealed_articles.json")
+
+
+def _ref_key(number: Any, code: Any) -> Tuple[str, str]:
+    return "-".join(str(number or "").lower().split()), "".join(str(code or "").lower().split())
+
+
+@lru_cache(maxsize=1)
+def _listed() -> frozenset:
+    try:
+        with open(REPEALED_FILE, encoding="utf-8") as fh:
+            articles = (json.load(fh) or {}).get("articles") or {}
+    except (OSError, ValueError):
+        return frozenset()
+    return frozenset(_ref_key(*k.rsplit(" ", 1)) for k in articles if " " in k.strip())
+
+
+def listed_repealed(ref: Any) -> bool:
+    """79.19.39.3 addendum: the article ((number, code), a row's «_article») is in data/repealed_articles.json."""
+    return isinstance(ref, (tuple, list)) and len(ref) >= 2 and _ref_key(ref[0], ref[1]) in _listed()
+
+
 def row_abrogated(row: Dict[str, Any]) -> bool:
-    """The row's article is repealed: its text says so (is_abrogated), its rubrica does with no text, or (v79.6) a
-    status property of its node does."""
+    """The row's article is repealed: its text says so (is_abrogated), its rubrica does with no text, (v79.6) a status
+    property of its node does, or (79.19.39.3 addendum) data/repealed_articles.json lists it (listed_repealed)."""
     s = (row or {}).get("s") or {}
     return is_abrogated(s.get("plain_text") or s.get("abstract") or "") or (
-        is_abrogated(s.get("titolo_articolo") or "") and not (s.get("plain_text") or "").strip()) or status_repealed(s)
+        is_abrogated(s.get("titolo_articolo") or "") and not (s.get("plain_text") or "").strip()) \
+        or status_repealed(s) or listed_repealed((row or {}).get("_article"))
 
 
 # v60e (ingestion misalignment: a node whose rubrica belongs to another article's text): the rubrica's content words

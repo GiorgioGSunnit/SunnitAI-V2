@@ -49,6 +49,16 @@ Two modes before any --write, both read only (the graph never written; refused b
 
   python scripts/fill_procedural_store.py --codes c.p. --export store_cp.json
   python scripts/fill_procedural_store.py --codes c.p. --diff store_cp.json --report store_cp_diff.json
+
+79.19.39.3 addendum (Flav, 8 Dec): --restore FILE puts an --export back -- per code of the file (and of --codes), each
+Section node the file lists gets its proc_facts / proc_version as the file holds them, matched by its document and name
+(the file's «doc», «name»), where the graph holds another entry or none; a node of those documents holding an entry the
+file does not list (written after the export) has it removed. Dry run by default: what would change, per code (to
+restore, to remove, unchanged; a few examples); --write applies it, then reads the graph again and prints what is left
+to restore (0 and 0 when the graph is the file again).
+
+  python scripts/fill_procedural_store.py --codes c.p. --restore store_cp.json            # what would change
+  python scripts/fill_procedural_store.py --codes c.p. --restore store_cp.json --write    # put it back
 """
 
 import argparse
@@ -70,6 +80,12 @@ BATCH = 200
 EXPORT_QUERY = ("MATCH (d:Document)-[:CONTAINS]->(s:Section) WHERE d.id IN $docs AND s.proc_facts IS NOT NULL "
                 "RETURN d.id AS doc, s.name AS name, s.id AS id, elementId(s) AS element_id, s.proc_facts AS facts, "
                 "s.proc_version AS version ORDER BY doc, name")
+# 79.19.39.3 addendum: --restore --write -- the export's entries back on their nodes (document and name), and the
+# entries written after it removed
+RESTORE_SET_QUERY = ("UNWIND $items AS it MATCH (d:Document {id: it.doc})-[:CONTAINS]->(s:Section {name: it.name}) "
+                     "SET s.proc_facts = it.facts, s.proc_version = it.version RETURN count(s) AS n")
+RESTORE_REMOVE_QUERY = ("UNWIND $items AS it MATCH (d:Document {id: it.doc})-[:CONTAINS]->(s:Section {name: it.name}) "
+                        "REMOVE s.proc_facts, s.proc_version RETURN count(s) AS n")
 
 
 def main(argv=None) -> None:
@@ -87,9 +103,12 @@ def main(argv=None) -> None:
     parser.add_argument("--diff", help="79.19.39.3 addendum: the dry run compared with this --export file; read only")
     parser.add_argument("--report", help="with --diff: the whole comparison to this JSON file")
     parser.add_argument("--examples", type=int, default=3, help="with --diff: examples per field (default 3)")
+    parser.add_argument("--restore", help="79.19.39.3 addendum: put this --export file back (dry run; --write applies)")
     args = parser.parse_args(argv)
     if (args.export or args.diff) and args.write:
         parser.error("--export / --diff read only: never with --write")
+    if args.restore and (args.export or args.diff):
+        parser.error("--restore goes alone (with --codes, --write)")
     import neo4j
     from src.rag import article_text, defensive_generation as dg
     from src.rag.main import NEO4J_DATABASE, driver
@@ -105,6 +124,12 @@ def main(argv=None) -> None:
     computed = {}                   # 79.19.39.3 addendum: {code: the items a --write would store} for --diff
     with driver.session(database=NEO4J_DATABASE, default_access_mode=mode) as session:
         store = article_text.ArticleStore()
+        if args.restore:
+            saved = json.loads(Path(args.restore).read_text(encoding="utf-8"))
+            report = restore(session, saved, codes, store, args.write)
+            for line in restore_lines(report, args.write):
+                print(line)
+            return
         if args.export:
             data = export(session, codes, store)
             Path(args.export).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -203,6 +228,81 @@ def export(session, codes, store) -> dict:
                                  "proc_facts": r.get("facts")}
                                 for r in session.run(EXPORT_QUERY, docs=docs).data()]
     return out
+
+
+def restore_plan(saved: dict, now: dict) -> dict:
+    """79.19.39.3 addendum: {code: {"set": [the file's entries whose node holds another entry now, or none], "remove":
+    [the entries the graph holds now that the file does not list], "unchanged": n}} -- per code of the file that
+    «now» (an export of the graph as it is) holds too; nodes by (document, name)."""
+    out = {}
+    for code, rows in (saved.get("entries") or {}).items():
+        if code not in (now.get("entries") or {}):
+            continue
+        current = {(e.get("doc"), e.get("name")): e for e in now["entries"][code]}
+        mine = {(e.get("doc"), e.get("name")): e for e in rows}
+        to_set = [e for k, e in mine.items() if k not in current
+                  or (current[k].get("proc_facts"), current[k].get("proc_version"))
+                  != (e.get("proc_facts"), e.get("proc_version"))]
+        out[code] = {"set": to_set, "remove": [e for k, e in current.items() if k not in mine],
+                     "unchanged": len(mine) - len(to_set), "now": current}
+    return out
+
+
+def restore(session, saved: dict, codes, store, write: bool) -> dict:
+    """79.19.39.3 addendum: the --restore run -- the plan (restore_plan, the graph read now: export) for the file's
+    codes among codes; with write the plan applied (RESTORE_SET_QUERY, RESTORE_REMOVE_QUERY, in batches) and the graph read
+    again: {code: {"set", "remove", "unchanged", "written", "removed", "left_set", "left_remove"}}."""
+    mine = [c for c in (saved.get("entries") or {}) if c in codes]
+    plan = restore_plan(saved, export(session, mine, store))
+    report = {code: {**p, "written": 0, "removed": 0} for code, p in plan.items()}
+    for code in [c for c in mine if c not in plan]:
+        report[code] = {"set": [], "remove": [], "unchanged": 0, "now": {}, "written": 0, "removed": 0,
+                        "no_document": True}
+    if not write:
+        return report
+    for code, p in plan.items():
+        items = [{"doc": e["doc"], "name": e["name"], "facts": e.get("proc_facts"), "version": e.get("proc_version")}
+                 for e in p["set"]]
+        for i in range(0, len(items), BATCH):
+            report[code]["written"] += session.run(RESTORE_SET_QUERY, items=items[i:i + BATCH]).single()["n"]
+        gone = [{"doc": e["doc"], "name": e["name"]} for e in p["remove"]]
+        for i in range(0, len(gone), BATCH):
+            report[code]["removed"] += session.run(RESTORE_REMOVE_QUERY, items=gone[i:i + BATCH]).single()["n"]
+    after = restore_plan(saved, export(session, list(plan), store))
+    for code, p in after.items():
+        report[code]["left_set"], report[code]["left_remove"] = len(p["set"]), len(p["remove"])
+    return report
+
+
+def restore_lines(report: dict, write: bool, examples: int = 5) -> list:
+    """The --restore report: per code what is (or was) put back, removed, unchanged; a few examples (the pena now and
+    in the file); with --write the counts written and what is left."""
+    out = []
+    for code, r in report.items():
+        if r.get("no_document"):
+            out.append(f"## {code}: no document of the code in the graph -- nothing to restore")
+            continue
+        head = "restored" if write else "to restore"
+        out.append(f"## {code}: {len(r['set'])} entries {head}, {len(r['remove'])} "
+                   f"{'removed' if write else 'to remove'} (written after the export), {r['unchanged']} unchanged")
+        for e in r["set"][:examples]:
+            now = (r.get("now") or {}).get((e.get("doc"), e.get("name"))) or {}
+            out.append(f"- art. {e.get('number')} {code} ({e.get('name')}): pena now "
+                       f"{_cut(_pena(now.get('proc_facts')), 120)} -> {_cut(_pena(e.get('proc_facts')), 120)}")
+        for e in r["remove"][:examples]:
+            out.append(f"- art. {e.get('number')} {code} ({e.get('name')}): entry removed")
+        if write:
+            out.append(f"written {r['written']}, removed {r['removed']}; left after: {r.get('left_set')} to restore, "
+                       f"{r.get('left_remove')} to remove")
+        out.append("")
+    return out
+
+
+def _pena(facts_text):
+    try:
+        return (json.loads(facts_text or "{}") or {}).get("pena")
+    except (TypeError, ValueError):
+        return None
 
 
 def _field(value) -> str:

@@ -70,7 +70,7 @@ def test_a_defective_candidate_is_dropped_alone_and_named_with_why():
     got = LE.parse_reply(json.dumps(bad) + "\n" + json.dumps(READ[1]), lines, KNOWN)
     assert list(got["read"]) == ["C2"] and got["missing"] == ["C1"]
     assert got["dropped"] == {"C1": "C1 E1: «provato» senza un fatto del caso"} and got["bad_fact_ids"] == []
-    with pytest.raises(LE.NothingRead) as exc:      # the same alone: malformed, the defect the message, kept for the log
+    with pytest.raises(LE.NothingRead) as exc:      # alone: malformed, the defect the message, kept for the log
         LE.parse_reply(json.dumps([bad, 7]), lines, KNOWN)
     assert str(exc.value).startswith("C1 E1:") and set(exc.value.dropped) == {"C1", "#2"}
 
@@ -136,7 +136,7 @@ def test_a_line_two_reasons_share_is_printed_once():
     text = S.block({"ok": ["1453 c.c."], "bad": []}, found, {"1453 c.c.": "linea"},
                    {"1453 c.c.": "Risolubilità del contratto"})
     assert text.count("L'analisi non ha potuto essere completata con le fonti disponibili.") == 1
-    assert text.endswith("**Non verificabile**\n\n- L'analisi non ha potuto essere completata con le fonti disponibili.")
+    assert text.endswith("**Non verificabile**\n\n- " + CLIENT_LINE[:1].upper() + CLIENT_LINE[1:] + ".")
     out = T391._out(cut=True)           # the writer cut: the limited opinion's block says it in the client's words
     S.apply(T391._state(), T391._verified(), out, T391.CASE)
     assert "troncat" not in out["text"] and CLIENT_LINE[1:] in out["text"]
@@ -299,7 +299,7 @@ def test_the_call_s_entry_says_it_was_cut():
     assert got["status"] == "ok" and len(seen) == 1 and got["calls"][0]["cut"] is True
 
 
-# --- (7) the store's pena: a unit in the singular, a maximum's «e N mesi» ----------------------------------------------
+# --- (7) the store's pena: a unit in the singular, a maximum's «e N mesi» ---------------------------------------------
 
 from src.rag import procedural_facts as P  # noqa: E402
 
@@ -321,8 +321,96 @@ def test_the_pena_is_read_in_the_singular_and_with_its_months(text, whole, top):
 
 def test_a_singular_pena_gives_the_court_and_no_fine_in_its_place():
     # an invented number inside Libro II (rule_quote.OFFENCE_BOOK: 241-649) and an invented text
-    row = {"_article": ("649-octies", "c.p."), "s": {"name": "649-octies", "plain_text": "Chiunque sottrae la barca altrui è "
-                                               "punito con la reclusione da un anno a sei anni e sei mesi."}}
+    text = "Chiunque sottrae la barca altrui è punito con la reclusione da un anno a sei anni e sei mesi."
+    row = {"_article": ("649-octies", "c.p."), "s": {"name": "649-octies", "plain_text": text}}
     facts = P.from_row(row)
     assert facts["pena"].startswith("reclusione da un anno a sei anni e sei mesi")
     assert facts["competenza"] == "tribunale in composizione monocratica (art. 33-ter c.p.p.)"
+
+
+# --- (8) --restore: the export put back -------------------------------------------------------------------------------
+
+class _Graph:
+    """The Section nodes of one document, {name: (proc_facts, proc_version)}; the store script's queries on them."""
+
+    def __init__(self, nodes):
+        self.nodes, self.queries = dict(nodes), []
+
+    def run(self, query, **kw):
+        self.queries.append(query)
+        graph = self
+
+        class _R:
+            def data(self):
+                return [{"doc": "doc-cp", "name": n, "id": n, "element_id": n, "facts": f, "version": v}
+                        for n, (f, v) in sorted(graph.nodes.items()) if f is not None]
+
+            def single(self):
+                hit = [it for it in kw["items"] if it["name"] in graph.nodes]
+                for it in hit:
+                    graph.nodes[it["name"]] = (it["facts"], it["version"]) if "SET" in query else (None, None)
+                return {"n": len(hit)}
+        return _R()
+
+
+def _saved(nodes):
+    return {"entries": {"c.p.": [{"doc": "doc-cp", "name": n, "number": n.split(".")[0], "proc_version": v,
+                                  "proc_facts": f} for n, (f, v) in sorted(nodes.items())]}}
+
+
+def test_restore_dry_run_says_what_would_change_and_writes_nothing():
+    before = {"9901": (json.dumps(OLD), 4), "9901.0.0": (json.dumps(OLD), 4), "9902": (json.dumps(NEW), 4)}
+    graph = _Graph({"9901": (json.dumps(NEW), 4), "9901.0.0": (json.dumps(OLD), 4), "9902": (json.dumps(NEW), 4),
+                    "9903": (json.dumps(NEW), 4)})          # 9901 rewritten, 9903 written after the export
+    rep = FPS.restore(graph, _saved(before), ["c.p."], _Store(), write=False)["c.p."]
+    assert [e["name"] for e in rep["set"]] == ["9901"] and [e["name"] for e in rep["remove"]] == ["9903"]
+    assert rep["unchanged"] == 2 and rep["written"] == 0
+    assert all("SET" not in q.upper() and "REMOVE" not in q.upper() for q in graph.queries)
+    lines = FPS.restore_lines({"c.p.": rep}, write=False)
+    assert lines[0] == "## c.p.: 1 entries to restore, 1 to remove (written after the export), 2 unchanged"
+    assert "la reclusione da sei mesi a tre anni" in lines[1] and "la sola pena pecuniaria" in lines[1]
+
+
+def test_restore_write_puts_the_export_back():
+    before = {"9901": (json.dumps(OLD), 4), "9902": (json.dumps(NEW), 3)}
+    graph = _Graph({"9901": (json.dumps(NEW), 4), "9902": (json.dumps(NEW), 4), "9903": (json.dumps(NEW), 4)})
+    rep = FPS.restore(graph, _saved(before), ["c.p."], _Store(), write=True)["c.p."]
+    assert (rep["written"], rep["removed"], rep["left_set"], rep["left_remove"]) == (2, 1, 0, 0)
+    assert graph.nodes == {"9901": (json.dumps(OLD), 4), "9902": (json.dumps(NEW), 3), "9903": (None, None)}
+
+
+def test_restore_never_goes_with_export_or_diff():
+    for flag in ("--export", "--diff"):
+        with pytest.raises(SystemExit):
+            FPS.main(["--restore", "x.json", flag, "y.json"])
+
+
+# --- (9) the repealed list: 559 c.p. (struck down) read as 519 / 523 / 546 c.p. ---------------------------------------
+
+from src.rag import article_text as T  # noqa: E402
+
+
+def test_the_list_holds_559_and_the_store_reads_it_as_repealed():
+    data = json.loads((HERE.parent / "data" / "repealed_articles.json").read_text(encoding="utf-8"))
+    assert all(len(k.rsplit(" ", 1)) == 2 and v for k, v in data["articles"].items())
+    assert "559 c.p." in data["articles"] and T.listed_repealed(("559", "c.p."))
+    assert not T.listed_repealed(("559", "c.c."))
+    text = "Il custode infedele è punito con la reclusione fino a un anno. Il delitto è punibile a querela."  # invented
+    row = {"_article": ("559", "c.p."), "s": {"name": "559", "plain_text": text}}
+    repealed = {"_article": ("519", "c.p."), "s": {"name": "519", "plain_text": "(abrogato)"}}
+    assert T.row_abrogated(row) and P.from_row(row) == P.from_row(repealed)
+    assert "pena" not in P.from_row(row) and "competenza" not in P.from_row(row)
+    live = {"_article": ("649-octies", "c.p."), "s": {"name": "649-octies", "plain_text": text}}
+    assert not T.row_abrogated(live) and P.from_row(live)["pena"].startswith("reclusione fino a un anno")
+
+
+def test_a_listed_article_is_repealed_for_every_reader(monkeypatch, tmp_path):
+    path = tmp_path / "repealed.json"
+    path.write_text(json.dumps({"articles": {"649-novies c.p.": "invented"}}), encoding="utf-8")
+    monkeypatch.setattr(T, "REPEALED_FILE", str(path))
+    T._listed.cache_clear()
+    try:
+        assert T.row_abrogated({"_article": ("649-novies", "c.p."), "s": {"plain_text": "Chiunque … è punito."}})
+        assert not T.listed_repealed(("559", "c.p."))
+    finally:
+        T._listed.cache_clear()

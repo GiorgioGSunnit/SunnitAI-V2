@@ -27,6 +27,7 @@ VERSION = 4                     # v60h (1): the d'ufficio conditions and the que
 READ_VERSIONS = (1, 2, 3, VERSION)  # a v1 entry is read, its conditions computed from the row's text (attach); v2 / v3,
                                     # its termini computed from the row's text (by_number)
 CODES = ("c.p.", "c.p.p.", "c.p.a.", "c.p.c.")
+REPEALED_TEXT = "(abrogato)"        # 79.19.39.3 addendum: the text a repealed article's facts are read from (from_row)
 QUERELA_DEFAULT = "tre mesi (art. 124 c.p.)"
 REMISSIONE_DEFAULT = "remissibile (art. 152 c.p.)"
 UFFICIO_DEFAULT = "d'ufficio (regola generale: l'articolo non prevede la querela)"
@@ -697,11 +698,14 @@ def from_row(row: Dict[str, Any]) -> Dict[str, Any]:
     """The facts computed from the row's own text (extract) -- what scripts/fill_procedural_store.py writes; never the
     schema's procedibilità block (facts_of adds it at run time). 79.19.38.2 (row 195): with the procedibilità block of
     the article that states it for this one when attach read it (RULES_KEY, with_rule)."""
-    from . import rule_quote
+    from . import article_text, rule_quote
     ref = row.get("_article")
     if not ref or _code(ref[1]) not in CODES:
         return {}
-    facts = extract(str(ref[0]), str(ref[1]), rule_quote.row_commi(row, suffixed=True))   # v67: «1-bis» its own
+    # 79.19.39.3 addendum (Flav, 8 Dec): a repealed article's facts are an «(abrogato)» text's -- no pena, no
+    # competenza -- whatever text the graph still holds (559 c.p., struck down: data/repealed_articles.json)
+    commi = [(None, REPEALED_TEXT)] if article_text.row_abrogated(row) else rule_quote.row_commi(row, suffixed=True)
+    facts = extract(str(ref[0]), str(ref[1]), commi)   # v67: «1-bis» its own
     return with_rule(facts, row.get(RULES_KEY), str(ref[0]))
 
 
