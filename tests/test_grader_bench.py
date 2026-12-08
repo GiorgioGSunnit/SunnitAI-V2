@@ -129,10 +129,11 @@ def test_the_vote_keeps_the_second_highest_and_logs_every_vote(monkeypatch):
     # applicable (>= 2) exactly when two or more votes give >= 2
     assert grade == {"584 c.p.": 2, "133 c.p.": 1, "2043 c.c.": 0, "52 c.p.": 1, "55 c.p.": None, "575 c.p.": 2}
     assert ungraded == ["55 c.p."]
-    assert verdicts[dg._applicability_key("584 c.p.")]["votes"] == [3, 1, 2]
+    # 79.19.38.2: the votes as a set (Voter hands them in the order the concurrent calls reach it)
+    assert sorted(verdicts[dg._applicability_key("584 c.p.")]["votes"]) == [1, 2, 3]
     assert len(voter.calls) == 18 and {t for _, t in voter.calls} == {0}
     log = next(d for n, d in seen if n == "case_analysis_applicability")
-    assert log["votes"]["133 c.p."] == [2, 1, 1] and log["batches"] == 18 and "584 c.p." in log["split"]
+    assert sorted(log["votes"]["133 c.p."]) == [1, 1, 2] and log["batches"] == 18 and "584 c.p." in log["split"]
 
 
 def test_the_vote_is_in_a_fixed_order_and_at_most_eight_at_once(monkeypatch):
@@ -180,7 +181,9 @@ def test_the_bench_s_v_vote_reports_flips_against_the_saved_grades(monkeypatch):
     cases = {"sempronio": {"question": "Tizio spinge Caio, che cade e muore."}}
     results = gb.bench_case(RECORD, inputs, ["v_vote"], dg, dl._ekey_fn(ev), cases, vote=False)
     by = {r["label"]: r["grades"]["v_vote"] for r in results}
-    assert by["584 c.p."]["grade"] == 2 and by["584 c.p."]["votes"] == [3, 2, 1]
+    # 79.19.38.2: the votes as a set -- Voter hands its votes in the order the concurrent calls reach it, so their order
+    # in the list is the threads' (failed 6 of 12 runs alone in all-flags mode on 891ba1b); the grade is the second highest
+    assert by["584 c.p."]["grade"] == 2 and sorted(by["584 c.p."]["votes"]) == [1, 2, 3]
     flips = gb.flip_counts(results, "v_vote")
     # saved 584: 1 -> 2 (crossed, expected); 133: 1 -> 1; 2043: 0 -> 0; two articles' votes split
     assert (flips["n"], flips["changed"], flips["crossed"], flips["crossed_expected"], flips["split"]) == (3, 1, 1, 1, 2)

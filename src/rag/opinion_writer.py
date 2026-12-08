@@ -1665,6 +1665,9 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
            "seconds": round(time.time() - t0, 1), "error": error, "prompt_chars": len(system) + len(human),
            "max_tokens": MAX_TOKENS, "material_chars": material_chars, "omitted": omitted, "call_s": call_s}
     out["reference_date"] = reference
+    from . import followup               # 79.19.40 (FOLLOWUP_NARROW): the annotated texts, whole, for the working
+    if followup.enabled():              # set -- interactive_flow.opinion_only takes them out of the result
+        out["working_texts"] = list(texts)
     if asked:                           # v79.19.35 (row 128): the engine's questions the writer was given
         out["questions_given"] = asked
     if parts:                           # v79.19.34: the opinion in two parts, the civil matter's lines

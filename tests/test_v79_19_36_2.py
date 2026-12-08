@@ -141,7 +141,7 @@ def test_the_reply_s_format_is_unchanged():
         assert kept in lines, kept
     system = L.prompt_system()
     assert "«subordinate»" not in system and "Un id D compare solo per questo." in system
-    assert L.request_kwargs()["max_tokens"] == 300 and L.RUOLI == ("linea", "subordinata", "esclusa", "linea difensiva")
+    assert L.request_kwargs()["max_tokens"] == 450 and L.RUOLI == ("linea", "subordinata", "esclusa", "linea difensiva")
 
 
 # --- 3. the fit's reason for a «no» -----------------------------------------------------------------------------------------

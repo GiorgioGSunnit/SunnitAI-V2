@@ -15,7 +15,8 @@ A. Candidates (line_candidates), after the records, ordered, at most «max_candi
    general-part one, as the candidates), grade 3 first, each grade by the reranker's place -- the .35 dry run lost three
    grade-2 key leads (2103, 699 c.p., 484) for want of a road.
 B. The step (analyse): one call -- the facts (S-ids), the quesiti, the candidates -- answered with a JSON array only,
-   [{id, ruolo: linea | subordinata | esclusa, perché}], max_tokens «max_tokens» (300). parse_roles reads it strictly
+   [{id, ruolo: linea | subordinata | esclusa, perché}], max_tokens «max_tokens» (450: 79.19.39.3 addendum, row 197 --
+   300 was reached in one answer in ten on the 8 Dec review; ~1 s more). parse_roles reads it strictly
    (the whole reply one array, a ```json fence the only wrapping allowed; every item an object with a string id, a
    ruolo of the three and a string perché); checked: an id neither a candidate's nor a listed record's is dropped
    (line_step_bad_id), a listed record is «altro» (line_step_altro), exactly one «linea» must remain -- else the reply
@@ -25,7 +26,7 @@ B. The step (analyse): one call -- the facts (S-ids), the quesiti, the candidate
    v79.19.36 (the replay of 3 Dec): roles for the C candidates only -- an R id only to name one as «linea» or
    «subordinata» (an R «esclusa» ignored, line_step_ignored); a cut-off reply -- its array never closed -- read up to its
    last complete item (parse_reply, line_step_truncated), still exactly one «linea»; every «subordinata» kept in the
-   reply's order (the analysis' SUBORDINATES, «linea_subordinata» the first). max_tokens stays 300.
+   reply's order (the analysis' SUBORDINATES, «linea_subordinata» the first). max_tokens then 300 (450 from 79.19.40).
    v79.19.36 (row 152 in this step): an id written as an article («640 c.p.», «A640cp», an element or period id of it)
    is read as its candidate's or listed record's id (line_step_id_read), never dropped; a failed step's lead is the
    charge's candidate (the settled charge's road, else the article the text names), else candidate 1
@@ -58,6 +59,10 @@ E. v79.19.36.2 (Flav, 3 Dec). The «addebito definito» slot only on a penal fra
    client's side, what a lawyer would sign, the elements the facts already satisfy, a right held before one to be
    constituted, an accused's defence, the fit's verdict as evidence; no example case), the reply's format unchanged. A
    «no» the fit line shows carries the judgment's one sentence (fit_note, the same room).
+   79.19.40 (row 200): (a) check_roles refuses a «linea» on any norm whose fit is «no», verified or not (said_no;
+   «fit_said_no»), a C or an R id alike, as for the verified «no»: the retry's note on the first attempt (label
+   «retry_fit_no_unverified»), «esclusa» on the retry; the charge so judged is not fixed nor forced (why «fit_no»), the
+   failed step's fallback takes it last. (b) The R list leaves out an unverified «no» (logged «line_others_fit_no»).
    Addendum (Flav, 3 Dec): a «no» not verified reads «no (non verificato); motivo: …». A norm the fit verifiably said
    «no» to is a candidate (C, by its road; never a listed record nor a «difesa» one) with its reason; the step may give
    it «subordinata» only -- a «linea» on it refused and retried once (FitNoLine), the retry's read as «esclusa»; a
@@ -155,7 +160,7 @@ def request_kwargs() -> Dict[str, Any]:
     """The fit's kwargs (temperature 0, thinking off) with this step's reply budget."""
     from . import applicability
     out = dict(applicability.request_kwargs())
-    out["max_tokens"] = int(config().get("max_tokens") or 300)
+    out["max_tokens"] = int(config().get("max_tokens") or 450)
     return out
 
 
@@ -288,12 +293,23 @@ def fit_note(n: Dict[str, Any], inp: Dict[str, Any], room: int) -> Tuple[str, st
     return (head + (facts.format(facts="; ".join(items)) if items else ""))[:room], verdict, ids
 
 
+def said_no(n: Optional[Dict[str, Any]]) -> bool:
+    """79.19.40 (row 200): the fit's judgment on the norm is «no», verified or not -- its verified «no»
+    («fit_no_verified»), or its «fit_check» (analysis_step.fit_checks: the verdict whatever its state: verified, weak,
+    unverified) saying «no»."""
+    if not isinstance(n, dict):
+        return False
+    check = n.get("fit_check") if isinstance(n.get("fit_check"), dict) else {}
+    return bool(n.get("fit_no_verified")) or str(check.get("fit") or "") == "no"
+
+
 def _candidate(n: Dict[str, Any], cid: str, road: str, grade: Any, inp: Dict[str, Any]) -> Dict[str, Any]:
     """A candidate: {"id", "article", "rubrica", "text", "text_chars" (the record's whole), "grade", "road", "fit",
     "fit_ids", "fit_note", "fit_no", "fit_reason"} -- v79.19.36.1: the fit's note (fit_note, at most max_fit_chars)
     and the record's text within max_text_chars together, the text cut to what the note leaves. v79.19.36.2
     (addendum): «fit_no» the fit's verified «no» (row 125: at most «subordinata», check_roles), «fit_reason» its
-    sentence."""
+    sentence. 79.19.40 (row 200): «fit_said_no» any «no» of the fit, verified or not (said_no) -- never the «linea»
+    (check_roles); «fit_reason» its sentence too."""
     cfg = config()
     text_cap = int(cfg.get("max_text_chars") or 1200)
     note, verdict, ids = fit_note(n, inp, min(int(cfg.get("max_fit_chars") or text_cap), text_cap))
@@ -302,8 +318,8 @@ def _candidate(n: Dict[str, Any], cid: str, road: str, grade: Any, inp: Dict[str
     check = n.get("fit_check") if isinstance(n.get("fit_check"), dict) else {}
     return {"id": cid, "article": n["article"], "rubrica": str(n.get("rubrica") or ""),
             "text": body[:max(0, text_cap - len(note))], "text_chars": len(body), "grade": grade, "road": road,
-            "fit": verdict, "fit_ids": ids, "fit_note": note, "fit_no": no,
-            "fit_reason": " ".join(str(check.get("perche") or "").split()) if no else ""}
+            "fit": verdict, "fit_ids": ids, "fit_note": note, "fit_no": no, "fit_said_no": said_no(n),
+            "fit_reason": " ".join(str(check.get("perche") or "").split()) if no or said_no(n) else ""}
 
 
 # 3 Dec review (row 157): the typed contract a c.c. article belongs to -- Libro IV, Titolo III by its Capo
@@ -380,7 +396,8 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
     def usable(n: Optional[Dict[str, Any]], candidate: bool = False) -> bool:
         # 3 Dec review (row 157): never a record of another typed contract than the case's. v79.19.36.2 (addendum): a
         # verified «no» is a candidate, with its reason (at most «subordinata»: check_roles) -- never a listed record
-        return bool(n) and not A.never_line(n) and (candidate or not n.get("fit_no_verified")) and \
+        # 79.19.40 (row 200 b): nor a «no» not verified (said_no) -- it was listed, and could be named the «linea»
+        return bool(n) and not A.never_line(n) and (candidate or not said_no(n)) and \
             not other_contract(n.get("article"), ct_of) and not (beside and civil_code(n.get("article")))
 
     def find(raw: Any) -> Optional[Dict[str, Any]]:
@@ -429,6 +446,10 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
         rest = [x for x in rest if x in best]
     others = [{"id": f"R{i + 1}", "article": label, "rubrica": str(by_label[label].get("rubrica") or ""),
                "grade": grades[label]} for i, label in enumerate(rest)]
+    unverified_no = [label for label in labels if grades.get(label) in (2, 3) and label not in seen
+                     and said_no(by_label[label]) and not by_label[label].get("fit_no_verified")]
+    if unverified_no:       # 79.19.40 (row 200 b)
+        _log("line_others_fit_no", {"left_out": unverified_no})
     left = [label for label in labels if grades.get(label) in (2, 3) and other_contract(label, ct_of)]
     if left:                # 3 Dec review (row 157)
         _log("line_other_contract", {"contract": str(ct_of.get("name") or ""), "article": str(ct_of.get("article") or ""),
@@ -475,7 +496,7 @@ def fixed_charge(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]]) -> Dict[s
     c = next((c for c in cands if c.get("road") == road), None)
     if c is None:
         return {}
-    why = "fit_no" if c.get("fit_no") else "hypothesis" if str(inp.get("settled_charge_rule") or "") in HYPOTHESIS_RULES \
+    why = "fit_no" if c.get("fit_no") or c.get("fit_said_no") else "hypothesis" if str(inp.get("settled_charge_rule") or "") in HYPOTHESIS_RULES \
         else ""
     return {"id": c["id"], "article": c["article"], "fixed": not why, "why": why}
 
@@ -597,7 +618,11 @@ def retry_messages(messages: Sequence[Any], over: Sequence[Dict[str, Any]], erro
     if not messages or (refused is None and count is None):
         return list(messages), ""
     from langchain_core.messages import HumanMessage
-    if refused is not None:
+    if refused is not None and refused.get("verified") is False:        # 79.19.40 (row 200): a «no» not verified
+        note = str(labels.get("retry_fit_no_unverified") or
+                   "{id} ha giudizio di applicabilità «no»: può essere al più «subordinata»; scegli un'altra "
+                   "«linea»").format(id=refused["id"])
+    elif refused is not None:
         note = str(labels.get("retry_fit_no") or
                    "{id} ha giudizio «no» verificato: può essere al più «subordinata»; scegli un'altra «linea»").format(
             id=refused["id"])
@@ -752,15 +777,22 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
         elif ruolo == DIFENSIVA:                    # no defence candidate
             off.append(rid)
             continue
-        if kind == "C" and entry.get("fit_no") and ruolo in (LINEA, SUBORDINATA):
-            # v79.19.36.2 (addendum): over the fit's verified «no» -- «subordinata» at most (row 125: never the line)
+        if kind in ("C", "R") and (entry.get("fit_no") or entry.get("fit_said_no")) and ruolo in (LINEA, SUBORDINATA):
+            # v79.19.36.2 (addendum): over the fit's verified «no» -- «subordinata» at most (row 125: never the line).
+            # 79.19.40 (row 200): any «no» of the fit, verified or not («fit_said_no»), on a C or an R id alike
+            verified = bool(entry.get("fit_no"))
             rec = {"id": rid, "article": entry["article"], "ruolo": ruolo,
                    "outcome": SUBORDINATA if ruolo == SUBORDINATA else ("refused" if refuse_fit_no else ESCLUSA),
-                   "fit_reason": str(entry.get("fit_reason") or ""), "perche": it["perche"]}
+                   "fit_reason": str(entry.get("fit_reason") or ""), "perche": it["perche"],
+                   **({} if verified else {"verified": False})}
             over.append(rec)
             _log("line_over_fit_no", rec)
             if ruolo == LINEA and refuse_fit_no:
-                raise FitNoLine(f"{rid} (art. {entry['article']}): giudizio «no» verificato, al più «subordinata»")
+                raise FitNoLine(f"{rid} (art. {entry['article']}): giudizio «no»"
+                                f"{' verificato' if verified else ''}, al più «subordinata»")
+            if ruolo == LINEA and kind == "R":      # an R id names a line only: the retry's «esclusa» is no item
+                ignored.append(rid)
+                continue
             if ruolo == LINEA:
                 ruolo = ESCLUSA
         roles.append({"id": rid, "article": entry["article"], "ruolo": ruolo, "perche": it["perche"],
@@ -769,7 +801,7 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
     forced = ""
     charge_id = charge_id or fixed_id               # row 172: the fixed charge, as row 168's
     charge = known.get(charge_id)
-    if not lines and charge and charge[1] == "C" and not charge[0].get("fit_no"):
+    if not lines and charge and charge[1] == "C" and not (charge[0].get("fit_no") or charge[0].get("fit_said_no")):
         # 4 Dec review (row 168): for an accused «linea» is the charge by the prompt's own rule («linea» indica
         # l'addebito) -- a reply that names none (the charge «esclusa» or left out, a D id given «linea») keeps its
         # other roles instead of failing the step. 79.19.37: 3 of 8 accused runs failed so, both attempts alike, and
@@ -916,6 +948,7 @@ def fallback_candidate(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]]) -> 
     road = str((config().get("roads") or {}).get("settled_charge") or "addebito definito")
     charge = str(inp.get("charge") or "")
     pool = [c for c in cands if not c.get("fit_no")]
+    pool = [c for c in pool if not c.get("fit_said_no")] or pool       # 79.19.40 (row 200): a «no» not verified last
     return next((c for c in pool if c.get("road") == road), None) or \
         next((c for c in pool if charge and A.same_article(c["article"], charge)), None) or (pool[0] if pool else None)
 

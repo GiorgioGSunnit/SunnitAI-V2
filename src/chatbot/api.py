@@ -2490,7 +2490,7 @@ _INTERACTIVE_DOCUMENT_RE = re.compile(
     r"[^.?!]{0,40}?\b(?:documento|bozza|docx|file word|word)\b"
     r"|^\W*(?:(?:la|il|una|un)\s+)?(?:bozza|documento)\W*$",
     re.IGNORECASE)
-_INTERACTIVE_ANSWER_KINDS = ("answer", "deepen", "regenerate")
+_INTERACTIVE_ANSWER_KINDS = ("answer", "deepen", "regenerate", "followup")     # 79.19.40: a follow-up turn's
 
 
 def _asks_interactive_document(message: str) -> bool:

@@ -9552,6 +9552,11 @@ def opinion_answer(state: Dict[str, Any], page: str, rows: Sequence[Dict[str, An
     text = step_aside_answer(state, opinion_writer.final_text(op.get("text") or "", rendered), rows, case, rendered)
     titles: List[Dict[str, str]] = []
     text = corpus_laws.cite_titles(text, titles)
+    from . import opinion_note          # 79.19.40 (OPINION_NOTE): the note above, the closing line under -- by code
+    if opinion_note.enabled():
+        note_log: Dict[str, Any] = {}
+        text = _isolated("opinion_note", lambda: opinion_note.apply(text, state, note_log), text) or text
+        _log("opinion_note", note_log)
     state["page_text"], state["opinion_text"] = page, text
     _log("opinion_writer", {"opinion_text": text, "opinion_checks": op.get("checks") or {}, "articles": op.get("articles"),
                             "lines": op.get("lines"), "texts": op.get("texts"), "seconds": op.get("seconds"),
@@ -9575,7 +9580,13 @@ def opinion_only(state: Dict[str, Any], numbers: Sequence[int], rows: Sequence[D
     those of the same case run with the page (method_s + jobs_s + write_s and the review stages of answer_stages)."""
     from .stage_meter import mark
     from . import defensive_generation as dg
+    # 79.19.40 (FOLLOWUP_NARROW): the writer's annotated texts (opinion_writer.write hands them over with the flag on)
+    # saved with the session as the working set -- never kept twice in the state
+    working = (state.get("opinion_writer") or {}).pop("working_texts", None)
     draft = opinion_answer(state, "", rows, case, rendered)
+    if working is not None:
+        from . import followup
+        _isolated("followup_set", lambda: followup.build(state, working, rendered))
     for n in numbers:
         state.setdefault("answers", {})[str(n)] = {"version": state.get("version"), "chars": len(draft)}
     mark("citations")
@@ -13070,6 +13081,168 @@ def _single_update(message: str, state: Dict[str, Any], parsed: Dict[str, Any], 
     return out(text, "regenerate", citations)
 
 
+FOLLOWUP_LINK_TOPIC = "Linee toccate dal fatto aggiunto"        # 79.19.40: the re-read's one link call
+
+
+def followup_reread(state: Dict[str, Any], labels: Sequence[str], link: Optional[Callable] = None
+                    ) -> Dict[str, List[Dict[str, Any]]]:
+    """79.19.40 (FOLLOWUP_NARROW): a fact the user added or corrected (already in state["additions"]) -- the elements
+    of the lines it touches read again: the case's sentences with the new precisazione (case_sentences), the lines'
+    records linked to them in one call (issue_records.link: the fingerprint moved, so it asks again; link: tests),
+    every requisite settled, then each line's elements with the records' verdicts (line_step.record_elements on
+    analysis_step.inputs -- no model) written back into state["analysis_step"]. {label: followup.element_items}; {}
+    with no record to read. Logged followup_reread {lines, link, changed}."""
+    from . import analysis_step, followup, issue_records, line_step
+    records = state.get("records") or {}
+    labels = [x for x in labels if isinstance(records.get(x), dict)]
+    if not labels:
+        return {}
+    sents = case_sentences(state)
+    state["sentences"] = sents
+    log = (link or issue_records.link)(records, [{"title": FOLLOWUP_LINK_TOPIC}], [labels], sents)
+    by_id = {s["id"]: s for s in sents}
+    for label in labels:
+        rec = records[label]
+        for r in list(rec.get("requisites") or []) + list(rec.get("procedibilita") or []):
+            issue_records.settle(r, by_id)
+        rec["verdict"] = issue_records.verdict(rec)
+    inp = analysis_step.inputs(state)
+    step = state.get("analysis_step") if isinstance(state.get("analysis_step"), dict) else {}
+    changed: Dict[str, Dict[str, int]] = {}
+    for analysis in (step.get("analysis"), (step.get("civil") or {}).get("analysis")):
+        held_ = (analysis or {}).get("elementi") if isinstance(analysis, dict) else None
+        for label in labels if isinstance(held_, dict) else []:
+            if label not in held_:
+                continue
+            before = {str(e.get("id")): e.get("esito") for e in held_[label] or [] if isinstance(e, dict)}
+            fresh = _jsonable(line_step.record_elements(label, inp))
+            if not fresh:               # the record reads no element now: the line's elements as they were
+                continue
+            held_[label] = fresh
+            changed[label] = {"elements": len(fresh), "moved": sum(
+                1 for e in fresh if before.get(str(e.get("id"))) != e.get("esito"))}
+    _log("followup_reread", {"lines": labels, "link": log, "changed": changed})
+    return {label: followup.element_items(state, label) for label in labels}
+
+
+def _followup_search(question: str, k: int) -> List[Dict[str, Any]]:
+    """The question searched on the primary index (frame_query_rows, as the frame's own queries are): the rows found,
+    their texts read."""
+    import neo4j
+    from .main import NEO4J_DATABASE, driver
+    documents = _documents()
+    out: Dict[str, Any] = {}
+    with driver.session(database=NEO4J_DATABASE, default_access_mode=neo4j.READ_ACCESS) as session:
+        return frame_query_rows(session, documents, None, [], [("followup", question)], out)[:k]
+
+
+def followup_expand(state: Dict[str, Any], message: str, named: Sequence[str], free: bool,
+                    fetch: Optional[Callable] = None, search: Optional[Callable] = None,
+                    grade: Optional[Callable] = None, judge: Optional[Callable] = None) -> Dict[str, Any]:
+    """79.19.40 (FOLLOWUP_NARROW): the retrieval beyond the working set, for the user's question only -- the articles
+    the message names that the set lacks read from the graph (fetch: cenni.graph_tools'), and, for a «fuori» message
+    (free), the question searched on the primary index (search: _followup_search, data «search_k»); then the first
+    turn's grading (grade: defensive_generation._filter_applicable_articles under grading_limits, the request the
+    user's question) and fit (judge: _co_cited_judge -- applicability.judge, the writer's second judge; a procedure
+    article not judged; applicability.counts_for_no decides, as for the writer's material). {"rows" [{label, rubrica,
+    text, grade, fit}] what passed (grade data «pass_grade» or more, no counting «no»), "lacking" (named, not in the
+    corpus), "abrogated" (named, repealed), "not_passed" (named, below the grade or refused by the fit), "in_set" (found
+    by the search, already in the set), "searched", "graded" {label: grade}, "fit" {label: verdict}}; the rows that
+    passed join state["rows"]. Logged followup_expand."""
+    from . import applicability, cenni, defensive_generation as dg, followup, opinion_writer
+    from .article_text import row_abrogated, row_misaligned
+    cfg = followup.config()
+    ws = followup.held(state) or {"items": []}
+    in_set = {_key(_parse_label(i["label"])): i["label"] for i in ws["items"]}
+    wanted = [_parse_label(x) for x in named]
+    rows: List[Dict[str, Any]] = []
+    if wanted:
+        fetch = fetch or cenni.graph_tools(_documents)[0]
+        rows += [r for r in (fetch([tuple(w) for w in wanted]) or []) if r.get("_article")]
+    got_keys = {_key(r["_article"]) for r in rows}
+    lacking = [_label(w) for w in wanted if _key(w) not in got_keys]
+    searched: List[str] = []
+    found_in_set: List[str] = []
+    if free:
+        hits = (search or _followup_search)(message, int(cfg.get("search_k") or 10)) or []
+        for r in hits:
+            if not r.get("_article"):
+                continue
+            k = _key(r["_article"])
+            searched.append(_label(k))
+            if k in in_set:
+                found_in_set.append(in_set[k])
+            elif k not in got_keys:
+                got_keys.add(k)
+                rows.append(r)
+    named_keys = {_key(w) for w in wanted}
+    abrogated = [_label(_key(r["_article"])) for r in rows if row_abrogated(r) or row_misaligned(r)]
+    rows = [r for r in rows if _label(_key(r["_article"])) not in abrogated
+            and str((r.get("s") or {}).get("plain_text") or "").strip()]
+    lacking += [_label(k) for k in named_keys if k in got_keys and _label(k) not in abrogated
+                and k not in {_key(r["_article"]) for r in rows}]           # a row with no text: no text to give
+    grades: Dict[str, Any] = {}
+    verdicts: Dict[str, Dict[str, Any]] = {}
+    passed: List[Dict[str, Any]] = []
+    if rows:
+        def default_grade(state_, rows_):
+            limits = {"graded": True}
+            with dg.grading_limits(limits):
+                return dg._filter_applicable_articles(case_text(state_), message, list(rows_),
+                                                      _restored_analysis(state_["analysis"]))
+        graded_rows = (grade or default_grade)(state, rows) or []
+        by_key = {_key(r["_article"]): r for r in graded_rows if r.get("_article")}
+        floor = int(cfg.get("pass_grade") or 2)
+        ok = []
+        for r in rows:
+            label = _label(_key(r["_article"]))
+            g = (by_key.get(_key(r["_article"])) or {}).get("_grade")
+            grades[label] = g if isinstance(g, int) else 0
+            if isinstance(g, int) and g >= floor:
+                ok.append((label, by_key[_key(r["_article"])], g))
+        ask = [label for label, _, _ in ok if not opinion_writer.procedure_article(label, None)]
+        if ask and applicability.enabled():
+            have = {_key(r["_article"]): r for _, r, _ in ok}
+            verdicts = (judge or _co_cited_judge)(state, state.get("posture") or {}, ask, have) or {}
+        for label, r, g in ok:
+            v = verdicts.get(label)
+            if applicability.counts_for_no(v, g, opinion_writer.procedure_article(label, None)):
+                continue
+            passed.append({"label": label, "rubrica": _row_rubrica(r),
+                           "text": " ".join(str((r.get("s") or {}).get("plain_text") or "").split())[
+                               :opinion_writer.PER_ARTICLE_CHARS],
+                           "grade": g, "fit": str((v or {}).get("fit") or ""), "_row": r})
+    passed_labels = {p["label"] for p in passed}
+    not_passed = [_label(k) for k in named_keys if _label(k) in grades and _label(k) not in passed_labels]
+    if passed:
+        state["rows"] = list(state.get("rows") or []) + [_compact_row(p["_row"]) for p in passed]
+    out = {"rows": [{k: v for k, v in p.items() if k != "_row"} for p in passed], "lacking": lacking,
+           "abrogated": [x for x in abrogated if _key(_parse_label(x)) in named_keys], "not_passed": not_passed,
+           "in_set": found_in_set, "searched": searched, "graded": grades,
+           "fit": {k: (v or {}).get("fit") for k, v in verdicts.items()}}
+    _log("followup_expand", {**{k: v for k, v in out.items() if k != "rows"},
+                             "named": list(named), "free": free, "passed": sorted(passed_labels)})
+    return out
+
+
+def followup_turn(message: str, state: Dict[str, Any], t0: float) -> Dict[str, Any]:
+    """79.19.40 (FOLLOWUP_NARROW): one turn on the session's working set (followup.turn, with this module's re-read
+    and retrieval) as a reply of the interaction -- kind «followup», the answer's footer and article citations as a
+    parere's. The opinion (state["opinion_text"], «last_answer») is not touched."""
+    from . import followup
+    from .. import version
+    got = followup.turn(message, state, reread=followup_reread, expand=followup_expand)
+    answer = got["answer"]
+    touch(state, "follow-up")
+    field = interaction(state, 3, ("deepen", "add_fact"))
+    field["seconds"] = round(time.time() - t0, 1)
+    state.setdefault("timings", {})["followup_s"] = field["seconds"]
+    articles = _isolated("article_citations", lambda: article_citations(state, answer), []) or []
+    return {"answer": with_version(answer), "interaction": field, "state": state, "citations": [],
+            "kind": followup.KIND, **({"article_citations": articles} if articles else {}),
+            "version": version.current()}
+
+
 def follow_up(message: str, state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """A reply within the interaction: {"answer", "interaction", "state", "citations", "kind"}, or None when this
     message is not one (a new case, or a question the interaction does not hold) -- the old path then."""
@@ -13077,7 +13250,13 @@ def follow_up(message: str, state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     phase = state.get("state")
     if is_new_case(message):
         return None
-    from . import intake
+    from . import followup, intake
+    # 79.19.40 (FOLLOWUP_NARROW): after an opinion with a working set, every later message is a turn on it -- a named
+    # article too (in the set: its text; not in it: retrieval for the question, followup_expand)
+    if followup.enabled() and single_mode(state) and phase == ANSWERED and followup.held(state) is not None:
+        done = _isolated("followup_turn", lambda: followup_turn(message, state, t0), None)
+        if done is not None:
+            return done
     if intake.direct_article_question(message):     # v79.19.30: «parlami dell'art. 100 c.p.p.» is no reply to the case
         _log("reply", {"phase": phase, "how": "a direct article question: the plain article path"})
         return None

@@ -8,7 +8,7 @@
   "max_other_subordinates": 1,
   "max_defences": 0,
   "max_fit_chars": 600,
-  "max_tokens": 300,
+  "max_tokens": 450,
   "reserve_s": 25,
   "answer_target_s": 240,
   "roads": {
@@ -42,6 +42,7 @@
     "fit_reason": "; motivo: {reason}",
     "fit_no_unverified": "no (non verificato)",
     "retry_fit_no": "{id} ha giudizio «no» verificato: può essere al più «subordinata»; scegli un'altra «linea»",
+    "retry_fit_no_unverified": "{id} ha giudizio di applicabilità «no»: può essere al più «subordinata»; scegli un'altra «linea»",
     "retry_one_line": "La risposta precedente indicava {n} «linea»: serve esattamente una «linea»; le altre linee sostenibili sono «subordinata».",
     "charge_fixed": "{id} (art. {article}) è la «linea»: è l'addebito definito, già fissato. Agli altri candidati assegna «subordinata» o «esclusa».",
     "charge_fixed_defence": "Tra gli articoli D puoi indicare una «linea difensiva».",

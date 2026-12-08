@@ -1,0 +1,15 @@
+{
+  "_doc": "79.19.40 (OPINION_NOTE, default off; src/rag/opinion_note.py): the two texts the code prints around the opinion, the writer's text untouched. «note»: the one fixed sentence at the top. «closing»: the one closing line -- {items} the opinion's lines and the articles it cites, each by name (line_item / article_item; «rubrica» how an article's rubrica follows its number; line_names the lines' words; at most max_articles articles beside the lines). Both are drafts: «status» says so until the lawyer approves them -- change «status» to «approvato» with his name and the date, never the texts without him.",
+  "status": "bozza — da approvare dall'avvocato",
+  "note": "Questo parere è una lettura del caso costruita sulle fonti reperite per i fatti così come sono stati descritti.",
+  "closing": "È possibile chiedere di approfondire: {items}.",
+  "line_names": {
+    "linea_principale": "la linea principale",
+    "linea_subordinata": "la linea subordinata",
+    "linea_difensiva": "la linea difensiva"
+  },
+  "line_item": "{name} (art. {article}{rubrica})",
+  "article_item": "art. {article}{rubrica}",
+  "rubrica": ", {rubrica}",
+  "max_articles": 8
+}

@@ -1,0 +1,551 @@
+"""79.19.40 -- item 3 (OPINION_NOTE: the note and the closing line, by code) and item 4 (FOLLOWUP_NARROW: the follow-up
+on the working set). Invented articles (901-912 c.c.), rubriche, sentences and replies only; no model, no graph."""
+import json
+import os
+import sys
+from pathlib import Path
+
+for key, value in (("NEO4J_URI", "bolt://x"), ("NEO4J_USER", "n"), ("NEO4J_PASSWORD", "x"), ("LLM_API_KEY", "k"),
+                   ("OPENAI_API_KEY", "k"), ("EMBEDDING_PROVIDER", "openai"), ("EMBEDDING_API_KEY", "k")):
+    os.environ.setdefault(key, value)
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import pytest  # noqa: E402
+
+from src.rag import followup as F  # noqa: E402
+from src.rag import interactive_flow as flow  # noqa: E402
+from src.rag import opinion_note as N  # noqa: E402
+from src.rag import opinion_writer as W  # noqa: E402
+
+T901 = "Il fornitore che consegna macchine difformi dal campione risponde verso il committente della differenza di valore."
+T902 = "Il committente decade dalla garanzia se non denuncia la difformità entro trenta giorni dalla consegna."
+T903 = "Il contratto di fornitura si scioglie quando la difformità rende le macchine inidonee all'uso pattuito."
+T904 = "Il fornitore può sostituire le macchine difformi entro un termine congruo."
+T910 = "Chi riceve macchine in prova le custodisce fino alla restituzione."
+CASE = ("La Tessitura Blu ha ordinato cinque telai alla Meccanica Verde. Tre telai sono stati consegnati il 3 marzo e "
+        "non corrispondono al campione. La Tessitura Blu ha scritto al fornitore dopo dodici giorni.")
+
+
+def _state():
+    """A session after an opinion: 901 c.c. the leading line (two elements, one proved), 902 c.c. the subordinate,
+    903 and 904 c.c. other articles the writer was given."""
+    el = lambda i, text, esito, facts=(): {"id": f"r{i}", "eid": f"A901cc:E{i + 1}", "elemento": text, "esito": esito,
+                                           "cita_fatti": list(facts)}
+    return {
+        "schema": flow.SCHEMA, "mode": "single_shot", "state": flow.ANSWERED, "text": CASE, "request": "", "lang": "it",
+        "version": 1, "topics": [], "analysis": {},
+        "sentences": [{"id": "S1", "text": "La Tessitura Blu ha ordinato cinque telai alla Meccanica Verde."},
+                      {"id": "S2", "text": "Tre telai sono stati consegnati il 3 marzo e non corrispondono al campione."},
+                      {"id": "S3", "text": "La Tessitura Blu ha scritto al fornitore dopo dodici giorni."}],
+        "records": {
+            "901 c.c.": {"article": "901 c.c.", "rubrica": "Difformità dal campione", "grade": 3, "requisites": [
+                {"id": "r0", "text": "la consegna di macchine difformi", "supporting": ["S2"], "missing": ""},
+                {"id": "r1", "text": "la differenza di valore", "supporting": [],
+                 "missing": "il valore dei telai consegnati rispetto al campione"}]},
+            "902 c.c.": {"article": "902 c.c.", "rubrica": "Denuncia della difformità", "grade": 3, "requisites": []},
+            "903 c.c.": {"article": "903 c.c.", "rubrica": "Scioglimento della fornitura", "grade": 3},
+            "904 c.c.": {"article": "904 c.c.", "rubrica": "Sostituzione delle macchine", "grade": 2}},
+        "analysis_step": {"status": "ok", "analysis": {
+            "linea_principale": {"articolo": "901 c.c.", "tesi": "La fornitura è difforme."},
+            "linea_subordinata": {"articolo": "902 c.c.", "tesi": "La denuncia è tempestiva."},
+            "linee_subordinate": [{"articolo": "902 c.c."}], "linea_difensiva": None,
+            "elementi": {"901 c.c.": [el(0, "la consegna di macchine difformi", "provato", ["S2"]),
+                                      el(1, "la differenza di valore", "da_provare")],
+                         "902 c.c.": [{"id": "r0", "elemento": "la denuncia entro trenta giorni", "esito": "provato",
+                                       "cita_fatti": ["S3"]}]}}},
+        "opinion_writer": {"articles": ["901 c.c.", "902 c.c.", "903 c.c.", "904 c.c."]},
+        "opinion_text": "Parere."}
+
+
+def _texts():
+    def t(label, rubrica, text, status, tier, **more):
+        return {"label": label, "rubrica": rubrica, "text": text, "chars": len(text), "cut": False, "status": status,
+                "tier": tier, **more}
+    return [t("901 c.c.", "Difformità dal campione", T901, "linea principale", W.TIER_LINES,
+              passages=[{"estremi": "Cass. civ., sez. II, n. 1234/2020", "text": "La difformità si valuta sul campione.",
+                         "frase": "[S2]", "fatto": "Tre telai sono stati consegnati il 3 marzo."}], sources=True),
+            t("902 c.c.", "Denuncia della difformità", T902, "linea subordinata", W.TIER_LINES),
+            t("903 c.c.", "Scioglimento della fornitura", T903, "grado 3", W.TIER_CONFIRMED),
+            t("904 c.c.", "Sostituzione delle macchine", T904, "grado 2", W.TIER_POSSIBLE),
+            {"label": "905 c.c.", "rubrica": "", "text": "", "chars": 0, "cut": False, "omitted": "total"}]
+
+
+RENDERED = "**Termini**\n- prescrizione ordinaria: 10 anni (art. 2946 c.c.)"
+
+
+@pytest.fixture
+def state():
+    s = _state()
+    F.build(s, _texts(), RENDERED)
+    return s
+
+
+def _writer(reply):
+    seen = []
+
+    def call(messages, max_tokens):
+        seen.append((messages, max_tokens))
+        return reply
+    return call, seen
+
+
+def _no_call(*a, **k):
+    raise AssertionError("no model call expected")
+
+
+# --- item 3: the note and the closing line -------------------------------------------------------------------------------
+
+def test_the_note_is_off_by_default_and_both_texts_are_drafts_for_the_lawyer():
+    assert not N.enabled()
+    d = N.data()
+    assert "da approvare dall'avvocato" in d["status"]
+    assert d["note"].startswith("Questo parere è una lettura") and "{items}" in d["closing"]
+    assert "da approvare dall'avvocato" in F.config()["status"]
+
+
+def test_the_note_stands_above_and_the_closing_line_names_lines_and_cited_articles():
+    s = _state()
+    written = "La fornitura è difforme (art. 901 c.c.). In subordine vale l'art. 902 c.c.; si veda anche l'art. 903 c.c."
+    log = {}
+    out = N.apply(written, s, log)
+    parts = out.split("\n\n")
+    assert parts[0] == N.note() and parts[1] == written                    # the writer's text untouched
+    assert parts[2] == ("È possibile chiedere di approfondire: la linea principale (art. 901 c.c., Difformità dal "
+                        "campione); la linea subordinata (art. 902 c.c., Denuncia della difformità); art. 903 c.c., "
+                        "Scioglimento della fornitura.")
+    assert log == {"note": True, "lines": ["901 c.c.", "902 c.c."], "articles": ["903 c.c."], "status": N.data()["status"]}
+    assert "904 c.c." not in parts[2]                                       # given, not cited: not named
+    assert N.apply("", s) == ""
+
+
+def test_the_opinion_answer_carries_the_note_only_with_the_flag(monkeypatch):
+    s = _state()
+    s["opinion_writer"]["text"] = "La fornitura è difforme (art. 901 c.c.)."
+    monkeypatch.setattr(flow, "step_aside_answer", lambda state, draft, rows, case, rendered: draft)
+    plain = flow.opinion_answer(dict(s), "", [], CASE, "")
+    assert plain == "La fornitura è difforme (art. 901 c.c.)."
+    monkeypatch.setenv(N.FLAG, "true")
+    noted = flow.opinion_answer(dict(s), "", [], CASE, "")
+    assert noted.startswith(N.note() + "\n\n" + plain) and noted.endswith("Denuncia della difformità).")
+
+
+# --- item 4: the working set -----------------------------------------------------------------------------------------------
+
+def test_the_working_set_holds_the_first_turn_s_material(state):
+    ws = F.held(state)
+    assert [(i["id"], i["label"], i["line"], i["turn"]) for i in ws["items"]] == [
+        ("L1", "901 c.c.", "linea_principale", 1), ("L2", "902 c.c.", "linea_subordinata", 1),
+        ("A1", "903 c.c.", "", 1), ("A2", "904 c.c.", "", 1)]                # 905 c.c.: no text given, no line
+    lead = ws["items"][0]
+    assert lead["text"] == T901 and lead["status"] == "linea principale" and lead["sources"]
+    assert lead["passages"][0]["estremi"] == "Cass. civ., sez. II, n. 1234/2020"
+    assert lead["elements"] == [
+        {"id": "A901cc:E1", "testo": "la consegna di macchine difformi", "esito": "provato",
+         "fatti": ["Tre telai sono stati consegnati il 3 marzo e non corrispondono al campione."], "manca": ""},
+        {"id": "A901cc:E2", "testo": "la differenza di valore", "esito": "da_provare", "fatti": [],
+         "manca": "il valore dei telai consegnati rispetto al campione"}]
+    assert ws["procedure"] == RENDERED and ws["turn"] == 1
+    json.dumps(state[F.STATE_KEY])                                           # saved with the session
+    assert F.held({}) is None and F.held({F.STATE_KEY: {"items": []}}) is None
+
+
+def test_the_writer_hands_its_texts_over_only_with_the_flag(monkeypatch):
+    rows = [{"_article": ("901", "c.c."), "s": {"plain_text": T901, "titolo_articolo": "Difformità dal campione"}}]
+    s = _state()
+    monkeypatch.setattr(W, "material", lambda state, verified: {"lines": ["901 c.c."], "general_part": [], "grade3": [],
+                                                               "grade2": []})
+    call = lambda messages, max_tokens: "La fornitura è difforme (art. 901 c.c.)."
+    assert "working_texts" not in W.write(s, None, rows, CASE, "", call=call)
+    monkeypatch.setenv(F.FLAG, "true")
+    got = W.write(s, None, rows, CASE, "", call=call)
+    assert [t["label"] for t in got["working_texts"]] == ["901 c.c."] and got["working_texts"][0]["text"] == T901
+
+
+# --- the subset ------------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("message, ids", [
+    ("Approfondisci l'art. 903 c.c.", ["A1"]),
+    ("approfondisci l'art. 903", ["A1"]),                                    # a bare number one item carries
+    ("Spiegami meglio la linea subordinata", ["L2"]),
+    ("Puoi approfondire la sostituzione delle macchine?", ["A2"]),           # a rubrica written out
+    ("Approfondisci la linea principale e l'art. 904 c.c.", ["A2", "L1"]),
+    ("Dimmi di più sui profili processuali", ["P"]),
+])
+def test_named_articles_lines_and_rubriche_are_matched_by_code_with_no_call(state, message, ids):
+    got = F.select(message, F.held(state), call=_no_call)
+    assert sorted(got["ids"]) == sorted(ids) and got["how"] == "code" and got["calls"] == 0
+    assert not got["missing"] and not got["fuori"]
+
+
+def test_a_named_article_the_set_lacks_is_missing_with_no_call(state):
+    got = F.select("Parlami dell'art. 910 c.c.", F.held(state), call=_no_call)
+    assert (got["ids"], got["missing"], got["fuori"], got["calls"]) == ([], ["910 c.c."], False, 0)
+
+
+def test_free_text_is_mapped_by_one_call_that_returns_ids_of_the_set(state):
+    seen = []
+
+    def call(messages, max_tokens):
+        seen.append(messages)
+        return '```json\n{"ids": ["l2", "A9", "A1"], "fuori": false, "fatto": ""}\n```'
+    got = F.select("Il fornitore può dire che abbiamo protestato tardi?", F.held(state), call=call)
+    assert (got["ids"], got["bad_ids"], got["how"], got["calls"]) == (["L2", "A1"], ["A9"], "model", 1)
+    assert len(seen) == 1
+    human = seen[0][1].content
+    assert "L1 — la linea principale: art. 901 c.c., Difformità dal campione" in human
+    assert "A2 — art. 904 c.c., Sostituzione delle macchine" in human and "P — profili processuali" in human
+    assert T901 not in human                                                 # ids and names only, no text
+
+
+def test_the_call_says_fuori_when_the_set_does_not_hold_it(state):
+    got = F.select("E la responsabilità del vettore per il trasporto?", F.held(state),
+                   call=lambda m, t: '{"ids": [], "fuori": true, "fatto": ""}')
+    assert got["fuori"] and got["ids"] == []
+    both = F.select("E la responsabilità del vettore per il trasporto?", F.held(state),
+                    call=lambda m, t: '{"ids": ["A1"], "fuori": true, "fatto": ""}')
+    assert not both["fuori"] and both["ids"] == ["A1"]                       # an id of the set: inside it
+
+
+def test_a_fact_is_kept_only_in_the_message_s_own_words(state):
+    message = "Per la denuncia: la lettera è stata spedita il 10 marzo con raccomandata."
+    reply = {"ids": ["L2"], "fuori": False, "fatto": "la lettera è stata spedita il 10 marzo con raccomandata"}
+    got = F.select(message, F.held(state), call=lambda m, t: json.dumps(reply))
+    assert got["fact"] == reply["fatto"] and got["ids"] == ["L2"]
+    reply["fatto"] = "la lettera è stata ricevuta dal fornitore l'11 marzo"
+    assert F.select(message, F.held(state), call=lambda m, t: json.dumps(reply))["fact"] == ""
+    opened = F.select("Preciso che i telai sono stati pagati per intero, sulla linea principale", F.held(state),
+                      call=_no_call)
+    assert opened["fact"].startswith("i telai sono stati pagati per intero") and opened["ids"] == ["L1"]
+
+
+def test_an_unreadable_mapping_falls_back_to_the_lines_never_to_fuori(state):
+    for call in (lambda m, t: "non saprei", lambda m, t: (_ for _ in ()).throw(RuntimeError("down"))):
+        got = F.select("E se il fornitore contesta tutto?", F.held(state), call=call)
+        assert (got["how"], got["ids"], got["fuori"]) == ("fallback", ["L1", "L2"], False)
+
+
+# --- a turn inside the set -------------------------------------------------------------------------------------------------
+
+def test_inside_the_set_the_writer_receives_only_the_subset_and_nothing_is_retrieved(state, monkeypatch):
+    events = []
+    monkeypatch.setattr(F, "_log", lambda event, data: events.append((event, data)))
+    call, seen = _writer("Lo scioglimento richiede che le macchine siano inidonee all'uso pattuito (art. 903 c.c.).")
+    got = F.turn("Approfondisci l'art. 903 c.c.", state, select_call=_no_call, write_call=call, expand=_no_call,
+                 reread=_no_call)
+    assert len(seen) == 1 and seen[0][1] == F.config()["max_tokens"]
+    human = seen[0][0][1].content
+    assert T903 in human and "ARTICOLO: 903 c.c. — Scioglimento della fornitura" in human and "STATO: grado 3" in human
+    for other in (T901, T902, T904, RENDERED, "Cass. civ."):
+        assert other not in human
+    assert human.startswith("CASO:\n" + CASE) and human.endswith("DOMANDA DELL'UTENTE:\nApprofondisci l'art. 903 c.c.")
+    system = seen[0][0][0].content
+    assert system.startswith(F.config()["prompt_system"][0]) and W.SYSTEM_RAILS in system and W.NO_RULINGS_RAIL in system
+    assert got["answer"] == (
+        "Lo scioglimento richiede che le macchine siano inidonee all'uso pattuito (art. 903 c.c.).\n\n"
+        "Non trattati in questa risposta: la linea principale (art. 901 c.c.); la linea subordinata (art. 902 c.c.); "
+        "art. 904 c.c.; i profili processuali.")
+    log = [d for e, d in events if e == "followup"][0]
+    assert {k: log[k] for k in ("turn", "set_size", "kept", "expanded", "added", "cited_outside_subset")} == {
+        "turn": 2, "set_size": 4, "kept": 1, "expanded": False, "added": 0, "cited_outside_subset": 0}
+    assert isinstance(log["seconds"], float) and log["how"] == "code" and log["select_calls"] == 0
+    assert F.held(state)["log"] == [{k: log[k] for k in ("turn", "set_size", "kept", "expanded", "added",
+                                                         "cited_outside_subset", "seconds")}]
+
+
+def test_a_line_goes_with_its_elements_their_facts_and_its_rulings(state):
+    call, seen = _writer("La difformità risulta dalla consegna (art. 901 c.c.).")
+    F.turn("Approfondisci la linea principale", state, select_call=_no_call, write_call=call)
+    human, system = seen[0][0][1].content, seen[0][0][0].content
+    assert ("ELEMENTI:\n- la consegna di macchine difformi: provato (fatti: «Tre telai sono stati consegnati il 3 marzo "
+            "e non corrispondono al campione.»)\n- la differenza di valore: da provare") in human
+    assert "Cass. civ., sez. II, n. 1234/2020: «La difformità si valuta sul campione.»" in human
+    assert W.RULINGS_RAIL in system and T902 not in human
+
+
+def test_a_sentence_citing_an_article_outside_the_subset_is_removed(state, monkeypatch):
+    events = []
+    monkeypatch.setattr(F, "_log", lambda event, data: events.append((event, data)))
+    call, _ = _writer("Lo scioglimento richiede l'inidoneità all'uso (art. 903 c.c.). Resta la garanzia dell'art. 901 "
+                      "c.c. sulla differenza di valore. La prescrizione è decennale (art. 2946 c.c.).")
+    got = F.turn("Approfondisci l'art. 903 c.c.", state, select_call=_no_call, write_call=call)
+    body = got["answer"].split("\n\n")[0]
+    assert body == "Lo scioglimento richiede l'inidoneità all'uso (art. 903 c.c.)."
+    log = [d for e, d in events if e == "followup"][0]
+    assert log["cited_outside_subset"] == 0
+    removed = got["written"]["checks"]["articles_removed"] + got["written"]["outside_removed"]
+    assert len(removed) >= 2                    # by the writer's own check 1, or by the subset's guard
+    assert F.outside(body, ["903 c.c."]) == [] and F.outside("art. 901 c.c. e art. 903 c.c.", ["903 c.c."]) == ["901 c.c."]
+
+
+def test_the_guard_alone_removes_what_cites_outside():
+    text = "Primo periodo sull'art. 903 c.c. Secondo periodo sull'art. 901 c.c.\n\n- voce uno\n- voce due"
+    out, removed = F.without_outside(text, ["903 c.c."])
+    assert out == "Primo periodo sull'art. 903 c.c.\n\n- voce uno\n- voce due"
+    assert [r["articles"] for r in removed] == [["901 c.c."]]
+    assert F.without_outside(text, ["903 c.c.", "901 c.c."]) == (text, [])
+
+
+def test_the_procedural_section_reaches_the_writer_only_when_kept(state):
+    call, seen = _writer("La prescrizione ordinaria è di dieci anni (art. 2946 c.c.).")
+    got = F.turn("Dimmi di più sui profili processuali", state, select_call=_no_call, write_call=call)
+    assert RENDERED in seen[0][0][1].content and T901 not in seen[0][0][1].content
+    assert got["answer"].startswith("La prescrizione ordinaria è di dieci anni (art. 2946 c.c.).")
+    assert "i profili processuali" not in got["answer"].split("\n\n")[-1]
+    assert got["log"]["cited_outside_subset"] == 0 and got["log"]["kept"] == 0 and got["log"]["kept_ids"] == ["P"]
+
+
+# --- beyond the set --------------------------------------------------------------------------------------------------------
+
+def test_a_named_article_outside_the_set_is_retrieved_joins_the_set_and_the_answer_says_so(state):
+    asked = []
+
+    def expand(st, message, named, free):
+        asked.append((message, named, free))
+        return {"rows": [{"label": "910 c.c.", "rubrica": "Macchine in prova", "text": T910, "grade": 2, "fit": "si"}],
+                "lacking": [], "abrogated": [], "not_passed": [], "in_set": []}
+    call, seen = _writer("Chi riceve macchine in prova deve custodirle (art. 910 c.c.).")
+    got = F.turn("Parlami dell'art. 910 c.c.", state, select_call=_no_call, write_call=call, expand=expand)
+    assert asked == [("Parlami dell'art. 910 c.c.", ["910 c.c."], False)]
+    ws = F.held(state)
+    new = ws["items"][-1]
+    assert len(ws["items"]) == 5 and (new["id"], new["label"], new["turn"], new["line"]) == ("A3", "910 c.c.", 2, "")
+    assert new["status"] == "aggiunto al turno 2 su richiesta dell'utente: grado 2, giudizio di applicabilità: si"
+    human = seen[0][0][1].content
+    assert T910 in human and T901 not in human and T903 not in human         # the turn's subset only
+    assert got["answer"].startswith("Questa risposta va oltre le fonti del parere originario: l'art. 910 c.c. è stato "
+                                    "aggiunto dalla ricerca fatta per questa domanda.\n\nChi riceve macchine in prova")
+    assert "artt. 903 c.c., 904 c.c." in got["answer"].split("\n\n")[-1]
+    assert {k: got["log"][k] for k in ("turn", "set_size", "kept", "expanded", "added", "cited_outside_subset")} == {
+        "turn": 2, "set_size": 5, "kept": 1, "expanded": True, "added": 1, "cited_outside_subset": 0}
+    # the next turn finds it in the set: no retrieval
+    call2, _ = _writer("La custodia dura fino alla restituzione (art. 910 c.c.).")
+    again = F.turn("Approfondisci l'art. 910 c.c.", state, select_call=_no_call, write_call=call2, expand=_no_call)
+    assert (again["log"]["turn"], again["log"]["expanded"], again["log"]["set_size"]) == (3, False, 5)
+
+
+def test_an_article_the_corpus_lacks_is_said_plainly_and_no_writer_is_called(state):
+    expand = lambda st, message, named, free: {"rows": [], "lacking": ["999 c.c."], "abrogated": [], "not_passed": []}
+    got = F.turn("Cosa dice l'art. 999 c.c.?", state, select_call=_no_call, write_call=_no_call, expand=expand)
+    assert got["answer"].startswith("L'art. 999 c.c. non è presente nel corpus consultabile: non è possibile "
+                                    "riportarne il testo.\n\nNon trattati in questa risposta: ")
+    assert got["log"]["expanded"] and got["log"]["added"] == 0 and got["log"]["kept"] == 0 and got["written"] is None
+    assert len(F.held(state)["items"]) == 4                                  # nothing added, nothing removed
+    fail = lambda st, message, named, free: {"rows": [], "not_passed": ["911 c.c."], "abrogated": ["912 c.c."]}
+    said = F.turn("Parlami degli artt. 911 c.c. e 912 c.c.", state, select_call=_no_call, write_call=_no_call,
+                  expand=fail)["answer"]
+    assert "L'art. 912 c.c. risulta abrogato: non è trattato." in said
+    assert "L'art. 911 c.c. è presente nel corpus ma non ha superato il vaglio di pertinenza" in said
+
+
+def test_fuori_searches_for_the_question_and_says_when_nothing_is_found(state):
+    asked = []
+
+    def expand(st, message, named, free):
+        asked.append((named, free))
+        return {"rows": [], "lacking": [], "in_set": []}
+    got = F.turn("E la responsabilità del vettore per il trasporto?", state,
+                 select_call=lambda m, t: '{"ids": [], "fuori": true, "fatto": ""}', write_call=_no_call, expand=expand)
+    assert asked == [([], True)]
+    assert got["answer"].startswith(F.config()["answers"]["nothing_found"])
+    assert got["log"]["fuori"] and got["log"]["expanded"] and got["log"]["added"] == 0
+    # what the search finds inside the set is kept, not added
+    inside = lambda st, message, named, free: {"rows": [], "in_set": ["904 c.c."]}
+    call, seen = _writer("Il fornitore può sostituire le macchine (art. 904 c.c.).")
+    got = F.turn("E il trasporto?", state, select_call=lambda m, t: '{"ids": [], "fuori": true}', write_call=call,
+                 expand=inside)
+    assert got["log"]["kept_ids"] == ["A2"] and got["log"]["added"] == 0 and T904 in seen[0][0][1].content
+
+
+# --- a fact added or corrected ---------------------------------------------------------------------------------------------
+
+def test_a_fact_joins_the_case_and_the_touched_lines_elements_are_read_again_before_writing(state):
+    read = []
+
+    def reread(st, labels):
+        read.append((list(labels), list(st["additions"])))
+        return {"901 c.c.": [{"id": "A901cc:E1", "testo": "la consegna di macchine difformi", "esito": "provato",
+                              "fatti": [], "manca": ""},
+                             {"id": "A901cc:E2", "testo": "la differenza di valore", "esito": "provato",
+                              "fatti": ["una perizia stima la differenza in 9.000 euro"], "manca": ""}]}
+    call, seen = _writer("La differenza di valore è ora provata (art. 901 c.c.).")
+    message = "Preciso che una perizia stima la differenza in 9.000 euro, sulla linea principale"
+    got = F.turn(message, state, select_call=_no_call, write_call=call, reread=reread)
+    fact = "una perizia stima la differenza in 9.000 euro, sulla linea principale"
+    assert read == [(["901 c.c."], [fact])] and state["additions"] == [fact]
+    human = seen[0][0][1].content
+    assert "- la differenza di valore: provato (fatti: «una perizia stima la differenza in 9.000 euro»)" in human
+    assert "PRECISAZIONI DEL CLIENTE" in human and fact in human
+    assert got["answer"].startswith(f"Fatto aggiunto al caso: «{fact}». Gli elementi di art. 901 c.c. sono stati riletti.")
+    assert got["log"]["reread"] == ["901 c.c."] and got["log"]["fact"] == fact
+    assert F.held(state)["items"][0]["elements"][1]["esito"] == "provato"
+
+
+def test_a_fact_no_line_is_named_for_touches_every_line(state):
+    read = []
+    call, _ = _writer("Il fatto rileva per entrambe le linee (artt. 901 c.c. e 902 c.c.).")
+    F.turn("Aggiungo che il fornitore ha ammesso il difetto per telefono", state, write_call=call,
+           select_call=lambda m, t: '{"ids": [], "fuori": false, "fatto": ""}',
+           reread=lambda st, labels: read.append(list(labels)) or {})
+    assert read == [["901 c.c.", "902 c.c."]]
+    assert state["additions"] == ["il fornitore ha ammesso il difetto per telefono"]
+
+
+# --- what must be proved ---------------------------------------------------------------------------------------------------
+
+def test_what_must_be_proved_is_listed_by_code_for_each_kept_line(state):
+    got = F.turn("Cosa devo provare?", state, select_call=_no_call, write_call=_no_call, expand=_no_call)
+    assert got["answer"] == (
+        "**Elementi ancora da provare**\n\n"
+        "La linea principale (art. 901 c.c., Difformità dal campione):\n"
+        "- la differenza di valore — il valore dei telai consegnati rispetto al campione\n\n"
+        "La linea subordinata (art. 902 c.c., Denuncia della difformità):\n"
+        "- nessun elemento risulta mancante sui fatti descritti.\n\n"
+        "Non trattati in questa risposta: artt. 903 c.c., 904 c.c.; i profili processuali.")
+    assert got["written"] is None and got["log"]["proof"] and got["log"]["kept"] == 2
+    one = F.turn("Cosa resta da provare per la linea subordinata?", state, select_call=_no_call, write_call=_no_call)
+    assert "La linea principale" not in one["answer"] and "La linea subordinata (art. 902 c.c." in one["answer"]
+    assert F.proof_text([]) == F.config()["answers"]["proof_no_lines"]
+
+
+# --- any number of turns; the flow's hook ----------------------------------------------------------------------------------
+
+def test_turns_follow_one_another_and_nothing_leaves_the_set(state):
+    for n, message in enumerate(["Approfondisci l'art. 903 c.c.", "Approfondisci la linea subordinata",
+                                 "Cosa devo provare?", "Approfondisci l'art. 904 c.c."], 2):
+        call, _ = _writer("Risposta.")
+        got = F.turn(message, state, select_call=_no_call, write_call=call)
+        assert got["log"]["turn"] == n and got["log"]["set_size"] == 4
+    assert [x["turn"] for x in F.held(state)["log"]] == [2, 3, 4, 5]
+    assert [i["label"] for i in F.held(state)["items"]] == ["901 c.c.", "902 c.c.", "903 c.c.", "904 c.c."]
+
+
+def test_the_flow_sends_a_later_message_to_the_working_set_only_with_the_flag(state, monkeypatch):
+    monkeypatch.setattr(flow, "is_new_case", lambda message: False)
+    monkeypatch.setattr(flow, "followup_turn", lambda message, st, t0: {"answer": "x", "kind": F.KIND, "state": st})
+    old = []
+    monkeypatch.setattr(flow, "parse_reply", lambda message, st: old.append(message) or (_ for _ in ()).throw(
+        RuntimeError("the old path")))
+    with pytest.raises(RuntimeError):
+        flow.follow_up("Approfondisci la linea subordinata", state)          # off: the old path, as before
+    monkeypatch.setenv(F.FLAG, "true")
+    assert flow.follow_up("Approfondisci la linea subordinata", state)["kind"] == "followup"
+    assert flow.follow_up("Parlami dell'art. 910 c.c.", state)["kind"] == "followup"      # a named article too
+    bare = {k: v for k, v in state.items() if k != F.STATE_KEY}             # an opinion written without the flag
+    with pytest.raises(RuntimeError):
+        flow.follow_up("Approfondisci la linea subordinata", bare)
+    assert len(old) == 2
+
+
+def test_the_turn_is_a_reply_of_the_interaction(state, monkeypatch):
+    monkeypatch.setattr(F, "write_subset", lambda st, ws, items, procedure, message, call=None: {
+        "text": "Risposta (art. 903 c.c.).", "cited_outside_subset": [], "outside_removed": [], "error": ""})
+    monkeypatch.setattr(flow, "article_citations", lambda st, text: [])
+    got = flow.followup_turn("Approfondisci l'art. 903 c.c.", state, 0.0)
+    assert got["kind"] == "followup" and got["answer"].startswith("Risposta (art. 903 c.c.).")
+    assert got["state"] is state and state["opinion_text"] == "Parere." and got["interaction"]["state"] == flow.ANSWERED
+    from src.chatbot import api
+    assert "followup" in api._INTERACTIVE_ANSWER_KINDS
+
+
+# --- the re-read and the retrieval, on the flow's side ---------------------------------------------------------------------
+
+def test_the_reread_links_the_touched_lines_once_and_rewrites_their_elements(state, monkeypatch):
+    from src.rag import analysis_step, issue_records, line_step
+    state["additions"] = ["una perizia stima la differenza in 9.000 euro"]
+    linked = []
+
+    def link(records, topics, refs, sents):
+        linked.append((topics[0]["title"], [list(r) for r in refs], [s["text"] for s in sents][-1]))
+        records["901 c.c."]["requisites"][1]["link"] = {"supporting": [sents[-1]["id"]], "contradicting": []}
+        return {"topics": [], "total_ms": 1}
+    monkeypatch.setattr(flow, "case_sentences", lambda st: st["sentences"] + [
+        {"id": "S4", "text": st["additions"][0], "certainty": "accertato"}])
+    monkeypatch.setattr(issue_records, "settle", lambda r, by_id: r.update(
+        supporting=list((r.get("link") or {}).get("supporting", r.get("supporting") or []))))
+    monkeypatch.setattr(analysis_step, "inputs", lambda st: {"marker": True})
+    monkeypatch.setattr(line_step, "record_elements", lambda label, inp: [
+        {"id": "r0", "eid": "A901cc:E1", "elemento": "la consegna di macchine difformi", "esito": "provato",
+         "cita_fatti": []},
+        {"id": "r1", "eid": "A901cc:E2", "elemento": "la differenza di valore", "esito": "provato", "cita_fatti": []}]
+        if label == "901 c.c." and inp == {"marker": True} else [])
+    got = flow.followup_reread(state, ["901 c.c.", "999 c.c."], link=link)
+    assert linked == [(flow.FOLLOWUP_LINK_TOPIC, [["901 c.c."]], "una perizia stima la differenza in 9.000 euro")]
+    assert list(got) == ["901 c.c."]
+    assert got["901 c.c."][1] == {"id": "A901cc:E2", "testo": "la differenza di valore", "esito": "provato",
+                                  "fatti": ["una perizia stima la differenza in 9.000 euro"],
+                                  "manca": "il valore dei telai consegnati rispetto al campione"}
+    assert state["analysis_step"]["analysis"]["elementi"]["901 c.c."][1]["esito"] == "provato"
+    assert flow.followup_reread(state, ["999 c.c."], link=_no_call) == {}
+
+
+def _row(number, text, rubrica="Rubrica"):
+    return {"_article": (number, "c.c."), "s": {"name": number, "plain_text": text, "titolo_articolo": rubrica},
+            "d": {"id": "CODICE_CIVILE", "name": "Codice Civile"}}
+
+
+def test_the_retrieval_beyond_the_set_goes_through_grading_and_fit(state, monkeypatch):
+    monkeypatch.setenv("APPLICABILITY_FIT", "true")
+    fetched, graded, judged = [], [], []
+
+    def fetch(refs):
+        fetched.append(list(refs))
+        return [_row("910", T910, "Macchine in prova"), _row("911", "Testo dell'art. 911."),
+                _row("912", "Articolo abrogato.")]
+
+    def grade(st, rows):
+        graded.append([r["_article"][0] for r in rows])
+        return [{**r, "_grade": {"910": 2, "911": 1}[r["_article"][0]]} for r in rows]
+
+    def judge(st, posture, labels, have):
+        judged.append(list(labels))
+        return {"910 c.c.": {"fit": "si", "state": "verified"}}
+    got = flow.followup_expand(state, "Parlami degli artt. 910, 911, 912 e 913 c.c.",
+                               ["910 c.c.", "911 c.c.", "912 c.c.", "913 c.c."], False, fetch=fetch,
+                               search=_no_call, grade=grade, judge=judge)
+    assert fetched == [[("910", "c.c."), ("911", "c.c."), ("912", "c.c."), ("913", "c.c.")]]
+    assert graded == [["910", "911"]] and judged == [["910 c.c."]]            # the repealed one is not graded
+    assert got["rows"] == [{"label": "910 c.c.", "rubrica": "Macchine in prova", "text": T910, "grade": 2, "fit": "si"}]
+    assert (got["lacking"], got["abrogated"], got["not_passed"]) == (["913 c.c."], ["912 c.c."], ["911 c.c."])
+    assert state["rows"][-1]["_article"] == ["910", "c.c."]
+
+
+def test_a_verified_no_keeps_a_grade_2_article_out_and_the_search_marks_what_the_set_holds(state, monkeypatch):
+    monkeypatch.setenv("APPLICABILITY_FIT", "true")
+    search = lambda question, k: [_row("904", T904), _row("910", T910), _row("911", "Testo dell'art. 911.")]
+    grade = lambda st, rows: [{**r, "_grade": 2} for r in rows]
+    judge = lambda st, posture, labels, have: {"910 c.c.": {"fit": "no", "state": "verified"},
+                                               "911 c.c.": {"fit": "no", "state": "verified_weak"}}
+    got = flow.followup_expand(state, "E il trasporto?", [], True, fetch=_no_call, search=search, grade=grade,
+                               judge=judge)
+    assert [r["label"] for r in got["rows"]] == ["911 c.c."]                 # a weak «no» removes nothing
+    assert got["in_set"] == ["904 c.c."] and got["searched"] == ["904 c.c.", "910 c.c.", "911 c.c."]
+    assert got["not_passed"] == [] and got["lacking"] == []                  # none of them was named
+
+
+# --- the two-turn count script -----------------------------------------------------------------------------------------------
+
+def test_the_two_turn_script_counts_each_second_turn_from_the_same_working_set(tmp_path, monkeypatch):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import followup_two_turn as script
+
+    class Flow:
+        def request_case_first(self, text):
+            s = _state()
+            F.build(s, _texts(), RENDERED)
+            return {"answer": "Parere.", "kind": "answer", "state": s}
+
+        def follow_up(self, message, st):
+            got = F.turn(message, st, select_call=lambda m, t: '{"ids": ["L1"], "fuori": false, "fatto": ""}',
+                         write_call=lambda m, t: "Risposta (art. 901 c.c.).",
+                         expand=lambda s, m, named, free: {"rows": [], "lacking": list(named)})
+            return {"answer": got["answer"], "kind": F.KIND, "state": st}
+    for flag in ("OPINION_WRITER", "FOLLOWUP_NARROW", "OPINION_NOTE"):
+        monkeypatch.setenv(flag, "")                                         # main() sets them: restored after the test
+    out = tmp_path / "out.json"
+    got = script.main(["--out", str(out), "--md", str(tmp_path / "out.md")], flow=Flow(), followup=F,
+                      cases=[{"id": "civ_vizi_barca", "text": CASE}])
+    rows = got["results"][0]["turns"]
+    assert [r["kind"] for r in rows] == [k for k, _ in script.SECOND]
+    assert all(r["turn"] == 2 and r["set_size"] == 4 and r["cited_outside_subset"] == 0 for r in rows)
+    assert json.loads(out.read_text(encoding="utf-8"))["results"][0]["set_size"] == 4
+    assert "articles cited outside the subset, total: 0 (must be 0)" in (tmp_path / "out.md").read_text(encoding="utf-8")

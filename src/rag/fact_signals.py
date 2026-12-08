@@ -941,12 +941,32 @@ def present(facts: Optional[Dict[str, Any]]) -> Optional[Tuple[str, Tuple[dt.dat
         return None
 
 
+# 7 Dec (live patch): a hearing or a deadline set for later («Udienza predibattimentale fissata», «rinviata al …») has
+# not happened -- never the latest fact (a querela term was «già decorso» counted to a hearing of 2027)
+_SCHEDULED_RE = re.compile(r"\b(?:fissat|rinviat|calendarizzat|programmat|convocat)\w*|\bda\s+tenersi\b|"
+                           r"\bprevist[oaie]\s+per\b", re.IGNORECASE)
+
+
 def latest_fact(facts: Optional[Dict[str, Any]]) -> Optional[Tuple[str, Tuple[dt.date, dt.date], str]]:
-    """(what, interval, written) of the latest dated fact: the case's present is no earlier than it."""
+    """(what, interval, written) of the latest dated fact: the case's present is no earlier than it. 7 Dec (live
+    patch): an event only scheduled (_SCHEDULED_RE) is none."""
     starts = _possession_starts(facts or {})
     items = [(i[1], i[0], i[2]) for i in _events(facts or {}, r".") + starts] \
         + [(i[1], i[3], i[4]) for i in starts if i[3]]
+    skip = _scheduled(facts or {})
+    items = [x for x in items if (x[0], x[2]) not in skip]
     return max(items, key=lambda x: x[1][0], default=None)
+
+
+def _scheduled(facts: Dict[str, Any]) -> set:
+    """7 Dec (live patch): (what as _dated writes it, written date) of the events and proceedings whose own wording
+    (their first field, whole) is a setting for later -- a hearing «fissata», a session «rinviata»."""
+    out = set()
+    for key, field in (("events", "what"), ("proceedings", "stage")):
+        for item in facts.get(key) or []:
+            if isinstance(item, dict) and _SCHEDULED_RE.search(str(item.get(field) or "")):
+                out.add((" ".join(str(item.get(field) or "").split()[:6]), item.get("date", "")))
+    return out
 
 
 _NON_OWNER_RE = r"a non domino|non (?:era|fosse|è) (?:il |la )?(?:\w+ )?proprietari|non proprietari|da chi non (?:era|fosse)"

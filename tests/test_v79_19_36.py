@@ -101,7 +101,7 @@ def test_the_prompt_asks_for_roles_only_with_the_ordering_rule_and_300_tokens():
     assert '"ruolo"' in system and "«subordinata»" in system and "«esclusa»" in system
     # v79.19.36.2: the ordering rule as a principle, no example case (test_v79_19_36_2.py)
     assert "Un diritto che il cliente ha già" in system and "il giudice dovrebbe costituire" in system
-    assert L.request_kwargs()["max_tokens"] == 300 and L.request_kwargs()["temperature"] == 0
+    assert L.request_kwargs()["max_tokens"] == 450 and L.request_kwargs()["temperature"] == 0
     cands, others = L.line_candidates(_inp())
     human = L.human_text(_inp(), cands, others)
     assert "[C1] art. 901 c.c." in human and "[R1] art. 905 c.c." in human and "S1." in human
@@ -152,7 +152,7 @@ def test_one_call_decides_the_lines_and_the_elements_carry_the_records_verdicts(
                                       {"id": "C1", "ruolo": "subordinata", "perché": "L'addebito resta."},
                                       {"id": "C3", "ruolo": "esclusa", "perché": "Non serve."}]))
     res = L.analyse(inp, call=call)
-    assert res["status"] == "ok" and len(seen) == 1 and seen[0][1]["max_tokens"] == 300
+    assert res["status"] == "ok" and len(seen) == 1 and seen[0][1]["max_tokens"] == 450
     a = res["analysis"]
     assert a["linea_principale"]["articolo"] == "902 c.c." and a["linea_principale"]["stato"] == A.VERIFIED
     assert a["linea_principale"]["tesi"] == "Il debitore non ha pagato." and a["linea_principale"]["candidato"] == "C2"
@@ -388,7 +388,7 @@ def test_the_replay_rebuilds_the_step_s_input_from_a_saved_old_prompt_and_its_re
     rows = step_replay.main([str(tmp_path / "out.json"), str(path), "--line-step"], call=call)
     got = rows[0]["line_step"]
     assert got["rebuilt"] and [c["article"] for c in got["candidates"]] == ["1492 c.c.", "1490 c.c."]
-    assert got["parsed"] and got["lead"] == "1490 c.c." and seen[0][1]["max_tokens"] == 300
+    assert got["parsed"] and got["lead"] == "1490 c.c." and seen[0][1]["max_tokens"] == 450
     assert seen[0][0][0].content == L.prompt_system() and "S2. Il motore era corroso" in seen[0][0][1].content
     assert "- Posso restituire la barca?" in seen[0][0][1].content
     assert "Il venditore è tenuto a garantire." in seen[0][0][1].content
