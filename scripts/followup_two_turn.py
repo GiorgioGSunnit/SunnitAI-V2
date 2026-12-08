@@ -69,8 +69,8 @@ def run_case(case: Dict[str, Any], flow: Any, followup: Any, second: Sequence = 
             log = ((followup.held(st) or {}).get("log") or [{}])[-1]
             row.update({k: log.get(k) for k in KEYS})
             row.update(reply_kind=got.get("kind"), answer=got.get("answer") or "",
-                       kept_articles=[i["label"] for i in (followup.held(st) or {}).get("items") or []
-                                      if i.get("turn") == log.get("turn")])
+                       added_articles=[i["label"] for i in (followup.held(st) or {}).get("items") or []
+                                       if i.get("turn") == log.get("turn")])
         out["turns"].append(row)
     return out
 
