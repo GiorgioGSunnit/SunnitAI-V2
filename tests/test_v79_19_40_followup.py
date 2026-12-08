@@ -559,9 +559,12 @@ def test_a_named_article_the_fit_does_not_tie_to_the_facts_is_answered_from_its_
         {"label": "910 c.c.", "rubrica": "Macchine in prova", "text": T910, "grade": None, "fit": "no"}]}
     call, seen = _writer("Chi riceve macchine in prova le custodisce fino alla restituzione (art. 910 c.c.).")
     got = F.turn("Parlami dell'art. 910 c.c.", state, select_call=_no_call, write_call=call, expand=expand)
-    human = seen[0][0][1].content
-    assert T910 in human and T901 not in human
-    assert "STATO: nominato dall'utente; il giudizio di applicabilità non lo collega ai fatti del caso" in human
+    # 79.19.40.2: the call receives the article's text and the question only -- no case, no facts, no lines
+    human, system = seen[0][0][1].content, seen[0][0][0].content
+    assert human == ("TESTI DEGLI ARTICOLI:\n\nARTICOLO: 910 c.c. — Macchine in prova\nSTATO: nominato dall'utente: "
+                     f"illustrane il contenuto\n{T910}\n\nDOMANDA DELL'UTENTE:\nParlami dell'art. 910 c.c.")
+    assert "Tessitura" not in human + system and "CASO" not in human
+    assert system.startswith(F.config()["prompt_untied"][0]) and W.NO_RULINGS_RAIL in system
     parts = got["answer"].split("\n\n")
     assert parts[0] == F.config()["answers"]["untied"].format(article="910 c.c.") == (
         "L'art. 910 c.c. non è stato collegato ai fatti del caso descritto: la risposta ne illustra il contenuto, non "
@@ -571,6 +574,15 @@ def test_a_named_article_the_fit_does_not_tie_to_the_facts_is_answered_from_its_
     assert {k: got["log"][k] for k in ("kept", "expanded", "added", "cited_outside_subset", "untied")} == {
         "kept": 1, "expanded": True, "added": 0, "cited_outside_subset": 0, "untied": ["910 c.c."]}
     assert "linea principale (art. 901 c.c.)" in parts[-1]                   # the whole set was set aside
+    # the guards unchanged: a sentence citing another article goes
+    call, _ = _writer("L'articolo impone la custodia (art. 910 c.c.). Si veda anche l'art. 901 c.c. sul campione.")
+    got = F.turn("Parlami dell'art. 910 c.c.", state, select_call=_no_call, write_call=call, expand=expand)
+    assert got["answer"].split("\n\n")[1] == "L'articolo impone la custodia (art. 910 c.c.)."
+    # named with an article of the set: two calls, the set's with the case, the untied one without
+    call, seen = _writer("Risposta.")
+    F.turn("Parlami degli artt. 903 c.c. e 910 c.c.", state, select_call=_no_call, write_call=call, expand=expand)
+    assert len(seen) == 2 and CASE in seen[0][0][1].content and T903 in seen[0][0][1].content
+    assert CASE not in seen[1][0][1].content and T903 not in seen[1][0][1].content and T910 in seen[1][0][1].content
 
 
 def test_a_mapping_that_returns_more_than_the_lines_is_capped_to_the_lines(state):
@@ -612,8 +624,70 @@ def test_a_line_with_no_step_elements_lists_its_record_s_requisites():
     F.build(bare, _texts(), RENDERED)
     said = F.turn("Cosa devo provare?", bare, select_call=_no_call, write_call=_no_call)["answer"]
     assert "non sono stati letti" not in said and "non sono stati letti" not in json.dumps(F.config(), ensure_ascii=False)
-    assert ("- per questa linea non sono stati individuati elementi distinti: resta da provare il fatto che l'articolo "
-            "descrive.") in said
+    # 79.19.40.2: the line with neither is left out of the list
+    assert "La linea principale (art. 901 c.c." in said and "linea subordinata (art. 902 c.c." not in said.split(
+        "Non trattati")[0] and "elementi distinti" not in said
+    # no kept line has any: the sentence, once
+    only = F.turn("Cosa resta da provare per la linea subordinata?", bare, select_call=_no_call, write_call=_no_call)
+    assert only["answer"].split("\n\n")[0] == ("Per le linee richieste non sono stati individuati elementi distinti: "
+                                                "resta da provare il fatto che ciascun articolo descrive.")
+    assert only["answer"].count("elementi distinti") == 1
+
+
+def test_a_fact_mapped_to_the_procedural_section_alone_recomputes_and_prints_it(state):
+    asked = []
+    new = "**Termini**\n- prescrizione ordinaria: 10 anni (art. 2946 c.c.), interrotta dalla diffida del 2 aprile"
+
+    def procedure(st, message, fact):
+        asked.append(fact)
+        st["additions"] = list(st.get("additions") or []) + [fact]
+        return {"rendered": new, "changed": True, "changes": []}
+    only_p = lambda m, t: json.dumps({"ids": ["P"], "fuori": False, "fatto": "ho inviato una diffida il 2 aprile"})
+    got = F.turn("Sui termini: ho inviato una diffida il 2 aprile.", state, select_call=only_p, write_call=_no_call,
+                 reread=_no_call, procedure=procedure)
+    assert asked == ["ho inviato una diffida il 2 aprile"] and F.held(state)["procedure"] == new
+    assert got["answer"] == (
+        "Fatto aggiunto al caso: «ho inviato una diffida il 2 aprile».\n"
+        "I profili processuali sono stati ricalcolati con questo fatto.\n\n"
+        f"**Profili processuali e termini**\n\n{new}\n\n"
+        "Non trattati in questa risposta: la linea principale (art. 901 c.c.); la linea subordinata (art. 902 c.c.); "
+        "artt. 903, 904 c.c.")
+    assert got["log"]["procedure_recomputed"] is True and not got["log"]["writer_called"] and got["log"]["reread"] == []
+    same = lambda st, message, fact: {"rendered": new, "changed": False}
+    again = F.turn("Sui termini: ho inviato una diffida il 2 aprile.", state, select_call=only_p, write_call=_no_call,
+                   procedure=same)
+    assert "sono stati ricalcolati con questo fatto: non cambiano." in again["answer"]
+    # a fact mapped to a line too is the lines' re-read, as before
+    with_line = lambda m, t: json.dumps({"ids": ["L1", "P"], "fuori": False, "fatto": "ho inviato una diffida il 2 aprile"})
+    call, _ = _writer("Risposta (art. 901 c.c.).")
+    read = []
+    F.turn("Sui termini: ho inviato una diffida il 2 aprile.", state, select_call=with_line, write_call=call,
+           reread=lambda st, labels: read.append(labels) or {}, procedure=_no_call)
+    assert read == [["901 c.c."]]
+
+
+def test_the_flow_recomputes_the_section_on_the_first_turn_s_input_with_the_new_signals(state, monkeypatch):
+    ws = F.held(state)
+    assert flow.followup_procedure(state, "m", "un fatto") is None           # an opinion saved without the input
+    ws["procedure_input"] = {"analysis": {"posture": {"rito": "civile"}, "offences": []}, "who": "Tessitura Blu attrice"}
+    state["analysis"] = {"fact_signals": {"facts": {"events": []}, "terms": [{"id": "x"}]}}
+    calls = []
+    monkeypatch.setattr(flow, "recompute", lambda st: calls.append(list(st["additions"])) or ["termini"])
+    monkeypatch.setattr(flow, "apply_reply", lambda st, parsed: (_ for _ in ()).throw(AssertionError("not a reply")))
+
+    def render(analysis_p, who):
+        assert who == "Tessitura Blu attrice" and analysis_p["posture"] == {"rito": "civile"}
+        assert analysis_p["fact_signals"]["terms"] == [{"id": "x"}]          # the state's signals, as recomputed
+        return "**Termini**\n- nuovo termine"
+    got = flow.followup_procedure(state, "m", "un fatto", parse=lambda m, st: {}, render=render)
+    assert calls == [["un fatto"]] and got == {"rendered": "**Termini**\n- nuovo termine", "changed": True,
+                                               "changes": ["termini"]}
+    applied = []
+    monkeypatch.setattr(flow, "apply_reply", lambda st, parsed: applied.append(parsed) or st.setdefault(
+        "additions", []).append("detto") or ["x"])
+    flow.followup_procedure(state, "m", "un fatto", parse=lambda m, st: {"statements": ["detto"]}, render=render)
+    assert applied == [{"statements": ["detto"]}] and len(calls) == 1         # the reply's own machinery, no second run
+    assert flow.followup_procedure(state, "m", "f", parse=lambda m, st: {}, render=lambda a, w: "") is None
 
 
 def test_the_copy_review_lists_the_note_and_the_follow_up_s_printed_texts():

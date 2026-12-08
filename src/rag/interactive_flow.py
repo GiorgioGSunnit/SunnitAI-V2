@@ -8083,6 +8083,10 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
                                     "error": state["opinion_writer"].get("error") or "",
                                     **{k: state["opinion_writer"].get(k) for k in WRITER_SIZE_KEYS}})
         if (state.get("opinion_writer") or {}).get("text"):
+            from . import followup
+            if followup.enabled():      # 79.19.40.2: what the section is rendered from, for a later fact on it alone
+                state["_procedure_input"] = _jsonable({"analysis": {k: v for k, v in analysis_p.items()
+                                                                    if k != "fact_signals"}, "who": who})
             done = _isolated("opinion_only", lambda: opinion_only(state, numbers, all_rows, rows + tool_rows,
                                                                   documents, case, rendered or "", t0), None)
             if done is not None:
@@ -9583,10 +9587,11 @@ def opinion_only(state: Dict[str, Any], numbers: Sequence[int], rows: Sequence[D
     # 79.19.40 (FOLLOWUP_NARROW): the writer's annotated texts (opinion_writer.write hands them over with the flag on)
     # saved with the session as the working set -- never kept twice in the state
     working = (state.get("opinion_writer") or {}).pop("working_texts", None)
+    procedure_input = state.pop("_procedure_input", None)
     draft = opinion_answer(state, "", rows, case, rendered)
     if working is not None:
         from . import followup
-        _isolated("followup_set", lambda: followup.build(state, working, rendered))
+        _isolated("followup_set", lambda: followup.build(state, working, rendered, procedure_input))
     for n in numbers:
         state.setdefault("answers", {})[str(n)] = {"version": state.get("version"), "chars": len(draft)}
     mark("citations")
@@ -13237,13 +13242,56 @@ def followup_expand(state: Dict[str, Any], message: str, named: Sequence[str], f
     return out
 
 
+def followup_procedure(state: Dict[str, Any], message: str, fact: str, parse: Optional[Callable] = None,
+                       render: Optional[Callable] = None) -> Optional[Dict[str, Any]]:
+    """79.19.40.2 (FOLLOWUP_NARROW): a fact the mapping tied to the procedural section alone -- the section computed
+    again with it. The message is read as a reply of the interaction (parse: parse_reply + reply_stated -- its
+    answers, corrections and statements) and put into the facts (apply_reply: the precisazioni, the facts, recompute's
+    terms, rules and tools from them); a message that reads as none: the fact joins the precisazioni and recompute runs
+    on the case text with it. Then the section rendered as the first turn rendered it (render: render_computed.render)
+    on the working set's «procedure_input» (the first turn's posture, rites, offences and store terms) with the new
+    fact signals, in the single-shot wording. {"rendered", "changed", "changes"}; None with no input saved (an opinion
+    of 79.19.40 / .40.1) or a failed render -- the section as it was. Logged followup_procedure."""
+    from . import followup, render_computed
+    ws = followup.held(state) or {}
+    saved = ws.get("procedure_input")
+    if not isinstance(saved, dict) or not isinstance(saved.get("analysis"), dict):
+        return None
+    parsed = (parse or (lambda m, st: reply_stated(m, st, parse_reply(m, st))))(message, state) or {}
+    gives = bool(parsed.get("answers") or parsed.get("corrections") or parsed.get("statements") or parsed.get("client"))
+    changes: List[str] = []
+    if gives:
+        changes = apply_reply(state, parsed)
+    additions = list(state.get("additions") or [])
+    if not gives or not additions:
+        if fact not in additions:
+            state["additions"] = additions + [fact]
+        changes = recompute(state)
+    analysis = _restored_analysis(state["analysis"])
+    analysis_p = {**saved["analysis"], "fact_signals": _signals(analysis)}
+    rendered = (render or render_computed.render)(analysis_p, str(saved.get("who") or ""))
+    if not (rendered or "").strip():
+        return None
+    rendered = open_points_wording(rendered)
+    once = unknown_once(rendered)
+    if once is not None and once[1]:
+        rendered = once[0]
+    before = str(ws.get("procedure") or "").strip()
+    out = {"rendered": rendered.strip(), "changed": rendered.strip() != before, "changes": list(changes or [])}
+    _log("followup_procedure", {"fact": fact, "read_as": {k: bool(parsed.get(k)) for k in (
+        "answers", "corrections", "statements")}, "changed": out["changed"], "changes": out["changes"],
+        "chars_before": len(before), "chars_after": len(out["rendered"])})
+    return out
+
+
 def followup_turn(message: str, state: Dict[str, Any], t0: float) -> Dict[str, Any]:
     """79.19.40 (FOLLOWUP_NARROW): one turn on the session's working set (followup.turn, with this module's re-read
     and retrieval) as a reply of the interaction -- kind «followup», the answer's footer and article citations as a
     parere's. The opinion (state["opinion_text"], «last_answer») is not touched."""
     from . import followup
     from .. import version
-    got = followup.turn(message, state, reread=followup_reread, expand=followup_expand)
+    got = followup.turn(message, state, reread=followup_reread, expand=followup_expand,
+                        procedure=followup_procedure)
     answer = got["answer"]
     touch(state, "follow-up")
     field = interaction(state, 3, ("deepen", "add_fact"))

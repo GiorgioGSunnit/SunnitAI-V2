@@ -1,5 +1,5 @@
 {
-  "_doc": "79.19.40 (FOLLOWUP_NARROW, default off; src/rag/followup.py): the follow-up on the working set, opinion path only. The first turn's material is saved with the session as the working set; each later message selects a subset of it. line_words: the words that name a line (matched in the message by code, accent- and case-folded). request_words: the words of a bare request («approfondisci l'art. 1490 c.c.»: what is left once the named articles, lines and rubriche and these words are out is at most bare_max words -- no model call). proof_patterns: «what must be proved» (regular expressions; answered by code: each kept line's elements marked «manca»). fact_openers: a message that opens with one adds or corrects a fact (its rest is the fact). rubrica_min_chars: a rubrica shorter than this never matches by name. prompt_select: the one model call's system text for free text -- a JSON object {ids, fuori, fatto}; labels: its message's parts. prompt_system: the writer's system text for a turn (joined with newlines; opinion_writer's rails, the dates rule and the rulings rail follow it). max_tokens / select_max_tokens: the two calls' reply budgets. pass_grade: the grade an article found beyond the set needs (the first turn's writable grade; an article the user names is exempt from the grade, as in the first turn, and goes to the fit). search_k: the articles the question's search may bring to the grader. answers: every text the code prints -- drafts («status»), for the lawyer's approval like data/opinion_note.json. 79.19.40.1: answers.untied -- the one line printed when an article the user names did not pass the fit: the answer is given from its text (it does not join the working set). A mapping that returns more ids than the set has lines is capped to the lines by code (followup.select, «capped»). proof_no_elements is printed only for a line with neither step elements nor record requisites.",
+  "_doc": "79.19.40 (FOLLOWUP_NARROW, default off; src/rag/followup.py): the follow-up on the working set, opinion path only. The first turn's material is saved with the session as the working set; each later message selects a subset of it. line_words: the words that name a line (matched in the message by code, accent- and case-folded). request_words: the words of a bare request («approfondisci l'art. 1490 c.c.»: what is left once the named articles, lines and rubriche and these words are out is at most bare_max words -- no model call). proof_patterns: «what must be proved» (regular expressions; answered by code: each kept line's elements marked «manca»). fact_openers: a message that opens with one adds or corrects a fact (its rest is the fact). rubrica_min_chars: a rubrica shorter than this never matches by name. prompt_select: the one model call's system text for free text -- a JSON object {ids, fuori, fatto}; labels: its message's parts. prompt_system: the writer's system text for a turn (joined with newlines; opinion_writer's rails, the dates rule and the rulings rail follow it). max_tokens / select_max_tokens: the two calls' reply budgets. pass_grade: the grade an article found beyond the set needs (the first turn's writable grade; an article the user names is exempt from the grade, as in the first turn, and goes to the fit). search_k: the articles the question's search may bring to the grader. answers: every text the code prints -- drafts («status»), for the lawyer's approval like data/opinion_note.json. 79.19.40.1: answers.untied -- the one line printed when an article the user names did not pass the fit: the answer is given from its text (it does not join the working set). A mapping that returns more ids than the set has lines is capped to the lines by code (followup.select, «capped»). proof_no_elements is printed only for a line with neither step elements nor record requisites. 79.19.40.2: prompt_untied -- the system text of the call that answers on an article the fit did not tie to the facts (the article's text and the question only). answers.procedure_recomputed / procedure_unchanged / procedure_title: a fact mapped to the procedural section alone -- the section computed again and printed by code. proof_no_elements is printed once, when no kept line has any element.",
   "status": "bozza — da approvare dall'avvocato",
   "line_words": {
     "linea_principale": [
@@ -119,7 +119,7 @@
     "added_named": "articolo nominato dall'utente",
     "added_fit": ", giudizio di applicabilità: {fit}",
     "facts": " (fatti: {facts})",
-    "untied_status": "nominato dall'utente; il giudizio di applicabilità non lo collega ai fatti del caso: illustrane il contenuto, senza applicarlo al caso"
+    "untied_status": "nominato dall'utente: illustrane il contenuto"
   },
   "prompt_select": [
     "Ricevi il messaggio di un utente che ha già ricevuto un parere e l'elenco, per id, del materiale su cui il parere è costruito.",
@@ -155,11 +155,20 @@
     "proof_line": "{name} (art. {article}{rubrica}):",
     "proof_item": "- {element}",
     "proof_none": "- nessun elemento risulta mancante sui fatti descritti.",
-    "proof_no_elements": "- per questa linea non sono stati individuati elementi distinti: resta da provare il fatto che l'articolo descrive.",
+    "proof_no_elements": "Per le linee richieste non sono stati individuati elementi distinti: resta da provare il fatto che ciascun articolo descrive.",
     "proof_no_lines": "Il parere non ha individuato una linea: non ci sono elementi da elencare.",
     "set_aside": "Non trattati in questa risposta: {items}.",
     "set_aside_none": "In questa risposta è stato trattato tutto il materiale del parere.",
     "set_aside_procedure": "i profili processuali",
-    "rubrica": ", {rubrica}"
-  }
+    "rubrica": ", {rubrica}",
+    "procedure_recomputed": "I profili processuali sono stati ricalcolati con questo fatto.",
+    "procedure_unchanged": "I profili processuali sono stati ricalcolati con questo fatto: non cambiano.",
+    "procedure_title": "Profili processuali e termini"
+  },
+  "prompt_untied": [
+    "Sei un avvocato italiano. Ricevi il testo di un articolo di legge e una domanda.",
+    "Illustra che cosa prevede l'articolo, rispondendo alla domanda, usando soltanto il testo riportato.",
+    "Non conosci il caso dell'utente: non applicare l'articolo a fatti, non ipotizzarne e non dire chi debba provare che cosa in una vicenda concreta.",
+    "Niente titoli né intestazioni."
+  ]
 }

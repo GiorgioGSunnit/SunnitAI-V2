@@ -1403,12 +1403,13 @@ def pena_of(text: str) -> Dict[str, Any]:
     m = re.search(r"\bergastolo\b", t, re.I)
     if m:
         found.append((m.start(), {"known": True, "ergastolo": True}))
-    m = re.search(r"\b(reclusione|arresto) da " + q + r"(?: " + unit + r")? a " + q + r" " + unit, t, re.I)
+    # 7 Dec (live patch): «ad» before a vowel too («reclusione da sei mesi ad otto anni»)
+    m = re.search(r"\b(reclusione|arresto) da " + q + r"(?: " + unit + r")? ad? " + q + r" " + unit, t, re.I)
     if m:
         found.append((m.start(), {"known": True, "low": pf._years(m.group(2), m.group(3) or m.group(5)),
                                   "high": pf._years(m.group(4), m.group(5)),
                                   "contravvenzione": m.group(1).lower() == "arresto"}))
-    m = re.search(r"\b(reclusione|arresto) fino a " + q + r" " + unit, t, re.I)
+    m = re.search(r"\b(reclusione|arresto) fino ad? " + q + r" " + unit, t, re.I)
     if m:
         found.append((m.start(), {"known": True, "low": _DETENTION_MIN[m.group(1).lower()],
                                   "high": pf._years(m.group(2), m.group(3)),

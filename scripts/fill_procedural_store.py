@@ -35,6 +35,30 @@ codice», under it «- estremi — principio») onto each article's Section node
 v67 (procedural_facts.VERSION 4): each term's subject is the act that owns its number (procedural_facts.owner), a
 «1-bis.» comma is its own; a v3 entry is read with its terms computed from the text again. --text (with --show)
 prints each comma's text as the store reads it, and how the text was split.
+
+79.19.39.3 addendum (Flav, 8 Dec, row 198 of the 8 Dec review): the store's entries were written with older code (fix A,
+the «… ad …» pena, reaches an article only where no entry is stored), so a refresh is a graph write live reads too.
+Two modes before any --write, both read only (the graph never written; refused beside --write):
+  --export FILE  the current entries of --codes, per Section node: {doc, name, number, id, element_id, proc_version,
+                 proc_facts as stored} -- the undo of a --write (each Section's old proc_facts / proc_version);
+  --diff FILE    the dry run against such an export: every entry recomputed as --write would store it, compared field by
+                 field with the export's -- per code the entries compared, those that change, per field how many and a
+                 few examples (--examples, 3), proc_version among the fields; the computed entries with nothing stored
+                 («new») and the stored ones nothing was computed for (a --write leaves them: «not_recomputed»).
+                 --report FILE writes the whole comparison as JSON (every changed entry, per field).
+
+  python scripts/fill_procedural_store.py --codes c.p. --export store_cp.json
+  python scripts/fill_procedural_store.py --codes c.p. --diff store_cp.json --report store_cp_diff.json
+
+79.19.39.3 addendum (Flav, 8 Dec): --restore FILE puts an --export back -- per code of the file (and of --codes), each
+Section node the file lists gets its proc_facts / proc_version as the file holds them, matched by its document and name
+(the file's «doc», «name»), where the graph holds another entry or none; a node of those documents holding an entry the
+file does not list (written after the export) has it removed. Dry run by default: what would change, per code (to
+restore, to remove, unchanged; a few examples); --write applies it, then reads the graph again and prints what is left
+to restore (0 and 0 when the graph is the file again).
+
+  python scripts/fill_procedural_store.py --codes c.p. --restore store_cp.json            # what would change
+  python scripts/fill_procedural_store.py --codes c.p. --restore store_cp.json --write    # put it back
 """
 
 import argparse
@@ -52,12 +76,20 @@ WRITE_QUERY = ("UNWIND $items AS it MATCH (d:Document {id: it.doc})-[:CONTAINS]-
                "WHERE s.name = it.num OR s.name = it.num + '.0.0' "
                "SET s.proc_facts = it.facts, s.proc_version = it.version RETURN count(s) AS n")
 BATCH = 200
+# 79.19.39.3 addendum (row 198): every stored entry of the codes' documents, per Section node -- read only
+EXPORT_QUERY = ("MATCH (d:Document)-[:CONTAINS]->(s:Section) WHERE d.id IN $docs AND s.proc_facts IS NOT NULL "
+                "RETURN d.id AS doc, s.name AS name, s.id AS id, elementId(s) AS element_id, s.proc_facts AS facts, "
+                "s.proc_version AS version ORDER BY doc, name")
+# 79.19.39.3 addendum: --restore --write -- the export's entries back on their nodes (document and name), and the
+# entries written after it removed
+RESTORE_SET_QUERY = ("UNWIND $items AS it MATCH (d:Document {id: it.doc})-[:CONTAINS]->(s:Section {name: it.name}) "
+                     "SET s.proc_facts = it.facts, s.proc_version = it.version RETURN count(s) AS n")
+RESTORE_REMOVE_QUERY = ("UNWIND $items AS it MATCH (d:Document {id: it.doc})-[:CONTAINS]->(s:Section {name: it.name}) "
+                        "REMOVE s.proc_facts, s.proc_version RETURN count(s) AS n")
 
 
 def main(argv=None) -> None:
-    import neo4j
-    from src.rag import article_text, defensive_generation as dg, procedural_facts
-    from src.rag.main import NEO4J_DATABASE, driver
+    from src.rag import procedural_facts
 
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--codes", default=",".join(procedural_facts.CODES))
@@ -67,7 +99,19 @@ def main(argv=None) -> None:
     parser.add_argument("--text", action="store_true", help="with --show: each comma's text as the store reads it (v67)")
     parser.add_argument("--notes", help="v72: import the lawyer's notes from this file (article -> note)")
     parser.add_argument("--pronunce", help="v78: import the lawyer's pronunce di riferimento from this file")
+    parser.add_argument("--export", help="79.19.39.3 addendum: the current entries to this file (the undo); read only")
+    parser.add_argument("--diff", help="79.19.39.3 addendum: the dry run compared with this --export file; read only")
+    parser.add_argument("--report", help="with --diff: the whole comparison to this JSON file")
+    parser.add_argument("--examples", type=int, default=3, help="with --diff: examples per field (default 3)")
+    parser.add_argument("--restore", help="79.19.39.3 addendum: put this --export file back (dry run; --write applies)")
     args = parser.parse_args(argv)
+    if (args.export or args.diff) and args.write:
+        parser.error("--export / --diff read only: never with --write")
+    if args.restore and (args.export or args.diff):
+        parser.error("--restore goes alone (with --codes, --write)")
+    import neo4j
+    from src.rag import article_text, defensive_generation as dg
+    from src.rag.main import NEO4J_DATABASE, driver
     if args.notes:
         import_notes(args.notes, args.write)
         return
@@ -77,8 +121,20 @@ def main(argv=None) -> None:
     codes = [c.strip() for c in args.codes.split(",") if c.strip()]
     mode = neo4j.WRITE_ACCESS if args.write else neo4j.READ_ACCESS
     coverage = {}
+    computed = {}                   # 79.19.39.3 addendum: {code: the items a --write would store} for --diff
     with driver.session(database=NEO4J_DATABASE, default_access_mode=mode) as session:
         store = article_text.ArticleStore()
+        if args.restore:
+            saved = json.loads(Path(args.restore).read_text(encoding="utf-8"))
+            report = restore(session, saved, codes, store, args.write)
+            for line in restore_lines(report, args.write):
+                print(line)
+            return
+        if args.export:
+            data = export(session, codes, store)
+            Path(args.export).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+            print(json.dumps({code: len(rows) for code, rows in data["entries"].items()}, ensure_ascii=False))
+            return
         for code in codes:
             prefix = dg._CODE_PREFIXES.get(code)
             if not prefix:
@@ -127,6 +183,7 @@ def main(argv=None) -> None:
                         for d in facts.get("decorrenze") or []:     # v66: where they run from
                             print(f"  art. {number} {code} | {d.get('comma')}"
                                   + (f", lett. {d['letter']})" if d.get("letter") else "") + f" | decorrenza | {d['text'][:160]}")
+            computed[code] = items
             if args.write and not args.show:
                 written = 0
                 for i in range(0, len(items), BATCH):
@@ -144,6 +201,188 @@ def main(argv=None) -> None:
               f"{c.get('sections_written', '—' if not args.write else 0)} |")
     from src.rag.verbose_logger import vlog
     vlog("procedural_store_coverage", {code: c for code, c in coverage.items()})
+    if args.diff:
+        report = diff(json.loads(Path(args.diff).read_text(encoding="utf-8")), computed, args.examples)
+        print()
+        for line in diff_lines(report):
+            print(line)
+        if args.report:
+            Path(args.report).write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def export(session, codes, store) -> dict:
+    """79.19.39.3 addendum (row 198): {"codes", "version_now", "entries": {code: [{doc, name, number, id, element_id,
+    proc_version, proc_facts (the stored JSON text, as stored)}]}} -- each Section node of the code's documents holding
+    an entry; read only."""
+    from src.rag import article_text, defensive_generation as dg, procedural_facts
+    out = {"_about": "fill_procedural_store.py --export: each Section's proc_facts / proc_version as stored (the undo "
+                     "of a --write)", "codes": list(codes), "version_now": procedural_facts.VERSION, "entries": {}}
+    for code in codes:
+        prefix = dg._CODE_PREFIXES.get(code)
+        if not prefix:
+            print(f"{code}: no document prefix, skipped", file=sys.stderr)
+            continue
+        docs = store.prefix_docs(session, [prefix])[prefix]
+        out["entries"][code] = [{"doc": r["doc"], "name": r["name"], "number": article_text.article_number(r["name"]),
+                                 "id": r.get("id"), "element_id": r.get("element_id"), "proc_version": r.get("version"),
+                                 "proc_facts": r.get("facts")}
+                                for r in session.run(EXPORT_QUERY, docs=docs).data()]
+    return out
+
+
+def restore_plan(saved: dict, now: dict) -> dict:
+    """79.19.39.3 addendum: {code: {"set": [the file's entries whose node holds another entry now, or none], "remove":
+    [the entries the graph holds now that the file does not list], "unchanged": n}} -- per code of the file that
+    «now» (an export of the graph as it is) holds too; nodes by (document, name)."""
+    out = {}
+    for code, rows in (saved.get("entries") or {}).items():
+        if code not in (now.get("entries") or {}):
+            continue
+        current = {(e.get("doc"), e.get("name")): e for e in now["entries"][code]}
+        mine = {(e.get("doc"), e.get("name")): e for e in rows}
+        to_set = [e for k, e in mine.items() if k not in current
+                  or (current[k].get("proc_facts"), current[k].get("proc_version"))
+                  != (e.get("proc_facts"), e.get("proc_version"))]
+        out[code] = {"set": to_set, "remove": [e for k, e in current.items() if k not in mine],
+                     "unchanged": len(mine) - len(to_set), "now": current}
+    return out
+
+
+def restore(session, saved: dict, codes, store, write: bool) -> dict:
+    """79.19.39.3 addendum: the --restore run -- the plan (restore_plan, the graph read now: export) for the file's
+    codes among codes; with write the plan applied (RESTORE_SET_QUERY, RESTORE_REMOVE_QUERY, in batches) and the graph read
+    again: {code: {"set", "remove", "unchanged", "written", "removed", "left_set", "left_remove"}}."""
+    mine = [c for c in (saved.get("entries") or {}) if c in codes]
+    plan = restore_plan(saved, export(session, mine, store))
+    report = {code: {**p, "written": 0, "removed": 0} for code, p in plan.items()}
+    for code in [c for c in mine if c not in plan]:
+        report[code] = {"set": [], "remove": [], "unchanged": 0, "now": {}, "written": 0, "removed": 0,
+                        "no_document": True}
+    if not write:
+        return report
+    for code, p in plan.items():
+        items = [{"doc": e["doc"], "name": e["name"], "facts": e.get("proc_facts"), "version": e.get("proc_version")}
+                 for e in p["set"]]
+        for i in range(0, len(items), BATCH):
+            report[code]["written"] += session.run(RESTORE_SET_QUERY, items=items[i:i + BATCH]).single()["n"]
+        gone = [{"doc": e["doc"], "name": e["name"]} for e in p["remove"]]
+        for i in range(0, len(gone), BATCH):
+            report[code]["removed"] += session.run(RESTORE_REMOVE_QUERY, items=gone[i:i + BATCH]).single()["n"]
+    after = restore_plan(saved, export(session, list(plan), store))
+    for code, p in after.items():
+        report[code]["left_set"], report[code]["left_remove"] = len(p["set"]), len(p["remove"])
+    return report
+
+
+def restore_lines(report: dict, write: bool, examples: int = 5) -> list:
+    """The --restore report: per code what is (or was) put back, removed, unchanged; a few examples (the pena now and
+    in the file); with --write the counts written and what is left."""
+    out = []
+    for code, r in report.items():
+        if r.get("no_document"):
+            out.append(f"## {code}: no document of the code in the graph -- nothing to restore")
+            continue
+        head = "restored" if write else "to restore"
+        out.append(f"## {code}: {len(r['set'])} entries {head}, {len(r['remove'])} "
+                   f"{'removed' if write else 'to remove'} (written after the export), {r['unchanged']} unchanged")
+        for e in r["set"][:examples]:
+            now = (r.get("now") or {}).get((e.get("doc"), e.get("name"))) or {}
+            out.append(f"- art. {e.get('number')} {code} ({e.get('name')}): pena now "
+                       f"{_cut(_pena(now.get('proc_facts')), 120)} -> {_cut(_pena(e.get('proc_facts')), 120)}")
+        for e in r["remove"][:examples]:
+            out.append(f"- art. {e.get('number')} {code} ({e.get('name')}): entry removed")
+        if write:
+            out.append(f"written {r['written']}, removed {r['removed']}; left after: {r.get('left_set')} to restore, "
+                       f"{r.get('left_remove')} to remove")
+        out.append("")
+    return out
+
+
+def _pena(facts_text):
+    try:
+        return (json.loads(facts_text or "{}") or {}).get("pena")
+    except (TypeError, ValueError):
+        return None
+
+
+def _field(value) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+def _cut(value, n: int = 240) -> str:
+    text = _field(value)
+    return text if len(text) <= n else text[:n] + "…"
+
+
+def diff(exported: dict, computed: dict, examples: int = 3) -> dict:
+    """79.19.39.3 addendum (row 198): the export's entries against the items a --write would store ({code: [{doc, num,
+    facts (JSON text), version}]}), matched by (document, article number) as WRITE_QUERY matches them -- {code:
+    {"compared", "changed", "unchanged", "new" (computed, nothing stored), "not_recomputed" (stored, nothing computed: a
+    --write leaves them), "fields": {field: {"count", "examples": [{article, doc, old, new}]}}, "entries": [{article,
+    doc, name, fields}]}}; proc_version is a field (the stored version against the one a --write stores). An export
+    entry whose proc_facts is no JSON counts every computed field as changed."""
+    out = {}
+    for code, items in computed.items():
+        stored = {}
+        for e in (exported.get("entries") or {}).get(code) or []:
+            stored.setdefault((e.get("doc"), str(e.get("number") or "")), []).append(e)
+        rep = {"compared": 0, "changed": 0, "unchanged": 0, "new": 0, "not_recomputed": 0, "fields": {}, "entries": []}
+        if code not in (exported.get("entries") or {}):
+            rep["not_in_export"] = True
+        seen = set()
+        for it in items:
+            key = (it["doc"], str(it["num"]))
+            seen.add(key)
+            if key not in stored:
+                rep["new"] += 1
+                continue
+            new = json.loads(it["facts"])
+            for e in stored[key]:
+                rep["compared"] += 1
+                try:
+                    old = json.loads(e.get("proc_facts") or "{}")
+                except (TypeError, ValueError):
+                    old = {}
+                old = old if isinstance(old, dict) else {}
+                fields = [f for f in sorted(set(old) | set(new)) if _field(old.get(f)) != _field(new.get(f))]
+                if e.get("proc_version") != it.get("version"):
+                    fields.append("proc_version")
+                if not fields:
+                    rep["unchanged"] += 1
+                    continue
+                rep["changed"] += 1
+                article = f"{it['num']} {code}"
+                rep["entries"].append({"article": article, "doc": it["doc"], "name": e.get("name"), "fields": fields})
+                for f in fields:
+                    slot = rep["fields"].setdefault(f, {"count": 0, "examples": []})
+                    slot["count"] += 1
+                    if len(slot["examples"]) < examples:
+                        was, now = (e.get("proc_version"), it.get("version")) if f == "proc_version" else \
+                            (old.get(f), new.get(f))
+                        slot["examples"].append({"article": article, "doc": it["doc"], "old": _cut(was),
+                                                 "new": _cut(now)})
+        rep["not_recomputed"] = sum(len(v) for k, v in stored.items() if k not in seen)
+        rep["fields"] = dict(sorted(rep["fields"].items(), key=lambda kv: (-kv[1]["count"], kv[0])))
+        out[code] = rep
+    return out
+
+
+def diff_lines(report: dict) -> list:
+    """The --diff report as Markdown: per code the counts, then per field how many entries change and the examples."""
+    out = []
+    for code, rep in report.items():
+        out.append(f"## {code}: {rep['compared']} entries compared, {rep['changed']} change, {rep['unchanged']} "
+                   f"unchanged; {rep['new']} computed with nothing stored, {rep['not_recomputed']} stored and not "
+                   f"recomputed"
+                   + (" (the code is not in the export)" if rep.get("not_in_export") else ""))
+        if rep["fields"]:
+            out += ["", "| field | entries changed |", "|---|---|"]
+            out += [f"| {f} | {v['count']} |" for f, v in rep["fields"].items()]
+            for f, v in rep["fields"].items():
+                out += ["", f"### {f}"]
+                out += [f"- art. {x['article']} ({x['doc']}): {x['old']} → {x['new']}" for x in v["examples"]]
+        out.append("")
+    return out
 
 
 def import_notes(path: str, write: bool, kind: str = "notes") -> dict:
