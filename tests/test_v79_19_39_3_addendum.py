@@ -266,3 +266,63 @@ def test_export_and_diff_never_go_with_write():
     for flag in ("--export", "--diff"):
         with pytest.raises(SystemExit):
             FPS.main([flag, "x.json", "--write"])
+
+
+# --- (6) after r3997: an elements reply cut at max_tokens is read up to its last complete item ----------------------
+
+def test_a_cut_reply_of_repeated_objects_is_read_its_copies_counted():
+    """r3997, the car's 646 c.p. call: one object sent again and again until max_tokens, the array never closed."""
+    _, lines = _one()
+    one = json.dumps(READ[0], separators=(",", ":"))
+    reply = "[" + ",".join([one] * 3) + "," + one[:40]
+    got = LE.parse_reply(reply, lines, KNOWN)
+    assert list(got["read"]) == ["C1"] and got["copies"] == ["C1", "C1"] and got["cut"] is True
+    got = LE.parse_reply("```json\n" + reply, lines, KNOWN)            # a fence opened and never closed
+    assert list(got["read"]) == ["C1"] and got["cut"] is True
+    assert LE.parse_reply(json.dumps([READ[0]]), lines, KNOWN)["cut"] is False
+
+
+@pytest.mark.parametrize("reply", [
+    '[{"id":"C1","elementi":[{"nome":"E1","stato":"prov',          # no item whole
+    json.dumps([READ[0]])[:-2] + "]]}]",                            # closed but no JSON (r3997, 2056 c.c.): as before
+])
+def test_a_cut_reply_with_nothing_whole_or_a_closed_broken_one_stays_malformed(reply):
+    _, lines = _one()
+    with pytest.raises(ValueError, match="non è un JSON"):
+        LE.parse_reply(reply, lines, KNOWN)
+
+
+def test_the_call_s_entry_says_it_was_cut():
+    one = json.dumps(READ[0], separators=(",", ":"))
+    call, seen = T393_per_candidate(C1=["[" + one + "," + one[:30]])
+    got = LE.run(T393._inp(), [{"id": "C1", "article": "901 c.c."}], call=call)
+    assert got["status"] == "ok" and len(seen) == 1 and got["calls"][0]["cut"] is True
+
+
+# --- (7) the store's pena: a unit in the singular, a maximum's «e N mesi» ----------------------------------------------
+
+from src.rag import procedural_facts as P  # noqa: E402
+
+
+@pytest.mark.parametrize("text,whole,top", [
+    ("è punito con la reclusione da un anno a sei anni e sei mesi chiunque sottrae la barca altrui",
+     "reclusione da un anno a sei anni e sei mesi", 6.5),
+    ("è punito con la reclusione fino a un anno o con la multa fino a euro 516", "reclusione fino a un anno", 1),
+    ("è punito con la reclusione da tre mesi a un anno", "reclusione da tre mesi a un anno", 1),
+    ("è punito con la reclusione da due anni e sei mesi a cinque anni", "reclusione da due anni e sei mesi a cinque "
+     "anni", 5),
+    ("è punito con la reclusione da sei mesi ad otto anni e con la multa da euro 100 a euro 900",   # fix A, unchanged
+     "reclusione da sei mesi ad otto anni", 8),
+    ("è punito con la multa da euro 100 a euro 900", "multa da euro 100 a euro 900", None),
+])
+def test_the_pena_is_read_in_the_singular_and_with_its_months(text, whole, top):
+    assert P.pena(text)[:2] == (whole, top)
+
+
+def test_a_singular_pena_gives_the_court_and_no_fine_in_its_place():
+    # an invented number inside Libro II (rule_quote.OFFENCE_BOOK: 241-649) and an invented text
+    row = {"_article": ("649-octies", "c.p."), "s": {"name": "649-octies", "plain_text": "Chiunque sottrae la barca altrui è "
+                                               "punito con la reclusione da un anno a sei anni e sei mesi."}}
+    facts = P.from_row(row)
+    assert facts["pena"].startswith("reclusione da un anno a sei anni e sei mesi")
+    assert facts["competenza"] == "tribunale in composizione monocratica (art. 33-ter c.p.p.)"

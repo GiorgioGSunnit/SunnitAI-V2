@@ -31,14 +31,16 @@ by value -- several arrays or objects one after another, spaces or commas betwee
 24 answers of 8 Dec four replies were «non è un JSON: Extra data»: a whole value, then more); a defective candidate
 drops that candidate only («dropped» {id: why}; a defect of one of its elements, or two different objects under its id),
 the others read; malformed only when no candidate is read, the first defect the message (NothingRead); an identical
-repeat is a copy; a retry asks only what was not read -- one candidate a call, retried only when not read. The calls
-share the seconds: at most «seconds» (20), inside the step's reserve (line_step.reserve_s), before the step's call.
-opinion_writer reads «elementi_linea» first (called_elements) and prints it under «ELEMENTI DELLA LINEA» with the fact
-sentences quoted; the records, §1's counts and the page keep the records' verdicts. Logged «line_elements» {status,
+repeat is a copy; a retry asks only what was not read -- one candidate a call, retried only when not read. After r3997
+(Flav, 8 Dec): an array never closed -- cut at max_tokens -- is read up to its last complete item, by the step's own
+reader (line_step._complete_items; «cut»); the car's 646 c.p. call had repeated its one object until the limit. The
+calls share the seconds: at most «seconds» (20), inside the step's reserve (line_step.reserve_s), before the step's
+call. opinion_writer reads «elementi_linea» first (called_elements) and prints it under «ELEMENTI DELLA LINEA» with the
+fact sentences quoted; the records, §1's counts and the page keep the records' verdicts. Logged «line_elements» {status,
 error, seconds, budget_s, candidates: {article: [{id, stato, fatti, record}]}, changed, bad_fact_ids, missing,
 missing_elements, dropped_ids, copies, calls: [{id, article, attempt, status, seconds, error, read, missing, dropped,
-dropped_ids, copies, tokens_out}]} -- per call «missing» (its candidates not read) and «dropped» ({id: why}, a reply
-that read nothing included). scripts/step_replay.py --elements rebuilds it from saved answers (--dry: the messages
+dropped_ids, copies, cut, tokens_out}]} -- per call «missing» (its candidates not read) and «dropped» ({id: why}, a
+reply that read nothing included). scripts/step_replay.py --elements rebuilds it from saved answers (--dry: the messages
 only).
 """
 from __future__ import annotations
@@ -169,23 +171,32 @@ class NothingRead(ValueError):
         self.dropped, self.dropped_ids = dropped, dropped_ids
 
 
-def _values(text: str) -> List[Any]:
-    """79.19.39.3 addendum (row 196): the reply's JSON values in order -- one array, or several arrays or objects one
-    after another, spaces or commas between them (one reply); ValueError when the first is no JSON; text after the last
-    value is not read."""
+def _values(text: str) -> Tuple[List[Any], bool]:
+    """79.19.39.3 addendum (row 196): (the reply's JSON values in order -- one array, or several arrays or objects one
+    after another, spaces or commas between them (one reply); whether the last was an array never closed). ValueError
+    when the first is no JSON; text after the last value is not read. 79.19.39.3 addendum (Flav, 8 Dec, after r3997):
+    an array never closed (cut at max_tokens) is read up to its last complete item -- the step's own reader
+    (line_step._complete_items, the same condition: the text from that array on does not end with «]»; an array closed
+    but not JSON stays no JSON). On r3997 the car's 646 c.p. call sent its one object again and again until max_tokens
+    600, both attempts: the first object whole, the rest copies."""
     out: List[Any] = []
     i = 0
     while i < len(text):
         try:
             value, i = _DECODER.raw_decode(text, i)
         except ValueError:
+            rest = text[i:]
+            items = _LS()._complete_items(rest) if rest.startswith("[") and not rest.rstrip().endswith("]") else []
+            if items:
+                out.append(items)
+                return out, True
             if not out:
                 raise
             break
         out.append(value)
         while i < len(text) and text[i] in " \t\r\n,":
             i += 1
-    return out
+    return out, False
 
 
 def _cid(item: Dict[str, Any]) -> str:
@@ -197,14 +208,17 @@ def parse_reply(raw: Any, lines: Sequence[Dict[str, Any]], known: Sequence[str])
     local id: {"stato", "fatti"}}}, "bad_fact_ids" (of the candidates read), "missing" (the candidates not read: left
     out or dropped), "missing_elements" {candidate id: [E..]}, "dropped" {candidate id (or «#n», the n-th object, not
     an object): why -- a defect, or two different objects under one id}, "dropped_ids" (the ids naming no candidate,
-    their objects not read), "copies" (the ids whose object came again identical -- the copy not read)}; NothingRead (a
-    ValueError) when no candidate is read, the first defect its message."""
+    their objects not read), "copies" (the ids whose object came again identical -- the copy not read), "cut" (an array
+    never closed, read up to its last complete item: _values)}; NothingRead (a ValueError) when no candidate is read,
+    the first defect its message."""
     text = str(raw or "").strip()
     fence = _FENCE_RE.match(text)
     if fence:
         text = fence.group(1).strip()
+    elif text.startswith("```"):        # a fence opened and never closed: a cut reply (line_step.parse_reply's way)
+        text = _LS()._OPEN_FENCE_RE.sub("", text, count=1).strip()
     try:
-        values = _values(text)
+        values, cut = _values(text)
     except ValueError as exc:
         raise NothingRead(f"non è un JSON: {exc}", {}, []) from exc
     items: List[Any] = []
@@ -253,7 +267,8 @@ def parse_reply(raw: Any, lines: Sequence[Dict[str, Any]], known: Sequence[str])
             f" (id non tra i candidati: {dropped_ids})" if dropped_ids else "")
         raise NothingRead(message, dropped, dropped_ids)
     return {"read": got, "bad_fact_ids": bad, "missing": [cid for cid in by_id if cid not in got],
-            "missing_elements": missing_elements, "dropped": dropped, "dropped_ids": dropped_ids, "copies": copies}
+            "missing_elements": missing_elements, "dropped": dropped, "dropped_ids": dropped_ids, "copies": copies,
+            "cut": cut}
 
 
 def _read_candidate(item: Dict[str, Any], line: Dict[str, Any],
@@ -324,6 +339,7 @@ def _entry(line: Dict[str, Any], attempt: int, got: Dict[str, Any],
     out["dropped"] = dict(data.get("dropped") or (unread or {}).get("dropped") or {})
     out["dropped_ids"] = list(data.get("dropped_ids") or (unread or {}).get("dropped_ids") or [])
     out["copies"] = list(data.get("copies") or [])
+    out["cut"] = bool(data.get("cut"))         # read up to the last complete item of an array never closed
     if got["status"] != _A().OK:
         out.update({k: got.get(k) for k in ("reply", "finish_reason", "max_tokens") if got.get(k) is not None})
     for k in ("tokens_in", "tokens_out"):
@@ -425,7 +441,7 @@ def run(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]],
         "changed": out["changed"], "bad_fact_ids": out["bad_fact_ids"], "missing": out["missing"],
         "missing_elements": out["missing_elements"], "dropped_ids": out["dropped_ids"], "copies": out["copies"],
         "calls": [{k: c.get(k) for k in ("id", "article", "attempt", "status", "seconds", "error", "read",
-                                         "missing", "dropped", "dropped_ids", "copies", "tokens_out")}
+                                         "missing", "dropped", "dropped_ids", "copies", "cut", "tokens_out")}
                   for c in out["calls"]]})
     return out
 

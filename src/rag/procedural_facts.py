@@ -59,12 +59,19 @@ _QUERELA_TERM_RE = re.compile(r"termine per (?:la )?(?:proposi|presenta)zione de
                               + r" (giorni|mesi)", re.IGNORECASE)
 _IRREVOCABLE_RE = re.compile(r"querela (?:proposta )?è irrevocabile|remissione (?:della querela )?(?:non è ammessa|è esclusa)"
                              r"|la remissione può essere soltanto processuale", re.IGNORECASE)
+# 79.19.39.3 addendum (Flav, 8 Dec, the store's diff): a unit in the singular too -- «reclusione da un anno a sei anni e
+# sei mesi» (612-bis c.p.) read no pena, «reclusione fino a un anno o con la multa …» read the multa; a maximum's «e N
+# mesi» kept (_PLUS, counted in the maximum: pena)
+_QTY_NC = r"(?:\d+|" + "|".join(sorted(_NUMBERS, key=len, reverse=True)) + r")"
+_PLUS = r"(?: e " + _QTY_NC + r" mes[ei])?"
+_PLUS_RE = re.compile(r" e " + _QTY + r" mes[ei]$", re.IGNORECASE)
 _PENA_RE = re.compile(
     r"(ergastolo)"
     # 7 Dec (live patch): «ad» before a vowel too -- «reclusione da sei mesi ad otto anni» was read as a fine only
-    r"|reclusione da " + _QTY + r"(?: (mesi|anni|giorni))? ad? " + _QTY + r" (mesi|anni)"
-    r"|reclusione fino ad? " + _QTY + r" (mesi|anni)"
-    r"|reclusione non inferiore (?:a " + _QTY + r" (mesi|anni)|ad? (anni|mesi) " + _QTY + r")"
+    r"|reclusione da " + _QTY + r"(?: (mes[ei]|ann[oi]|giorn[oi]))?" + _PLUS + r" ad? " + _QTY + r" (mes[ei]|ann[oi])"
+    + _PLUS +
+    r"|reclusione fino ad? " + _QTY + r" (mes[ei]|ann[oi])" + _PLUS +
+    r"|reclusione non inferiore (?:a " + _QTY + r" (mes[ei]|ann[oi])|ad? (anni|mesi) " + _QTY + r")"
     r"|(arresto) (?:da|fino a) [^,.;]{1,40}"
     r"|(multa|ammenda) (?:da|fino a) (?:euro )?[\d.]+(?: a (?:euro )?[\d.]+)?", re.IGNORECASE)
 MAX_RECLUSIONE = 24             # art. 23 c.p.: the reclusione's general maximum
@@ -93,6 +100,13 @@ def _label(k: Optional[int]) -> str:
     return f"co. {k}" if k else "testo"
 
 
+def _plus(whole: str, years: Optional[float]) -> Optional[float]:
+    """The maximum with its «e N mesi» (79.19.39.3 addendum: «sei anni e sei mesi» is 6.5)."""
+    m = _PLUS_RE.search(whole)
+    n = _n(m.group(1)) if m else None
+    return years + n / 12 if years is not None and n else years
+
+
 def pena(text: str) -> Tuple[str, Optional[float], bool]:
     """(the first pena the text states, as written; its maximum in years -- «non inferiore a» has the reclusione's
     general maximum, art. 23 c.p.; ergastolo)."""
@@ -102,10 +116,10 @@ def pena(text: str) -> Tuple[str, Optional[float], bool]:
     whole = " ".join(m.group(0).split())
     if m.group(1):
         return "ergastolo", None, True
-    if m.group(2):                  # da X [unit] a Y unit
-        return whole, _years(m.group(4), m.group(5)), False
-    if m.group(6):                  # fino a X unit
-        return whole, _years(m.group(6), m.group(7)), False
+    if m.group(2):                  # da X [unit] a Y unit [e Z mesi]
+        return whole, _plus(whole, _years(m.group(4), m.group(5))), False
+    if m.group(6):                  # fino a X unit [e Z mesi]
+        return whole, _plus(whole, _years(m.group(6), m.group(7))), False
     if m.group(8) or m.group(11):   # non inferiore a X unit / ad anni X
         return whole, float(MAX_RECLUSIONE), False
     return whole, None, False
