@@ -66,7 +66,7 @@ def test_a_supposed_charge_is_not_fixed_and_the_step_chooses(events):
     assert res["counters"]["line_step_charge_fixed"] == 0 and res["counters"]["line_step_demoted"] == 0
 
 
-@pytest.mark.parametrize("rule", ["user_article", "rubrica_match", ""])
+@pytest.mark.parametrize("rule", ["user_article", ""])      # 79.19.39.2: «rubrica_match» is supposed (test_v79_19_39_2)
 def test_a_charge_someone_made_is_fixed_as_before(rule):
     inp = _supposed(T371._victim_inp(), rule)
     cands, others = L.line_candidates(inp)
@@ -100,9 +100,12 @@ def test_the_step_s_input_carries_how_the_charge_was_settled():
     inp = A.inputs({"charge": {"article": "646 c.p.", "rule": "read_hypothesis"}, "records": {}})
     assert (inp["settled_charge"], inp["settled_charge_rule"]) == ("646 c.p.", "read_hypothesis")
     assert A.inputs({"records": {}})["settled_charge_rule"] == ""
-    # every rule posture.choose_charge writes is on one side or the other
-    from src.rag import interactive_flow as flow, posture
-    assert posture.FRAME_CHARGE_RULE in L.HYPOTHESIS_RULES and not set(L.HYPOTHESIS_RULES) & set(flow.CHARGE_STOPS_METHOD)
+    # every rule posture.choose_charge writes is on one side or the other -- 79.19.39.2 (Flav, 8 Dec): the fixed side is
+    # the user's text alone («rubrica_match», the first read's hypothesis by its rubrica, is supposed); the method's
+    # step-aside (interactive_flow.CHARGE_STOPS_METHOD) is not the line step's rule and is left as it was
+    from src.rag import posture
+    rules = set(posture.CHARGE_RULES) | {posture.FRAME_CHARGE_RULE}
+    assert posture.FRAME_CHARGE_RULE in L.HYPOTHESIS_RULES and rules - set(L.HYPOTHESIS_RULES) == {"user_article"}
 
 
 # --- 177. the «difesa» candidates ship off --------------------------------------------------------------------------------

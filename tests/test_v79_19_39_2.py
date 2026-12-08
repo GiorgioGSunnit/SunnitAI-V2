@@ -6,6 +6,8 @@
   penal     a frame with a settled charge or a penal hypothesis (a «penale» matter) takes the penal candidate order with
             the rito «sconosciuto» (analysis_step.penal_view; a verified rito decides as before); with a «penale»
             matter the contract type is the civil matter's; «prestito di <una cosa>» is a comodato, lent money a mutuo.
+            After the re-run (Flav): only a charge from the user's text is fixed as the lead -- «rubrica_match» (the
+            first read's hypothesis by its rubrica) is supposed, as «read_hypothesis» and «case_frame».
   scope     a cut step reply limits the opinion only when the lead was lost (charge_forced, fallback); else logged.
   map       the matter map reads the quesiti too; a matter's institutions (the rows «institution_of» it) come before
             its own articles.
@@ -166,6 +168,25 @@ def test_the_settled_charge_leads_the_penal_order_with_the_rito_unknown():
     assert L.candidate_order(civil)["frame"] == "civile"
     verified_civil = _penal_inp(frame={"rito": {"valore": "civile", "intake": "civile"}})
     assert L.candidate_order(verified_civil)["frame"] == "civile"
+
+
+@pytest.mark.parametrize("rule,fixed", [("rubrica_match", False), ("read_hypothesis", False), ("case_frame", False),
+                                        ("user_article", True)])
+def test_only_a_charge_from_the_user_s_text_is_fixed_as_the_lead(rule, fixed):
+    """«rubrica_match»: a rubrica matching a name the first read gave its hypothesis -- supposed, never fixed; the
+    charge stays the «addebito definito» candidate and the step chooses."""
+    inp = _penal_inp(settled_charge="624 c.p.", settled_charge_rule=rule)
+    cands, others = L.line_candidates(inp)
+    assert L.fixed_charge(inp, cands) == {"id": "C1", "article": "624 c.p.", "fixed": fixed,
+                                          "why": "" if fixed else "hypothesis"}
+    fixed_line = L.config()["labels"]["charge_fixed"].format(id="C1", article="624 c.p.")
+    assert L.human_text(inp, cands, others).endswith(fixed_line) is fixed
+    other = next(x["id"] for x in cands + others if x["article"] == "646 c.p.")
+    reply = [{"id": "C1", "ruolo": "subordinata", "perché": "Il furgone gli era stato affidato."},
+             {"id": other, "ruolo": "linea", "perché": "Lo ha tenuto per sé dopo il termine."}]
+    res = L.analyse(inp, call=_replies(json.dumps(reply))[0], elements_call=_replies("[]")[0])
+    lead = res["analysis"]["linea_principale"]["articolo"]
+    assert lead == ("624 c.p." if fixed else "646 c.p.")
 
 
 def _framed(frame, matters):

@@ -116,8 +116,11 @@ COUNTERS = ("line_step_candidates", "line_step_others", "line_step_bad_id", "lin
             "line_step_defence_unlisted")    # (row 173): a general-part record graded 2+ not in defence_articles.json
 DEFENCE_FILE = os.path.join(os.path.dirname(DATA_FILE), "defence_articles.json")
 # 4 Dec review (row 176): the charge's rules that are a supposition of the first reading or of the frame, not a charge
-# someone made (interactive_flow.CHARGE_STOPS_METHOD's other side, 79.19.4 rule 3) -- never fixed as the «linea»
-HYPOTHESIS_RULES = ("read_hypothesis", "case_frame")
+# someone made (interactive_flow.CHARGE_STOPS_METHOD's other side, 79.19.4 rule 3) -- never fixed as the «linea».
+# 79.19.39.2 (Flav, 8 Dec): «rubrica_match» too -- a rubrica matching a name the first read gave its hypothesis
+# (posture.rubricated_match) is the first read's supposition; only a charge from the user's text («user_article») is
+# fixed. On the 8 Dec re-run the lent car's first read settled 624 c.p. by «rubrica_match», fixed as the «linea»
+HYPOTHESIS_RULES = ("read_hypothesis", "rubrica_match", "case_frame")
 _CONFIG: Dict[str, Any] = {}
 _DEFENCES: Dict[str, Any] = {}
 _FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
@@ -498,7 +501,8 @@ def fixed_charge(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]]) -> Dict[s
     «settled_charge_rule» among HYPOTHESIS_RULES, why «hypothesis»): on the lent car the charge was theft in 6 of 14
     saved runs (5 of them supposed by the first reading), and fixed it was the «linea» of both 79.19.37.1 answers (1.67
     and 2.00; not fixed: 3.33 to 4.33 on three such runs). The step chooses as on 79.19.37; row 168 still holds for an
-    accused."""
+    accused. 79.19.39.2: fixed only for a charge from the user's text («user_article»; a rubrica match of the first
+    read's hypothesis is supposed)."""
     road = str((config().get("roads") or {}).get("settled_charge") or "addebito definito")
     c = next((c for c in cands if c.get("road") == road), None)
     if c is None:
