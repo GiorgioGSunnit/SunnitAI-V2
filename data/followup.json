@@ -1,5 +1,5 @@
 {
-  "_doc": "79.19.40 (FOLLOWUP_NARROW, default off; src/rag/followup.py): the follow-up on the working set, opinion path only. The first turn's material is saved with the session as the working set; each later message selects a subset of it. line_words: the words that name a line (matched in the message by code, accent- and case-folded). request_words: the words of a bare request («approfondisci l'art. 1490 c.c.»: what is left once the named articles, lines and rubriche and these words are out is at most bare_max words -- no model call). proof_patterns: «what must be proved» (regular expressions; answered by code: each kept line's elements marked «manca»). fact_openers: a message that opens with one adds or corrects a fact (its rest is the fact). rubrica_min_chars: a rubrica shorter than this never matches by name. prompt_select: the one model call's system text for free text -- a JSON object {ids, fuori, fatto}; labels: its message's parts. prompt_system: the writer's system text for a turn (joined with newlines; opinion_writer's rails, the dates rule and the rulings rail follow it). max_tokens / select_max_tokens: the two calls' reply budgets. pass_grade: the grade an article found beyond the set needs (the first turn's writable grade; an article the user names is exempt from the grade, as in the first turn, and goes to the fit). search_k: the articles the question's search may bring to the grader. answers: every text the code prints -- drafts («status»), for the lawyer's approval like data/opinion_note.json. 79.19.40.1: answers.untied -- the one line printed when an article the user names did not pass the fit: the answer is given from its text (it does not join the working set). A mapping that returns more ids than the set has lines is capped to the lines by code (followup.select, «capped»). proof_no_elements is printed only for a line with neither step elements nor record requisites. 79.19.40.2: prompt_untied -- the system text of the call that answers on an article the fit did not tie to the facts (the article's text and the question only). answers.procedure_recomputed / procedure_unchanged / procedure_title: a fact mapped to the procedural section alone -- the section computed again and printed by code. proof_no_elements is printed once, when no kept line has any element. 79.19.40.3: «what must be proved» is the writer's answer on the kept lines (prompt_proof), under one printed line on the burden chosen by the client's side: burden_of maps the frame's role to answers.burden_accusa / burden_civile (drafts for the lawyer); side_names how the side is named to the writer (labels.side); side_words the words by which a message states the side; answers.proof_ask_side is printed alone when the frame has no side. answers.more replaces the set-aside line: at most more_max items, lines first, nothing when nothing is left.",
+  "_doc": "79.19.40 (FOLLOWUP_NARROW, default off; src/rag/followup.py): the follow-up on the working set, opinion path only. The first turn's material is saved with the session as the working set; each later message selects a subset of it. line_words: the words that name a line (matched in the message by code, accent- and case-folded). request_words: the words of a bare request («approfondisci l'art. 1490 c.c.»: what is left once the named articles, lines and rubriche and these words are out is at most bare_max words -- no model call). proof_patterns: «what must be proved» (regular expressions; answered by code: each kept line's elements marked «manca»). fact_openers: a message that opens with one adds or corrects a fact (its rest is the fact). rubrica_min_chars: a rubrica shorter than this never matches by name. prompt_select: the one model call's system text for free text -- a JSON object {ids, fuori, fatto}; labels: its message's parts. prompt_system: the writer's system text for a turn (joined with newlines; opinion_writer's rails, the dates rule and the rulings rail follow it). max_tokens / select_max_tokens: the two calls' reply budgets. pass_grade: the grade an article found beyond the set needs (the first turn's writable grade; an article the user names is exempt from the grade, as in the first turn, and goes to the fit). search_k: the articles the question's search may bring to the grader. answers: every text the code prints -- drafts («status»), for the lawyer's approval like data/opinion_note.json. 79.19.40.1: answers.untied -- the one line printed when an article the user names did not pass the fit: the answer is given from its text (it does not join the working set). A mapping that returns more ids than the set has lines is capped to the lines by code (followup.select, «capped»). proof_no_elements is printed only for a line with neither step elements nor record requisites. 79.19.40.2: prompt_untied -- the system text of the call that answers on an article the fit did not tie to the facts (the article's text and the question only). answers.procedure_recomputed / procedure_unchanged / procedure_title: a fact mapped to the procedural section alone -- the section computed again and printed by code. proof_no_elements is printed once, when no kept line has any element. 79.19.40.3: «what must be proved» is the writer's answer on the kept lines (prompt_proof), under one printed line on the burden chosen by the client's side: burden_of maps the frame's role to answers.burden_accusa / burden_civile (drafts for the lawyer); side_names how the side is named to the writer (labels.side); side_words the words by which a message states the side; answers.proof_ask_side is printed alone when the frame has no side. answers.more replaces the set-aside line: at most more_max items, lines first, nothing when nothing is left. 79.19.40.4: «proof» -- per burden key the proof turn's own texts: «system» (the writer's system text), «task» (the task sentence the code gives in place of the user's question, label labels.task), «open» (how an open element is labelled in the material). «accusa» (an accused): the open elements are what the prosecution still has to prove; «offesa» (a persona offesa): its own burden line (answers.burden_offesa) and task; the civil side keeps prompt_proof and the user's question. defence_burden: the patterns that count (never remove) the sentences of an accused's proof reply putting a proof on the defence -- explicit, or impersonal with no prosecution word in the sentence.",
   "status": "bozza — da approvare dall'avvocato",
   "line_words": {
     "linea_principale": [
@@ -121,7 +121,8 @@
     "facts": " (fatti: {facts})",
     "untied_status": "nominato dall'utente: illustrane il contenuto",
     "side": "PARTE ASSISTITA: {side}",
-    "missing": " (manca: {note})"
+    "missing": " (manca: {note})",
+    "task": "COMPITO"
   },
   "prompt_select": [
     "Ricevi il messaggio di un utente che ha già ricevuto un parere e l'elenco, per id, del materiale su cui il parere è costruito.",
@@ -162,7 +163,8 @@
     "burden_civile": "Nel processo civile ciascuna parte prova i fatti che fondano la propria domanda o la propria eccezione.",
     "proof_ask_side": "Per dire che cosa va provato occorre sapere quale parte è assistita: l'imputato o indagato, la persona offesa, chi propone la domanda (attore) o chi vi resiste (convenuto)?",
     "more": "Posso approfondire anche: {items}.",
-    "more_procedure": "i profili processuali"
+    "more_procedure": "i profili processuali",
+    "burden_offesa": "Nel processo penale la prova dell'addebito spetta all'accusa: la persona offesa può indicare i fatti e le prove che la sostengono."
   },
   "prompt_untied": [
     "Sei un avvocato italiano. Ricevi il testo di un articolo di legge e una domanda.",
@@ -172,7 +174,7 @@
   ],
   "burden_of": {
     "imputato": "accusa",
-    "persona_offesa": "accusa",
+    "persona_offesa": "offesa",
     "attore": "civile",
     "convenuto": "civile"
   },
@@ -217,5 +219,48 @@
     "Di' quali elementi i fatti del caso già sostengono e quali restano da provare, e per questi che cosa occorre dimostrare, tenendo conto della parte assistita indicata nel messaggio.",
     "Non affermare che un elemento è provato se il messaggio lo segna «da provare»; non trattare articoli o linee che non sono nel messaggio.",
     "Niente titoli né intestazioni; non ripetere la regola generale sull'onere della prova: è già stampata prima della tua risposta."
-  ]
+  ],
+  "proof": {
+    "accusa": {
+      "open": "da provare dall'accusa",
+      "task": "Per ciascun elemento segnato «da provare dall'accusa», di' che cosa l'accusa deve provare e quali fatti del caso lo lasciano in dubbio.",
+      "system": [
+        "Sei un avvocato italiano e assisti la persona accusata. Hai già reso un parere sul caso.",
+        "Nel messaggio trovi le linee del parere con i loro elementi: quelli segnati «da provare dall'accusa» sono ciò che l'accusa non ha ancora dimostrato.",
+        "Svolgi il compito indicato in fondo al messaggio, in prosa, usando soltanto il caso e i testi riportati.",
+        "L'onere della prova è dell'accusa: non scrivere mai che la difesa o l'imputato devono provare o dimostrare qualcosa; indica i fatti del caso che rendono dubbio ciascun elemento.",
+        "Niente titoli né intestazioni; non trattare articoli o linee che non sono nel messaggio."
+      ]
+    },
+    "offesa": {
+      "open": "da provare dall'accusa",
+      "task": "Per ciascun elemento, di' quali fatti del caso e quali prove lo sostengono, e per quelli segnati «da provare dall'accusa» quali fatti o prove la persona offesa può indicare.",
+      "system": [
+        "Sei un avvocato italiano e assisti la persona offesa dal reato. Hai già reso un parere sul caso.",
+        "Nel messaggio trovi le linee del parere con i loro elementi e i fatti che li riguardano.",
+        "Svolgi il compito indicato in fondo al messaggio, in prosa, usando soltanto il caso e i testi riportati.",
+        "La prova dell'addebito spetta all'accusa: la persona offesa non ha un onere di prova, può indicare fatti e prove.",
+        "Niente titoli né intestazioni; non trattare articoli o linee che non sono nel messaggio."
+      ]
+    }
+  },
+  "defence_burden": {
+    "explicit": [
+      "(?<!non )(?<!non\\s)\\bspetta\\w*\\s+(?:alla\\s+difesa|all['’]imputat\\w+|all['’]indagat\\w+|al\\s+difensore)",
+      "\\b(?:la\\s+difesa|l['’]imputat\\w+|l['’]indagat\\w+|il\\s+difensore|l['’]assistit\\w+)\\s+(?:\\w+\\s+){0,2}(?:deve|dovrà|dovrebbe|devono|è\\s+tenut\\w+\\s+a|ha\\s+l['’]onere\\s+di)\\s+(?:\\w+\\s+){0,2}(?:provare|dimostrare|documentare)",
+      "\\b(?:onere|carico)\\s+(?:della\\s+prova\\s+)?(?:è\\s+|grava\\s+|ricade\\s+)?(?:della|sulla|alla)\\s+difesa"
+    ],
+    "impersonal": [
+      "\\b(?:è|sarà|risulta|appare)\\s+necessario\\s+(?:\\w+\\s+){0,2}(?:provare|dimostrare|documentare)",
+      "\\b(?:occorre|bisogna|si\\s+deve|si\\s+dovrà|andrà|va)\\s+(?:\\w+\\s+){0,2}(?:provare|dimostrare|provato|dimostrato)",
+      "\\bresta(?:no)?\\s+da\\s+(?:provare|dimostrare)\\s+che\\b"
+    ],
+    "prosecution": [
+      "\\baccusa\\b",
+      "\\bprocura\\b",
+      "\\bpubblico\\s+ministero\\b",
+      "\\bp\\.\\s?m\\.",
+      "\\bpm\\b"
+    ]
+  }
 }

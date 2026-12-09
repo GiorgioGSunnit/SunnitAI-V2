@@ -141,15 +141,18 @@ def element_items(state: Dict[str, Any], label: str) -> List[Dict[str, Any]]:
     return out
 
 
-def element_lines(items: Sequence[Dict[str, Any]], missing: bool = False) -> List[str]:
+def element_lines(items: Sequence[Dict[str, Any]], missing: bool = False, open_label: str = "") -> List[str]:
     """The elements as the writer reads them: «- <element>: provato (fatti: «…»; «…»)», «… : da provare». missing
-    (79.19.40.3, «what must be proved»): a «da provare» element with the link's note of what is missing."""
+    (79.19.40.3, «what must be proved»): a «da provare» element with the link's note of what is missing.
+    79.19.40.4: open_label -- how an open element is labelled for the side (an accused: what the prosecution still has
+    to prove), in place of «da provare»."""
     from . import opinion_writer
     facts = str((config().get("labels") or {}).get("facts") or " (fatti: {facts})")
     out = []
     for e in items or []:
         esito = str(e.get("esito") or MISSING)
-        word = opinion_writer.ESITI.get(esito, esito.replace("_", " "))
+        word = open_label if open_label and esito == MISSING else \
+            opinion_writer.ESITI.get(esito, esito.replace("_", " "))
         quoted = "; ".join(f"«{f}»" for f in e.get("fatti") or [])
         note = str((config().get("labels") or {}).get("missing") or "").format(note=str(e["manca"]).rstrip(" .")) \
             if missing and esito == MISSING and e.get("manca") else ""
@@ -424,7 +427,8 @@ def more(ws: Dict[str, Any], kept: Sequence[str]) -> str:
 
 # --- the writer on the subset -------------------------------------------------------------------------------------------
 
-def subset_texts(items: Sequence[Dict[str, Any]], missing: bool = False) -> List[Dict[str, Any]]:
+def subset_texts(items: Sequence[Dict[str, Any]], missing: bool = False, open_label: str = ""
+                 ) -> List[Dict[str, Any]]:
     """The subset as opinion_writer's message reads it (article_block): label, rubrica, text, status, a line's
     elements with their facts, the rulings' passages. No group («tier»): the turn has no «Possibili»."""
     out = []
@@ -432,7 +436,7 @@ def subset_texts(items: Sequence[Dict[str, Any]], missing: bool = False) -> List
         t = {"label": i["label"], "rubrica": i.get("rubrica") or "", "text": i.get("text") or "",
              "status": i.get("status") or "", "chars": len(i.get("text") or "")}
         if i.get("line") and i.get("elements"):
-            t["elements"] = element_lines(i["elements"], missing)
+            t["elements"] = element_lines(i["elements"], missing, open_label)
         if i.get("passages"):
             t["passages"] = [dict(p) for p in i["passages"]]
             if i.get("sources"):
@@ -493,6 +497,31 @@ def without_empty_items(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", _EMPTY_ITEM_RE.sub("", text or ""))
 
 
+def _d_proof(role: str) -> Dict[str, Any]:
+    """79.19.40.4: the proof turn's texts for the client's role (data «proof» by the burden's key: «system», «task»,
+    «open»); {} for no role or a key with none (the civil side: prompt_proof and the user's own question)."""
+    got = (config().get("proof") or {}).get(burden(role)[0]) if role else None
+    return got if isinstance(got, dict) else {}
+
+
+def defence_burden(text: str) -> List[str]:
+    """79.19.40.4 (count only, nothing removed): the sentences of a proof reply for an accused that put a proof on
+    the defence or the accused -- one that says so in so many words (data «defence_burden».explicit: «spetta alla
+    difesa», «l'imputato deve dimostrare»), or one with an impersonal proving phrase (.impersonal: «è necessario
+    dimostrare», «resta da provare che») that does not name the prosecution as the one proving (.prosecution)."""
+    from . import opinion_writer
+    cfg = config().get("defence_burden") or {}
+
+    def hit(key: str, sentence: str) -> bool:
+        return any(re.search(p, sentence, re.IGNORECASE) for p in cfg.get(key) or [])
+    out = []
+    for para in re.split(r"\n\s*\n|\n(?=\s*(?:\d+[.)]|[-*•]))", text or ""):
+        for sentence in opinion_writer._sentences(para):
+            if hit("explicit", sentence) or (hit("impersonal", sentence) and not hit("prosecution", sentence)):
+                out.append(" ".join(sentence.split()))
+    return out
+
+
 def write_subset(state: Dict[str, Any], ws: Dict[str, Any], items: Sequence[Dict[str, Any]], procedure: bool,
                  message: str, call: Optional[Callable[[List[Any], int], str]] = None, bare: bool = False,
                  proof_role: str = "") -> Dict[str, Any]:
@@ -508,19 +537,23 @@ def write_subset(state: Dict[str, Any], ws: Dict[str, Any], items: Sequence[Dict
     from langchain_core.messages import HumanMessage, SystemMessage
     from . import interactive_flow as flow, opinion_writer as W
     cfg = config()
-    texts = subset_texts(items, missing=bool(proof_role))
+    proof = _d_proof(proof_role)
+    texts = subset_texts(items, missing=bool(proof_role), open_label=str(proof.get("open") or ""))
     given = [t["label"] for t in texts if t.get("text")]
     rendered = str(ws.get("procedure") or "") if procedure and not bare else ""
     case = "" if bare else flow.case_text(state)
     reference = "" if bare else W.reference_date(state)
     sources = W.given_rulings(texts)
     question = f"{(cfg.get('labels') or {}).get('question')}:\n{(message or '').strip()}"
+    if proof.get("task"):               # 79.19.40.4: the side's own task, by code -- not «what must the client prove»
+        question = f"{(cfg.get('labels') or {}).get('task')}:\n{proof['task']}"
     if bare:
         system = "\n".join(list(cfg.get("prompt_untied") or []) + [W.NO_RULINGS_RAIL])
         human = f"{W.ARTICLES_HEADING}:\n\n" + "\n\n".join(W.article_block(t) for t in texts if t.get("text")) + \
             f"\n\n{question}"
     else:
-        system = "\n".join(list(cfg.get("prompt_proof" if proof_role else "prompt_system") or []) + [
+        system = "\n".join(list((proof.get("system") or cfg.get("prompt_proof")) if proof_role
+                                else cfg.get("prompt_system") or []) + [
             W.SYSTEM_RAILS, W.DATES_RULE, W.RULINGS_RAIL if sources else W.NO_RULINGS_RAIL])
         side = ""
         if proof_role:
@@ -754,12 +787,16 @@ def turn(message: str, state: Dict[str, Any], select_call: Optional[Callable] = 
                [i["label"] for i in kept], "added_articles": [i["label"] for i in added], "named_missing":
                sel["missing"], "fuori": sel["fuori"], "proof": sel["proof"], "fact": sel["fact"],
            "side": proof_role, "burden": burden_key, "asked_side": asked_side,
+           # 79.19.40.4: counted, never removed -- only for an accused's proof reply
+           "defence_burden": len(defence_burden((written or {}).get("text") or ""))
+           if burden_key == "accusa" and written is not None else None,
            "reread": reread_lines, "outside_removed": len((written or {}).get("outside_removed") or [])
            + len((written_untied or {}).get("outside_removed") or []),
            "writer_called": written is not None or written_untied is not None,
            "writer_error": (written or {}).get("error") or (written_untied or {}).get("error") or ""}
     ws.setdefault("log", []).append({**{k: log[k] for k in ("turn", "set_size", "kept", "expanded", "added",
                                                             "cited_outside_subset", "seconds")},
-                                     **({"side": proof_role, "burden": burden_key} if sel["proof"] else {})})
+                                     **({"side": proof_role, "burden": burden_key,
+                                         "defence_burden": log["defence_burden"]} if sel["proof"] else {})})
     _log("followup", log)
     return {"answer": answer, "log": log, "kept": kept, "written": written, "written_untied": written_untied}

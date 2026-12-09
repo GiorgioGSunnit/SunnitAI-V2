@@ -70,6 +70,7 @@ def run_case(case: Dict[str, Any], flow: Any, followup: Any, second: Sequence = 
             row.update({k: log.get(k) for k in KEYS})
             if "side" in log:           # 79.19.40.3: «what must be proved» -- the side read, the burden line printed
                 row.update(side=log.get("side") or "", burden=log.get("burden") or "",
+                           defence_burden=log.get("defence_burden"),
                            first_line=(got.get("answer") or "").split("\n")[0])
             row.update(reply_kind=got.get("kind"), answer=got.get("answer") or "",
                        added_articles=[i["label"] for i in (followup.held(st) or {}).get("items") or []
@@ -97,8 +98,10 @@ def markdown(results: Sequence[Dict[str, Any]], head: str = "") -> str:
                          f"{t.get('cited_outside_subset')} | {t.get('seconds')} |")
     proofs = [(r["id"], t) for r in results for t in r.get("turns") or [] if "side" in t]
     if proofs:
-        lines += ["", "| case | side read | burden | first line printed |", "|---|---|---|---|"]
-        lines += [f"| {cid} | {t.get('side') or '(none)'} | {t.get('burden') or '(asked)'} | {t.get('first_line')} |"
+        lines += ["", "| case | side read | burden | sentences putting a proof on the defence | first line printed |",
+                  "|---|---|---|---|---|"]
+        lines += [f"| {cid} | {t.get('side') or '(none)'} | {t.get('burden') or '(asked)'} | "
+                  f"{'—' if t.get('defence_burden') is None else t.get('defence_burden')} | {t.get('first_line')} |"
                   for cid, t in proofs]
     done = [t for r in results for t in r.get("turns") or [] if not t.get("error")]
     secs = [float(t["seconds"]) for t in done if t.get("seconds") is not None]
@@ -117,6 +120,7 @@ def main(argv: Optional[Sequence[str]] = None, flow: Any = None, followup: Any =
     ap.add_argument("--case-file", help="{\"cases\": [{id, text}]} instead of retrieval_recall's")
     ap.add_argument("--env", help="an env file to load first (dotenv; already exported variables win)")
     ap.add_argument("--head", default="")
+    ap.add_argument("--only", help="comma-separated kinds of second message (default: all six), e.g. prova")
     args = ap.parse_args(argv)
     if args.env:
         from dotenv import load_dotenv
@@ -137,8 +141,9 @@ def main(argv: Optional[Sequence[str]] = None, flow: Any = None, followup: Any =
         from src.rag import followup as followup_, interactive_flow as flow_
         flow, followup = flow_, followup_
     results = []
+    second = [x for x in SECOND if not args.only or x[0] in {k.strip() for k in args.only.split(",")}]
     for c in cases:
-        results.append(run_case(c, flow, followup))
+        results.append(run_case(c, flow, followup, second))
         with open(args.out, "w", encoding="utf-8") as fh:              # after every case: a cut run keeps its rows
             json.dump({"results": results}, fh, ensure_ascii=False, indent=1)
     text = markdown(results, args.head)

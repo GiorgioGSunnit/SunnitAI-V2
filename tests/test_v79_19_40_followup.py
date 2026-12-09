@@ -431,12 +431,66 @@ def test_what_must_be_proved_is_the_writer_s_answer_under_the_burden_line_chosen
     assert one["answer"].startswith("Nel processo civile ciascuna parte prova")
     # an accused: the prosecution's burden
     call, _ = _writer("Risposta (art. 901 c.c.).")
-    for role in ("imputato", "persona_offesa"):
-        acc = F.turn("Cosa devo provare?", state, select_call=_no_call, write_call=call, side=lambda st: role)
-        assert acc["answer"].split("\n\n")[0] == ("Nel processo penale la prova dell'addebito spetta all'accusa: alla "
-                                                   "difesa non spetta provare l'innocenza.")
-        assert acc["log"]["burden"] == "accusa"
+    acc = F.turn("Cosa devo provare?", state, select_call=_no_call, write_call=call, side=lambda st: "imputato")
+    assert acc["answer"].split("\n\n")[0] == ("Nel processo penale la prova dell'addebito spetta all'accusa: alla "
+                                               "difesa non spetta provare l'innocenza.")
+    assert acc["log"]["burden"] == "accusa"
     assert F.burden("") == ("", "") and F.burden("sconosciuto") == ("", "")
+
+
+def test_an_accused_s_proof_turn_asks_what_the_prosecution_must_prove_never_what_the_client_must(state):
+    """79.19.40.4 (1)."""
+    call, seen = _writer("L'accusa deve provare la differenza di valore; la perizia manca (art. 901 c.c.).")
+    got = F.turn("Cosa devo provare?", state, select_call=_no_call, write_call=call, side=lambda st: "imputato")
+    human, system = seen[0][0][1].content, seen[0][0][0].content
+    assert ("- la differenza di valore: da provare dall'accusa (manca: il valore dei telai consegnati rispetto al "
+            "campione)") in human
+    assert "- la consegna di macchine difformi: provato (fatti:" in human and ": da provare\n" not in human
+    task = F.config()["proof"]["accusa"]["task"]
+    assert human.endswith(f"PARTE ASSISTITA: imputato o indagato (difesa)\n\nCOMPITO:\n{task}")
+    assert "Cosa devo provare?" not in human and "DOMANDA DELL'UTENTE" not in human     # not asked what the client proves
+    assert task == ("Per ciascun elemento segnato «da provare dall'accusa», di' che cosa l'accusa deve provare e quali "
+                    "fatti del caso lo lasciano in dubbio.")
+    assert system.startswith(F.config()["proof"]["accusa"]["system"][0]) and W.SYSTEM_RAILS in system
+    assert got["log"]["defence_burden"] == 0 and F.held(state)["log"][-1]["defence_burden"] == 0
+    # the civil side: the user's own question, «da provare», no count
+    call, seen = _writer("Resta da dimostrare la differenza di valore (art. 901 c.c.).")
+    civ = F.turn("Cosa devo provare?", state, select_call=_no_call, write_call=call, side=lambda st: "attore")
+    assert seen[0][0][1].content.endswith("DOMANDA DELL'UTENTE:\nCosa devo provare?")
+    assert "- la differenza di valore: da provare (manca:" in seen[0][0][1].content
+    assert civ["log"]["defence_burden"] is None
+
+
+def test_a_persona_offesa_has_its_own_burden_line_and_task(state):
+    """79.19.40.4 (2)."""
+    call, seen = _writer("La consegna difforme è sostenuta dalla bolla (art. 901 c.c.).")
+    got = F.turn("Cosa devo provare?", state, select_call=_no_call, write_call=call, side=lambda st: "persona_offesa")
+    assert got["answer"].split("\n\n")[0] == ("Nel processo penale la prova dell'addebito spetta all'accusa: la persona "
+                                               "offesa può indicare i fatti e le prove che la sostengono.")
+    human = seen[0][0][1].content
+    assert human.endswith("PARTE ASSISTITA: persona offesa dal reato\n\nCOMPITO:\n" + F.config()["proof"]["offesa"]["task"])
+    assert "quali fatti del caso e quali prove lo sostengono" in human and "lasciano in dubbio" not in human
+    assert seen[0][0][0].content.startswith(F.config()["proof"]["offesa"]["system"][0])
+    assert (got["log"]["burden"], got["log"]["defence_burden"]) == ("offesa", None)
+    assert F.burden("persona_offesa")[0] == "offesa" and F.burden("imputato")[0] == "accusa"
+
+
+def test_sentences_putting_a_proof_on_the_defence_are_counted_and_nothing_is_removed(state):
+    """79.19.40.4 (3)."""
+    reply = ("L'accusa deve provare la differenza di valore (art. 901 c.c.). Spetta alla difesa documentare l'uso "
+             "personale. È necessario dimostrare che i telai erano conformi. Resta da provare che la consegna fosse "
+             "regolare. Resta da provare, da parte dell'accusa, che il valore fosse diverso. Alla difesa non spetta "
+             "provare l'innocenza. L'imputato dovrà dimostrare la propria buona fede.")
+    found = F.defence_burden(reply)
+    assert found == ["Spetta alla difesa documentare l'uso personale.",
+                     "È necessario dimostrare che i telai erano conformi.",
+                     "Resta da provare che la consegna fosse regolare.",
+                     "L'imputato dovrà dimostrare la propria buona fede."]
+    call, _ = _writer(reply)
+    got = F.turn("Cosa devo provare?", state, select_call=_no_call, write_call=call, side=lambda st: "imputato")
+    assert got["log"]["defence_burden"] == 4
+    assert got["answer"].split("\n\n")[1] == reply                           # counted only: the reply as written
+    assert F.defence_burden("") == [] and F.defence_burden("Occorre che l'accusa provi il fatto.") == []
 
 
 def test_with_no_side_in_the_frame_the_answer_asks_for_it_and_writes_nothing_else(state):
@@ -468,7 +522,7 @@ def test_the_proof_texts_are_drafts_and_the_old_code_list_is_printed_nowhere():
         assert gone not in cfg
     assert not hasattr(F, "proof_text") and not hasattr(F, "set_aside")
     assert "da approvare dall'avvocato" in F.config()["status"]
-    assert set(F.config()["burden_of"].values()) == {"accusa", "civile"}
+    assert set(F.config()["burden_of"].values()) == {"accusa", "civile", "offesa"}
 
 
 def test_the_last_line_offers_at_most_three_items_and_nothing_when_nothing_is_left(state):
