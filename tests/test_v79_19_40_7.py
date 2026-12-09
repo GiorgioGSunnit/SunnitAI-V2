@@ -239,6 +239,24 @@ def test_off_the_section_is_its_own_call_and_the_writer_input_is_unchanged(monke
     assert logged and logged[0]["articles"] == ["646 c.p."] and "seconds" in logged[0]
 
 
+def test_off_any_gate_a_hypothesis_article_with_a_fit_no_is_listed_but_never_a_line(monkeypatch):
+    # the server rerun: 52 c.p. (the counterparty's) graded below the writer's gates and judged «no» was never listed
+    monkeypatch.setenv("FIT_VETO_HYPOTHESES", "false")
+    s = _hyp_state()
+    s["records"]["52 c.p."] = {"grade": 1, "rubrica": "Difesa legittima"}
+    s["records"]["581 c.p."] = {"grade": 3, "rubrica": "Percosse"}
+    s["applicability"]["verdicts"].update({"52 c.p.": {"fit": NO, "state": "unverified"},
+                                           "640 c.p.": {"fit": NO, "state": STATE_VERIFIED}})
+    s["read"]["hypotheses"] = [{"line": "controparte", "institutions": ["difesa legittima", "appropriazione indebita"]},
+                               {"line": "principale", "institutions": ["truffa"]}]
+    m = O.material(s, VERIFIED)
+    assert m["other_side"] == ["52 c.p.", "646 c.p."] or set(m["other_side"]) == {"52 c.p.", "646 c.p."}
+    assert m["other_side_why"]["52 c.p."] == "controparte" and "640 c.p." not in m["other_side"]   # the line stays
+    monkeypatch.setenv("FIT_VETO_HYPOTHESES", "true")
+    on = O.material(s, VERIFIED)
+    assert {k: v for k, v in m.items() if not k.startswith(("other_side", "fit_other_side"))} == on
+
+
 def test_off_a_failed_other_side_call_leaves_the_opinion(monkeypatch):
     monkeypatch.setenv("FIT_VETO_HYPOTHESES", "false")
     d = O.other_side_data()

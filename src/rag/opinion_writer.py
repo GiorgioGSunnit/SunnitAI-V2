@@ -461,16 +461,8 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
     gp_withheld: List[str] = []
     judge = SecondJudge(state)              # v79.19.15 (Part B): the fit's verdicts, by id
     given: List[str] = []
-    # 79.19.40.6 (item 4): FIT_VETO_HYPOTHESES false -- a first-read hypothesis' article the fit rejects is listed for
-    # the other side's section (79.19.40.7: other_side_section), withheld from the writer as with the switch on
+    # 79.19.40.7 (item 4): FIT_VETO_HYPOTHESES false -- the other side's section's articles, listed at the end
     hyps = {} if fit_veto() else hypothesis_articles(state)
-
-    def raise_(label: str) -> bool:
-        if label not in hyps:
-            return False
-        out.setdefault("other_side", []).append(label)
-        out.setdefault("other_side_why", {})[label] = hyps[label]
-        return True
     for label in line_labels(verified):
         have = keys_of.get(_key(label))
         if have and not (records[have] or {}).get("dropped") and have not in given:
@@ -501,14 +493,10 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
             given.append(have)
             if not judge.rejects(have, grade, rec=records.get(have)):      # v79.19.35.1: a «Possibili» article
                 out.setdefault("general_part_possible", []).append(have)
-            else:
-                raise_(have)                                              # 79.19.40.6 (item 4)
             continue
         given.append(have)
         if not judge.rejects(have, grade, rec=records.get(have)):
             out["general_part"].append(have)
-        else:
-            raise_(have)                                                  # 79.19.40.6 (item 4)
     for label, rec in records.items():
         if not isinstance(rec, dict) or rec.get("dropped") or label in given:
             continue
@@ -527,7 +515,6 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
         road = grade2_road(label, rec, anchors, charged)
         if (road or not legacy) and judge.rejects(label, 2, road, rec):
             given.append(label)
-            raise_(label)                   # 79.19.40.6 (item 4): FIT_VETO_HYPOTHESES false, a hypothesis' article
             continue
         roads[label] = road
     capped = law_road_cap(roads, records, out["lines"], out["grade3"])      # v79.19.32 (2)
@@ -563,9 +550,24 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
     for label in out["lines"]:          # v79.19.15 (Part B): a line is the step's -- the fit never takes it out
         judge.confirms(label)
     out.update(judge.log())
-    if out.get("other_side"):           # 79.19.40.7 (item 4): the fit's «no» on a hypothesis, for the other side's section
-        out["fit_other_side"] = list(out["other_side"])
+    other_side(out, hyps, judge)        # 79.19.40.7 (item 4)
     return out
+
+
+def other_side(out: Dict[str, Any], hyps: Dict[str, str], judge: "SecondJudge") -> None:
+    """79.19.40.7 (item 4, FIT_VETO_HYPOTHESES false): in the material, «other_side» -- every article the first read's
+    hypotheses name (hyps: hypothesis_articles) that the fit marked «no» (verified or not), whatever gate kept it from
+    the writer (the fit's veto, the grade, no road), and that the writer is not given (a line, a handed-over article
+    stays the writer's); «other_side_why» controparte / alternativa; «fit_other_side» the same list, logged."""
+    from .applicability import NO
+    given = {_key(x) for k in ("lines", "contract_type", "general_part", "general_part_possible", "grade3", "grade2")
+             for x in out.get(k) or []}
+    for label, why in hyps.items():
+        if (judge.verdicts.get(_key(label)) or {}).get("fit") == NO and _key(label) not in given:
+            out.setdefault("other_side", []).append(label)
+            out.setdefault("other_side_why", {})[label] = why
+    if out.get("other_side"):
+        out["fit_other_side"] = list(out["other_side"])
 
 
 class SecondJudge:
