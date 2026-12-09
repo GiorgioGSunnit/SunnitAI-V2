@@ -13284,6 +13284,18 @@ def followup_procedure(state: Dict[str, Any], message: str, fact: str, parse: Op
     return out
 
 
+def followup_side(state: Dict[str, Any]) -> str:
+    """79.19.40.3 (row 203): the client's role as the case frame holds it (case_frame.bound «ruolo»: attore,
+    convenuto, imputato, persona_offesa) -- "" with no frame, no role or «sconosciuto»: the rules' guess is not the
+    frame's side."""
+    from . import case_frame
+    if case_frame.held(state) is None:
+        return ""
+    role = str(case_frame.bound(state, "ruolo") or "")
+    unknown = str(case_frame.config().get("unknown") or "sconosciuto")
+    return "" if role == unknown else role
+
+
 def followup_turn(message: str, state: Dict[str, Any], t0: float) -> Dict[str, Any]:
     """79.19.40 (FOLLOWUP_NARROW): one turn on the session's working set (followup.turn, with this module's re-read
     and retrieval) as a reply of the interaction -- kind «followup», the answer's footer and article citations as a
@@ -13291,7 +13303,7 @@ def followup_turn(message: str, state: Dict[str, Any], t0: float) -> Dict[str, A
     from . import followup
     from .. import version
     got = followup.turn(message, state, reread=followup_reread, expand=followup_expand,
-                        procedure=followup_procedure)
+                        procedure=followup_procedure, side=followup_side)
     answer = got["answer"]
     touch(state, "follow-up")
     field = interaction(state, 3, ("deepen", "add_fact"))

@@ -68,6 +68,9 @@ def run_case(case: Dict[str, Any], flow: Any, followup: Any, second: Sequence = 
         else:
             log = ((followup.held(st) or {}).get("log") or [{}])[-1]
             row.update({k: log.get(k) for k in KEYS})
+            if "side" in log:           # 79.19.40.3: «what must be proved» -- the side read, the burden line printed
+                row.update(side=log.get("side") or "", burden=log.get("burden") or "",
+                           first_line=(got.get("answer") or "").split("\n")[0])
             row.update(reply_kind=got.get("kind"), answer=got.get("answer") or "",
                        added_articles=[i["label"] for i in (followup.held(st) or {}).get("items") or []
                                        if i.get("turn") == log.get("turn")])
@@ -92,6 +95,11 @@ def markdown(results: Sequence[Dict[str, Any]], head: str = "") -> str:
             lines.append(f"| {r['id']} | {r.get('first_s')} | {r.get('set_size')} | {t['kind']} | {t.get('kept')} | "
                          f"{t.get('set_size')} | {t.get('expanded')} | {t.get('added')} | "
                          f"{t.get('cited_outside_subset')} | {t.get('seconds')} |")
+    proofs = [(r["id"], t) for r in results for t in r.get("turns") or [] if "side" in t]
+    if proofs:
+        lines += ["", "| case | side read | burden | first line printed |", "|---|---|---|---|"]
+        lines += [f"| {cid} | {t.get('side') or '(none)'} | {t.get('burden') or '(asked)'} | {t.get('first_line')} |"
+                  for cid, t in proofs]
     done = [t for r in results for t in r.get("turns") or [] if not t.get("error")]
     secs = [float(t["seconds"]) for t in done if t.get("seconds") is not None]
     lines += ["", f"Second turns run: {len(done)}; articles cited outside the subset, total: {outside} (must be 0); "

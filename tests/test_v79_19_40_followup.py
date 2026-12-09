@@ -245,8 +245,8 @@ def test_inside_the_set_the_writer_receives_only_the_subset_and_nothing_is_retri
     assert system.startswith(F.config()["prompt_system"][0]) and W.SYSTEM_RAILS in system and W.NO_RULINGS_RAIL in system
     assert got["answer"] == (
         "Lo scioglimento richiede che le macchine siano inidonee all'uso pattuito (art. 903 c.c.).\n\n"
-        "Non trattati in questa risposta: la linea principale (art. 901 c.c.); la linea subordinata (art. 902 c.c.); "
-        "art. 904 c.c.; i profili processuali.")
+        "Posso approfondire anche: la linea principale (art. 901 c.c.); la linea subordinata (art. 902 c.c.); "
+        "l'art. 904 c.c.")                                                   # at most three, the lines first
     log = [d for e, d in events if e == "followup"][0]
     assert {k: log[k] for k in ("turn", "set_size", "kept", "expanded", "added", "cited_outside_subset")} == {
         "turn": 2, "set_size": 4, "kept": 1, "expanded": False, "added": 0, "cited_outside_subset": 0}
@@ -324,7 +324,8 @@ def test_a_named_article_outside_the_set_is_retrieved_joins_the_set_and_the_answ
     assert T910 in human and T901 not in human and T903 not in human         # the turn's subset only
     assert got["answer"].startswith("Questa risposta va oltre le fonti del parere originario: l'art. 910 c.c. è stato "
                                     "aggiunto dalla ricerca fatta per questa domanda.\n\nChi riceve macchine in prova")
-    assert "artt. 903, 904 c.c." in got["answer"].split("\n\n")[-1]
+    assert got["answer"].split("\n\n")[-1] == ("Posso approfondire anche: la linea principale (art. 901 c.c.); la "
+                                                "linea subordinata (art. 902 c.c.); l'art. 903 c.c.")
     assert {k: got["log"][k] for k in ("turn", "set_size", "kept", "expanded", "added", "cited_outside_subset")} == {
         "turn": 2, "set_size": 5, "kept": 1, "expanded": True, "added": 1, "cited_outside_subset": 0}
     # the next turn finds it in the set: no retrieval
@@ -337,7 +338,7 @@ def test_an_article_the_corpus_lacks_is_said_plainly_and_no_writer_is_called(sta
     expand = lambda st, message, named, free: {"rows": [], "lacking": ["999 c.c."], "abrogated": [], "not_passed": []}
     got = F.turn("Cosa dice l'art. 999 c.c.?", state, select_call=_no_call, write_call=_no_call, expand=expand)
     assert got["answer"].startswith("L'art. 999 c.c. non è presente nel corpus consultabile: non è possibile "
-                                    "riportarne il testo.\n\nNon trattati in questa risposta: ")
+                                    "riportarne il testo.\n\nPosso approfondire anche: ")
     assert got["log"]["expanded"] and got["log"]["added"] == 0 and got["log"]["kept"] == 0 and got["written"] is None
     assert len(F.held(state)["items"]) == 4                                  # nothing added, nothing removed
     fail = lambda st, message, named, free: {"rows": [], "not_passed": ["911 c.c."], "abrogated": ["912 c.c."]}
@@ -402,19 +403,87 @@ def test_a_fact_no_line_is_named_for_touches_every_line(state):
 
 # --- what must be proved ---------------------------------------------------------------------------------------------------
 
-def test_what_must_be_proved_is_listed_by_code_for_each_kept_line(state):
-    got = F.turn("Cosa devo provare?", state, select_call=_no_call, write_call=_no_call, expand=_no_call)
+def test_what_must_be_proved_is_the_writer_s_answer_under_the_burden_line_chosen_by_side(state):
+    """79.19.40.3 (row 203)."""
+    call, seen = _writer("Resta da dimostrare la differenza di valore dei telai (art. 901 c.c.).")
+    got = F.turn("Cosa devo provare?", state, select_call=_no_call, write_call=call, expand=_no_call,
+                 side=lambda st: "attore")
+    human, system = seen[0][0][1].content, seen[0][0][0].content
+    # the material: the kept lines' texts, their elements with states, facts and what is missing, the client's side
+    assert T901 in human and T902 in human and T903 not in human and T904 not in human and RENDERED not in human
+    assert ("- la differenza di valore: da provare (manca: il valore dei telai consegnati rispetto al campione)"
+            in human)
+    assert "- la consegna di macchine difformi: provato (fatti: «Tre telai sono stati consegnati" in human
+    assert "PARTE ASSISTITA: attore (chi propone la domanda)\n\nDOMANDA DELL'UTENTE:\nCosa devo provare?" in human
+    assert system.startswith(F.config()["prompt_proof"][0])
     assert got["answer"] == (
-        "**Elementi ancora da provare**\n\n"
-        "La linea principale (art. 901 c.c., Difformità dal campione):\n"
-        "- la differenza di valore — il valore dei telai consegnati rispetto al campione\n\n"
-        "La linea subordinata (art. 902 c.c., Denuncia della difformità):\n"
-        "- nessun elemento risulta mancante sui fatti descritti.\n\n"
-        "Non trattati in questa risposta: artt. 903, 904 c.c.; i profili processuali.")
-    assert got["written"] is None and got["log"]["proof"] and got["log"]["kept"] == 2
-    one = F.turn("Cosa resta da provare per la linea subordinata?", state, select_call=_no_call, write_call=_no_call)
-    assert "La linea principale" not in one["answer"] and "La linea subordinata (art. 902 c.c." in one["answer"]
-    assert F.proof_text([]) == F.config()["answers"]["proof_no_lines"]
+        "Nel processo civile ciascuna parte prova i fatti che fondano la propria domanda o la propria eccezione.\n\n"
+        "Resta da dimostrare la differenza di valore dei telai (art. 901 c.c.).\n\n"
+        "Posso approfondire anche: l'art. 903 c.c.; l'art. 904 c.c.; i profili processuali.")
+    assert {k: got["log"][k] for k in ("proof", "kept", "side", "burden", "asked_side", "cited_outside_subset")} == {
+        "proof": True, "kept": 2, "side": "attore", "burden": "civile", "asked_side": False, "cited_outside_subset": 0}
+    assert F.held(state)["log"][-1]["side"] == "attore" and F.held(state)["log"][-1]["burden"] == "civile"
+    # one line only: the others are not the turn's material
+    call, seen = _writer("La denuncia è provata (art. 902 c.c.).")
+    one = F.turn("Cosa resta da provare per la linea subordinata?", state, select_call=_no_call, write_call=call,
+                 side=lambda st: "convenuto")
+    assert T902 in seen[0][0][1].content and T901 not in seen[0][0][1].content and one["log"]["kept"] == 1
+    assert one["answer"].startswith("Nel processo civile ciascuna parte prova")
+    # an accused: the prosecution's burden
+    call, _ = _writer("Risposta (art. 901 c.c.).")
+    for role in ("imputato", "persona_offesa"):
+        acc = F.turn("Cosa devo provare?", state, select_call=_no_call, write_call=call, side=lambda st: role)
+        assert acc["answer"].split("\n\n")[0] == ("Nel processo penale la prova dell'addebito spetta all'accusa: alla "
+                                                   "difesa non spetta provare l'innocenza.")
+        assert acc["log"]["burden"] == "accusa"
+    assert F.burden("") == ("", "") and F.burden("sconosciuto") == ("", "")
+
+
+def test_with_no_side_in_the_frame_the_answer_asks_for_it_and_writes_nothing_else(state):
+    for side in (None, lambda st: "", lambda st: (_ for _ in ()).throw(RuntimeError("no frame"))):
+        s = _state()
+        F.build(s, _texts(), RENDERED)
+        got = F.turn("Cosa devo provare?", s, select_call=_no_call, write_call=_no_call, side=side)
+        assert got["answer"] == F.config()["answers"]["proof_ask_side"]       # nothing else: no burden, no «Posso …»
+        assert got["log"]["asked_side"] and got["log"]["burden"] == "" and got["written"] is None
+    assert got["answer"].startswith("Per dire che cosa va provato occorre sapere quale parte è assistita")
+    # the reply that states the side is that turn's answer, on the lines it was asked for -- no mapping call
+    call, seen = _writer("Alla difesa basta contestare la consegna (art. 901 c.c.).")
+    answered = F.turn("Assisto l'imputato.", s, select_call=_no_call, write_call=call, side=lambda st: "")
+    assert answered["answer"].startswith("Nel processo penale la prova dell'addebito spetta all'accusa")
+    assert answered["log"]["side"] == "imputato" and answered["log"]["kept"] == 2 and len(seen) == 1
+    assert F.held(s)["side"] == "imputato" and "pending_proof" not in F.held(s)
+    # and the side stays for a later proof question
+    again = F.turn("Cosa resta da provare per la linea principale?", s, select_call=_no_call, write_call=call,
+                   side=lambda st: "")
+    assert again["log"]["side"] == "imputato" and not again["log"]["asked_side"]
+    assert F.side_stated("Il mio cliente è il convenuto") == "convenuto" and F.side_stated("Cosa devo provare?") == ""
+    assert F.side_stated("L'attore ha citato il convenuto") == ""              # two roles named: none stated
+
+
+def test_the_proof_texts_are_drafts_and_the_old_code_list_is_printed_nowhere():
+    cfg = json.dumps(F.config(), ensure_ascii=False)
+    for gone in ("nessun elemento risulta mancante", "Elementi ancora da provare", "non sono stati individuati elementi",
+                 "Non trattati in questa risposta"):
+        assert gone not in cfg
+    assert not hasattr(F, "proof_text") and not hasattr(F, "set_aside")
+    assert "da approvare dall'avvocato" in F.config()["status"]
+    assert set(F.config()["burden_of"].values()) == {"accusa", "civile"}
+
+
+def test_the_last_line_offers_at_most_three_items_and_nothing_when_nothing_is_left(state):
+    ws = F.held(state)
+    assert F.more(ws, []) == ("Posso approfondire anche: la linea principale (art. 901 c.c.); la linea subordinata "
+                              "(art. 902 c.c.); l'art. 903 c.c.")
+    assert F.more(ws, ["L1", "L2", "A1"]) == "Posso approfondire anche: l'art. 904 c.c.; i profili processuali."
+    assert F.more(ws, ["L1", "L2", "A1", "A2"]) == "Posso approfondire anche: i profili processuali."
+    assert F.more(ws, ["L1", "L2", "A1", "A2", "P"]) == ""
+    assert F.more(ws, ["L1", "L2", "A2", "P"]) == "Posso approfondire anche: l'art. 903 c.c."     # no «c.c..»
+    ws["items"] = ws["items"][:1]
+    ws["procedure"] = ""
+    call, _ = _writer("La difformità risulta dalla consegna (art. 901 c.c.).")
+    got = F.turn("Approfondisci la linea principale", state, select_call=_no_call, write_call=call)
+    assert got["answer"] == "La difformità risulta dalla consegna (art. 901 c.c.)."       # nothing left: no line
 
 
 # --- any number of turns; the flow's hook ----------------------------------------------------------------------------------
@@ -602,10 +671,10 @@ def test_a_mapping_that_returns_more_than_the_lines_is_capped_to_the_lines(state
     turn = F.turn("Quali sono i punti deboli della mia posizione?", state, select_call=lambda m, t: everything,
                   write_call=call)
     assert turn["log"]["kept"] == 2 and turn["log"]["capped"] == 3
-    assert turn["answer"].endswith("Non trattati in questa risposta: artt. 903, 904 c.c.; i profili processuali.")
+    assert turn["answer"].endswith("Posso approfondire anche: l'art. 903 c.c.; l'art. 904 c.c.; i profili processuali.")
 
 
-def test_a_line_with_no_step_elements_lists_its_record_s_requisites():
+def test_a_line_with_no_step_elements_takes_its_record_s_requisites_as_the_writer_s_material():
     s = _state()
     del s["analysis_step"]["analysis"]["elementi"]["902 c.c."]
     s["records"]["902 c.c."]["requisites"] = [
@@ -616,22 +685,18 @@ def test_a_line_with_no_step_elements_lists_its_record_s_requisites():
     sub = F.held(s)["items"][1]
     assert [(e["testo"], e["esito"]) for e in sub["elements"]] == [("la denuncia entro trenta giorni", "provato"),
                                                                   ("la consegna delle macchine", "da_provare")]
-    got = F.turn("Cosa resta da provare per la linea subordinata?", s, select_call=_no_call, write_call=_no_call)
-    assert "- la consegna delle macchine — la data della consegna" in got["answer"]
-    assert "non sono stati letti" not in got["answer"]
-    bare = _state()                                                          # neither elements nor requisites
-    del bare["analysis_step"]["analysis"]["elementi"]["902 c.c."]
+    call, seen = _writer("Resta da provare la data della consegna (art. 902 c.c.).")
+    F.turn("Cosa resta da provare per la linea subordinata?", s, select_call=_no_call, write_call=call,
+           side=lambda st: "attore")
+    assert "- la consegna delle macchine: da provare (manca: la data della consegna)" in seen[0][0][1].content
+    bare = _state()                                                          # neither elements nor requisites:
+    del bare["analysis_step"]["analysis"]["elementi"]["902 c.c."]            # the line's text alone is the material
     F.build(bare, _texts(), RENDERED)
-    said = F.turn("Cosa devo provare?", bare, select_call=_no_call, write_call=_no_call)["answer"]
-    assert "non sono stati letti" not in said and "non sono stati letti" not in json.dumps(F.config(), ensure_ascii=False)
-    # 79.19.40.2: the line with neither is left out of the list
-    assert "La linea principale (art. 901 c.c." in said and "linea subordinata (art. 902 c.c." not in said.split(
-        "Non trattati")[0] and "elementi distinti" not in said
-    # no kept line has any: the sentence, once
-    only = F.turn("Cosa resta da provare per la linea subordinata?", bare, select_call=_no_call, write_call=_no_call)
-    assert only["answer"].split("\n\n")[0] == ("Per le linee richieste non sono stati individuati elementi distinti: "
-                                                "resta da provare il fatto che ciascun articolo descrive.")
-    assert only["answer"].count("elementi distinti") == 1
+    call, seen = _writer("Va provata la denuncia nei trenta giorni (art. 902 c.c.).")
+    said = F.turn("Cosa resta da provare per la linea subordinata?", bare, select_call=_no_call, write_call=call,
+                  side=lambda st: "attore")["answer"]
+    assert T902 in seen[0][0][1].content and "ELEMENTI" not in seen[0][0][1].content
+    assert "non sono stati letti" not in said and "elementi distinti" not in said
 
 
 def test_a_fact_mapped_to_the_procedural_section_alone_recomputes_and_prints_it(state):
@@ -650,8 +715,8 @@ def test_a_fact_mapped_to_the_procedural_section_alone_recomputes_and_prints_it(
         "Fatto aggiunto al caso: «ho inviato una diffida il 2 aprile».\n"
         "I profili processuali sono stati ricalcolati con questo fatto.\n\n"
         f"**Profili processuali e termini**\n\n{new}\n\n"
-        "Non trattati in questa risposta: la linea principale (art. 901 c.c.); la linea subordinata (art. 902 c.c.); "
-        "artt. 903, 904 c.c.")
+        "Posso approfondire anche: la linea principale (art. 901 c.c.); la linea subordinata (art. 902 c.c.); "
+        "l'art. 903 c.c.")
     assert got["log"]["procedure_recomputed"] is True and not got["log"]["writer_called"] and got["log"]["reread"] == []
     same = lambda st, message, fact: {"rendered": new, "changed": False}
     again = F.turn("Sui termini: ho inviato una diffida il 2 aprile.", state, select_call=only_p, write_call=_no_call,
@@ -688,6 +753,18 @@ def test_the_flow_recomputes_the_section_on_the_first_turn_s_input_with_the_new_
     flow.followup_procedure(state, "m", "un fatto", parse=lambda m, st: {"statements": ["detto"]}, render=render)
     assert applied == [{"statements": ["detto"]}] and len(calls) == 1         # the reply's own machinery, no second run
     assert flow.followup_procedure(state, "m", "f", parse=lambda m, st: {}, render=lambda a, w: "") is None
+
+
+def test_the_flow_reads_the_side_from_the_frame_only(state, monkeypatch):
+    from src.rag import case_frame
+    assert flow.followup_side(state) == ""                                   # no frame held
+    monkeypatch.setattr(case_frame, "held", lambda st: {"frame": {}})
+    monkeypatch.setattr(case_frame, "bound", lambda st, field: {"ruolo": "imputato"}[field])
+    assert flow.followup_side(state) == "imputato"
+    monkeypatch.setattr(case_frame, "bound", lambda st, field: "sconosciuto")
+    assert flow.followup_side(state) == ""
+    monkeypatch.setattr(case_frame, "bound", lambda st, field: None)
+    assert flow.followup_side(state) == ""
 
 
 def test_the_copy_review_lists_the_note_and_the_follow_up_s_printed_texts():
