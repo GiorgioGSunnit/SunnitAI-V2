@@ -42,7 +42,7 @@ NOISE = [_row("1", "Circolare n. 285 della Banca d'Italia", "Circolare n. 285 de
          _row("4", "Regolamento (UE) 2022/2554"), _row("21", "D.lgs. 231/2007", "Decreto legislativo 21 novembre 2007, n. 231"),
          _row("1", "Codice della nautica da diporto", "Decreto legislativo 18 luglio 2005, n. 171"),
          _row("1", "Codice dei contratti pubblici", "Decreto legislativo 31 marzo 2023, n. 36"),
-         _row("3", "Legge 4 maggio 1983, n. 184")]
+         _row("3", "L. 184/1983 - Diritto del minore ad una famiglia")]
 MEDIAZIONE_DOC = "Mediazione civile (Decreto Legislativo n. 28/2010) Edizione 2025"
 CODES = [_row("1453", "c.c."), _row("1218", "c.c."), _row("640", "c.p."), _row("163", "c.p.c."),
          _row("5", "D.lgs. 28/2010", MEDIAZIONE_DOC)]          # v79.10 (A4): the archive's name
@@ -55,7 +55,7 @@ def test_a_civil_contract_case_admits_the_codes_and_mediazione_only():
     assert [r["_article"] for r in kept] == [r["_article"] for r in CODES]
     assert {x["family"] for x in dropped} == {"Banca d'Italia", "protezione dei dati", "assicurativo", "istruzione",
                                               "bancario", "DORA", "antiriciclaggio", "nautica", "appalti pubblici",
-                                              family_gate.OTHER}
+                                              "modulo"}       # 79.19.40.8: the L. 184/1983 mapped (B1), a module's law
     assert outside == [{"doc": MEDIAZIONE_DOC, "family": "mediazione", "by": "default"}]
 
 
@@ -84,10 +84,10 @@ def test_a_family_signal_alone_admits_nothing_the_rulings_map_does(case, doc, fa
 def test_the_user_naming_the_law_admits_it():
     from src.rag import family_gate
     case = CONTRACT + " Si applica la legge 184/1983?"
-    kept, _, outside = family_gate.gate([_row("3", "Legge 4 maggio 1983, n. 184")], family_gate.context(case), set())
+    kept, _, outside = family_gate.gate([_row("3", "L. 184/1983 - Diritto del minore ad una famiglia")], family_gate.context(case), set())
     assert kept and outside[0]["by"] == "nominata dall'utente"
-    kept, _, _ = family_gate.gate([_row("3", "Legge 4 maggio 1983, n. 184")], family_gate.context(CONTRACT),
-                                  {("3", "Legge 4 maggio 1983, n. 184")})
+    kept, _, _ = family_gate.gate([_row("3", "L. 184/1983 - Diritto del minore ad una famiglia")], family_gate.context(CONTRACT),
+                                  {("3", "L. 184/1983 - Diritto del minore ad una famiglia")})
     assert kept                                              # an article the user names, by its key
 
 

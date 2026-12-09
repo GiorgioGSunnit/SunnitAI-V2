@@ -42,7 +42,7 @@ CONTRACT = ("Alfa s.r.l. ha venduto a Beta s.r.l. un macchinario industriale per
             "saldo alla scadenza.")
 TU_EDILIZIA = _row("31", "Testo unico in materia edilizia Edizione 2025")      # v79.10: the archive's exact names
 L241 = _row("21-nonies", "Legge sul Procedimento Amministrativo 2026")
-ADOZIONE = _row("3", "Legge 4 maggio 1983, n. 184")
+ADOZIONE = _row("3", "L. 184/1983 - Diritto del minore ad una famiglia")
 
 
 def _ids(case, institutions=()):
@@ -165,7 +165,7 @@ def test_door_institution_by_number_and_by_alias():
     overrides = []
     kept, dropped, outside = family_gate.gate([ADOZIONE], ctx, set(), "retrieval", overrides)
     assert kept == [ADOZIONE] and not dropped
-    assert overrides == [{"doc": "Legge 4 maggio 1983, n. 184", "article": "3 Legge 4 maggio 1983, n. 184",
+    assert overrides == [{"doc": "L. 184/1983 - Diritto del minore ad una famiglia", "article": "3 L. 184/1983 - Diritto del minore ad una famiglia",
                           "door": "istituto", "signal": "«184/1983» in «l'adozione ex l. 184/1983»",
                           "source": "retrieval"}]
     assert outside[0]["by"].startswith("override: ")
@@ -186,7 +186,7 @@ def test_door_user_logged_only_when_the_rules_would_drop():
     case = CONTRACT + " Si applica la legge 184/1983?"
     kept, _, outside = family_gate.gate([ADOZIONE], family_gate.context(case), set(), "retrieval", overrides)
     assert kept and outside[0]["by"] == "nominata dall'utente"
-    assert overrides == [{"doc": "Legge 4 maggio 1983, n. 184", "article": "3 Legge 4 maggio 1983, n. 184",
+    assert overrides == [{"doc": "L. 184/1983 - Diritto del minore ad una famiglia", "article": "3 L. 184/1983 - Diritto del minore ad una famiglia",
                           "door": "utente", "signal": "184/1983", "source": "retrieval"}]
     dismissal = "Laura, dipendente della società Alfa, è stata licenziata; invoca la legge 92/2012."
     overrides = []
@@ -198,9 +198,9 @@ def test_door_user_logged_only_when_the_rules_would_drop():
 def test_door_article_and_door_whole_name():
     from src.rag import family_gate
     overrides = []
-    kept, _, _ = family_gate.gate([ADOZIONE], family_gate.context(CONTRACT), {("3", "Legge 4 maggio 1983, n. 184")},
+    kept, _, _ = family_gate.gate([ADOZIONE], family_gate.context(CONTRACT), {("3", "L. 184/1983 - Diritto del minore ad una famiglia")},
                                   "retrieval", overrides)
-    assert kept and overrides[0]["door"] == "articolo" and overrides[0]["signal"] == "«3 Legge 4 maggio 1983, n. 184»"
+    assert kept and overrides[0]["door"] == "articolo" and overrides[0]["signal"] == "«3 L. 184/1983 - Diritto del minore ad una famiglia»"
     whole = {**ADOZIONE, "_first_read": "adozione in casi particolari",
              "s": {"titolo_articolo": "Adozione in casi particolari"}}
     keyword = {**ADOZIONE, "_first_read": "adozione in casi particolari", "s": {"titolo_articolo": "Affidamento"}}
@@ -208,7 +208,7 @@ def test_door_article_and_door_whole_name():
     kept, dropped, outside = family_gate.gate([whole, keyword], family_gate.context(CONTRACT), set(), "retrieval",
                                               overrides)
     assert kept == [whole] and len(dropped) == 1
-    assert overrides == [{"doc": "Legge 4 maggio 1983, n. 184", "article": "3 Legge 4 maggio 1983, n. 184",
+    assert overrides == [{"doc": "L. 184/1983 - Diritto del minore ad una famiglia", "article": "3 L. 184/1983 - Diritto del minore ad una famiglia",
                           "door": "nome intero", "signal": "«adozione in casi particolari»", "source": "retrieval"}]
     assert outside[0]["by"] == "override: «adozione in casi particolari»"
 
@@ -238,7 +238,7 @@ def test_label_admitted_honours_the_institution_and_user_doors():
 
 # --- A5: the shadow grading and the alarm ---------------------------------------------------------------------------------
 
-def _dropped(n, doc="Legge 4 maggio 1983, n. 184"):
+def _dropped(n, doc="L. 184/1983 - Diritto del minore ad una famiglia"):
     return [_row(str(i), doc) for i in range(1, n + 1)]
 
 
@@ -258,9 +258,9 @@ def test_the_shadow_grading_is_recorded_only(monkeypatch):
     assert json.dumps(rows, sort_keys=True) == before        # no row of the pipeline touched
     assert seen["n"] == flow.FAMILY_SHADOW_MAX == 40
     assert seen["limits"]["graded"] and seen["limits"]["grade_kept"] and len(seen["limits"]["prefilter_keep"]) == 40
-    doc = got["Legge 4 maggio 1983, n. 184"]
-    assert doc["graded_relevant"] == 6 and doc["articles"][:2] == ["1 Legge 4 maggio 1983, n. 184",
-                                                                   "2 Legge 4 maggio 1983, n. 184"]
+    doc = got["L. 184/1983 - Diritto del minore ad una famiglia"]
+    assert doc["graded_relevant"] == 6 and doc["articles"][:2] == ["1 L. 184/1983 - Diritto del minore ad una famiglia",
+                                                                   "2 L. 184/1983 - Diritto del minore ad una famiglia"]
     from src.rag import family_gate
     alarm = family_gate.alarm(got)
     assert alarm and alarm[0]["n"] == 6 and alarm[0]["proxy"] is False
@@ -273,10 +273,10 @@ def test_with_the_flag_off_a_proxy_and_no_grading(monkeypatch):
         raise AssertionError("never graded with the flag off")
     monkeypatch.setattr(dg, "_filter_applicable_articles", grader)
     got = flow.family_shadow_grade("caso", "", _dropped(5) + _dropped(2, "Circolare n. 285 della Banca d'Italia"), {})
-    assert got["Legge 4 maggio 1983, n. 184"] == {"dropped_articles": 5, "proxy": True,
-                                                  "articles": [f"{i} Legge 4 maggio 1983, n. 184" for i in range(1, 6)]}
+    assert got["L. 184/1983 - Diritto del minore ad una famiglia"] == {"dropped_articles": 5, "proxy": True,
+                                                  "articles": [f"{i} L. 184/1983 - Diritto del minore ad una famiglia" for i in range(1, 6)]}
     alarm = family_gate.alarm(got)
-    assert [a["doc"] for a in alarm] == ["Legge 4 maggio 1983, n. 184"] and alarm[0]["proxy"] is True
+    assert [a["doc"] for a in alarm] == ["L. 184/1983 - Diritto del minore ad una famiglia"] and alarm[0]["proxy"] is True
     assert flow.family_shadow_grade("caso", "", [], {}) == {}
 
 
@@ -288,7 +288,7 @@ def test_the_grader_failing_falls_back_to_the_proxy(monkeypatch):
         raise RuntimeError("model down")
     monkeypatch.setattr(dg, "_filter_applicable_articles", grader)
     got = flow.family_shadow_grade("caso", "", _dropped(2), {})
-    assert got["Legge 4 maggio 1983, n. 184"]["proxy"] is True
+    assert got["L. 184/1983 - Diritto del minore ad una famiglia"]["proxy"] is True
 
 
 def test_the_flag_is_declared_for_the_suite():
@@ -298,7 +298,7 @@ def test_the_flag_is_declared_for_the_suite():
 
 def test_the_counters():
     from src.rag import interactive_flow as flow
-    graded = {"Legge 4 maggio 1983, n. 184": {"graded_relevant": 5, "articles": [f"{i} l. 184/1983" for i in range(5)]},
+    graded = {"L. 184/1983 - Diritto del minore ad una famiglia": {"graded_relevant": 5, "articles": [f"{i} l. 184/1983" for i in range(5)]},
               "Circolare n. 285": {"graded_relevant": 1, "articles": ["1 Circolare"]}}
     state = {"family_gate": {"dropped": [], "admitted": [], "dropped_graded": graded,
                              "overrides": [{"doc": "x", "article": "1 x", "door": "utente", "signal": "1/2000"}]}}
@@ -319,7 +319,7 @@ def _nightly():
 
 ALARMED = {"id": "c1", "checks": [{"check": "version_footer", "ok": True, "why": ""}],
            "family_gate": {"dropped": [], "admitted": [],
-                           "overrides": [{"doc": "Legge 4 maggio 1983, n. 184", "article": "3 Legge 4 maggio 1983, n. 184",
+                           "overrides": [{"doc": "L. 184/1983 - Diritto del minore ad una famiglia", "article": "3 L. 184/1983 - Diritto del minore ad una famiglia",
                                           "door": "istituto", "signal": "«184/1983» in «adozione»"}],
                            "dropped_graded": {"Decreto legislativo 1 settembre 1993, n. 385": {
                                "graded_relevant": 5, "articles": ["117 D.lgs. 385/1993", "118 D.lgs. 385/1993",
@@ -341,7 +341,7 @@ def test_the_alarm_section_comes_first_and_the_header_says_it():
     assert ("- c1: Decreto legislativo 1 settembre 1993, n. 385 — 5 articoli rilevanti (grado ≥ 2): 117 D.lgs. "
             "385/1993, 118 D.lgs. 385/1993, 119 D.lgs. 385/1993, 120 D.lgs. 385/1993, 125-bis D.lgs. 385/1993") in lines
     assert "- c2: nessuna" in lines
-    assert ("c1: 3 Legge 4 maggio 1983, n. 184 — Legge 4 maggio 1983, n. 184 (porta istituto, segnale «184/1983» in "
+    assert ("c1: 3 L. 184/1983 - Diritto del minore ad una famiglia — L. 184/1983 - Diritto del minore ad una famiglia (porta istituto, segnale «184/1983» in "
             "«adozione»)") in text
 
 
@@ -475,13 +475,13 @@ def test_a_candidate_on_a_document_the_retrieval_admitted_by_a_door_stays():
     kept, _, _ = family_gate.gate([whole], family_gate.context(CONTRACT), set(), "retrieval", overrides)
     assert kept == [whole] and overrides[0]["door"] == "nome intero"
     bare = {"case": CONTRACT, "institutions": ["Affidamento condiviso"]}
-    assert not M.family_gate_ok("3 Legge 4 maggio 1983, n. 184", M.family_context(dict(bare)))
+    assert not M.family_gate_ok("3 L. 184/1983 - Diritto del minore ad una famiglia", M.family_context(dict(bare)))
     ctx = {**bare, "family_overrides": overrides}                       # prepare: state["family_gate"]["overrides"]
     fam = M.family_context(ctx)
-    assert M.family_gate_ok("3 Legge 4 maggio 1983, n. 184", fam) and M.family_gate_ok("44 l. 184/1983", fam)
+    assert M.family_gate_ok("3 L. 184/1983 - Diritto del minore ad una famiglia", fam) and M.family_gate_ok("44 l. 184/1983", fam)
     assert family_gate.label_admitted("3 l. 184/1983", fam)[2] == "override: «adozione in casi particolari»"
     assert not M.family_gate_ok("117 d.lgs. 385/1993", fam)                 # another document: still out of family
-    art = [{"doc": "Legge 4 maggio 1983, n. 184", "article": "3 Legge 4 maggio 1983, n. 184", "door": "articolo",
+    art = [{"doc": "L. 184/1983 - Diritto del minore ad una famiglia", "article": "3 L. 184/1983 - Diritto del minore ad una famiglia", "door": "articolo",
             "signal": "«3»", "source": "retrieval"}]
     fam = M.family_context({**bare, "family_overrides": art})
     assert M.family_gate_ok("3 l. 184/1983", fam) and not M.family_gate_ok("44 l. 184/1983", fam)

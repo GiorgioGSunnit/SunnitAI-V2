@@ -13350,6 +13350,13 @@ def followup_turn(message: str, state: Dict[str, Any], t0: float) -> Dict[str, A
     got = followup.turn(message, state, reread=followup_reread, expand=followup_expand,
                         procedure=followup_procedure, side=followup_side)
     answer = got["answer"]
+    # 79.19.40.8 (B1): the turn's answer with every document title in its legal citation and no loading year, as the
+    # opinion's (corpus_laws.cite_titles); the replacements logged «titles_cited»
+    from . import corpus_laws
+    titles: List[Dict[str, str]] = []
+    answer = _isolated("followup_titles", lambda: corpus_laws.cite_titles(answer, titles), answer) or answer
+    if titles:
+        _log("titles_cited", {"where": "followup", "titles": titles})
     touch(state, "follow-up")
     field = interaction(state, 3, ("deepen", "add_fact"))
     field["seconds"] = round(time.time() - t0, 1)

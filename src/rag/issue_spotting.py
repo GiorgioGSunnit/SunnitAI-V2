@@ -119,7 +119,9 @@ def _searchable(document: Dict[str, Any]) -> str:
     printed text cites a special law so (corpus_laws.cite_titles), and a citation read back finds its document."""
     from . import corpus_laws
     cited = corpus_laws.citation_of(document["name"])
-    return _norm(" ".join([document["name"]] + list(document.get("aliases") or []) + ([cited] if cited else [])))
+    # 79.19.40.8 (B1): and the law's aliases in data/corpus_expected.json («codice dell'ambiente» for the d.lgs. 152/2006)
+    return _norm(" ".join([document["name"]] + list(document.get("aliases") or []) + ([cited] if cited else [])
+                          + corpus_laws.aliases_of(document["name"])))
 
 
 def resolve_code(code: str, documents: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:

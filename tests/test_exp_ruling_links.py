@@ -50,8 +50,11 @@ def test_cited_articles_past_lists_footers_and_ordinals():
             "art. 192 Corte di Cassazione - copia non ufficiale 4 cod. proc. pen.; "
             "art. 360, 1° co., n. 3, cod. proc. civ.; art. 2059, ultima parte, c.c.; "
             "art. 129 cod. proc. pen, non ravvisando; art. 81 cod. pen")
-    assert rl.cited_articles(text) == ["606 c.p.p.", "13 c.p.p.", "192 c.p.p.", "360 c.p.c.", "2059 c.c.",
+    # 79.19.40.8 (B2): «art. 13, comma 1, e 125, comma 3, cod. proc. pen.» -- the code is 125's; 13's is not written,
+    # so it is not guessed (the guess filed «art. 131-bis, comma 1, e 129 cod. proc. pen.» as 131-bis c.p.p.)
+    assert rl.cited_articles(text) == ["606 c.p.p.", "125 c.p.p.", "192 c.p.p.", "360 c.p.c.", "2059 c.c.",
                                        "129 c.p.p.", "81 c.p."]   # not "1 c.p.c." from "360, 1° co."
+    assert rl.cited_articles(text, own_code=False)[1] == "13 c.p.p."              # the rule before
 
 
 def test_cited_articles_past_the_lists_still_needs_a_main_code():

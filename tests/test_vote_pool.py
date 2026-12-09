@@ -91,6 +91,7 @@ def test_without_a_file_the_counts_are_made_once_in_the_background(fresh):
         def start(self):
             pass
     fresh.setattr(vp.threading, "Thread", FakeThread)
+    fresh.setenv(vp.IDF_WAIT_ENV, "0")         # 79.19.40.8 (B4): no wait here (the wait: test_v79_19_40_8)
     assert vp.idf_table("driver", "db") is None and vp.idf_table("driver", "db") is None
     assert started == [("driver", "db")]                       # one count, not one per request
 

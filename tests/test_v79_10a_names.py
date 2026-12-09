@@ -51,6 +51,21 @@ MAPPED = {"L. 241/1990": [L241_DOC], "d.P.R. 380/2001": [TU_DOC],
           "L. 689/1981": ["Depenalizzazione e Sanzioni Amministrative 2026"], "L. 69/2019": ["Codice Rosso 2026"],
           "d.l. 11/2009": ["Misure Urgenti Sicurezza Pubblica e Stalking 2026"], "L. 110/1975": ["Disciplina delle Armi 2026"],
           "L. 76/2016": ["Unioni Civili e Convivenze 2026"], "d.lgs. 11/2010": ["Servizi di Pagamento 2026"]}
+# 79.19.40.8 (B1, Flav 9 Dec): the 13 laws to load, each under exactly the name Flav proposed (no loading year)
+MAPPED.update({
+    "d.P.R. 131/1986": ["D.P.R. 131/1986 - Testo unico dell'imposta di registro"],
+    "d.lgs. 152/2006": ["D.Lgs. 152/2006 - Norme in materia ambientale"],
+    "L. 184/1983": ["L. 184/1983 - Diritto del minore ad una famiglia"],
+    "d.P.R. 327/2001": ["D.P.R. 327/2001 - Testo unico sulle espropriazioni per pubblica utilità"],
+    "d.lgs. 33/2013": ["D.Lgs. 33/2013 - Accesso civico, pubblicità e trasparenza"],
+    "d.P.R. 335/1982": ["D.P.R. 335/1982 - Ordinamento del personale della Polizia di Stato"],
+    "d.lgs. 346/1990": ["D.Lgs. 346/1990 - Testo unico dell'imposta sulle successioni e donazioni"],
+    "d.P.R. 445/2000": ["D.P.R. 445/2000 - Testo unico sulla documentazione amministrativa"],
+    "L. 47/1948": ["L. 47/1948 - Disposizioni sulla stampa"],
+    "d.P.R. 487/1994": ["D.P.R. 487/1994 - Accesso agli impieghi nelle pubbliche amministrazioni"],
+    "d.lgs. 95/2017": ["D.Lgs. 95/2017 - Revisione dei ruoli delle Forze di polizia"],
+    "d.m. 198/2003": ["D.M. 198/2003 - Requisiti di idoneità per la Polizia di Stato"],
+    "d.m. 129/2005": ["D.M. 129/2005 - Concorsi per l'accesso ai ruoli della Polizia di Stato"]})
 UNMAPPED: list = []
 LICENZIAMENTO = ["L. 604/1966", "L. 300/1970", "d.lgs. 23/2015", "d.lgs. 81/2015", "L. 92/2012", "L. 108/1990",
                  "L. 223/1991", "d.lgs. 165/2001"]

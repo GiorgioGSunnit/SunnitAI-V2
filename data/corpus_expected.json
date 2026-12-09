@@ -338,6 +338,166 @@
       "archive_names": [
         "Servizi di Pagamento 2026"
       ]
+    },
+    "d.P.R. 131/1986": {
+      "number": "131",
+      "year": "1986",
+      "aliases": [
+        "testo unico dell'imposta di registro",
+        "testo unico registro",
+        "imposta di registro"
+      ],
+      "archive_names": [
+        "D.P.R. 131/1986 - Testo unico dell'imposta di registro"
+      ],
+      "_added": "79.19.40.8 (B1): to load under exactly this name"
+    },
+    "d.lgs. 152/2006": {
+      "number": "152",
+      "year": "2006",
+      "aliases": [
+        "codice dell'ambiente",
+        "testo unico ambientale",
+        "norme in materia ambientale"
+      ],
+      "archive_names": [
+        "D.Lgs. 152/2006 - Norme in materia ambientale"
+      ],
+      "_added": "79.19.40.8 (B1): to load under exactly this name"
+    },
+    "L. 184/1983": {
+      "number": "184",
+      "year": "1983",
+      "aliases": [
+        "legge sull'adozione",
+        "adozione e affidamento dei minori",
+        "diritto del minore ad una famiglia"
+      ],
+      "archive_names": [
+        "L. 184/1983 - Diritto del minore ad una famiglia"
+      ],
+      "_added": "79.19.40.8 (B1): to load under exactly this name"
+    },
+    "d.P.R. 327/2001": {
+      "number": "327",
+      "year": "2001",
+      "aliases": [
+        "testo unico espropri",
+        "testo unico sulle espropriazioni",
+        "espropriazione per pubblica utilità"
+      ],
+      "archive_names": [
+        "D.P.R. 327/2001 - Testo unico sulle espropriazioni per pubblica utilità"
+      ],
+      "_added": "79.19.40.8 (B1): to load under exactly this name"
+    },
+    "d.lgs. 33/2013": {
+      "number": "33",
+      "year": "2013",
+      "aliases": [
+        "decreto trasparenza",
+        "accesso civico",
+        "accesso civico generalizzato"
+      ],
+      "archive_names": [
+        "D.Lgs. 33/2013 - Accesso civico, pubblicità e trasparenza"
+      ],
+      "_added": "79.19.40.8 (B1): to load under exactly this name"
+    },
+    "d.P.R. 335/1982": {
+      "number": "335",
+      "year": "1982",
+      "aliases": [
+        "ordinamento del personale della polizia di stato"
+      ],
+      "archive_names": [
+        "D.P.R. 335/1982 - Ordinamento del personale della Polizia di Stato"
+      ],
+      "_added": "79.19.40.8 (B1): to load under exactly this name"
+    },
+    "d.lgs. 346/1990": {
+      "number": "346",
+      "year": "1990",
+      "aliases": [
+        "testo unico successioni e donazioni",
+        "imposta sulle successioni",
+        "imposta di successione"
+      ],
+      "archive_names": [
+        "D.Lgs. 346/1990 - Testo unico dell'imposta sulle successioni e donazioni"
+      ],
+      "_added": "79.19.40.8 (B1): to load under exactly this name"
+    },
+    "d.P.R. 445/2000": {
+      "number": "445",
+      "year": "2000",
+      "aliases": [
+        "testo unico documentazione amministrativa",
+        "autocertificazione",
+        "dichiarazione sostitutiva"
+      ],
+      "archive_names": [
+        "D.P.R. 445/2000 - Testo unico sulla documentazione amministrativa"
+      ],
+      "_added": "79.19.40.8 (B1): to load under exactly this name"
+    },
+    "L. 47/1948": {
+      "number": "47",
+      "year": "1948",
+      "aliases": [
+        "legge sulla stampa",
+        "legge stampa"
+      ],
+      "archive_names": [
+        "L. 47/1948 - Disposizioni sulla stampa"
+      ],
+      "_added": "79.19.40.8 (B1): to load under exactly this name"
+    },
+    "d.P.R. 487/1994": {
+      "number": "487",
+      "year": "1994",
+      "aliases": [
+        "regolamento concorsi pubblici",
+        "accesso agli impieghi"
+      ],
+      "archive_names": [
+        "D.P.R. 487/1994 - Accesso agli impieghi nelle pubbliche amministrazioni"
+      ],
+      "_added": "79.19.40.8 (B1): to load under exactly this name"
+    },
+    "d.lgs. 95/2017": {
+      "number": "95",
+      "year": "2017",
+      "aliases": [
+        "riordino delle carriere",
+        "revisione dei ruoli delle forze di polizia"
+      ],
+      "archive_names": [
+        "D.Lgs. 95/2017 - Revisione dei ruoli delle Forze di polizia"
+      ],
+      "_added": "79.19.40.8 (B1): to load under exactly this name"
+    },
+    "d.m. 198/2003": {
+      "number": "198",
+      "year": "2003",
+      "aliases": [
+        "requisiti di idoneità polizia di stato"
+      ],
+      "archive_names": [
+        "D.M. 198/2003 - Requisiti di idoneità per la Polizia di Stato"
+      ],
+      "_added": "79.19.40.8 (B1): to load under exactly this name"
+    },
+    "d.m. 129/2005": {
+      "number": "129",
+      "year": "2005",
+      "aliases": [
+        "concorsi polizia di stato"
+      ],
+      "archive_names": [
+        "D.M. 129/2005 - Concorsi per l'accesso ai ruoli della Polizia di Stato"
+      ],
+      "_added": "79.19.40.8 (B1): to load under exactly this name"
     }
   },
   "codes": {

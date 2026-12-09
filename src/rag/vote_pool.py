@@ -29,8 +29,12 @@ never removes them (plan_then_write.py).
 
 IDF: a JSON file (VOTE_POOL_IDF_FILE: {"n": N, "df": [[code, article, rulings], ...]}, or
 exp_distill's vote_cache.json, whose "_idf" is that), read again when it changes; without one, the
-counts are made once per process in the background (one pass over the CITES edges), and until they
-are ready the vote is skipped. Any failure leaves the pool as it was.
+counts are made once per process in the background (one pass over the CITES edges; the boot's warm-up starts it).
+79.19.40.8 (B4, Flav 9 Dec): a request that comes while they are being counted waits for them (up to
+VOTE_POOL_IDF_WAIT_S, default 240 s; the count took 56 s on prod) instead of skipping the vote and the narrative path's
+similarity map; the wait is logged («vote pool: waited N s for the IDF counts», event «vote_pool_idf_wait»), and so is
+a request served without them (a failed count, or the wait run out: «vote_pool_idf_missing»). Any failure leaves the
+pool as it was.
 """
 
 import json
@@ -49,6 +53,7 @@ logger = logging.getLogger(__name__)
 
 VOTE_POOL_FLAG = "VOTE_POOL_ENABLED"
 MODE_ENV, K_ENV, IDF_FILE_ENV = "VOTE_POOL_MODE", "VOTE_POOL_K", "VOTE_POOL_IDF_FILE"
+IDF_WAIT_ENV, DEFAULT_IDF_WAIT_S = "VOTE_POOL_IDF_WAIT_S", 240.0     # 79.19.40.8 (B4)
 DEFAULT_MODE = "append:6"
 DEFAULT_K = 60
 RRF_K0 = 60
@@ -266,6 +271,7 @@ def idf_from(n_rulings: int, df_rows: Iterable[Sequence]) -> Dict[tuple, float]:
 _lock = threading.Lock()
 _file_cache: Dict[str, Any] = {"key": None, "table": None}
 _computed: Dict[str, Any] = {"table": None, "started": False}
+_counted = threading.Event()        # 79.19.40.8 (B4): set when a count ends, ready or failed
 
 
 def _load_file(path: str) -> Optional[Tuple[Dict[tuple, float], float]]:
@@ -295,6 +301,7 @@ def _count(driver, database: str) -> None:
     except Exception as exc:
         logger.warning("vote pool: counting the CITES edges failed, the vote stays off: %s", exc)
     finally:
+        _counted.set()
         vlog("case_pool_vote_idf", {"ready": _computed["table"] is not None}, duration_ms=(time.time() - t0) * 1000)
 
 
@@ -325,8 +332,37 @@ def idf_table(driver, database: str) -> Optional[Tuple[Dict[tuple, float], float
     with _lock:
         if _computed["table"] is None and not _computed["started"]:
             _computed["started"] = True
+            _counted.clear()
             threading.Thread(target=_count, args=(driver, database), daemon=True, name="vote-pool-idf").start()
+    if _computed["table"] is None:
+        return wait_for_counts()
     return _computed["table"]
+
+
+def idf_wait_s() -> float:
+    try:
+        return max(0.0, float(os.getenv(IDF_WAIT_ENV) or DEFAULT_IDF_WAIT_S))
+    except ValueError:
+        return DEFAULT_IDF_WAIT_S
+
+
+def wait_for_counts() -> Optional[Tuple[Dict[tuple, float], float]]:
+    """79.19.40.8 (B4): the counts being made (the boot's warm-up, or the thread idf_table started), waited for up to
+    idf_wait_s(); logged either way -- a request never goes on without them silently."""
+    t0 = time.time()
+    limit = idf_wait_s()
+    ended = _counted.wait(limit) if limit else _counted.is_set()
+    waited = round(time.time() - t0, 1)
+    table = _computed["table"]
+    if table is not None:
+        logger.warning("vote pool: waited %.1f s for the IDF counts (the first request after a restart)", waited)
+        vlog("vote_pool_idf_wait", {"waited_s": waited, "ready": True})
+    else:
+        why = "count failed" if ended else ("no wait" if not limit else "wait ran out")
+        logger.warning("vote pool: IDF counts not ready after %.1f s (%s): this request goes without the vote and "
+                       "the similarity map", waited, why)
+        vlog("vote_pool_idf_missing", {"waited_s": waited, "why": why})
+    return table
 
 
 # --- the vote for a case ---------------------------------------------------------------------------

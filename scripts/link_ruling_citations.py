@@ -46,6 +46,15 @@ citation (ruling id, section id, citation, reason).
         over every ruling: how many hold a list of cited articles under one code («artt. 646 e 61, n. 11, cod
         pen.») with fewer CITES edges from that section than articles in the list, and of those how many a pass
         would now link (the article resolves in its code).
+
+79.19.40.8 (B2, 9 Dec 2026), two more read-only counts (counts and citations only, never text):
+    ... --count-sibling /tmp/ruling_citations_unresolved.jsonl
+        of the unresolved citations of a pass's --out file: how many resolve in the sibling code (c.p. <-> c.p.p.,
+        c.c. <-> c.p.c.), and how many of them the extractor no longer gives (it now reads the section's text again).
+    ... --count-wrong-code --sample 200
+        on every 200th ruling (by id, so the same sample every run): the linker's CITES edges whose (article, code)
+        the extractor no longer gives while it gives the same number in the sibling code -- a link to the same
+        number in the wrong code -- and the edges it no longer gives at all.
 A full re-link is a --write pass without --new-only (every ruling read again; MERGE adds the edges the
 extractor now finds and stamps all; nothing is removed). To also drop edges the extractor no longer finds:
 --undo --write, then --write (the rulings have no edge in between).
@@ -60,7 +69,7 @@ from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from exp_ruling_links import _PQM_RE, cited_articles, code_of_run  # noqa: E402  (sets up sys.path and .env)
+from exp_ruling_links import _PQM_RE, cited_articles, code_of_run, plural_run  # noqa: E402  (sets up sys.path and .env)
 
 from src.rag.article_suffix import number_variants  # noqa: E402
 from src.rag.defensive_generation import _ARTICLE_RUN_RE, _CODE_PREFIXES, _RUN_NUMBER_RE, _article_num  # noqa: E402
@@ -130,7 +139,7 @@ def list_runs(text: str) -> list:
         numbers = _RUN_NUMBER_RE.findall(m.group(1))
         if len(numbers) < 2:
             continue
-        numbers, code = code_of_run(numbers, text[m.end():m.end() + 120])
+        numbers, code = code_of_run(numbers, text[m.end():m.end() + 120], plural_run(m.group(0)))
         if code and len(numbers) >= 2:
             out.append((code, list(dict.fromkeys(_article_num(n) for n in numbers))))
     return out
@@ -192,6 +201,113 @@ class Codes:
                 if parts:
                     return names[parts[0]], "first_fragment"
         return None, "article_not_in_code"
+
+
+# 79.19.40.8 (B2): the code a citation is filed under when the other code of the same pair was the one meant
+SIBLING = {"c.p.": "c.p.p.", "c.p.p.": "c.p.", "c.c.": "c.p.c.", "c.p.c.": "c.c."}
+
+
+def sibling_counts(rows: list, codes, texts=None) -> dict:
+    """79.19.40.8 (B2): rows the --out file's lines ({"citation": "131-bis c.p.p.", "reason", "section"}); texts
+    {section id: plain_text} or None. {"unresolved", "in_sibling", "pairs": Counter("c.p.p.->c.p."), "top": Counter of
+    the citations that resolve in the sibling, "no_longer_given": of those the extractor no longer gives from the
+    section's text (texts given), "now_sibling": of those it now gives under the sibling}."""
+    out = {"unresolved": 0, "in_sibling": 0, "pairs": Counter(), "top": Counter(), "no_longer_given": 0,
+           "now_sibling": 0}
+    for row in rows:
+        number, _, code = str(row.get("citation") or "").partition(" ")
+        if not number or not code:
+            continue
+        out["unresolved"] += 1
+        other = SIBLING.get(code)
+        if not other or codes.resolve(number, other)[0] is None:
+            continue
+        out["in_sibling"] += 1
+        out["pairs"][f"{code}->{other}"] += 1
+        out["top"][row["citation"]] += 1
+        if texts is not None and row.get("section") in texts:
+            given = set(cited_articles(texts[row["section"]] or ""))
+            if row["citation"] not in given:
+                out["no_longer_given"] += 1
+                if f"{number} {other}" in given:
+                    out["now_sibling"] += 1
+    return out
+
+
+def wrong_code_edges(text: str, links: list) -> dict:
+    """79.19.40.8 (B2): links [(article, code)] the linker's edges from one section now. {"wrong_code": [(article,
+    code, sibling)] -- the extractor no longer gives (article, code) and gives (article, sibling); "gone": [(article,
+    code)] -- it gives neither}."""
+    given = {tuple(c.split(" ", 1)) for c in cited_articles(text or "")}
+    out = {"wrong_code": [], "gone": []}
+    for article, code in dict.fromkeys((str(a), str(c)) for a, c in links or [] if a and c):
+        if (article, code) in given:
+            continue
+        other = SIBLING.get(code)
+        if other and (article, other) in given:
+            out["wrong_code"].append((article, code, other))
+        else:
+            out["gone"].append((article, code))
+    return out
+
+
+def sample_ids(ids: list, every: int) -> list:
+    """Every `every`-th id of the sorted ids, from the first: the same sample on every run."""
+    return sorted(ids)[::max(1, int(every))]
+
+
+def count_sibling(session, path: str, batch: int = 200) -> None:
+    """79.19.40.8 (B2): sibling_counts over a pass's --out file, printed (counts and citations only)."""
+    with open(path, encoding="utf-8") as fh:
+        rows = [json.loads(line) for line in fh if line.strip()]
+    codes = Codes(session)
+    candidates = [r for r in rows if SIBLING.get(str(r.get("citation") or "").partition(" ")[2])]
+    sections = sorted({r["section"] for r in candidates if r.get("section")})
+    texts = {}
+    for start in range(0, len(sections), batch):
+        for r in session.run("MATCH (s:Section) WHERE s.id IN $ids RETURN s.id AS id, s.plain_text AS text",
+                             ids=sections[start:start + batch]):
+            texts[r["id"]] = r["text"] or ""
+    got = sibling_counts(rows, codes, texts)
+    print("\n== Unresolved citations that resolve in the sibling code (read-only, nothing written) ==")
+    print(f"Unresolved citations in {path}: {got['unresolved']:,}; resolve in the sibling code: {got['in_sibling']:,}"
+          + "".join(f", {k} {v:,}" for k, v in got["pairs"].most_common()))
+    print(f"Of those, the extractor now no longer gives {got['no_longer_given']:,} "
+          f"(and gives the same number under the sibling code for {got['now_sibling']:,})")
+    for citation, n in got["top"].most_common(25):
+        print(f"  {n:6,}  {citation}")
+
+
+def count_wrong_code(session, every: int = 200, batch: int = 50) -> None:
+    """79.19.40.8 (B2): wrong_code_edges over a fixed sample of rulings (every `every`-th by id), printed."""
+    ids = sample_ids([r["id"] for r in session.run(ruling_query(False))], every)
+    edges = sections = 0
+    wrong, gone, rulings_wrong = Counter(), Counter(), set()
+    for start in range(0, len(ids), batch):
+        rows = session.run("MATCH (d:Document)-[:CONTAINS]->(s:Section) WHERE d.id IN $ids "
+                           "OPTIONAL MATCH (s)-[c:CITES {created_by: $by}]->() "
+                           "RETURN d.id AS doc, s.plain_text AS text, collect([c.article, c.code]) AS links",
+                           ids=ids[start:start + batch], by=CREATED_BY).data()
+        for row in rows:
+            links = [tuple(x) for x in row["links"] or [] if x and x[0] and x[1]]
+            if not links:
+                continue
+            sections += 1
+            edges += len(set(links))
+            got = wrong_code_edges(row["text"] or "", links)
+            for article, code, other in got["wrong_code"]:
+                wrong[f"{article} {code} (meant {other})"] += 1
+                rulings_wrong.add(row["doc"])
+            for article, code in got["gone"]:
+                gone[code] += 1
+    print("\n== Links to the same number in the wrong code (read-only, sample) ==")
+    print(f"Sample: every {every}th ruling by id, {len(ids):,} rulings; {sections:,} sections with linker edges, "
+          f"{edges:,} edges")
+    print(f"Edges to the same number in the wrong code: {sum(wrong.values()):,} in {len(rulings_wrong):,} rulings")
+    print(f"Edges the extractor no longer gives at all: {sum(gone.values()):,}"
+          + "".join(f", {c} {n:,}" for c, n in gone.most_common()))
+    for label, n in wrong.most_common(25):
+        print(f"  {n:6,}  {label}")
 
 
 def diff_rulings(session, names: list) -> None:
@@ -288,22 +404,35 @@ def main(argv=None) -> None:
     p.add_argument("--rulings-file", default="", help="as --rulings, one name a line")
     p.add_argument("--count-lists", action="store_true",
                    help="read-only: rulings with a list of cited articles that has fewer links than articles")
+    p.add_argument("--count-sibling", default="", metavar="UNRESOLVED_JSONL",
+                   help="read-only: of a pass's unresolved citations (its --out file), those that resolve in the "
+                        "sibling code")
+    p.add_argument("--count-wrong-code", action="store_true",
+                   help="read-only: on a sample of rulings, the linker's edges to the same number in the wrong code")
+    p.add_argument("--sample", type=int, default=200, help="with --count-wrong-code: every Nth ruling by id")
     args = p.parse_args(argv)
 
     names = [x.strip() for x in args.rulings.split(";") if x.strip()]
     if args.rulings_file:
         with open(args.rulings_file, encoding="utf-8") as fh:
             names += [x.strip() for x in fh if x.strip()]
-    if (names or args.count_lists or args.rulings or args.rulings_file) and (args.write or args.undo):
-        sys.exit("--rulings, --rulings-file and --count-lists are read-only: no --write, no --undo")
+    read_only = names or args.count_lists or args.rulings or args.rulings_file or args.count_sibling or \
+        args.count_wrong_code
+    if read_only and (args.write or args.undo):
+        sys.exit("--rulings, --rulings-file, --count-lists, --count-sibling and --count-wrong-code are read-only: "
+                 "no --write, no --undo")
 
     import neo4j
     from src.rag.main import NEO4J_DATABASE, driver
 
-    if names or args.count_lists:
+    if read_only:
         with driver.session(database=NEO4J_DATABASE, default_access_mode=neo4j.READ_ACCESS) as session:
             if names:
                 diff_rulings(session, names)
+            elif args.count_sibling:
+                count_sibling(session, args.count_sibling)
+            elif args.count_wrong_code:
+                count_wrong_code(session, args.sample, args.batch)
             else:
                 count_lists(session, args.batch, args.limit)
         return

@@ -117,13 +117,28 @@ _LIST_PART = re.compile(
 _ORDINAL_TAIL = re.compile(r"^\s*[°ºª]")
 
 
-def skip_parts(text: str) -> str:
-    """The text after a cited number without its commi, letters, numbers and list items, a page footer removed."""
+# 79.19.40.8 (B2): a list item «e N» that is another article, not a comma's or a number's continuation -- the first
+# item after the cited number («art. 131-bis, e 129 cod. proc. pen.»), or one opened by a comma («art. 131-bis, comma 1,
+# e 129 cod. proc. pen.»); «comma 1 e 2», «n. 3 e 5» stay parts
+_OTHER_ARTICLE = re.compile(rf"^\s*(?P<comma>,)?\s*(?:e|ed)\s+(?P<num>\d+(?:[\s-]*(?:{_SUFF})\b)?)", re.IGNORECASE)
+
+
+def skip_parts(text: str, others: list = None) -> str:
+    """The text after a cited number without its commi, letters, numbers and list items, a page footer removed.
+    others (79.19.40.8, B2): a list that receives the numbers of the items that are another article (_OTHER_ARTICLE)."""
     text = _FOOTER.sub(" ", text)
-    for _ in range(10):
+    after_comma = plural_part = False     # the item before ended with a comma (the item pattern takes it)
+    for i in range(10):
         m = _LIST_PART.match(text)
         if not m or not m.end():
             break
+        other = _OTHER_ARTICLE.match(m.group(0))
+        if others is not None and other and not plural_part and (i == 0 or other.group("comma") or after_comma):
+            others.append(other.group("num"))
+        after_comma = m.group(0).rstrip().endswith(",")
+        # «commi 1, e 3», «nn. 3, e 5»: a plural part's list goes on
+        plural_part = bool(re.match(r"\W*(?:commi|nn\.|lettere)\b", m.group(0), re.IGNORECASE)) or (
+            plural_part and bool(other))
         text = text[m.end():]
     return text
 
@@ -142,29 +157,43 @@ def _code_after(tail: str):
     return None
 
 
-def code_of_run(numbers: list, tail: str):
+def code_of_run(numbers: list, tail: str, plural: bool = True, own_code: bool = True):
     """(numbers, code) for one run of cited numbers ("artt. 110 e 117") and the 120 characters after it; code None when
     no code follows. Past what _code_after reads, the code may follow a list or a page footer ("art. 606, comma 1,
-    lett. b) ed e), cod. proc. pen."); in "art. 360, 1° co., n. 3, cod. proc. civ." the run's 1 is dropped."""
+    lett. b) ed e), cod. proc. pen."); in "art. 360, 1° co., n. 3, cod. proc. civ." the run's 1 is dropped.
+    79.19.40.8 (B2): past a list, a code read after another article («art. 131-bis, comma 1, e 129 cod. proc. pen.») is
+    that article's: in a singular run («art.») the numbers returned are that article's alone -- the run's own number
+    has no code (it was filed as 131-bis c.p.p.); in a plural run («artt. 2697, comma 1, e 2729 c.c.») the list goes on
+    and both have it. own_code False: the rule before (the run's numbers take the code, the other article dropped)."""
     code = _code_after(tail)
     if code:
         return numbers, code
     if _ORDINAL_TAIL.match(tail) and len(numbers) > 1:
         numbers = numbers[:-1]
-    return numbers, _code_after(skip_parts(tail))
+    others: list = []
+    code = _code_after(skip_parts(tail, others))
+    if code and others and own_code:
+        return (list(numbers) + others if plural else others), code
+    return numbers, code
 
 
-def cited_articles(text: str, past_lists: bool = True) -> list:
+def plural_run(lead: str) -> bool:
+    """79.19.40.8 (B2): the run opens with «artt.» or «articoli» -- a list."""
+    return bool(re.match(r"\W*(?:artt|articoli)", lead or "", re.IGNORECASE))
+
+
+def cited_articles(text: str, past_lists: bool = True, own_code: bool = True) -> list:
     """Every article the text cites with its code, as "584 c.p.", in order, each once.
     A number with no code after it is skipped: in a ruling it is often a special law's.
     P.Q.M. is blanked first: the codes' patterns allow spaces between the letters, so
     "art. 41 c.p. P.Q.M." would read as c.p.p. past_lists=False: the rule before 29 Oct
-    (no code found past a list, an ordinal or a page footer)."""
+    (no code found past a list, an ordinal or a page footer). own_code False: code_of_run's rule before 79.19.40.8."""
     found = {}
     text = _PQM_RE.sub(" ; ", text or "")
     for m in _ARTICLE_RUN_RE.finditer(text):
         numbers, tail = _RUN_NUMBER_RE.findall(m.group(1)), text[m.end():m.end() + 120]
-        numbers, code = code_of_run(numbers, tail) if past_lists else (numbers, _code_after(tail))
+        numbers, code = (code_of_run(numbers, tail, plural_run(m.group(0)), own_code) if past_lists
+                         else (numbers, _code_after(tail)))
         if code:
             for n in numbers:
                 found.setdefault(f"{_article_num(n)} {code}", None)

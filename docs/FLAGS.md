@@ -310,7 +310,8 @@ send a seed, under `DETERMINISTIC_CALLS` (section 2.4).
 | `ARTICLE_CARDS_FILE` | `<state dir>/article_cards.jsonl` | `src/rag/article_cards.py:_store` (`FILE_ENV`) | Article cards file for `ARTICLE_CARDS_ENABLED`. Re-read when it changes. |
 | `ARTICLE_RELATIONS_FILE` | `""` (none: the feature does nothing) | `src/rag/article_relations.py:store` (`FILE_ENV`) | Relations file built by `scripts/maint_relations.py`. |
 | `RULING_CARDS_FILES` | `""` | `src/rag/ruling_cards.py:_paths` (`FILES_ENV`) | Comma-separated JSONL ruling-card files. |
-| `VOTE_POOL_IDF_FILE` | `""` (counts are computed in-process, and the vote is skipped until they are ready) | `src/rag/vote_pool.py:idf_table` (`IDF_FILE_ENV`); `scripts/diagnose_long.py:_vote_idf_file` (reads and sets it) | Precomputed IDF counts for the ruling vote. |
+| `VOTE_POOL_IDF_FILE` | `""` (the counts are made in-process, started by the boot's warm-up; 79.19.40.8: a request that comes while they are counted waits for them, `VOTE_POOL_IDF_WAIT_S`) | `src/rag/vote_pool.py:idf_table` (`IDF_FILE_ENV`); `scripts/diagnose_long.py:_vote_idf_file` (reads and sets it) | Precomputed IDF counts for the ruling vote and the narrative path's similarity map. |
+| `VOTE_POOL_IDF_WAIT_S` | 240 | `src/rag/vote_pool.py:wait_for_counts` (`IDF_WAIT_ENV`) | 79.19.40.8 (B4): how long a request waits for the IDF counts being made (the first request after a restart) before going on without the vote and the similarity map; 0: no wait. Logged either way: «vote pool: waited N s for the IDF counts» (event `vote_pool_idf_wait`) or «IDF counts not ready after N s» (event `vote_pool_idf_missing`, why: count failed / wait ran out / no wait). |
 | `FACT_SIGNALS_TODAY` | unset | `src/rag/fact_signals.py:reply_today`, `:present` (`TODAY_ENV`) | `YYYY-MM-DD` used as the case's present when the case states none (tests, benches). Never the real today in `present`. |
 
 ### 3.8 Logging

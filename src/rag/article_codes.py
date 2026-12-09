@@ -32,7 +32,13 @@ _BEFORE_RE = re.compile(rf"(?:(?:{_CODE})\.?\s*\(?\s*|(?:{_CODE})[\w.\s']{{0,30}
 _LAW_KIND = [(re.compile(r"d\.?\s?lgs|decreto legislativo", re.I), "d.lgs."),
              (re.compile(r"d\.?\s?p\.?\s?r|decreto del presidente della repubblica", re.I), "d.p.r."),
              (re.compile(r"d\.?\s?l\.|decreto[- ]legge", re.I), "d.l."),
+             (re.compile(r"d\.\s?m\.|decreto ministeriale", re.I), "d.m."),           # 79.19.40.8 (B1)
+             (re.compile(r"r\.\s?d\.|regio decreto", re.I), "r.d."),
              (re.compile(r"\blegge\b|\bl\.", re.I), "l.")]
+# 79.19.40.8 (B1): a kind with its number and year right after it («(D.Lgs. 30/2005)», «R.D. 1669/1933», «L. n.
+# 108/1996»)
+_KIND_NUMBER_RE = re.compile(r"(?<![\w.])(?P<kind>d\.?\s?lgs\.?|d\.?\s?p\.?\s?r\.?|d\.?\s?l\.|d\.\s?m\.|r\.\s?d\.|l\.|legge)"
+                             r"\s*(?:n\.\s*)?(?P<num>\d{1,4})\s*/\s*(?P<year>(?:19|20)\d{2})\b", re.IGNORECASE)
 
 
 def law_label(document_name: str) -> str:
@@ -45,6 +51,12 @@ def law_label(document_name: str) -> str:
     cited = corpus_laws.citation_of(name)
     if cited:
         return cited
+    # 79.19.40.8 (B1): the kind written next to the number first («Legge cambiaria (R.D. 1669/1933)» is «R.D.
+    # 1669/1933», not «l.»), then any kind the name holds with a number and year
+    m = _KIND_NUMBER_RE.search(name)
+    if m:
+        kind = next(k for kind_re, k in _LAW_KIND if kind_re.match(m.group("kind")))
+        return f"{kind} {m.group('num')}/{m.group('year')}"
     for kind_re, kind in _LAW_KIND:
         if not kind_re.search(name):
             continue
@@ -55,7 +67,7 @@ def law_label(document_name: str) -> str:
         year = re.search(r"\b((?:19|20)\d{2})\b", name)
         if number and year:
             return f"{kind} {number.group(1)}/{year.group(1)}"
-    bare = re.sub(r"\s+(?:19|20)\d{2}$", "", name)
+    bare = corpus_laws.without_edition(name)        # 79.19.40.8 (B1): never the loading year, a date's year kept
     return f"({bare})" if bare else ""
 
 
