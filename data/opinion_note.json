@@ -1,5 +1,5 @@
 {
-  "_doc": "79.19.40 (OPINION_NOTE, default off; src/rag/opinion_note.py): the two texts the code prints around the opinion, the writer's text untouched. «note»: the one fixed sentence at the top. «closing»: the one closing line -- {items} the opinion's lines and the articles it cites, each by name (line_item / article_item; «rubrica» how an article's rubrica follows its number; line_names the lines' words; at most max_articles articles beside the lines). Both are drafts: «status» says so until the lawyer approves them -- change «status» to «approvato» with his name and the date, never the texts without him. 79.19.40.5: «party» -- the note at the top names the party the opinion is written for (the conversation's side, followup.settle_side: the frame's, kept for the session; {party} its name in party_names); «party_unknown» when the side is unknown. Drafts, as the rest.",
+  "_doc": "79.19.40 (OPINION_NOTE, default off; src/rag/opinion_note.py): the two texts the code prints around the opinion, the writer's text untouched. «note»: the one fixed sentence at the top. «closing»: the one closing line -- {items} the opinion's lines and the articles it cites, each by name (line_item / article_item; «rubrica» how an article's rubrica follows its number; line_names the lines' words; at most max_articles articles beside the lines). Both are drafts: «status» says so until the lawyer approves them -- change «status» to «approvato» with his name and the date, never the texts without him. 79.19.40.5: «party» -- the note at the top names the party the opinion is written for (the conversation's side, followup.settle_side: the frame's, kept for the session; {party} its name in party_names); «party_unknown» when the side is unknown. Drafts, as the rest. 79.19.40.6 (item 2): party_names for the administrative rite's «ricorrente» and «resistente». (item 3) «sources_missing»: the one line under the opinion listing the articles the case analysis names and the fetch did not find in the primary corpus (state «sources_missing»), {items} each as «sources_missing_item»; no line when there is none. Drafts, as the rest.",
   "status": "bozza — da approvare dall'avvocato",
   "note": "Questo parere è una lettura del caso costruita sulle fonti reperite per i fatti così come sono stati descritti.",
   "closing": "È possibile chiedere di approfondire: {items}.",
@@ -18,6 +18,10 @@
     "imputato": "l'imputato o indagato (la difesa)",
     "persona_offesa": "la persona offesa dal reato",
     "attore": "l'attore (chi propone la domanda)",
-    "convenuto": "il convenuto (chi resiste alla domanda)"
-  }
+    "convenuto": "il convenuto (chi resiste alla domanda)",
+    "ricorrente": "il ricorrente (chi propone il ricorso)",
+    "resistente": "il resistente (chi resiste al ricorso)"
+  },
+  "sources_missing": "Fonti indicate e non disponibili nel corpus consultato: {items}. Il parere non si fonda sul loro testo.",
+  "sources_missing_item": "art. {article}"
 }

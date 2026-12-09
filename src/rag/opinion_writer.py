@@ -58,6 +58,12 @@ limit a line or a «Confermato» and name it (limiting.find: the article's numbe
 / sezione») handed over under «Confermati» with the status «limita art. N» (LIMITING_STATUS) -- material «limiting»,
 «limiting_of» {label: the rules}; one already a line or a «Confermato» stays as it is, one among the «Possibili» moves
 up; never one the fit verifiably said «no» to, nor a repealed one. Logged «limiting_added» (limiting_material).
+
+79.19.40.6: (item 1) a case whose frame read no question («quesiti» left to the fallback: no_questions) -- the writer's
+parts without the answers to the questions and the standard list in their parenthesis (NO_QUESTIONS_PARTS,
+system_text, writer_parts; the claims call asks no «risposta»); the result's «no_questions». (item 4)
+FIT_VETO_HYPOTHESES (default true, today's behaviour; false: an article a first-read hypothesis names is not withheld
+on the fit's «no» -- the group «Da affrontare», RAISED_STATUS and RAISED_RULE; material «raised», «raised_why»).
 """
 from __future__ import annotations
 
@@ -96,7 +102,16 @@ CODES = ("c.c.", "c.p.", "c.p.c.", "c.p.p.", "c.p.a.")      # family_gate._ORDIN
 # identified offence, a verified «sì» of the fit), «Possibili» grade 2 by no road (the reranker's first NO_ROAD_TOP_N)
 # and an accused's general-part articles below grade 3; TIERS_RULE in the system text; writer_cited_tiers logged
 TIER_LINES, TIER_CONFIRMED, TIER_POSSIBLE = "Linee", "Confermati", "Possibili"
-TIERS = (TIER_LINES, TIER_CONFIRMED, TIER_POSSIBLE)
+# 79.19.40.6 (item 4): FIT_VETO_HYPOTHESES (default true, today's behaviour) -- false: an article a first-read hypothesis
+# names (posture.named_articles) is not withheld on the fit's «no»; it goes in its own group, TIER_RAISED, labelled
+# RAISED_STATUS by the hypothesis' line (the counterparty's: «controparte»; the client's: «alternativa»)
+TIER_RAISED = "Da affrontare"
+TIERS = (TIER_LINES, TIER_CONFIRMED, TIER_POSSIBLE, TIER_RAISED)
+FIT_VETO_FLAG = "FIT_VETO_HYPOTHESES"
+RAISED_STATUS = {"controparte": "norma che la controparte può sollevare (giudizio di applicabilità: no): da affrontare, "
+                                "non è la linea dell'assistito",
+                 "alternativa": "qualificazione alternativa dei fatti (giudizio di applicabilità: no): da affrontare, "
+                                "non è la linea dell'assistito"}
 # v79.19.35 (Flav, the no-road rule): a grade-2 record no road hands over goes only among the NO_ROAD_TOP_N first by the
 # round-1 reranker's place (the record's "rerank"; else its fused rank, "fused_rank"; else the records' order), the rest
 # withheld. The .34 outputs (no reranker score kept: the fused rank instead), 112 case-runs, 23 key / 1182 noise the
@@ -138,13 +153,22 @@ VERIFY_MARK = "[da verificare]"
 
 # Antonelo's system text (strategy_review_ceiling_28nov.md, row 112, «The opinion writer we used»); 29 Nov review
 # (row 120): four parts, the procedural profiles being the code's section 5 (final_text), no longer a fifth of its own
-SYSTEM_ROW_112 = (
-    "Sei un avvocato italiano con lunga esperienza. Scrivi un parere legale per chi lo chiede nel caso, come lo "
-    "consegneresti a un collega: in prosa, senza tabelle e senza elenchi di frammenti di norma.\n"
+ROW_112_PARTS = (
     "Il parere contiene, in quest'ordine: (1) la qualificazione giuridica dei fatti e la posizione dell'assistito; (2) "
     "la linea principale, argomentata applicando le norme ai fatti del caso, e una linea subordinata se esiste; (3) la "
     "risposta a ciascuna domanda posta nella richiesta (rimedi, contro chi, termini, oneri di prova, che cosa conviene, "
-    "che cosa si può ottenere), una per una; (4) i rischi.\n"
+    "che cosa si può ottenere), una per una; (4) i rischi.\n")
+# 79.19.40.6 (item 1): the frame read no question in the case («quesiti» a fallback) -- three parts, no answers section
+# and no standard question list (ROW_112_PARTS' parenthesis is that list)
+NO_QUESTIONS_PARTS = (
+    "Il parere contiene, in quest'ordine: (1) la qualificazione giuridica dei fatti e la posizione dell'assistito; (2) "
+    "la linea principale, argomentata applicando le norme ai fatti del caso, e una linea subordinata se esiste; (3) i "
+    "rischi.\n"
+    "La richiesta non pone domande: non scrivere una sezione di risposte a domande e non formularne.\n")
+SYSTEM_ROW_112 = (
+    "Sei un avvocato italiano con lunga esperienza. Scrivi un parere legale per chi lo chiede nel caso, come lo "
+    "consegneresti a un collega: in prosa, senza tabelle e senza elenchi di frammenti di norma.\n"
+    + ROW_112_PARTS +
     "Regole: sostieni la posizione dell'assistito; non contestare ciò che il caso dà per pacifico; cita solo norme di "
     "cui sei certo; se sotto trovi i testi di alcuni articoli, fonda il parere su quelli che servono, non attribuire "
     "loro contenuti che non hanno e ignora quelli che non c'entrano; non inventare sentenze né numeri di sentenze. "
@@ -169,6 +193,10 @@ RESOLUTION_RULE = ("Nella risoluzione di un contratto parzialmente eseguito, la 
 DATES_RULE = claims_first.DATES_RULE
 TIERS_RULE = ("Gli articoli sono in tre gruppi: «Linee», «Confermati», «Possibili». Un articolo dei «Possibili» si cita "
               "solo se il parere lo lega a un fatto indicato nel caso, e mai come linea.")       # v79.19.35.1
+# 79.19.40.6 (item 4, FIT_VETO_HYPOTHESES false): a fourth group -- a first-read hypothesis' article the fit judged «no»
+RAISED_RULE = ("Gli articoli del gruppo «Da affrontare» sono norme che la controparte può sollevare o qualificazioni "
+               "alternative dei fatti: trattali per confutarli o per spiegare perché non reggono, mai come linea "
+               "dell'assistito.")
 SYSTEM = (SYSTEM_ROW_112 + "\n" + SYSTEM_RAILS + "\n" + DATES_RULE + "\n" + VERDICTS_RULE + "\n" + QUALIFICATION_RULE
           + "\n" + CONTRACT_TYPE_RULE + "\n" + RESOLUTION_RULE + "\n" + TIERS_RULE)
 # v79.19.28: the register's contract-type map (data); the road's name; the frame's penal riti (no contract type read)
@@ -220,12 +248,57 @@ def enabled() -> bool:
     return feature_flags.enabled(FLAG)
 
 
-def system_text(rulings_given: bool, two_parts: bool = False) -> str:
+def system_text(rulings_given: bool, two_parts: bool = False, questions: bool = True, raised: bool = False) -> str:
     """v79.19.33: the system text -- SYSTEM; with checked rulings given as sources (RULINGS_REASONING), the rail «Non
     citare sentenze …» replaced by RULINGS_RAIL and RULINGS_REASONING_RULE. v79.19.34: two_parts -- a civil matter
-    beside the penal one (civil_parts): TWO_PARTS_RULE after it."""
-    out = SYSTEM if not rulings_given else SYSTEM.replace(NO_RULINGS_RAIL, f"{RULINGS_RAIL}\n{RULINGS_REASONING_RULE}", 1)
-    return f"{out}\n{TWO_PARTS_RULE}" if two_parts else out
+    beside the penal one (civil_parts): TWO_PARTS_RULE after it. 79.19.40.6 (item 1): questions False -- the case
+    holds no question (no_questions): the parts without the answers (writer_parts). (item 4) raised -- the group
+    «Da affrontare» is in the message: RAISED_RULE after the tiers' rule."""
+    out = SYSTEM if questions else SYSTEM.replace(ROW_112_PARTS, NO_QUESTIONS_PARTS, 1)
+    out = out if not rulings_given else out.replace(NO_RULINGS_RAIL, f"{RULINGS_RAIL}\n{RULINGS_REASONING_RULE}", 1)
+    if raised:
+        out += f"\n{RAISED_RULE}"
+    two = TWO_PARTS_RULE if questions else TWO_PARTS_RULE.replace(", le risposte che la riguardano", "", 1)
+    return f"{out}\n{two}" if two_parts else out
+
+
+def writer_parts(questions: bool = True) -> str:
+    """79.19.40.6 (item 1): the writer's parts as claims_first's call 2 reads them -- SYSTEM_ROW_112, without the
+    answers when the case holds no question."""
+    return SYSTEM_ROW_112 if questions else SYSTEM_ROW_112.replace(ROW_112_PARTS, NO_QUESTIONS_PARTS, 1)
+
+
+def no_questions(state: Dict[str, Any]) -> bool:
+    """79.19.40.6 (item 1): the frame read no question in the case -- its read result (state["case_frame"]) holds
+    «quesiti» among the fields left to the fallback, and no question reached the state by another road (intake's, the
+    frame's: asked_questions; the pieces' line: questions_line). False with no frame (CASE_FRAME off): as before."""
+    got = (state or {}).get("case_frame")
+    if not isinstance(got, dict) or "quesiti" not in (got.get("fallback") or []):
+        return False
+    return not asked_questions(state) and not questions_line(state)
+
+
+def fit_veto() -> bool:
+    """79.19.40.6 (item 4): FIT_VETO_HYPOTHESES, default true -- the fit's «no» withholds a first-read hypothesis'
+    article as any other's."""
+    return feature_flags.enabled(FIT_VETO_FLAG, True)
+
+
+def hypothesis_articles(state: Dict[str, Any]) -> Dict[str, str]:
+    """79.19.40.6 (item 4): {record label: «controparte» | «alternativa»} -- the records the first read's hypotheses
+    (state["read"]) name themselves (posture.named_articles); «controparte» when only the counterparty's hypotheses
+    name it, else «alternativa» (a reading of the client's own)."""
+    from . import posture
+    records = (state or {}).get("records") or {}
+    out: Dict[str, str] = {}
+    for h in ((state or {}).get("read") or {}).get("hypotheses") or []:
+        if not isinstance(h, dict):
+            continue
+        why = "controparte" if h.get("line") == "controparte" else "alternativa"
+        for label in posture.named_articles(h, records):
+            if out.get(label) != "alternativa":
+                out[label] = why
+    return out
 
 
 _UNTHINKING = threading.local()          # v79.19.30: the loop guard's retry -- this thread's call without thinking
@@ -392,6 +465,15 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
     gp_withheld: List[str] = []
     judge = SecondJudge(state)              # v79.19.15 (Part B): the fit's verdicts, by id
     given: List[str] = []
+    # 79.19.40.6 (item 4): FIT_VETO_HYPOTHESES false -- a first-read hypothesis' article the fit rejects is raised
+    hyps = {} if fit_veto() else hypothesis_articles(state)
+
+    def raise_(label: str) -> bool:
+        if label not in hyps:
+            return False
+        out.setdefault("raised", []).append(label)
+        out.setdefault("raised_why", {})[label] = hyps[label]
+        return True
     for label in line_labels(verified):
         have = keys_of.get(_key(label))
         if have and not (records[have] or {}).get("dropped") and have not in given:
@@ -422,10 +504,14 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
             given.append(have)
             if not judge.rejects(have, grade, rec=records.get(have)):      # v79.19.35.1: a «Possibili» article
                 out.setdefault("general_part_possible", []).append(have)
+            else:
+                raise_(have)                                              # 79.19.40.6 (item 4)
             continue
         given.append(have)
         if not judge.rejects(have, grade, rec=records.get(have)):
             out["general_part"].append(have)
+        else:
+            raise_(have)                                                  # 79.19.40.6 (item 4)
     for label, rec in records.items():
         if not isinstance(rec, dict) or rec.get("dropped") or label in given:
             continue
@@ -444,6 +530,7 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
         road = grade2_road(label, rec, anchors, charged)
         if (road or not legacy) and judge.rejects(label, 2, road, rec):
             given.append(label)
+            raise_(label)                   # 79.19.40.6 (item 4): FIT_VETO_HYPOTHESES false, a hypothesis' article
             continue
         roads[label] = road
     capped = law_road_cap(roads, records, out["lines"], out["grade3"])      # v79.19.32 (2)
@@ -479,6 +566,8 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
     for label in out["lines"]:          # v79.19.15 (Part B): a line is the step's -- the fit never takes it out
         judge.confirms(label)
     out.update(judge.log())
+    if out.get("raised"):               # 79.19.40.6 (item 4): the fit's «no» on a hypothesis, handed over all the same
+        out["fit_raised"] = list(out["raised"])
     return out
 
 
@@ -703,7 +792,7 @@ def article_labels(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) ->
     section (general_part_labels, a dropped record too), so the uncited-article check keeps a sentence citing one."""
     m = material(state, verified)
     return m["lines"] + m.get("contract_type", []) + m["general_part"] + m["grade3"] + m["grade2"] \
-        + m.get("general_part_possible", [])            # v79.19.35.1: the «Possibili»'s general part
+        + m.get("general_part_possible", []) + m.get("raised", [])    # v79.19.35.1; 79.19.40.6 (item 4)
 
 
 def tier_of(label: str, given: Dict[str, Any]) -> str:
@@ -718,6 +807,8 @@ def tier_of(label: str, given: Dict[str, Any]) -> str:
         return TIER_CONFIRMED
     if label in (given.get("grade2") or []) or label in (given.get("general_part_possible") or []):
         return TIER_POSSIBLE
+    if label in (given.get("raised") or []):            # 79.19.40.6 (item 4)
+        return TIER_RAISED
     return ""
 
 
@@ -840,6 +931,8 @@ def status_line(label: str, given: Dict[str, Any], verified: Optional[Dict[str, 
     if label in (given.get("limiting") or []):             # 79.19.37.1 (addendum): «limita art. 1153 c.c.»
         return LIMITING_STATUS.format(articles=", ".join(f"art. {r}" for r in (given.get("limiting_of") or {}).get(
             label) or []))
+    if label in (given.get("raised") or []):               # 79.19.40.6 (item 4): to be addressed, never the line
+        return RAISED_STATUS.get((given.get("raised_why") or {}).get(label) or "", RAISED_STATUS["alternativa"])
     if label in (given.get("general_part") or []):
         return "parte generale"
     if label in (given.get("grade3") or []):
@@ -945,7 +1038,8 @@ def writer_cited_tiers(text: str, given: Dict[str, Any]) -> Dict[str, str]:
     the prose's order; one cited from no group (the procedural block's) «nessun gruppo»."""
     from . import citations
     by_key: Dict[Tuple[str, str], str] = {}
-    for field in ("lines", "contract_type", "general_part", "grade3", "limiting", "grade2", "general_part_possible"):
+    for field in ("lines", "contract_type", "general_part", "grade3", "limiting", "grade2", "general_part_possible",
+                  "raised"):
         for label in given.get(field) or []:
             by_key.setdefault(_key(label), label)
     out: Dict[str, str] = {}
@@ -1637,7 +1731,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     labels = (given_material["lines"] + given_material.get("contract_type", []) + given_material["general_part"]
               + given_material["grade3"] + given_material.get("limiting", [])       # 79.19.37.1 (addendum)
               + given_material["grade2"]                                            # v79.19.28: the contract type's
-              + given_material.get("general_part_possible", []))            # v79.19.35.1: the «Possibili»'s
+              + given_material.get("general_part_possible", [])             # v79.19.35.1: the «Possibili»'s
+              + given_material.get("raised", []))                           # 79.19.40.6 (item 4): «Da affrontare»
     # v79.19.10 (item 2): a general-part article's row may be in the reserve only (general_part_grading reads both);
     # v79.19.13: a grade-2 record's too
     road_rows = given_material["grade2"] + given_material.get("contract_type", [])     # v79.19.28: and the type's
@@ -1660,7 +1755,9 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     human = human_message(case, texts, rendered, questions_line(state), reference, asked)   # v79.19.16: «Domande poste»
     sources = given_rulings(texts)                 # v79.19.33: the checked rulings given as sources
     parts = civil_parts(verified)                  # v79.19.34: a civil matter beside the penal one
-    system = system_text(bool(sources), two_parts=bool(parts))
+    unasked = no_questions(state)                  # 79.19.40.6 (item 1): no question in the case
+    raised = [t["label"] for t in texts if t.get("tier") == TIER_RAISED and t.get("text")]     # (item 4)
+    system = system_text(bool(sources), two_parts=bool(parts), questions=not unasked, raised=bool(raised))
     messages = [SystemMessage(content=system), HumanMessage(content=human)]
     raw, error = "", ""
     material_chars = sum(int(t.get("chars") or 0) for t in texts)
@@ -1717,6 +1814,9 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
            "seconds": round(time.time() - t0, 1), "error": error, "prompt_chars": len(system) + len(human),
            "max_tokens": MAX_TOKENS, "material_chars": material_chars, "omitted": omitted, "call_s": call_s}
     out["reference_date"] = reference
+    out["no_questions"] = unasked               # 79.19.40.6 (item 1)
+    if raised:                                  # 79.19.40.6 (item 4): the «Da affrontare» group given
+        out["raised"] = raised
     from . import followup               # 79.19.40 (FOLLOWUP_NARROW): the annotated texts, whole, for the working
     if followup.enabled():              # set -- interactive_flow.opinion_only takes them out of the result
         out["working_texts"] = list(texts)
@@ -1778,11 +1878,12 @@ def claims_path(state: Dict[str, Any], case: str, texts: Sequence[Dict[str, Any]
     srcs = claims_first.sources(texts, rendered, sents)
     questions = questions_line(state)
     asked = asked_questions(state)
+    answers = not no_questions(state)           # 79.19.40.6 (item 1): no question -- no answers asked of either call
     t1 = time.time()
     limit = claims_first.CLAIMS_TOKENS
     try:
-        raw1 = str((call or _claims_call)(claims_first.claims_messages(case, questions, srcs, asked, reference), limit)
-                   or "")
+        raw1 = str((call or _claims_call)(claims_first.claims_messages(case, questions, srcs, asked, reference,
+                                                                       answers=answers), limit) or "")
     except Exception as exc:            # noqa: BLE001 -- the writer's single call instead
         logger.warning("opinion_writer: the claims call failed: %s", exc)
         why = {"fallback": f"{type(exc).__name__}: {exc}"[:200], "reply_chars": 0, "max_tokens": limit}
@@ -1820,7 +1921,8 @@ def claims_path(state: Dict[str, Any], case: str, texts: Sequence[Dict[str, Any]
         checked = claims_first.apply_judgement(checked, judged)
     judge_s = round(time.time() - tj, 1)
     missing = claims_first.uncovered(asked, checked["kept"])
-    messages = claims_first.prose_messages(case, questions, checked["kept"], SYSTEM_ROW_112, asked, reference, missing)
+    messages = claims_first.prose_messages(case, questions, checked["kept"], writer_parts(answers), asked, reference,
+                                           missing)
     t2, raw, error = time.time(), "", ""
     guard: Dict[str, Any] = {}
     prose_tokens = claims_first.PROSE_TOKENS

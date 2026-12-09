@@ -92,6 +92,14 @@ CLAIMS_SYSTEM = (
     "commi) solo come la fonte li scrive; non calcolare scadenze né date: le dà solo il blocco processuale calcolato; "
     "non fare affermazioni che nessuna fonte del materiale sostiene. Dai almeno un'affermazione per la qualificazione, "
     "la linea, ciascuna domanda posta e i rischi, se il materiale le sostiene.")
+# 79.19.40.6 (item 1): the case holds no question (opinion_writer.no_questions) -- call 1 asks no «risposta»
+CLAIMS_SYSTEM_NO_QUESTIONS = (CLAIMS_SYSTEM
+                              .replace('"kind": "qualificazione | linea | risposta | rischio"',
+                                       '"kind": "qualificazione | linea | rischio"', 1)
+                              .replace("qualificazione, linea, risposte (domanda per domanda), rischi.",
+                                       "qualificazione, linea, rischi. La richiesta non pone domande: nessuna "
+                                       "affermazione di tipo risposta.", 1)
+                              .replace("la linea, ciascuna domanda posta e i rischi", "la linea e i rischi", 1))
 UNSUPPORTED_LEAD = "Sulle fonti disponibili non è possibile affermare"
 PROSE_RULE = ("Ogni affermazione di diritto deve corrispondere a una delle affermazioni verificate elencate; non "
               "aggiungerne altre. Per ciascuna domanda o parte elencata sotto «{heading}» scrivi una sola frase che "
@@ -402,9 +410,10 @@ def _case_head(case: str, questions: str, asked: Sequence[str], reference: str) 
 
 
 def claims_messages(case: str, questions: str, srcs: Sequence[Dict[str, str]], asked: Sequence[str] = (),
-                    reference: str = "") -> List[Any]:
+                    reference: str = "", answers: bool = True) -> List[Any]:
     """Call 1: the system text and the material, each source by its id. v79.19.30: the numbered questions (asked) a
-    «risposta» names by number, the case's reference date."""
+    «risposta» names by number, the case's reference date. 79.19.40.6 (item 1): answers False -- the case holds no
+    question: CLAIMS_SYSTEM_NO_QUESTIONS."""
     from langchain_core.messages import HumanMessage, SystemMessage
     by_kind = lambda k: [s for s in srcs if s["kind"] == k]
     parts = [_case_head(case, questions, asked, reference)]
@@ -416,7 +425,8 @@ def claims_messages(case: str, questions: str, srcs: Sequence[Dict[str, str]], a
         parts.append(f"{PASSAGES_HEADING}:\n" + "\n".join(_block(s) for s in by_kind("R")))
     if by_kind("P"):
         parts.append(f"{PROCEDURE_HEADING}:\n" + "\n".join(_block(s) for s in by_kind("P")))
-    return [SystemMessage(content=CLAIMS_SYSTEM), HumanMessage(content="\n\n".join(parts))]
+    return [SystemMessage(content=CLAIMS_SYSTEM if answers else CLAIMS_SYSTEM_NO_QUESTIONS),
+            HumanMessage(content="\n\n".join(parts))]
 
 
 def read_claims(raw: str) -> List[Dict[str, Any]]:

@@ -36,6 +36,19 @@ Run on be2 from the app folder, with exp_ruling_links.py next to this file:
     ... --undo --write
 Only counts are printed, never ruling text. --out gets one JSON line per unresolved
 citation (ruling id, section id, citation, reason).
+
+9 Dec 2026, two read-only modes (nothing is written; --write is refused with them):
+    ... --rulings "Cass. pen., Sez. 2, n. 1234/2025;snpen@s20@a2025@n01234@tS"   # or --rulings-file PATH
+        for each ruling named (Document.name or file_name; ";" or one a line), the CITES edges a pass would add
+        and the linker's edges it would remove (no longer read in the text): «+ section -> 646 c.p.» / «- ...»;
+        edges another writer made are listed apart, never as removals.
+    ... --count-lists
+        over every ruling: how many hold a list of cited articles under one code («artt. 646 e 61, n. 11, cod
+        pen.») with fewer CITES edges from that section than articles in the list, and of those how many a pass
+        would now link (the article resolves in its code).
+A full re-link is a --write pass without --new-only (every ruling read again; MERGE adds the edges the
+extractor now finds and stamps all; nothing is removed). To also drop edges the extractor no longer finds:
+--undo --write, then --write (the rulings have no edge in between).
 """
 
 import argparse
@@ -50,7 +63,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from exp_ruling_links import _PQM_RE, cited_articles, code_of_run  # noqa: E402  (sets up sys.path and .env)
 
 from src.rag.article_suffix import number_variants  # noqa: E402
-from src.rag.defensive_generation import _ARTICLE_RUN_RE, _CODE_PREFIXES, _RUN_NUMBER_RE  # noqa: E402
+from src.rag.defensive_generation import _ARTICLE_RUN_RE, _CODE_PREFIXES, _RUN_NUMBER_RE, _article_num  # noqa: E402
 
 CREATED_BY = "link_ruling_citations"
 # Edges only the 29 Oct rule finds (the code past a list, an ordinal or a page footer: exp_ruling_links.code_of_run)
@@ -65,6 +78,76 @@ def ruling_query(new_only: bool, limit: int = 0) -> str:
             + (f" WHERE d.{STAMP} IS NULL" if new_only else "")
             + " RETURN d.id AS id ORDER BY id" + (" LIMIT $n" if limit else ""))
 CODE_PREFIXES = {**_CODE_PREFIXES, "Cost.": "Costituzione"}
+
+
+def section_edges(text: str, codes) -> list:
+    """The edges a pass makes from one section's text: [(citation, target section id or None, how or the reason,
+    past_lists)] -- past_lists True when only the 29 Oct rule finds the citation. No query (codes holds the names)."""
+    before_lists = set(cited_articles(text, past_lists=False))
+    out = []
+    for citation in cited_articles(text):
+        number, code = citation.split(" ", 1)
+        target, how = codes.resolve(number, code)
+        out.append((citation, target, how, citation not in before_lists))
+    return out
+
+
+def ruling_diff(sections: list, existing: list, codes) -> dict:
+    """9 Dec 2026 (dry run for named rulings): sections [{"id", "name", "text"}] of one ruling; existing [{"section",
+    "target", "article", "code", "created_by"}] its sections' CITES edges now. {"add": [(section name, citation,
+    how)], "remove": [(section name, article code)] -- the linker's edges the text no longer gives, "other": the
+    edges another writer made (never removed), "unresolved": [(section name, citation, reason)], "keep": n}."""
+    names = {x["id"]: x.get("name") or x["id"] for x in sections}
+    wanted = {}
+    unresolved = []
+    for x in sections:
+        for citation, target, how, _ in section_edges(x.get("text") or "", codes):
+            if target is None:
+                unresolved.append((names[x["id"]], citation, how))
+            else:
+                wanted[(x["id"], target)] = (citation, how)
+    have = {(e["section"], e["target"]): e for e in existing}
+    out = {"add": [], "remove": [], "other": [], "unresolved": unresolved, "keep": 0}
+    for key, (citation, how) in wanted.items():
+        if key in have:
+            out["keep"] += 1
+        else:
+            out["add"].append((names.get(key[0], key[0]), citation, how))
+    for key, e in have.items():
+        if key in wanted:
+            continue
+        item = (names.get(key[0], key[0]), f"{e.get('article')} {e.get('code')}")
+        out["remove" if e.get("created_by") == CREATED_BY else "other"].append(item)
+    return out
+
+
+def list_runs(text: str) -> list:
+    """9 Dec 2026: the lists of cited articles under one code in the text -- [(code, [numbers])] for each «artt.» run of
+    two or more numbers the extractor gives a code (code_of_run, the 29 Oct rule included)."""
+    text = _PQM_RE.sub(" ; ", text or "")
+    out = []
+    for m in _ARTICLE_RUN_RE.finditer(text):
+        numbers = _RUN_NUMBER_RE.findall(m.group(1))
+        if len(numbers) < 2:
+            continue
+        numbers, code = code_of_run(numbers, text[m.end():m.end() + 120])
+        if code and len(numbers) >= 2:
+            out.append((code, list(dict.fromkeys(_article_num(n) for n in numbers))))
+    return out
+
+
+def short_lists(text: str, links: list, codes=None) -> list:
+    """9 Dec 2026: the lists of one section that have fewer CITES edges than articles -- [(code, numbers, missing,
+    linkable)]: links [(article, code)] the section's edges now; missing the list's numbers with no edge; linkable
+    those of them that resolve in their code (a pass would link them; codes None: not checked, [])."""
+    have = {(str(a), str(c)) for a, c in links or [] if a and c}
+    out = []
+    for code, numbers in list_runs(text):
+        missing = [n for n in numbers if (n, code) not in have]
+        if missing:
+            linkable = [n for n in missing if codes is not None and codes.resolve(n, code)[0] is not None]
+            out.append((code, numbers, missing, linkable))
+    return out
 
 
 def bare_numbers(text: str) -> int:
@@ -111,7 +194,82 @@ class Codes:
         return None, "article_not_in_code"
 
 
-def main() -> None:
+def diff_rulings(session, names: list) -> None:
+    """9 Dec 2026: the dry run for named rulings (ruling_diff), printed -- citations and section names only."""
+    codes = Codes(session)
+    found = session.run("MATCH (d:Document {document_type: 'interpretation'}) "
+                        "WHERE d.name IN $names OR d.file_name IN $names "
+                        "RETURN d.id AS id, d.name AS name, d.file_name AS file_name", names=names).data()
+    seen = {x for r in found for x in (r["name"], r["file_name"]) if x}
+    for name in names:
+        if name not in seen:
+            print(f"NOT FOUND: {name}")
+    totals = Counter()
+    for r in found:
+        sections = session.run("MATCH (d:Document {id: $id})-[:CONTAINS]->(s:Section) "
+                               "RETURN s.id AS id, s.name AS name, s.plain_text AS text ORDER BY s.name",
+                               id=r["id"]).data()
+        existing = session.run("MATCH (d:Document {id: $id})-[:CONTAINS]->(s:Section)-[c:CITES]->(t:Section) "
+                               "RETURN s.id AS section, t.id AS target, c.article AS article, c.code AS code, "
+                               "c.created_by AS created_by", id=r["id"]).data()
+        got = ruling_diff(sections, existing, codes)
+        print(f"\n== {r['name']} ({r['file_name']}) [{r['id']}]: {len(got['add'])} to add, {len(got['remove'])} to "
+              f"remove, {got['keep']} kept, {len(got['other'])} by another writer, {len(got['unresolved'])} unresolved")
+        for sec, citation, how in got["add"]:
+            print(f"  + {sec} -> {citation} ({how})")
+        for sec, label in got["remove"]:
+            print(f"  - {sec} -> {label}")
+        for sec, label in got["other"]:
+            print(f"  = {sec} -> {label} (not {CREATED_BY}'s: left alone)")
+        for sec, citation, reason in got["unresolved"]:
+            print(f"  ? {sec} -> {citation} ({reason})")
+        totals.update(add=len(got["add"]), remove=len(got["remove"]), keep=got["keep"])
+    print(f"\nDry run, nothing written: {len(found)} rulings; {totals['add']} edges to add, {totals['remove']} to "
+          f"remove, {totals['keep']} kept.")
+
+
+def count_lists(session, batch: int = 50, limit: int = 0) -> None:
+    """9 Dec 2026: read-only count over the rulings (short_lists) -- citations and counts only, never text."""
+    codes = Codes(session)
+    ids = [r["id"] for r in session.run(ruling_query(False, limit), n=limit)]
+    rulings_with_list = rulings_short = rulings_linkable = lists = short = missing = linkable = 0
+    by_code = Counter()
+    t0 = time.time()
+    for start in range(0, len(ids), batch):
+        rows = session.run("MATCH (d:Document)-[:CONTAINS]->(s:Section) WHERE d.id IN $ids "
+                           "OPTIONAL MATCH (s)-[c:CITES]->() "
+                           "RETURN d.id AS doc, s.plain_text AS text, collect([c.article, c.code]) AS links",
+                           ids=ids[start:start + batch]).data()
+        per_doc = {}
+        for row in rows:
+            text = row["text"] or ""
+            runs = list_runs(text)
+            if not runs:
+                continue
+            got = short_lists(text, [tuple(x) for x in row["links"] or []], codes)
+            state = per_doc.setdefault(row["doc"], [0, 0, 0])
+            state[0] += 1
+            lists += len(runs)
+            for code, _numbers, miss, link in got:
+                short += 1
+                missing += len(miss)
+                linkable += len(link)
+                by_code[code] += len(link)
+                state[1] += 1
+                state[2] += len(link)
+        rulings_with_list += len(per_doc)
+        rulings_short += sum(1 for v in per_doc.values() if v[1])
+        rulings_linkable += sum(1 for v in per_doc.values() if v[2])
+        print(f"  {min(start + batch, len(ids)):,}/{len(ids):,} rulings, {time.time() - t0:.0f}s", file=sys.stderr)
+    print("\n== Lists of cited articles (read-only, nothing written) ==")
+    print(f"Rulings {len(ids):,}; with a list under one code: {rulings_with_list:,} ({lists:,} lists)")
+    print(f"Rulings with a list that has fewer links than articles: {rulings_short:,} ({short:,} lists, "
+          f"{missing:,} articles with no link)")
+    print(f"Of those, rulings a pass would now link at least one more article in: {rulings_linkable:,} "
+          f"({linkable:,} articles" + "".join(f", {c} {n:,}" for c, n in by_code.most_common()) + ")")
+
+
+def main(argv=None) -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--write", action="store_true", help="create the edges (default: dry run)")
     p.add_argument("--undo", action="store_true", help=f"delete the CITES edges created_by '{CREATED_BY}' (with --write)")
@@ -125,10 +283,30 @@ def main() -> None:
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--top", type=int, default=25)
     p.add_argument("--out", default="/tmp/ruling_citations_unresolved.jsonl")
-    args = p.parse_args()
+    p.add_argument("--rulings", default="", help="dry run: the edges a pass would add and remove for these rulings "
+                                                 "(Document.name or file_name, separated by ';')")
+    p.add_argument("--rulings-file", default="", help="as --rulings, one name a line")
+    p.add_argument("--count-lists", action="store_true",
+                   help="read-only: rulings with a list of cited articles that has fewer links than articles")
+    args = p.parse_args(argv)
+
+    names = [x.strip() for x in args.rulings.split(";") if x.strip()]
+    if args.rulings_file:
+        with open(args.rulings_file, encoding="utf-8") as fh:
+            names += [x.strip() for x in fh if x.strip()]
+    if (names or args.count_lists or args.rulings or args.rulings_file) and (args.write or args.undo):
+        sys.exit("--rulings, --rulings-file and --count-lists are read-only: no --write, no --undo")
 
     import neo4j
     from src.rag.main import NEO4J_DATABASE, driver
+
+    if names or args.count_lists:
+        with driver.session(database=NEO4J_DATABASE, default_access_mode=neo4j.READ_ACCESS) as session:
+            if names:
+                diff_rulings(session, names)
+            else:
+                count_lists(session, args.batch, args.limit)
+        return
 
     mode = neo4j.WRITE_ACCESS if args.write else neo4j.READ_ACCESS
     with driver.session(database=NEO4J_DATABASE, default_access_mode=mode) as session:

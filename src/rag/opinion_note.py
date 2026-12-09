@@ -9,6 +9,11 @@ text is not touched.
 (followup.settle_side: the frame's, kept for the session and the follow-ups), «party» with its name, «party_unknown»
 when the side is unknown.
 
+79.19.40.6: (item 2) the administrative rite's sides, «ricorrente» and «resistente», named as the others (party_names).
+(item 3) one line under the opinion, printed by code: the articles the case analysis names that the fetch did not find
+in the primary corpus (state["sources_missing"], interactive_flow.sources_missing at round 1), as sources indicated and
+not available (missing_line; data «sources_missing»); none when there is none.
+
 Both texts are data (data/opinion_note.json), drafts marked for the lawyer's approval («status»). apply() is called by
 interactive_flow.opinion_answer on the opinion as printed (after the checks, the rulings section and the titles); the
 log «opinion_note» {note, lines, articles, status}. Off: nothing read, nothing added.
@@ -49,6 +54,19 @@ def party(state: Dict[str, Any]) -> Tuple[str, str]:
     d = data()
     name = str((d.get("party_names") or {}).get(role) or "")
     return role, (str(d.get("party") or "").format(party=name) if name else str(d.get("party_unknown") or "")).strip()
+
+
+def missing_line(state: Dict[str, Any]) -> Tuple[List[str], str]:
+    """79.19.40.6 (item 3): (the articles, the line) -- state["sources_missing"]: the articles the case analysis names
+    and the fetch did not find in the primary corpus; data «sources_missing» with {items} (each «sources_missing_item»);
+    ([], "") with none."""
+    got = [str(x) for x in (state or {}).get("sources_missing") or [] if str(x or "").strip()]
+    got = list(dict.fromkeys(got))
+    if not got:
+        return [], ""
+    d = data()
+    items = ", ".join(str(d.get("sources_missing_item") or "art. {article}").format(article=a) for a in got)
+    return got, str(d.get("sources_missing") or "").format(items=items).strip()
 
 
 def state_lines(state: Dict[str, Any]) -> List[Tuple[str, str]]:
@@ -115,7 +133,9 @@ def closing(lines: Sequence[Tuple[str, str]], articles: Sequence[str], rubriche:
 def apply(text: str, state: Dict[str, Any], log: Optional[Dict[str, Any]] = None) -> str:
     """The opinion with the note above it and the closing line under it (the text between them as given). The lines:
     state_lines; the articles: those the writer was given (state["opinion_writer"]["articles"]) that the text cites.
-    79.19.40.5: the note ends with the sentence naming the party (party); logged «party» (the side, "" unknown)."""
+    79.19.40.5: the note ends with the sentence naming the party (party); logged «party» (the side, "" unknown).
+    79.19.40.6 (item 3): the missing sources' line (missing_line) between the text and the closing line; logged
+    «sources_missing»."""
     if not (text or "").strip():
         return text
     lines = state_lines(state)
@@ -125,8 +145,9 @@ def apply(text: str, state: Dict[str, Any], log: Optional[Dict[str, Any]] = None
     end = closing(lines, articles, rubriche)
     side, named = party(state)
     top = " ".join(x for x in (note(), named) if x)
+    missing, gap = missing_line(state)              # 79.19.40.6 (item 3)
     if log is not None:
         log.update({"note": bool(note()), "lines": [a for _, a in lines],
                     "articles": [a for a in articles if a not in {x for _, x in lines}],
-                    "status": str(data().get("status") or ""), "party": side})
-    return "\n\n".join(x for x in (top, text.strip(), end) if x)
+                    "status": str(data().get("status") or ""), "party": side, "sources_missing": missing})
+    return "\n\n".join(x for x in (top, text.strip(), gap, end) if x)

@@ -64,7 +64,8 @@ def test_the_view_is_the_frame_s_matters_else_the_lines_else_the_posture():
 
 
 def test_a_side_fits_only_its_own_view():
-    assert F.SIDE_VIEW == {"imputato": "penale", "persona_offesa": "penale", "attore": "civile", "convenuto": "civile"}
+    assert F.SIDE_VIEW == {"imputato": "penale", "persona_offesa": "penale", "attore": "civile", "convenuto": "civile",
+                           "ricorrente": "amministrativo", "resistente": "amministrativo"}       # 79.19.40.6 (item 2)
     assert F.fits("imputato", ["penale"]) and F.fits("persona_offesa", ["penale", "civile"])
     assert not F.fits("imputato", ["civile"]) and not F.fits("attore", ["penale"])
     assert F.fits("attore", ["penale", "civile"]) and F.fits("convenuto", [])      # no view known: nothing contradicts

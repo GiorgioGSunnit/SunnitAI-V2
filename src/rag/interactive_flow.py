@@ -1744,6 +1744,29 @@ def keep_co_cited(before: Sequence[Dict[str, Any]], after: Sequence[Dict[str, An
     return list(after) + back
 
 
+def sources_missing(session, documents: Sequence[Dict[str, Any]], analysis: Dict[str, Any],
+                    rows: Sequence[Dict[str, Any]], store=None, fetch: Optional[Callable] = None) -> List[str]:
+    """79.19.40.6 (item 3): the articles the case analysis names (its questioni's «norme»: defensive_generation.
+    _norm_refs) that the fetch does not find in the primary corpus -- those not among the selection's rows read once
+    more (fetch: defensive_generation._fetch_any, the primary documents), the ones with no row holding a text
+    returned as labels, in the analysis' order. Logged «sources_missing» {named, missing}."""
+    from . import defensive_generation as dg
+    named = list(dict.fromkeys(_key(tuple(r)) for r in dg._norm_refs(analysis or {})))
+    if not named:
+        return []
+    have = {_key(r["_article"]) for r in rows or [] if r.get("_article")
+            and str((r.get("s") or {}).get("plain_text") or "").strip()}
+    wanted = [k for k in named if k not in have]
+    got: set = set()
+    if wanted:
+        found = (fetch or dg._fetch_any)(session, list(documents or []), [tuple(k) for k in wanted], store)
+        got = {_key(r["_article"]) for r in found or [] if r.get("_article")
+               and str((r.get("s") or {}).get("plain_text") or "").strip()}
+    missing = [_label(k) for k in wanted if k not in got]
+    _log("sources_missing", {"named": [_label(k) for k in named], "missing": missing})
+    return missing
+
+
 ROUND1_MEASURE_KEYS = ("rerank_positions", "gates_removed", "gates_shadow", "gates_shadow_distinctive_s", "chapter_pulls")
 
 
@@ -1915,6 +1938,10 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                     _label(_key(r["_article"])))
         if pulled:
             out.setdefault("chapter_pulls", {})["case_analysis"] = pulled
+        from . import opinion_note
+        if opinion_note.enabled():          # 79.19.40.6 (item 3): the analysis' articles not in the primary corpus
+            out["sources_missing"] = _isolated("sources_missing", lambda: sources_missing(
+                session, documents, analysis, picked.get("article_rows") or [], store_), []) or []
         stage_meter.mark("regime_rows")
         regime_rows = dg._regime_rows(session, graph, NEO4J_DATABASE, analysis, store=store_)
         stage_meter.mark("tiers_gates")
@@ -3055,6 +3082,7 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
         "addebito_floor": _jsonable(found.get("addebito_floor") or {}),           # v79.19.35.2 (row 150)
         "gate_demoted_by": dict(found.get("gate_demoted_by") or {}),              # v79.19.1 (item 6a, GATES_DEMOTE)
         "gate_demoted": _jsonable(found.get("gate_demoted") or {}),
+        "sources_missing": list(found.get("sources_missing") or []),             # 79.19.40.6 (item 3)
         # v79.19.35 (the measure): the reranker's places, the removed gates and their shadows, the chapter pulls --
         # the .35 measure's round 1 computed them and this state left them out (saved empty)
         **{k: _jsonable(found.get(k)) for k in ROUND1_MEASURE_KEYS if found.get(k) is not None}}
@@ -13290,13 +13318,19 @@ def followup_procedure(state: Dict[str, Any], message: str, fact: str, parse: Op
 def followup_side(state: Dict[str, Any]) -> str:
     """79.19.40.3 (row 203): the client's role as the case frame holds it (case_frame.bound «ruolo»: attore,
     convenuto, imputato, persona_offesa) -- "" with no frame, no role or «sconosciuto»: the rules' guess is not the
-    frame's side."""
-    from . import case_frame
-    if case_frame.held(state) is None:
+    frame's side. 79.19.40.6 (item 2): the administrative rite's sides in the frame's own words -- a verified
+    «ricorrente» / «resistente» (the pipeline's attore / convenuto) as the frame wrote it (followup.in_view carries
+    it over to the view's words)."""
+    from . import case_frame, followup
+    got = case_frame.held(state)
+    if got is None:
         return ""
     role = str(case_frame.bound(state, "ruolo") or "")
     unknown = str(case_frame.config().get("unknown") or "sconosciuto")
-    return "" if role == unknown else role
+    if not role or role == unknown:
+        return ""
+    own = str(((got.get("frame") or {}).get("ruolo") or {}).get("valore") or "")
+    return own if own in followup.SAME_SIDE and followup.SAME_SIDE[own] == role else role
 
 
 def followup_turn(message: str, state: Dict[str, Any], t0: float) -> Dict[str, Any]:

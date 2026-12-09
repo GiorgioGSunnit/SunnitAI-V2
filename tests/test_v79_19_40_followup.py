@@ -126,7 +126,7 @@ def test_the_note_stands_above_and_the_closing_line_names_lines_and_cited_articl
                         "campione); la linea subordinata (art. 902 c.c., Denuncia della difformità); art. 903 c.c., "
                         "Scioglimento della fornitura.")
     assert log == {"note": True, "lines": ["901 c.c.", "902 c.c."], "articles": ["903 c.c."], "status": N.data()["status"],
-                   "party": ""}
+                   "party": "", "sources_missing": []}        # 79.19.40.6 (item 3): none in the state
     assert "904 c.c." not in parts[2]                                       # given, not cited: not named
     assert N.apply("", s) == ""
 
@@ -542,7 +542,7 @@ def test_the_proof_texts_are_drafts_and_the_old_code_list_is_printed_nowhere():
         assert gone not in cfg
     assert not hasattr(F, "proof_text") and not hasattr(F, "set_aside")
     assert "da approvare dall'avvocato" in F.config()["status"]
-    assert set(F.config()["burden_of"].values()) == {"accusa", "civile", "offesa"}
+    assert set(F.config()["burden_of"].values()) == {"accusa", "civile", "offesa", "amministrativo"}     # 79.19.40.6
 
 
 def test_the_last_line_offers_at_most_three_items_and_nothing_when_nothing_is_left(state):

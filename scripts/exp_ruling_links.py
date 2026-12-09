@@ -89,10 +89,13 @@ _PART = (r"(?:(?:co\.|comma|commi|cpv\.?|capoverso|" + _ORD + r"\s+comma)(?:\s*(
          r"|(?:n\.|num\.|numero|lett\.|lettera)\s*\w+\s*\)?)")
 _LEAD_RE = re.compile(r"^\s*,?\s*(?:" + _PART + r"\s*,?\s*){0,4}(?:del(?:la|lo|l['’])?\s+|d\.\s*)?",
                       re.IGNORECASE)
+# 9 Dec 2026: «cod» and «proc» with or without their dot -- «artt. 646 e 61, n. 11, cod pen.» and «artt. 110 e 646 cod
+# pen» named no code, so no article of the list was linked (a dot or at least a space between the words)
+_DOT = r"(?:\.\s*|\s+)"
 _EXTRA_CODES = [(r"cost\.?(?!\w)|costituzione", "Cost."),
                 # without the last dot, "cod. proc. pen, non ravvisando" (unlinked_citations.py, 28 Oct)
-                (r"cod\.\s*proc\.\s*pen(?!\w)", "c.p.p."), (r"cod\.\s*proc\.\s*civ(?!\w)", "c.p.c."),
-                (r"cod\.\s*pen(?!\w)", "c.p."), (r"cod\.\s*civ(?!\w)", "c.c.")]
+                (rf"cod{_DOT}proc{_DOT}pen(?!\w)", "c.p.p."), (rf"cod{_DOT}proc{_DOT}civ(?!\w)", "c.p.c."),
+                (rf"cod{_DOT}pen(?!\w)", "c.p."), (rf"cod{_DOT}civ(?!\w)", "c.c.")]
 
 # What _LEAD_RE does not pass, found by unlinked_citations.py (28 Oct, 6,000 rulings: 4,617 main-code mentions, about
 # 7% of those with no code after them): a page footer ("Corte di Cassazione - copia non ufficiale 3"), a list

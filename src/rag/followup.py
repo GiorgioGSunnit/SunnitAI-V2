@@ -38,6 +38,10 @@ offesa penal, attore / convenuto civil; views), else it is unknown. Every writer
 it. An unknown side is asked for once per conversation, before any writing (ask_side); the reply answers the turn it was
 asked on. A line with no text and a penal side's «contestato» elements reach the proof turn's writer.
 
+79.19.40.6 (item 2): the administrative rite's sides are «ricorrente» and «resistente» (SIDE_VIEW: the view
+«amministrativo», from the matters, else the posture's family); the same side in the other view's words is carried
+over (in_view: an attore on an administrative view is the ricorrente, a ricorrente on a civil one the attore).
+
 The texts the code prints, the prompts and the patterns: data/followup.json (drafts for the lawyer's approval).
 """
 import json
@@ -401,19 +405,27 @@ def side_stated(message: str) -> str:
 SIDE_KEY = "conversation_side"      # state[SIDE_KEY]: the client's side, read once and kept with the session
 # item 2, by code: the view each side stands on -- an accused and a persona offesa only on a penal view, an attore and a
 # convenuto only on a civil one; a side that does not fit the opinion's view is unknown
-SIDE_VIEW = {"imputato": "penale", "persona_offesa": "penale", "attore": "civile", "convenuto": "civile"}
-VIEWS = ("penale", "civile")
+SIDE_VIEW = {"imputato": "penale", "persona_offesa": "penale", "attore": "civile", "convenuto": "civile",
+             "ricorrente": "amministrativo", "resistente": "amministrativo"}       # 79.19.40.6 (item 2)
+VIEWS = ("penale", "civile", "amministrativo")
+ADMIN_VIEW = "amministrativo"
+# 79.19.40.6 (item 2): the administrative rite's side and the civil side it is -- one side, each view's words
+SAME_SIDE = {"ricorrente": "attore", "resistente": "convenuto"}
+
+
+def _view_of(matter: str) -> str:
+    return "penale" if matter == "penale" else ADMIN_VIEW if matter == ADMIN_VIEW else "civile"
 
 
 def views(state: Dict[str, Any]) -> List[str]:
-    """The views the opinion is written on, «penale» / «civile» in that order: the case's matters (state["frame_matters"],
-    analysis_step.frame_matters -- «penale», any other matter a civil one); with none, the lines' articles (a penal
-    provision, case_frame.is_penal: penale; any other: civile); with no line, the posture's family; [] when nothing
-    says."""
+    """The views the opinion is written on, «penale» / «civile» / «amministrativo» in that order: the case's matters
+    (state["frame_matters"], analysis_step.frame_matters -- «penale», «amministrativo» (79.19.40.6), any other matter a
+    civil one); with none, the lines' articles (a penal provision, case_frame.is_penal: penale; any other: civile);
+    with no line, the posture's family; [] when nothing says."""
     got = set()
     for m in state.get("frame_matters") or []:
         if isinstance(m, dict) and m.get("matter"):
-            got.add("penale" if m["matter"] == "penale" else "civile")
+            got.add(_view_of(str(m["matter"])))
     if not got:
         try:
             from . import case_frame, opinion_note
@@ -424,7 +436,7 @@ def views(state: Dict[str, Any]) -> List[str]:
     if not got:
         family = str((state.get("posture") or {}).get("family") or "")
         if family:
-            got.add("penale" if family == "penale" else "civile")
+            got.add(_view_of(family))
     return [v for v in VIEWS if v in got]
 
 
@@ -433,7 +445,20 @@ def fits(role: str, on: Sequence[str]) -> bool:
     return role in SIDE_VIEW and (not on or SIDE_VIEW[role] in on)
 
 
+def in_view(role: str, on: Sequence[str]) -> str:
+    """79.19.40.6 (item 2): the side in the words of the view it stands on -- an attore / convenuto on an administrative
+    view (and no civil one) is the ricorrente / resistente; a ricorrente / resistente on a civil view (and no
+    administrative one: the labour rite's ricorrente) the attore / convenuto. Any other role as given."""
+    back = {v: k for k, v in SAME_SIDE.items()}
+    if role in SAME_SIDE and "civile" in on and ADMIN_VIEW not in on:
+        return SAME_SIDE[role]
+    if role in back and ADMIN_VIEW in on and "civile" not in on:
+        return back[role]
+    return role
+
+
 def _take(cs: Dict[str, Any], role: str, source: str) -> None:
+    role = in_view(role, cs.get("views") or [])
     ok = fits(role, cs.get("views") or [])
     cs.update(role=role if ok else "", source=source, unfit="" if ok or not role else role)
 
@@ -441,7 +466,7 @@ def _take(cs: Dict[str, Any], role: str, source: str) -> None:
 def settle_side(state: Dict[str, Any], read: Optional[Callable[[Dict[str, Any]], str]] = None) -> Dict[str, Any]:
     """The conversation's side, read once -- at the first turn (interactive_flow.opinion_answer, the note), else at the
     first follow-up of a session saved without one -- and kept in state[SIDE_KEY]: {"role" (imputato, persona_offesa,
-    attore, convenuto; "" unknown), "source" (frame | user), "frame" (the frame's own role, read: interactive_flow.
+    attore, convenuto, ricorrente, resistente; "" unknown), "source" (frame | user), "frame" (the frame's own role, read: interactive_flow.
     followup_side), "unfit" (a role dropped as not fitting the views), "views", "asked" (the question asked, once)}.
     A session of 79.19.40.3-.4 keeps the side a message stated (its working set's «side»). Held: returned unchanged."""
     cs = state.get(SIDE_KEY)
@@ -481,9 +506,10 @@ def side_reply(message: str, ws: Dict[str, Any]) -> bool:
 
 def ask_side(on: Sequence[str], proof: bool) -> str:
     """The question the code asks once per conversation when the side is unknown (item 3): data «proof_ask_side» on a
-    proof turn, «ask_side» on any other; {sides}: the sides that fit the views, in data «ask_side_names»' words."""
+    proof turn, «ask_side» on any other; {sides}: the sides that fit the views, in data «ask_side_names»' words.
+    79.19.40.6 (item 2): the administrative sides only on an administrative view (no view known: the four others)."""
     names = config().get("ask_side_names") or {}
-    sides = [str(names.get(r) or r) for r in SIDE_VIEW if fits(r, on)]
+    sides = [str(names.get(r) or r) for r in SIDE_VIEW if fits(r, on) and (on or SIDE_VIEW[r] != ADMIN_VIEW)]
     joined = (", ".join(sides[:-1]) + str(config().get("ask_side_or") or " o ") + sides[-1]) if len(sides) > 1 \
         else "".join(sides)
     return str(_answers().get("proof_ask_side" if proof else "ask_side") or "").format(sides=joined)
