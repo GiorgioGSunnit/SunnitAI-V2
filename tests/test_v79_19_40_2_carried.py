@@ -196,3 +196,77 @@ def test_restore_never_goes_with_export_or_diff():
     for flag in ("--export", "--diff"):
         with pytest.raises(SystemExit):
             FPS.main(["--restore", "x.json", flag, "y.json"])
+
+
+# --- 79.19.40: the --report holds every change whole, and a summary by field and by (old -> new) ------------------------------
+
+def test_the_report_holds_old_and_new_of_every_changed_field_of_every_entry():
+    long_pena = "la reclusione da sei mesi a tre anni " + "e con la multa " * 30
+    old = {"pena": "la sola pena pecuniaria", "competenza": ""}
+    new = {"pena": long_pena, "competenza": "tribunale in composizione monocratica (art. 33-ter c.p.p.)"}
+    exported = {"entries": {"c.p.": [
+        {"doc": "doc-cp", "name": n, "number": n.split(".")[0], "proc_version": 4, "proc_facts": json.dumps(old)}
+        for n in ("9901", "9901.0.0", "9902", "9903", "9904", "9905")]}}
+    computed = {"c.p.": [{"doc": "doc-cp", "num": n, "facts": json.dumps(new), "version": 4}
+                         for n in ("9901", "9902", "9903", "9904", "9905")]}
+    rep = FPS.diff(exported, computed, examples=1)["c.p."]
+    assert rep["changed"] == 6 and len(rep["fields"]["pena"]["examples"]) == 1        # the examples as before
+    assert len(rep["entries"]) == 6                                                     # every entry, not three
+    for e in rep["entries"]:
+        assert e["changes"]["pena"] == {"old": json.dumps(old["pena"]), "new": json.dumps(long_pena, ensure_ascii=False)}
+        assert e["changes"]["competenza"]["old"] == '""' and "…" not in e["changes"]["pena"]["new"]     # whole, not cut
+    groups = rep["summary"]["pena"]
+    assert len(groups) == 1 and groups[0]["nodes"] == 6
+    assert groups[0]["articles"] == ["9901 c.p.", "9902 c.p.", "9903 c.p.", "9904 c.p.", "9905 c.p."]   # 9901 once
+    json.dumps(rep)                                                                     # the --report file's content
+
+
+def test_the_summary_groups_by_old_and_new_and_the_court_group_names_its_rule():
+    def stored(n, court, pena):
+        return {"doc": "doc-cp", "name": n, "number": n, "proc_version": 4,
+                "proc_facts": json.dumps({"pena": pena, "competenza": court})}
+    mono = "tribunale in composizione monocratica (art. 33-ter c.p.p.)"
+    coll = "tribunale in composizione collegiale (art. 33-bis c.p.p.)"
+    exported = {"entries": {"c.p.": [stored("9901", "", "multa da euro 100 a euro 900"),
+                                     stored("9902", "", "multa da euro 100 a euro 900"),
+                                     stored("9903", mono, "reclusione da uno a sei anni"),
+                                     stored("9904", mono, "reclusione da uno a tre anni")]}}
+    computed = {"c.p.": [
+        {"doc": "doc-cp", "num": "9901", "version": 4, "facts": json.dumps({"pena": "reclusione da un anno a sei anni",
+                                                                            "competenza": mono})},
+        {"doc": "doc-cp", "num": "9902", "version": 4, "facts": json.dumps({"pena": "reclusione fino a un anno",
+                                                                            "competenza": mono})},
+        {"doc": "doc-cp", "num": "9903", "version": 4, "facts": json.dumps({"pena": "reclusione da sei a dodici anni",
+                                                                            "competenza": coll})},
+        {"doc": "doc-cp", "num": "9904", "version": 4, "facts": json.dumps({"pena": "reclusione da uno a tre anni",
+                                                                            "competenza": mono})}]}
+    rep = FPS.diff(exported, computed)["c.p."]
+    court = rep["summary"]["competenza"]
+    assert [(g["old"], g["new"], g["articles"]) for g in court] == [
+        ('""', json.dumps(mono), ["9901 c.p.", "9902 c.p."]), (json.dumps(mono), json.dumps(coll), ["9903 c.p."])]
+    assert court[0]["rules"] == {"art. 33-ter c.p.p.: massimo 6 anni, non oltre 10 anni -> monocratico": ["9901 c.p."],
+                                 "art. 33-ter c.p.p.: massimo 1 anni, non oltre 10 anni -> monocratico": ["9902 c.p."]}
+    assert court[1]["rules"] == {"art. 33-bis c.p.p.: massimo 12 anni, oltre 10 anni -> collegiale": ["9903 c.p."]}
+    assert "rules" not in rep["summary"]["pena"][0]
+    lines = FPS.diff_lines({"c.p.": rep})
+    assert "#### competenza: 3 articles in 2 groups" in lines
+    assert any(x.startswith('- "" → ' + json.dumps(mono) + ": 2 articles (2 nodes): 9901 c.p., 9902 c.p.") for x in lines)
+    assert "  - regola: art. 33-bis c.p.p.: massimo 12 anni, oltre 10 anni -> collegiale" in lines
+
+
+def test_the_court_rule_follows_the_store_s_own_order():
+    assert FPS.court_rule("584", {"pena": "reclusione da dieci a diciotto anni"}).startswith(
+        "art. 5 c.p.p.: articolo elencato")
+    assert FPS.court_rule("9901", {"pena": "ergastolo"}).startswith("art. 5 c.p.p., lett. a)")
+    assert FPS.court_rule("270", {"pena": "reclusione da cinque a dodici anni"}).startswith("art. 5 c.p.p., lett. d)")
+    assert FPS.court_rule("612", {"pena": "multa fino a euro 1.032"}).startswith("giudice di pace")
+    assert FPS.court_rule("9901", {"pena": "multa da euro 100 a euro 900"}) == (
+        "nessuna competenza: nessuna pena detentiva letta")
+    assert FPS.court_rule("9901", {}) == "nessuna competenza: nessuna pena detentiva letta"
+
+
+def test_the_report_changes_no_query_and_never_goes_with_write():
+    source = (HERE.parent / "scripts" / "fill_procedural_store.py").read_text(encoding="utf-8")
+    assert source.count("SET s.proc_facts") == 2 and source.count("REMOVE s.proc_facts") == 1     # --write, --restore
+    with pytest.raises(SystemExit):
+        FPS.main(["--diff", "x.json", "--report", "y.json", "--write"])

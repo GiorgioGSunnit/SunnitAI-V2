@@ -45,7 +45,10 @@ Two modes before any --write, both read only (the graph never written; refused b
                  field with the export's -- per code the entries compared, those that change, per field how many and a
                  few examples (--examples, 3), proc_version among the fields; the computed entries with nothing stored
                  («new») and the stored ones nothing was computed for (a --write leaves them: «not_recomputed»).
-                 --report FILE writes the whole comparison as JSON (every changed entry, per field).
+                 --report FILE writes the whole comparison as JSON: every changed entry with the old and the new
+                 value of every changed field («changes», whole), and «summary» -- the changes grouped by field and
+                 by (old -> new), each group listing its articles once (the «N» and «N.0.0» nodes of one article
+                 together); a court («competenza») group says in one line which rule produced the new value.
 
   python scripts/fill_procedural_store.py --codes c.p. --export store_cp.json
   python scripts/fill_procedural_store.py --codes c.p. --diff store_cp.json --report store_cp_diff.json
@@ -63,6 +66,7 @@ to restore (0 and 0 when the graph is the file again).
 
 import argparse
 import json
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -314,13 +318,70 @@ def _cut(value, n: int = 240) -> str:
     return text if len(text) <= n else text[:n] + "…"
 
 
+COURT_FIELD = "competenza"
+
+
+def court_rule(number: str, facts: dict) -> str:
+    """79.19.40 (the --report): in one line, the rule of procedural_facts.competenza that gives the article's court
+    from the facts a --write would store -- read again from their pena, in the function's own order (art. 5 c.p.p.,
+    the giudice di pace's list, the pena's maximum). Read only: nothing computed here is stored."""
+    from src.rag import procedural_facts as P
+    number = str(number or "")
+    _, max_years, ergastolo = P.pena(str((facts or {}).get("pena") or ""))
+    norm = " ".join(number.lower().split()).replace(" ", "-")
+    base = (re.match(r"\d+", norm) or [""])[0] if norm else ""
+    top = "ergastolo" if ergastolo else ("nessuna pena detentiva letta" if max_years is None else
+                                         f"massimo {max_years:g} anni")
+    if P.assise(number, max_years, ergastolo):
+        if base in P.ASSISE_ARTICLES and norm == base:
+            return "art. 5 c.p.p.: articolo elencato (579, 580, 584, 600, 601, 602), qualunque pena"
+        if ergastolo or (max_years is not None and max_years >= 24):
+            return f"art. 5 c.p.p., lett. a): ergastolo o massimo di 24 anni o più ({top})"
+        return f"art. 5 c.p.p., lett. d): delitto contro la personalità dello Stato (artt. 241-313) con {top} (10 o più)"
+    if norm in P.PEACE_JUDGE:
+        return "giudice di pace: l'articolo è nell'elenco dell'art. 4 d.lgs. 274/2000"
+    if max_years is None:
+        return f"nessuna competenza: {top}"
+    if max_years > 10:
+        return f"art. 33-bis c.p.p.: {top}, oltre 10 anni -> collegiale"
+    return f"art. 33-ter c.p.p.: {top}, non oltre 10 anni -> monocratico"
+
+
+def summarise(entries: list) -> dict:
+    """79.19.40 (the --report): {field: [{old, new, articles, nodes, rules?}]} -- the changed entries grouped by field
+    and by (old -> new), each group listing its articles once (the «N» and «N.0.0» nodes of one article are one
+    article; «nodes» counts them), the groups with most articles first; a court group with the rule that produced the
+    new value («rules»: more than one when the same pair comes by different rules, each with its articles)."""
+    groups = {}
+    for e in entries:
+        for f, change in (e.get("changes") or {}).items():
+            g = groups.setdefault(f, {}).setdefault((change["old"], change["new"]),
+                                                    {"old": change["old"], "new": change["new"], "articles": [],
+                                                     "nodes": 0, "rules": {}})
+            g["nodes"] += 1
+            if e["article"] not in g["articles"]:
+                g["articles"].append(e["article"])
+                if e.get("court_rule") and f == COURT_FIELD:
+                    g["rules"].setdefault(e["court_rule"], []).append(e["article"])
+    out = {}
+    for f, by_pair in groups.items():
+        rows = sorted(by_pair.values(), key=lambda g: (-len(g["articles"]), g["old"], g["new"]))
+        for g in rows:
+            if not g["rules"]:
+                g.pop("rules")
+        out[f] = rows
+    return dict(sorted(out.items(), key=lambda kv: (-sum(len(g["articles"]) for g in kv[1]), kv[0])))
+
+
 def diff(exported: dict, computed: dict, examples: int = 3) -> dict:
     """79.19.39.3 addendum (row 198): the export's entries against the items a --write would store ({code: [{doc, num,
     facts (JSON text), version}]}), matched by (document, article number) as WRITE_QUERY matches them -- {code:
     {"compared", "changed", "unchanged", "new" (computed, nothing stored), "not_recomputed" (stored, nothing computed: a
     --write leaves them), "fields": {field: {"count", "examples": [{article, doc, old, new}]}}, "entries": [{article,
     doc, name, fields}]}}; proc_version is a field (the stored version against the one a --write stores). An export
-    entry whose proc_facts is no JSON counts every computed field as changed."""
+    entry whose proc_facts is no JSON counts every computed field as changed. 79.19.40: every changed entry carries
+    «changes» {field: {old, new}} whole (never cut, every entry -- not the examples only) and, when its court changes,
+    «court_rule» (court_rule); «summary» (summarise) groups them by field and by (old -> new)."""
     out = {}
     for code, items in computed.items():
         stored = {}
@@ -352,7 +413,16 @@ def diff(exported: dict, computed: dict, examples: int = 3) -> dict:
                     continue
                 rep["changed"] += 1
                 article = f"{it['num']} {code}"
-                rep["entries"].append({"article": article, "doc": it["doc"], "name": e.get("name"), "fields": fields})
+                changes = {f: {"old": _field(e.get("proc_version") if f == "proc_version" else old.get(f)),
+                               "new": _field(it.get("version") if f == "proc_version" else new.get(f))} for f in fields}
+                entry = {"article": article, "doc": it["doc"], "name": e.get("name"), "fields": fields,
+                         "changes": changes}
+                if COURT_FIELD in fields:
+                    try:
+                        entry["court_rule"] = court_rule(str(it["num"]), new)
+                    except Exception as exc:        # noqa: BLE001 -- the report without the rule's line
+                        entry["court_rule"] = f"(regola non letta: {type(exc).__name__})"
+                rep["entries"].append(entry)
                 for f in fields:
                     slot = rep["fields"].setdefault(f, {"count": 0, "examples": []})
                     slot["count"] += 1
@@ -363,8 +433,13 @@ def diff(exported: dict, computed: dict, examples: int = 3) -> dict:
                                                  "new": _cut(now)})
         rep["not_recomputed"] = sum(len(v) for k, v in stored.items() if k not in seen)
         rep["fields"] = dict(sorted(rep["fields"].items(), key=lambda kv: (-kv[1]["count"], kv[0])))
+        rep["summary"] = summarise(rep["entries"])
         out[code] = rep
     return out
+
+
+def _short(text: str, n: int = 160) -> str:
+    return text if len(text) <= n else text[:n] + "…"
 
 
 def diff_lines(report: dict) -> list:
@@ -381,6 +456,15 @@ def diff_lines(report: dict) -> list:
             for f, v in rep["fields"].items():
                 out += ["", f"### {f}"]
                 out += [f"- art. {x['article']} ({x['doc']}): {x['old']} → {x['new']}" for x in v["examples"]]
+        if rep.get("summary"):      # 79.19.40: every change, grouped by field and by (old -> new)
+            out += ["", "### Every change, by field and by old → new"]
+            for f, groups in rep["summary"].items():
+                out += ["", f"#### {f}: {sum(len(g['articles']) for g in groups)} articles in {len(groups)} groups"]
+                for g in groups:
+                    out.append(f"- {_short(g['old'])} → {_short(g['new'])}: {len(g['articles'])} articles "
+                               f"({g['nodes']} nodes): {', '.join(g['articles'])}")
+                    for rule, arts in (g.get("rules") or {}).items():
+                        out.append(f"  - regola: {rule}" + ("" if len(g["rules"]) == 1 else f" ({', '.join(arts)})"))
         out.append("")
     return out
 
