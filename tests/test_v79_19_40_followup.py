@@ -77,6 +77,17 @@ RENDERED = "**Termini**\n- prescrizione ordinaria: 10 anni (art. 2946 c.c.)"
 def state():
     s = _state()
     F.build(s, _texts(), RENDERED)
+    F.settle_side(s, lambda st: "attore")       # 79.19.40.5: the conversation's side, read at the first turn
+    return s
+
+
+def _sided(role, penal=None):
+    """79.19.40.5: the session on a view that fits the side (an accused, a persona offesa: a penal one)."""
+    s = _state()
+    if penal or (penal is None and F.SIDE_VIEW.get(role) == "penale"):
+        s["frame_matters"] = [{"matter": "penale"}]
+    F.build(s, _texts(), RENDERED)
+    F.settle_side(s, lambda st: role)
     return s
 
 
@@ -109,11 +120,13 @@ def test_the_note_stands_above_and_the_closing_line_names_lines_and_cited_articl
     log = {}
     out = N.apply(written, s, log)
     parts = out.split("\n\n")
-    assert parts[0] == N.note() and parts[1] == written                    # the writer's text untouched
+    # 79.19.40.5 (item 4): the note names the party -- none read here (no frame): said so
+    assert parts[0] == N.note() + " " + N.data()["party_unknown"] and parts[1] == written    # the writer's text untouched
     assert parts[2] == ("È possibile chiedere di approfondire: la linea principale (art. 901 c.c., Difformità dal "
                         "campione); la linea subordinata (art. 902 c.c., Denuncia della difformità); art. 903 c.c., "
                         "Scioglimento della fornitura.")
-    assert log == {"note": True, "lines": ["901 c.c.", "902 c.c."], "articles": ["903 c.c."], "status": N.data()["status"]}
+    assert log == {"note": True, "lines": ["901 c.c.", "902 c.c."], "articles": ["903 c.c."], "status": N.data()["status"],
+                   "party": ""}
     assert "904 c.c." not in parts[2]                                       # given, not cited: not named
     assert N.apply("", s) == ""
 
@@ -126,7 +139,8 @@ def test_the_opinion_answer_carries_the_note_only_with_the_flag(monkeypatch):
     assert plain == "La fornitura è difforme (art. 901 c.c.)."
     monkeypatch.setenv(N.FLAG, "true")
     noted = flow.opinion_answer(dict(s), "", [], CASE, "")
-    assert noted.startswith(N.note() + "\n\n" + plain) and noted.endswith("Denuncia della difformità).")
+    assert noted.startswith(N.note() + " " + N.data()["party_unknown"] + "\n\n" + plain)
+    assert noted.endswith("Denuncia della difformità).")
 
 
 # --- item 4: the working set -----------------------------------------------------------------------------------------------
@@ -240,7 +254,8 @@ def test_inside_the_set_the_writer_receives_only_the_subset_and_nothing_is_retri
     assert T903 in human and "ARTICOLO: 903 c.c. — Scioglimento della fornitura" in human and "STATO: grado 3" in human
     for other in (T901, T902, T904, RENDERED, "Cass. civ."):
         assert other not in human
-    assert human.startswith("CASO:\n" + CASE) and human.endswith("DOMANDA DELL'UTENTE:\nApprofondisci l'art. 903 c.c.")
+    assert human.startswith("CASO:\n" + CASE) and human.endswith(        # 79.19.40.5: the side on every kind
+        "PARTE ASSISTITA: attore (chi propone la domanda)\n\nDOMANDA DELL'UTENTE:\nApprofondisci l'art. 903 c.c.")
     system = seen[0][0][0].content
     assert system.startswith(F.config()["prompt_system"][0]) and W.SYSTEM_RAILS in system and W.NO_RULINGS_RAIL in system
     assert got["answer"] == (
@@ -252,7 +267,10 @@ def test_inside_the_set_the_writer_receives_only_the_subset_and_nothing_is_retri
         "turn": 2, "set_size": 4, "kept": 1, "expanded": False, "added": 0, "cited_outside_subset": 0}
     assert isinstance(log["seconds"], float) and log["how"] == "code" and log["select_calls"] == 0
     assert F.held(state)["log"] == [{k: log[k] for k in ("turn", "set_size", "kept", "expanded", "added",
-                                                         "cited_outside_subset", "seconds")}]
+                                                         "cited_outside_subset", "seconds", "side", "side_source",
+                                                         "side_stated", "side_unfit", "asked_side",
+                                                         "pending_answered")}]
+    assert (log["side"], log["side_source"], log["asked_side"]) == ("attore", "frame", False)
 
 
 def test_a_line_goes_with_its_elements_their_facts_and_its_rulings(state):
@@ -404,10 +422,9 @@ def test_a_fact_no_line_is_named_for_touches_every_line(state):
 # --- what must be proved ---------------------------------------------------------------------------------------------------
 
 def test_what_must_be_proved_is_the_writer_s_answer_under_the_burden_line_chosen_by_side(state):
-    """79.19.40.3 (row 203)."""
+    """79.19.40.3 (row 203); 79.19.40.5: the side is the conversation's -- read once, kept."""
     call, seen = _writer("Resta da dimostrare la differenza di valore dei telai (art. 901 c.c.).")
-    got = F.turn("Cosa devo provare?", state, select_call=_no_call, write_call=call, expand=_no_call,
-                 side=lambda st: "attore")
+    got = F.turn("Cosa devo provare?", state, select_call=_no_call, write_call=call, expand=_no_call)
     human, system = seen[0][0][1].content, seen[0][0][0].content
     # the material: the kept lines' texts, their elements with states, facts and what is missing, the client's side
     assert T901 in human and T902 in human and T903 not in human and T904 not in human and RENDERED not in human
@@ -423,25 +440,27 @@ def test_what_must_be_proved_is_the_writer_s_answer_under_the_burden_line_chosen
     assert {k: got["log"][k] for k in ("proof", "kept", "side", "burden", "asked_side", "cited_outside_subset")} == {
         "proof": True, "kept": 2, "side": "attore", "burden": "civile", "asked_side": False, "cited_outside_subset": 0}
     assert F.held(state)["log"][-1]["side"] == "attore" and F.held(state)["log"][-1]["burden"] == "civile"
-    # one line only: the others are not the turn's material
+    # one line only: the others are not the turn's material; a side reader given later reads nothing -- kept
     call, seen = _writer("La denuncia è provata (art. 902 c.c.).")
     one = F.turn("Cosa resta da provare per la linea subordinata?", state, select_call=_no_call, write_call=call,
                  side=lambda st: "convenuto")
     assert T902 in seen[0][0][1].content and T901 not in seen[0][0][1].content and one["log"]["kept"] == 1
-    assert one["answer"].startswith("Nel processo civile ciascuna parte prova")
-    # an accused: the prosecution's burden
+    assert one["answer"].startswith("Nel processo civile ciascuna parte prova") and one["log"]["side"] == "attore"
+    # an accused, on a penal view: the prosecution's burden
     call, _ = _writer("Risposta (art. 901 c.c.).")
-    acc = F.turn("Cosa devo provare?", state, select_call=_no_call, write_call=call, side=lambda st: "imputato")
+    acc = F.turn("Cosa devo provare?", _sided("imputato"), select_call=_no_call, write_call=call)
     assert acc["answer"].split("\n\n")[0] == ("Nel processo penale la prova dell'addebito spetta all'accusa: alla "
                                                "difesa non spetta provare l'innocenza.")
     assert acc["log"]["burden"] == "accusa"
     assert F.burden("") == ("", "") and F.burden("sconosciuto") == ("", "")
+    assert F.burden("", ["penale"]) == ("ignota", "Nel processo penale la prova dell'addebito spetta all'accusa.")
 
 
-def test_an_accused_s_proof_turn_asks_what_the_prosecution_must_prove_never_what_the_client_must(state):
-    """79.19.40.4 (1)."""
+def test_an_accused_s_proof_turn_asks_what_the_prosecution_must_prove_never_what_the_client_must():
+    """79.19.40.4 (1); 79.19.40.5 (item 6): every line, a contested element open too."""
+    s = _sided("imputato")
     call, seen = _writer("L'accusa deve provare la differenza di valore; la perizia manca (art. 901 c.c.).")
-    got = F.turn("Cosa devo provare?", state, select_call=_no_call, write_call=call, side=lambda st: "imputato")
+    got = F.turn("Cosa devo provare?", s, select_call=_no_call, write_call=call)
     human, system = seen[0][0][1].content, seen[0][0][0].content
     assert ("- la differenza di valore: da provare dall'accusa (manca: il valore dei telai consegnati rispetto al "
             "campione)") in human
@@ -449,22 +468,22 @@ def test_an_accused_s_proof_turn_asks_what_the_prosecution_must_prove_never_what
     task = F.config()["proof"]["accusa"]["task"]
     assert human.endswith(f"PARTE ASSISTITA: imputato o indagato (difesa)\n\nCOMPITO:\n{task}")
     assert "Cosa devo provare?" not in human and "DOMANDA DELL'UTENTE" not in human     # not asked what the client proves
-    assert task == ("Per ciascun elemento segnato «da provare dall'accusa», di' che cosa l'accusa deve provare e quali "
-                    "fatti del caso lo lasciano in dubbio.")
+    assert task.startswith("Per ciascuna linea riportata") and task.endswith("Tratta tutte le linee riportate.")
+    assert "(anche se contestato)" in task and "«escluso»" in task
     assert system.startswith(F.config()["proof"]["accusa"]["system"][0]) and W.SYSTEM_RAILS in system
-    assert got["log"]["defence_burden"] == 0 and F.held(state)["log"][-1]["defence_burden"] == 0
+    assert got["log"]["defence_burden"] == 0 and F.held(s)["log"][-1]["defence_burden"] == 0
     # the civil side: the user's own question, «da provare», no count
     call, seen = _writer("Resta da dimostrare la differenza di valore (art. 901 c.c.).")
-    civ = F.turn("Cosa devo provare?", state, select_call=_no_call, write_call=call, side=lambda st: "attore")
+    civ = F.turn("Cosa devo provare?", _sided("attore"), select_call=_no_call, write_call=call)
     assert seen[0][0][1].content.endswith("DOMANDA DELL'UTENTE:\nCosa devo provare?")
     assert "- la differenza di valore: da provare (manca:" in seen[0][0][1].content
     assert civ["log"]["defence_burden"] is None
 
 
-def test_a_persona_offesa_has_its_own_burden_line_and_task(state):
+def test_a_persona_offesa_has_its_own_burden_line_and_task():
     """79.19.40.4 (2)."""
     call, seen = _writer("La consegna difforme è sostenuta dalla bolla (art. 901 c.c.).")
-    got = F.turn("Cosa devo provare?", state, select_call=_no_call, write_call=call, side=lambda st: "persona_offesa")
+    got = F.turn("Cosa devo provare?", _sided("persona_offesa"), select_call=_no_call, write_call=call)
     assert got["answer"].split("\n\n")[0] == ("Nel processo penale la prova dell'addebito spetta all'accusa: la persona "
                                                "offesa può indicare i fatti e le prove che la sostengono.")
     human = seen[0][0][1].content
@@ -475,7 +494,7 @@ def test_a_persona_offesa_has_its_own_burden_line_and_task(state):
     assert F.burden("persona_offesa")[0] == "offesa" and F.burden("imputato")[0] == "accusa"
 
 
-def test_sentences_putting_a_proof_on_the_defence_are_counted_and_nothing_is_removed(state):
+def test_sentences_putting_a_proof_on_the_defence_are_counted_and_nothing_is_removed():
     """79.19.40.4 (3)."""
     reply = ("L'accusa deve provare la differenza di valore (art. 901 c.c.). Spetta alla difesa documentare l'uso "
              "personale. È necessario dimostrare che i telai erano conformi. Resta da provare che la consegna fosse "
@@ -487,29 +506,30 @@ def test_sentences_putting_a_proof_on_the_defence_are_counted_and_nothing_is_rem
                      "Resta da provare che la consegna fosse regolare.",
                      "L'imputato dovrà dimostrare la propria buona fede."]
     call, _ = _writer(reply)
-    got = F.turn("Cosa devo provare?", state, select_call=_no_call, write_call=call, side=lambda st: "imputato")
+    got = F.turn("Cosa devo provare?", _sided("imputato"), select_call=_no_call, write_call=call)
     assert got["log"]["defence_burden"] == 4
     assert got["answer"].split("\n\n")[1] == reply                           # counted only: the reply as written
     assert F.defence_burden("") == [] and F.defence_burden("Occorre che l'accusa provi il fatto.") == []
 
 
-def test_with_no_side_in_the_frame_the_answer_asks_for_it_and_writes_nothing_else(state):
+def test_with_no_side_in_the_frame_the_answer_asks_for_it_and_writes_nothing_else():
+    """79.19.40.3; 79.19.40.5 (item 3): asked once, the sides that fit the view."""
     for side in (None, lambda st: "", lambda st: (_ for _ in ()).throw(RuntimeError("no frame"))):
         s = _state()
+        s["frame_matters"] = [{"matter": "penale"}]
         F.build(s, _texts(), RENDERED)
         got = F.turn("Cosa devo provare?", s, select_call=_no_call, write_call=_no_call, side=side)
-        assert got["answer"] == F.config()["answers"]["proof_ask_side"]       # nothing else: no burden, no «Posso …»
+        assert got["answer"] == ("Per dire che cosa va provato occorre sapere quale parte è assistita: l'imputato o "
+                                 "indagato o la persona offesa?")             # nothing else: no burden, no «Posso …»
         assert got["log"]["asked_side"] and got["log"]["burden"] == "" and got["written"] is None
-    assert got["answer"].startswith("Per dire che cosa va provato occorre sapere quale parte è assistita")
     # the reply that states the side is that turn's answer, on the lines it was asked for -- no mapping call
     call, seen = _writer("Alla difesa basta contestare la consegna (art. 901 c.c.).")
-    answered = F.turn("Assisto l'imputato.", s, select_call=_no_call, write_call=call, side=lambda st: "")
+    answered = F.turn("Assisto l'imputato.", s, select_call=_no_call, write_call=call)
     assert answered["answer"].startswith("Nel processo penale la prova dell'addebito spetta all'accusa")
     assert answered["log"]["side"] == "imputato" and answered["log"]["kept"] == 2 and len(seen) == 1
-    assert F.held(s)["side"] == "imputato" and "pending_proof" not in F.held(s)
+    assert s[F.SIDE_KEY]["role"] == "imputato" and s[F.SIDE_KEY]["source"] == "user" and "pending" not in F.held(s)
     # and the side stays for a later proof question
-    again = F.turn("Cosa resta da provare per la linea principale?", s, select_call=_no_call, write_call=call,
-                   side=lambda st: "")
+    again = F.turn("Cosa resta da provare per la linea principale?", s, select_call=_no_call, write_call=call)
     assert again["log"]["side"] == "imputato" and not again["log"]["asked_side"]
     assert F.side_stated("Il mio cliente è il convenuto") == "convenuto" and F.side_stated("Cosa devo provare?") == ""
     assert F.side_stated("L'attore ha citato il convenuto") == ""              # two roles named: none stated
@@ -570,7 +590,7 @@ def test_the_flow_sends_a_later_message_to_the_working_set_only_with_the_flag(st
 
 
 def test_the_turn_is_a_reply_of_the_interaction(state, monkeypatch):
-    monkeypatch.setattr(F, "write_subset", lambda st, ws, items, procedure, message, call=None: {
+    monkeypatch.setattr(F, "write_subset", lambda st, ws, items, procedure, message, call=None, **k: {
         "text": "Risposta (art. 903 c.c.).", "cited_outside_subset": [], "outside_removed": [], "error": ""})
     monkeypatch.setattr(flow, "article_citations", lambda st, text: [])
     got = flow.followup_turn("Approfondisci l'art. 903 c.c.", state, 0.0)

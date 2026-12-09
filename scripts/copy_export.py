@@ -324,8 +324,9 @@ DATA = (
                       "da approvare dall'avvocato"),
 )
 # 79.19.40.1: the keys of a data file that are printed to the user (the rest: prompts, patterns, settings)
-PRINTED_KEYS = {"opinion_note": ("note", "closing", "line_names", "line_item", "article_item", "rubrica"),
-                "followup": ("answers",)}
+PRINTED_KEYS = {"opinion_note": ("note", "closing", "line_names", "line_item", "article_item", "rubrica", "party",
+                                 "party_unknown", "party_names"),
+                "followup": ("answers", "ask_side_names")}
 
 
 def _comments(source: str):

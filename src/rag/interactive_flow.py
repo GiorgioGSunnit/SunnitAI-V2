@@ -9556,7 +9556,10 @@ def opinion_answer(state: Dict[str, Any], page: str, rows: Sequence[Dict[str, An
     text = step_aside_answer(state, opinion_writer.final_text(op.get("text") or "", rendered), rows, case, rendered)
     titles: List[Dict[str, str]] = []
     text = corpus_laws.cite_titles(text, titles)
-    from . import opinion_note          # 79.19.40 (OPINION_NOTE): the note above, the closing line under -- by code
+    from . import followup, opinion_note    # 79.19.40 (OPINION_NOTE): the note above, the closing line under -- by code
+    if opinion_note.enabled() or followup.enabled():
+        # 79.19.40.5 (item 1): the conversation's side, read from the frame at the first turn and kept with the session
+        _isolated("conversation_side", lambda: followup.settle_side(state, followup_side))
     if opinion_note.enabled():
         note_log: Dict[str, Any] = {}
         text = _isolated("opinion_note", lambda: opinion_note.apply(text, state, note_log), text) or text

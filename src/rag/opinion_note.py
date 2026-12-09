@@ -5,6 +5,10 @@ text is not touched.
   closing  one line at the end: the opinion's lines and the articles it cites, each by name (its number and rubrica),
            as what the user can ask to deepen.
 
+79.19.40.5 (item 4): the note names the party the opinion is written for -- the conversation's side
+(followup.settle_side: the frame's, kept for the session and the follow-ups), «party» with its name, «party_unknown»
+when the side is unknown.
+
 Both texts are data (data/opinion_note.json), drafts marked for the lawyer's approval («status»). apply() is called by
 interactive_flow.opinion_answer on the opinion as printed (after the checks, the rulings section and the titles); the
 log «opinion_note» {note, lines, articles, status}. Off: nothing read, nothing added.
@@ -35,6 +39,16 @@ def data() -> Dict[str, Any]:
 
 def note() -> str:
     return str(data().get("note") or "").strip()
+
+
+def party(state: Dict[str, Any]) -> Tuple[str, str]:
+    """79.19.40.5 (item 4): (the side, the sentence naming it) -- the conversation's side (followup.settle_side, read
+    once and kept in the state); «party_unknown»'s sentence for an unknown side."""
+    from . import followup
+    role = str(followup.settle_side(state).get("role") or "")
+    d = data()
+    name = str((d.get("party_names") or {}).get(role) or "")
+    return role, (str(d.get("party") or "").format(party=name) if name else str(d.get("party_unknown") or "")).strip()
 
 
 def state_lines(state: Dict[str, Any]) -> List[Tuple[str, str]]:
@@ -100,7 +114,8 @@ def closing(lines: Sequence[Tuple[str, str]], articles: Sequence[str], rubriche:
 
 def apply(text: str, state: Dict[str, Any], log: Optional[Dict[str, Any]] = None) -> str:
     """The opinion with the note above it and the closing line under it (the text between them as given). The lines:
-    state_lines; the articles: those the writer was given (state["opinion_writer"]["articles"]) that the text cites."""
+    state_lines; the articles: those the writer was given (state["opinion_writer"]["articles"]) that the text cites.
+    79.19.40.5: the note ends with the sentence naming the party (party); logged «party» (the side, "" unknown)."""
     if not (text or "").strip():
         return text
     lines = state_lines(state)
@@ -108,8 +123,10 @@ def apply(text: str, state: Dict[str, Any], log: Optional[Dict[str, Any]] = None
     articles = cited(text, given)
     rubriche = names(state, [a for _, a in lines] + articles)
     end = closing(lines, articles, rubriche)
+    side, named = party(state)
+    top = " ".join(x for x in (note(), named) if x)
     if log is not None:
         log.update({"note": bool(note()), "lines": [a for _, a in lines],
                     "articles": [a for a in articles if a not in {x for _, x in lines}],
-                    "status": str(data().get("status") or "")})
-    return "\n\n".join(x for x in (note(), text.strip(), end) if x)
+                    "status": str(data().get("status") or ""), "party": side})
+    return "\n\n".join(x for x in (top, text.strip(), end) if x)

@@ -32,6 +32,12 @@ Every answer ends with «Posso approfondire anche: …» (79.19.40.3: at most th
 lines first; nothing when nothing is left). Logged per turn
 «followup» {turn, set_size, kept, expanded, added, cited_outside_subset, seconds} (plus how the subset was chosen).
 
+79.19.40.5: one side per conversation (settle_side, state["conversation_side"]) -- read from the frame at the first turn
+and kept; a side a message states replaces it; by code a side stands only on its view (SIDE_VIEW: imputato / persona
+offesa penal, attore / convenuto civil; views), else it is unknown. Every writer call but the untied article's receives
+it. An unknown side is asked for once per conversation, before any writing (ask_side); the reply answers the turn it was
+asked on. A line with no text and a penal side's «contestato» elements reach the proof turn's writer.
+
 The texts the code prints, the prompts and the patterns: data/followup.json (drafts for the lawyer's approval).
 """
 import json
@@ -141,21 +147,22 @@ def element_items(state: Dict[str, Any], label: str) -> List[Dict[str, Any]]:
     return out
 
 
-def element_lines(items: Sequence[Dict[str, Any]], missing: bool = False, open_label: str = "") -> List[str]:
+def element_lines(items: Sequence[Dict[str, Any]], missing: bool = False, open_label: Any = "") -> List[str]:
     """The elements as the writer reads them: «- <element>: provato (fatti: «…»; «…»)», «… : da provare». missing
     (79.19.40.3, «what must be proved»): a «da provare» element with the link's note of what is missing.
     79.19.40.4: open_label -- how an open element is labelled for the side (an accused: what the prosecution still has
-    to prove), in place of «da provare»."""
+    to prove), in place of «da provare». 79.19.40.5: open_label may be {esito: label} -- a penal side's «contestato»
+    element is open too (the prosecution still proves it): labelled as such, with its note of what is missing."""
     from . import opinion_writer
     facts = str((config().get("labels") or {}).get("facts") or " (fatti: {facts})")
+    labels = dict(open_label) if isinstance(open_label, dict) else ({MISSING: open_label} if open_label else {})
     out = []
     for e in items or []:
         esito = str(e.get("esito") or MISSING)
-        word = open_label if open_label and esito == MISSING else \
-            opinion_writer.ESITI.get(esito, esito.replace("_", " "))
+        word = labels.get(esito) or opinion_writer.ESITI.get(esito, esito.replace("_", " "))
         quoted = "; ".join(f"«{f}»" for f in e.get("fatti") or [])
         note = str((config().get("labels") or {}).get("missing") or "").format(note=str(e["manca"]).rstrip(" .")) \
-            if missing and esito == MISSING and e.get("manca") else ""
+            if missing and (esito == MISSING or esito in labels) and e.get("manca") else ""
         out.append(f"- {str(e.get('testo') or '')[:opinion_writer.ELEMENT_CHARS]}: {word}"
                    + (facts.format(facts=quoted) if quoted else "") + note)
     return out
@@ -389,12 +396,109 @@ def side_stated(message: str) -> str:
     return hit[0] if len(hit) == 1 else ""
 
 
-def burden(role: str) -> Tuple[str, str]:
+# --- 79.19.40.5: one side per conversation --------------------------------------------------------------------------------
+
+SIDE_KEY = "conversation_side"      # state[SIDE_KEY]: the client's side, read once and kept with the session
+# item 2, by code: the view each side stands on -- an accused and a persona offesa only on a penal view, an attore and a
+# convenuto only on a civil one; a side that does not fit the opinion's view is unknown
+SIDE_VIEW = {"imputato": "penale", "persona_offesa": "penale", "attore": "civile", "convenuto": "civile"}
+VIEWS = ("penale", "civile")
+
+
+def views(state: Dict[str, Any]) -> List[str]:
+    """The views the opinion is written on, «penale» / «civile» in that order: the case's matters (state["frame_matters"],
+    analysis_step.frame_matters -- «penale», any other matter a civil one); with none, the lines' articles (a penal
+    provision, case_frame.is_penal: penale; any other: civile); with no line, the posture's family; [] when nothing
+    says."""
+    got = set()
+    for m in state.get("frame_matters") or []:
+        if isinstance(m, dict) and m.get("matter"):
+            got.add("penale" if m["matter"] == "penale" else "civile")
+    if not got:
+        try:
+            from . import case_frame, opinion_note
+            for _, article in opinion_note.state_lines(state):
+                got.add("penale" if case_frame.is_penal(case_frame.parse_article(article)) else "civile")
+        except Exception as exc:        # noqa: BLE001 -- no line read: the posture's family
+            logger.warning("followup: the lines' view could not be read: %s", exc)
+    if not got:
+        family = str((state.get("posture") or {}).get("family") or "")
+        if family:
+            got.add("penale" if family == "penale" else "civile")
+    return [v for v in VIEWS if v in got]
+
+
+def fits(role: str, on: Sequence[str]) -> bool:
+    """A side fits the views: one of SIDE_VIEW's, on a view it stands on (no view known: nothing contradicts it)."""
+    return role in SIDE_VIEW and (not on or SIDE_VIEW[role] in on)
+
+
+def _take(cs: Dict[str, Any], role: str, source: str) -> None:
+    ok = fits(role, cs.get("views") or [])
+    cs.update(role=role if ok else "", source=source, unfit="" if ok or not role else role)
+
+
+def settle_side(state: Dict[str, Any], read: Optional[Callable[[Dict[str, Any]], str]] = None) -> Dict[str, Any]:
+    """The conversation's side, read once -- at the first turn (interactive_flow.opinion_answer, the note), else at the
+    first follow-up of a session saved without one -- and kept in state[SIDE_KEY]: {"role" (imputato, persona_offesa,
+    attore, convenuto; "" unknown), "source" (frame | user), "frame" (the frame's own role, read: interactive_flow.
+    followup_side), "unfit" (a role dropped as not fitting the views), "views", "asked" (the question asked, once)}.
+    A session of 79.19.40.3-.4 keeps the side a message stated (its working set's «side»). Held: returned unchanged."""
+    cs = state.get(SIDE_KEY)
+    if isinstance(cs, dict) and "role" in cs:
+        return cs
+    raw = ""
+    try:
+        if read is None:
+            from .interactive_flow import followup_side as read
+        raw = str(read(state) or "")
+    except Exception as exc:            # noqa: BLE001 -- no side read: unknown
+        logger.warning("followup: the client's side could not be read: %s", exc)
+    legacy = str((held(state) or {}).get("side") or "")
+    cs = {"role": "", "source": "", "frame": raw, "unfit": "", "views": views(state), "asked": False}
+    _take(cs, legacy or raw, "user" if legacy else "frame")
+    state[SIDE_KEY] = cs
+    _log("conversation_side", {"event": "read", **cs})
+    return cs
+
+
+def restate(state: Dict[str, Any], role: str) -> Dict[str, Any]:
+    """A side the user states replaces the conversation's (item 1) -- unknown when it does not fit the views (item 2)."""
+    cs = settle_side(state)
+    was = cs.get("role") or ""
+    _take(cs, role, "user")
+    _log("conversation_side", {"event": "stated", "stated": role, "was": was, **cs})
+    return cs
+
+
+def side_reply(message: str, ws: Dict[str, Any]) -> bool:
+    """79.19.40.5 (item 3): a message that answers the side question and asks nothing new -- no item of the set named,
+    no proof asked, no fact opened, at most data «side_reply_max_words» words («non lo so», «preferisco non dirlo»)."""
+    got = named(message, ws)
+    return not (got["ids"] or got["missing"] or proof_asked(message) or fact_opened(message)) and \
+        len(_fold(message).split()) <= int(config().get("side_reply_max_words") or 6)
+
+
+def ask_side(on: Sequence[str], proof: bool) -> str:
+    """The question the code asks once per conversation when the side is unknown (item 3): data «proof_ask_side» on a
+    proof turn, «ask_side» on any other; {sides}: the sides that fit the views, in data «ask_side_names»' words."""
+    names = config().get("ask_side_names") or {}
+    sides = [str(names.get(r) or r) for r in SIDE_VIEW if fits(r, on)]
+    joined = (", ".join(sides[:-1]) + str(config().get("ask_side_or") or " o ") + sides[-1]) if len(sides) > 1 \
+        else "".join(sides)
+    return str(_answers().get("proof_ask_side" if proof else "ask_side") or "").format(sides=joined)
+
+
+def burden(role: str, on: Sequence[str] = ()) -> Tuple[str, str]:
     """79.19.40.3 (row 203): (the burden's key, its code-printed line) for the client's role -- data «burden_of»
     {role: key} and answers «burden_<key>»: «accusa» for an accused (the proof of the charge is the prosecution's),
-    «civile» for a civil party (each side proves the facts of its own claim or exception); ("", "") for no role."""
+    «civile» for a civil party (each side proves the facts of its own claim or exception); ("", "") for no role.
+    79.19.40.5: an unknown side on known views -- «ignota», the line of each view (answers «burden_view_<view>»)."""
     key = str((config().get("burden_of") or {}).get(str(role or "")) or "")
-    return (key, str(_answers().get(f"burden_{key}") or "")) if key else ("", "")
+    if key:
+        return key, str(_answers().get(f"burden_{key}") or "")
+    lines = [str(_answers().get(f"burden_view_{v}") or "") for v in on or ()]
+    return ("ignota", " ".join(x for x in lines if x)) if any(lines) else ("", "")
 
 
 def grouped(labels: Sequence[str]) -> List[str]:
@@ -427,13 +531,19 @@ def more(ws: Dict[str, Any], kept: Sequence[str]) -> str:
 
 # --- the writer on the subset -------------------------------------------------------------------------------------------
 
-def subset_texts(items: Sequence[Dict[str, Any]], missing: bool = False, open_label: str = ""
+def subset_texts(items: Sequence[Dict[str, Any]], missing: bool = False, open_label: Any = ""
                  ) -> List[Dict[str, Any]]:
     """The subset as opinion_writer's message reads it (article_block): label, rubrica, text, status, a line's
-    elements with their facts, the rulings' passages. No group («tier»): the turn has no «Possibili»."""
+    elements with their facts, the rulings' passages. No group («tier»): the turn has no «Possibili».
+    79.19.40.5 (item 6): a line the first turn could not give its text keeps its place -- data labels «text_missing»
+    stands for the text, so its heading, status and elements reach the writer (opinion_writer.human_message gives
+    only texts that have one) and the line counts as given (a sentence citing it is not removed)."""
     out = []
     for i in items:
-        t = {"label": i["label"], "rubrica": i.get("rubrica") or "", "text": i.get("text") or "",
+        text = i.get("text") or ""
+        if not text and i.get("line"):
+            text = str((config().get("labels") or {}).get("text_missing") or "")
+        t = {"label": i["label"], "rubrica": i.get("rubrica") or "", "text": text,
              "status": i.get("status") or "", "chars": len(i.get("text") or "")}
         if i.get("line") and i.get("elements"):
             t["elements"] = element_lines(i["elements"], missing, open_label)
@@ -499,8 +609,9 @@ def without_empty_items(text: str) -> str:
 
 def _d_proof(role: str) -> Dict[str, Any]:
     """79.19.40.4: the proof turn's texts for the client's role (data «proof» by the burden's key: «system», «task»,
-    «open»); {} for no role or a key with none (the civil side: prompt_proof and the user's own question)."""
-    got = (config().get("proof") or {}).get(burden(role)[0]) if role else None
+    «open»); {} for a key with none (the civil side: prompt_proof and the user's own question). 79.19.40.5: an unknown
+    side -- data «proof».«ignota» (no side assumed, the user's own question)."""
+    got = (config().get("proof") or {}).get(burden(role)[0] or "ignota")
     return got if isinstance(got, dict) else {}
 
 
@@ -524,7 +635,7 @@ def defence_burden(text: str) -> List[str]:
 
 def write_subset(state: Dict[str, Any], ws: Dict[str, Any], items: Sequence[Dict[str, Any]], procedure: bool,
                  message: str, call: Optional[Callable[[List[Any], int], str]] = None, bare: bool = False,
-                 proof_role: str = "") -> Dict[str, Any]:
+                 proof_role: str = "", side_role: Optional[str] = None, proof: bool = False) -> Dict[str, Any]:
     """The turn's answer on its subset only: opinion_writer's message (the case with its precisazioni, the subset's
     articles, the procedural section only when it is in the subset) with the user's question under it; one call; the
     writer's checks unchanged (opinion_writer.checks, the procedibilità reconciliation, the repeated rulings); then
@@ -533,33 +644,37 @@ def write_subset(state: Dict[str, Any], ws: Dict[str, Any], items: Sequence[Dict
     did not tie to the facts: the call receives the article's text and the user's question only (no case, no facts,
     no lines, no procedural section; data «prompt_untied»); the same checks and guard, on that text. 79.19.40.3 (row
     203): proof_role -- «what must be proved»: the kept lines' texts, their elements with states, facts and what is
-    missing, and the client's side (label «side», under the case); data «prompt_proof»."""
+    missing, and the client's side (label «side», under the case); data «prompt_proof». 79.19.40.5 (item 1): every
+    call but the bare one receives the conversation's side (side_role; "" unknown: labels «side_unknown»); proof --
+    the proof turn on any side, an unknown one too (proof_role, as before, sets both)."""
     from langchain_core.messages import HumanMessage, SystemMessage
     from . import interactive_flow as flow, opinion_writer as W
     cfg = config()
-    proof = _d_proof(proof_role)
-    texts = subset_texts(items, missing=bool(proof_role), open_label=str(proof.get("open") or ""))
+    if proof_role:
+        proof, side_role = True, proof_role
+    d_proof = _d_proof(side_role or "") if proof else {}
+    texts = subset_texts(items, missing=proof, open_label=d_proof.get("open") or "")
     given = [t["label"] for t in texts if t.get("text")]
     rendered = str(ws.get("procedure") or "") if procedure and not bare else ""
     case = "" if bare else flow.case_text(state)
     reference = "" if bare else W.reference_date(state)
     sources = W.given_rulings(texts)
     question = f"{(cfg.get('labels') or {}).get('question')}:\n{(message or '').strip()}"
-    if proof.get("task"):               # 79.19.40.4: the side's own task, by code -- not «what must the client prove»
-        question = f"{(cfg.get('labels') or {}).get('task')}:\n{proof['task']}"
+    if d_proof.get("task"):             # 79.19.40.4: the side's own task, by code -- not «what must the client prove»
+        question = f"{(cfg.get('labels') or {}).get('task')}:\n{d_proof['task']}"
     if bare:
         system = "\n".join(list(cfg.get("prompt_untied") or []) + [W.NO_RULINGS_RAIL])
         human = f"{W.ARTICLES_HEADING}:\n\n" + "\n\n".join(W.article_block(t) for t in texts if t.get("text")) + \
             f"\n\n{question}"
     else:
-        system = "\n".join(list((proof.get("system") or cfg.get("prompt_proof")) if proof_role
+        system = "\n".join(list((d_proof.get("system") or cfg.get("prompt_proof")) if proof
                                 else cfg.get("prompt_system") or []) + [
             W.SYSTEM_RAILS, W.DATES_RULE, W.RULINGS_RAIL if sources else W.NO_RULINGS_RAIL])
         side = ""
-        if proof_role:
+        if side_role is not None:       # 79.19.40.5 (item 1): every kind -- a line, a question, the proof
             labels = cfg.get("labels") or {}
             side = "\n\n" + str(labels.get("side") or "").format(
-                side=(cfg.get("side_names") or {}).get(proof_role) or proof_role)
+                side=(cfg.get("side_names") or {}).get(side_role) or labels.get("side_unknown") or "")
         human = W.human_message(case, texts, rendered, "", reference) + f"{side}\n\n{question}"
     messages = [SystemMessage(content=system), HumanMessage(content=human)]
     raw, error = "", ""
@@ -638,31 +753,49 @@ def turn(message: str, state: Dict[str, Any], select_call: Optional[Callable] = 
     lines' elements again; expand(state, message, [named labels], free) -> {"rows", "lacking", "abrogated",
     "not_passed", "in_set" [labels]} is the retrieval beyond the set; procedure(state, message, fact) -> {"rendered",
     "changed"} computes the procedural section again with a fact mapped to it alone (79.19.40.2) -- all three given by
-    interactive_flow.followup_turn."""
+    interactive_flow.followup_turn. 79.19.40.5: side(state) reads the frame's side when the session holds none yet
+    (settle_side); the conversation's side reaches every writer call; an unknown side is asked for once, before any
+    writing -- the turn kept (ws «pending») and answered by the reply that states a side, or by one that asks nothing
+    new (side_reply) with the side still unknown."""
     t0 = time.time()
     ws = held(state)
     if ws is None:
         raise ValueError("no working set")
     a = _answers()
     ws["turn"] = n = int(ws.get("turn") or 1) + 1
-    # 79.19.40.3 (row 203): the client's side said in the message is kept; said in reply to the question a proof turn
-    # asked, it is that turn's answer (its lines) -- no mapping call
+    # 79.19.40.5 (item 1): one side per conversation -- read from the frame at the first turn and kept; a side the
+    # message states replaces it (item 2: unknown when it does not fit the views)
+    cs = settle_side(state, side)
     stated = side_stated(message)
     if stated:
-        ws["side"] = stated
-    pending = ws.pop("pending_proof", None)
-    if stated and isinstance(pending, list):
-        sel = {"ids": [x for x in pending if isinstance(x, str)], "missing": [], "fuori": False, "fact": "",
-               "proof": True, "how": "code", "calls": 0, "bad_ids": [], "capped": 0}
+        restate(state, stated)
+    reply = message
+    pending = ws.pop("pending", None)
+    legacy = ws.pop("pending_proof", None)              # a session of 79.19.40.3-.4 that asked on a proof turn
+    if pending is None and isinstance(legacy, list):
+        pending = {"message": "", "sel": {"ids": [x for x in legacy if isinstance(x, str)], "missing": [],
+                                          "fuori": False, "fact": "", "proof": True, "how": "code", "calls": 0,
+                                          "bad_ids": [], "capped": 0}}
+    answered = isinstance(pending, dict) and isinstance(pending.get("sel"), dict) and \
+        bool(stated or side_reply(message, ws))
+    if answered:                        # the reply to the side question: the turn it was asked on, no mapping call
+        sel = dict(pending["sel"])
+        message = str(pending.get("message") or message)
     else:
         sel = select(message, ws, select_call)
+    side_role = str(cs.get("role") or "")
+    # item 3: an unknown side is asked for once per conversation, before anything is written
+    ask = not side_role and not cs.get("asked")
+    if ask:
+        cs["asked"] = True
+        ws["pending"] = {"message": message, "sel": sel}
     by_id = {i["id"]: i for i in ws["items"]}
-    kept_ids = [x for x in sel["ids"] if x in by_id or x == PROCEDURE_ID]
+    kept_ids = [] if ask else [x for x in sel["ids"] if x in by_id or x == PROCEDURE_ID]
     head: List[str] = []
     # a fact added or corrected: it joins the case, the lines it touches are read again
     reread_lines: List[str] = []
     recomputed: Optional[Dict[str, Any]] = None
-    if sel["fact"] and kept_ids == [PROCEDURE_ID] and procedure is not None:
+    if not ask and sel["fact"] and kept_ids == [PROCEDURE_ID] and procedure is not None:
         # 79.19.40.2: a fact mapped to the procedural section alone -- the section computed again with it, and printed
         try:
             recomputed = procedure(state, message, sel["fact"]) or None
@@ -676,7 +809,7 @@ def turn(message: str, state: Dict[str, Any], select_call: Optional[Callable] = 
             ws["procedure"] = str(recomputed.get("rendered") or "").strip()
         head.append(str(a.get("fact_added_no_line")).format(fact=sel["fact"]))
         head.append(str(a.get("procedure_recomputed" if recomputed.get("changed") else "procedure_unchanged")))
-    elif sel["fact"]:
+    elif not ask and sel["fact"]:
         additions = list(state.get("additions") or [])
         if sel["fact"] not in additions:
             additions.append(sel["fact"])
@@ -699,7 +832,7 @@ def turn(message: str, state: Dict[str, Any], select_call: Optional[Callable] = 
             f"art. {x}" for x in reread_lines)) if reread_lines else str(a.get("fact_added_no_line")).format(
             fact=sel["fact"]))
     # beyond the set: «fuori», or a named article the set does not hold
-    expanded = bool(sel["fuori"] or sel["missing"])
+    expanded = not ask and bool(sel["fuori"] or sel["missing"])
     added: List[Dict[str, Any]] = []
     untied: List[Dict[str, Any]] = []
     if expanded:
@@ -736,36 +869,30 @@ def turn(message: str, state: Dict[str, Any], select_call: Optional[Callable] = 
     kept = [by_id[x] for x in kept_ids if x in by_id]
     written: Optional[Dict[str, Any]] = None
     written_untied: Optional[Dict[str, Any]] = None
-    proof_role, burden_key, asked_side = "", "", False
-    if recomputed is not None:              # 79.19.40.2: the section itself, by code -- no writer call
+    burden_key = ""
+    if ask:                                 # item 3: the question alone -- nothing written, no «Posso …»
+        body = ask_side(cs.get("views") or [], bool(sel["proof"]))
+    elif recomputed is not None:            # 79.19.40.2: the section itself, by code -- no writer call
         body = f"**{a.get('procedure_title')}**\n\n{ws['procedure']}" if ws.get("procedure") else ""
     elif sel["proof"]:
         lines = [i for i in kept if i.get("line")] or lines_of(ws)
         kept_ids = [x for x in order if x in {i["id"] for i in lines} | set(kept_ids)]
         kept = lines                        # the kept lines are the turn's material: nothing else
         kept_ids = [i["id"] for i in lines]
-        if side is not None and not ws.get("side"):
-            try:
-                proof_role = str(side(state) or "")
-            except Exception as exc:        # noqa: BLE001 -- no side read: the answer asks for it
-                logger.warning("followup: the client's side could not be read: %s", exc)
-        else:
-            proof_role = str(ws.get("side") or "")
-        burden_key, burden_line = burden(proof_role)
+        # the conversation's side; unknown (asked once already): the burden line of each view, no side assumed
+        burden_key, burden_line = burden(side_role, cs.get("views") or [])
         if not lines:
             body = str(a.get("proof_no_lines") or "")
-        elif not burden_key:                # no side in the frame: the answer asks for it and writes nothing else
-            ws["pending_proof"] = list(kept_ids)
-            asked_side = True
-            body = str(a.get("proof_ask_side") or "")
         else:
-            head.append(burden_line)
-            written = write_subset(state, ws, lines, False, message, write_call, proof_role=proof_role)
+            if burden_line:
+                head.append(burden_line)
+            written = write_subset(state, ws, lines, False, message, write_call, side_role=side_role, proof=True)
             body = written["text"] or str(a.get("no_answer"))
     elif kept or untied or PROCEDURE_ID in kept_ids:
         parts = []
         if kept or PROCEDURE_ID in kept_ids:
-            written = write_subset(state, ws, kept, PROCEDURE_ID in kept_ids, message, write_call)
+            written = write_subset(state, ws, kept, PROCEDURE_ID in kept_ids, message, write_call,
+                                   side_role=side_role)
             parts.append(written["text"] or str(a.get("no_answer")))
         if untied:
             # 79.19.40.1: a named article the fit did not tie to the facts is answered from its text, this turn only;
@@ -775,7 +902,7 @@ def turn(message: str, state: Dict[str, Any], select_call: Optional[Callable] = 
         body = "\n\n".join(parts)
     else:
         body = "" if head else str(a.get("nothing_found"))
-    answer = "\n\n".join(x for x in ["\n".join(head), body, "" if asked_side else more(ws, kept_ids)] if x)
+    answer = "\n\n".join(x for x in ["\n".join(head), body, "" if ask else more(ws, kept_ids)] if x)
     log = {"turn": n, "set_size": len(ws["items"]), "kept": len(kept) + len(untied), "expanded": expanded,
            "added": len(added), "untied": [i["label"] for i in untied], "capped": sel.get("capped") or 0,
            "cited_outside_subset": len((written or {}).get("cited_outside_subset") or [])
@@ -786,7 +913,12 @@ def turn(message: str, state: Dict[str, Any], select_call: Optional[Callable] = 
            "how": sel["how"], "select_calls": sel["calls"], "kept_ids": kept_ids, "kept_articles":
                [i["label"] for i in kept], "added_articles": [i["label"] for i in added], "named_missing":
                sel["missing"], "fuori": sel["fuori"], "proof": sel["proof"], "fact": sel["fact"],
-           "side": proof_role, "burden": burden_key, "asked_side": asked_side,
+           # 79.19.40.5: the side every turn used ("" unknown), who set it, a stated one that did not fit, the question
+           "side": side_role, "side_source": str(cs.get("source") or ""), "side_stated": stated,
+           "side_unfit": str(cs.get("unfit") or ""), "views": list(cs.get("views") or []), "burden": burden_key,
+           "asked_side": ask, "pending_answered": answered,
+           "pending_dropped": isinstance(pending, dict) and not answered,
+           "reply": reply if answered else "",
            # 79.19.40.4: counted, never removed -- only for an accused's proof reply
            "defence_burden": len(defence_burden((written or {}).get("text") or ""))
            if burden_key == "accusa" and written is not None else None,
@@ -795,8 +927,10 @@ def turn(message: str, state: Dict[str, Any], select_call: Optional[Callable] = 
            "writer_called": written is not None or written_untied is not None,
            "writer_error": (written or {}).get("error") or (written_untied or {}).get("error") or ""}
     ws.setdefault("log", []).append({**{k: log[k] for k in ("turn", "set_size", "kept", "expanded", "added",
-                                                            "cited_outside_subset", "seconds")},
-                                     **({"side": proof_role, "burden": burden_key,
-                                         "defence_burden": log["defence_burden"]} if sel["proof"] else {})})
+                                                            "cited_outside_subset", "seconds", "side", "side_source",
+                                                            "side_stated", "side_unfit", "asked_side",
+                                                            "pending_answered")},
+                                     **({"burden": burden_key, "defence_burden": log["defence_burden"]}
+                                        if sel["proof"] else {})})
     _log("followup", log)
     return {"answer": answer, "log": log, "kept": kept, "written": written, "written_untied": written_untied}

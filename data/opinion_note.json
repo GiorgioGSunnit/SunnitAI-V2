@@ -1,5 +1,5 @@
 {
-  "_doc": "79.19.40 (OPINION_NOTE, default off; src/rag/opinion_note.py): the two texts the code prints around the opinion, the writer's text untouched. «note»: the one fixed sentence at the top. «closing»: the one closing line -- {items} the opinion's lines and the articles it cites, each by name (line_item / article_item; «rubrica» how an article's rubrica follows its number; line_names the lines' words; at most max_articles articles beside the lines). Both are drafts: «status» says so until the lawyer approves them -- change «status» to «approvato» with his name and the date, never the texts without him.",
+  "_doc": "79.19.40 (OPINION_NOTE, default off; src/rag/opinion_note.py): the two texts the code prints around the opinion, the writer's text untouched. «note»: the one fixed sentence at the top. «closing»: the one closing line -- {items} the opinion's lines and the articles it cites, each by name (line_item / article_item; «rubrica» how an article's rubrica follows its number; line_names the lines' words; at most max_articles articles beside the lines). Both are drafts: «status» says so until the lawyer approves them -- change «status» to «approvato» with his name and the date, never the texts without him. 79.19.40.5: «party» -- the note at the top names the party the opinion is written for (the conversation's side, followup.settle_side: the frame's, kept for the session; {party} its name in party_names); «party_unknown» when the side is unknown. Drafts, as the rest.",
   "status": "bozza — da approvare dall'avvocato",
   "note": "Questo parere è una lettura del caso costruita sulle fonti reperite per i fatti così come sono stati descritti.",
   "closing": "È possibile chiedere di approfondire: {items}.",
@@ -11,5 +11,13 @@
   "line_item": "{name} (art. {article}{rubrica})",
   "article_item": "art. {article}{rubrica}",
   "rubrica": ", {rubrica}",
-  "max_articles": 8
+  "max_articles": 8,
+  "party": "Il parere è scritto per {party}.",
+  "party_unknown": "La descrizione del caso non indica quale parte è assistita: il parere non presuppone il ruolo processuale del cliente.",
+  "party_names": {
+    "imputato": "l'imputato o indagato (la difesa)",
+    "persona_offesa": "la persona offesa dal reato",
+    "attore": "l'attore (chi propone la domanda)",
+    "convenuto": "il convenuto (chi resiste alla domanda)"
+  }
 }

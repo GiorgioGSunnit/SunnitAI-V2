@@ -7,6 +7,10 @@ then each second message of SECOND (a named line, «what must be proved», a fre
 fact added) runs on a copy of the first turn's state (interactive_flow.follow_up), so every second turn starts from the
 same working set. Per turn: the «followup» log's subset size (kept), the set's size, expanded, added, the articles
 cited outside the subset (must be 0) and the seconds; the answers are saved in the JSON for reading, never scored.
+79.19.40.5: the side each turn used (the conversation's, followup.settle_side: read at the first turn, its source, a
+stated one that did not fit) and the note's top paragraph; a turn that asked for the side gets one reply on the same
+state (the case's «side_reply», else «Non lo so.») and its row records what that reply did. EXTRA_CASES: synthetic
+cases of this script (pen_offesa_tre_linee: a persona offesa, three offences).
 
 Runs against the real graph and model: on the test copy through /root/r791910/run.sh (never the API). No flag of any
 .env file is changed: the two switches are set in this process only.
@@ -36,6 +40,18 @@ SECOND = (("linea", "Approfondisci la linea principale."),
           ("assente", "Cosa dice l'art. 9999 c.c.?"),
           ("fatto", "Preciso che ho conservato tutte le comunicazioni scritte scambiate con la controparte."))
 KEYS = ("turn", "set_size", "kept", "expanded", "added", "cited_outside_subset", "seconds")
+SIDE_KEYS = ("side", "side_source", "side_stated", "side_unfit", "asked_side", "pending_answered")
+DEFAULT_SIDE_REPLY = "Non lo so."
+# 79.19.40.5 (item 7): a penal case with an injured party and three offences -- invented names, places and dates
+EXTRA_CASES = (
+    {"id": "pen_offesa_tre_linee", "area": "penale", "side_reply": "Assisto la persona offesa.",
+     "text": ("Assisto Giulia Ferri, persona offesa. Il 14 ottobre 2026 l'ex compagno, Davide Conti, si è presentato "
+              "sotto casa sua a Lodi, le ha strappato di mano il telefono e lo ha gettato a terra rompendolo; poi l'ha "
+              "spinta contro il cancello causandole una contusione al braccio guaribile in dieci giorni, come risulta "
+              "dal referto del pronto soccorso. Andandosene le ha detto che, se avesse raccontato qualcosa, le avrebbe "
+              "bruciato la macchina. Giulia ha sporto querela il 20 ottobre 2026. Vuole sapere quali reati possono "
+              "essere contestati a Davide e come può far valere le sue ragioni nel procedimento.")},
+)
 
 
 def run_case(case: Dict[str, Any], flow: Any, followup: Any, second: Sequence = SECOND) -> Dict[str, Any]:
@@ -51,7 +67,9 @@ def run_case(case: Dict[str, Any], flow: Any, followup: Any, second: Sequence = 
                opinion=bool(state.get("opinion_text")), set_size=len((ws or {}).get("items") or []),
                lines=[i["label"] for i in (ws or {}).get("items") or [] if i.get("line")],
                articles=[i["label"] for i in (ws or {}).get("items") or [] if not i.get("line")],
-               first_answer=first.get("answer") or "")
+               first_answer=first.get("answer") or "",
+               side=dict(state.get(followup.SIDE_KEY) or {}) if hasattr(followup, "SIDE_KEY") else {},
+               note_top=(first.get("answer") or "").split("\n\n")[0])
     if ws is None:
         return {**out, "error": "no working set after the first turn (no opinion written)"}
     for kind, message in second:
@@ -68,13 +86,23 @@ def run_case(case: Dict[str, Any], flow: Any, followup: Any, second: Sequence = 
         else:
             log = ((followup.held(st) or {}).get("log") or [{}])[-1]
             row.update({k: log.get(k) for k in KEYS})
-            if "side" in log:           # 79.19.40.3: «what must be proved» -- the side read, the burden line printed
-                row.update(side=log.get("side") or "", burden=log.get("burden") or "",
-                           defence_burden=log.get("defence_burden"),
-                           first_line=(got.get("answer") or "").split("\n")[0])
+            row.update({k: log.get(k) for k in SIDE_KEYS})      # 79.19.40.5: the side every turn used
+            row.update(burden=log.get("burden"), defence_burden=log.get("defence_burden"),
+                       first_line=(got.get("answer") or "").split("\n")[0])
             row.update(reply_kind=got.get("kind"), answer=got.get("answer") or "",
                        added_articles=[i["label"] for i in (followup.held(st) or {}).get("items") or []
                                        if i.get("turn") == log.get("turn")])
+            if log.get("asked_side"):   # 79.19.40.5: the reply to the side question, on the same state
+                reply = str(case.get("side_reply") or DEFAULT_SIDE_REPLY)
+                t2 = time.time()
+                try:
+                    again = flow.follow_up(reply, st)
+                    log2 = ((followup.held(st) or {}).get("log") or [{}])[-1]
+                    row["reply"] = {"message": reply, **{k: log2.get(k) for k in KEYS + SIDE_KEYS},
+                                    "burden": log2.get("burden"), "answer": (again or {}).get("answer") or "",
+                                    "wall_s": round(time.time() - t2, 1)}
+                except Exception as exc:    # noqa: BLE001
+                    row["reply"] = {"message": reply, "error": f"{type(exc).__name__}: {exc}"[:300]}
         out["turns"].append(row)
     return out
 
@@ -96,13 +124,25 @@ def markdown(results: Sequence[Dict[str, Any]], head: str = "") -> str:
             lines.append(f"| {r['id']} | {r.get('first_s')} | {r.get('set_size')} | {t['kind']} | {t.get('kept')} | "
                          f"{t.get('set_size')} | {t.get('expanded')} | {t.get('added')} | "
                          f"{t.get('cited_outside_subset')} | {t.get('seconds')} |")
-    proofs = [(r["id"], t) for r in results for t in r.get("turns") or [] if "side" in t]
-    if proofs:
-        lines += ["", "| case | side read | burden | sentences putting a proof on the defence | first line printed |",
-                  "|---|---|---|---|---|"]
-        lines += [f"| {cid} | {t.get('side') or '(none)'} | {t.get('burden') or '(asked)'} | "
-                  f"{'—' if t.get('defence_burden') is None else t.get('defence_burden')} | {t.get('first_line')} |"
-                  for cid, t in proofs]
+    lines += ["", "| case | first-turn side (source; frame read; views; unfit) | note's top paragraph |", "|---|---|---|"]
+    for r in results:
+        sd = r.get("side") or {}
+        lines.append(f"| {r['id']} | {sd.get('role') or '(unknown)'} ({sd.get('source') or '-'}; "
+                     f"{sd.get('frame') or '-'}; {', '.join(sd.get('views') or []) or '-'}; {sd.get('unfit') or '-'}) | "
+                     f"{(r.get('note_top') or '')[:300]} |")
+    lines += ["", "| case | second message | side used | asked | burden | defence-burden sentences | first line | "
+                  "reply to the question -> side used, burden |", "|---|---|---|---|---|---|---|---|"]
+    for r in results:
+        for t in r.get("turns") or []:
+            if t.get("error"):
+                continue
+            rp = t.get("reply") or {}
+            reply = (f"«{rp.get('message')}» -> {rp.get('side') or '(unknown)'}, {rp.get('burden') or '-'}"
+                     + (" (answered the asked turn)" if rp.get("pending_answered") else "")) if rp else ""
+            lines.append(f"| {r['id']} | {t['kind']} | {t.get('side') or '(unknown)'} | {bool(t.get('asked_side'))} | "
+                         f"{t.get('burden') or '-'} | "
+                         f"{'—' if t.get('defence_burden') is None else t.get('defence_burden')} | "
+                         f"{(t.get('first_line') or '')[:160]} | {reply} |")
     done = [t for r in results for t in r.get("turns") or [] if not t.get("error")]
     secs = [float(t["seconds"]) for t in done if t.get("seconds") is not None]
     lines += ["", f"Second turns run: {len(done)}; articles cited outside the subset, total: {outside} (must be 0); "
@@ -133,7 +173,7 @@ def main(argv: Optional[Sequence[str]] = None, flow: Any = None, followup: Any =
                 cases = json.load(fh)["cases"]
         else:
             import retrieval_recall
-            cases = list(retrieval_recall.CASES)
+            cases = list(retrieval_recall.CASES) + [dict(c) for c in EXTRA_CASES]
     wanted = [x.strip() for x in (args.cases or ",".join(DEFAULT_CASES)).split(",") if x.strip()]
     if not args.case_file or args.cases:
         cases = [c for c in cases if c["id"] in wanted]
