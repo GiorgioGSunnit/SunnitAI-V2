@@ -1,8 +1,8 @@
 """79.19.40.6 (Flav, 9 Dec) -- (1) a case whose frame read no question: the writer is given neither the answers part
 nor its standard question list; (2) the administrative rite's sides, «ricorrente» and «resistente», in the frame, the
 note and the follow-ups; (3) the articles the case analysis names that the fetch does not find in the primary corpus,
-one line under the opinion; (4) FIT_VETO_HYPOTHESES (default true): false hands a first-read hypothesis' article the
-fit judged «no» to the writer in its own group. Synthetic fixtures only; no model, no graph.
+one line under the opinion; (4) FIT_VETO_HYPOTHESES (default true): false lists a first-read hypothesis' article the
+fit judged «no» (79.19.40.7: for a section of its own, not the writer's material). Synthetic fixtures only; no model, no graph.
 """
 
 import json
@@ -210,28 +210,21 @@ def test_the_switch_is_on_by_default_and_registered():
     assert "| `FIT_VETO_HYPOTHESES` | **true** |" in docs
 
 
-def test_off_a_hypothesis_article_judged_no_reaches_the_writer_in_its_own_group(monkeypatch):
+def test_off_a_hypothesis_article_judged_no_is_listed_for_the_other_side(monkeypatch):
+    # 79.19.40.7 (item 4): no longer a group of the writer's material -- listed for its own section
+    # (tests/test_v79_19_40_7.py: the call, its checks, the section)
     monkeypatch.setenv("FIT_VETO_HYPOTHESES", "false")
     m = O.material(_hyp_state(), VERIFIED)
-    assert m["raised"] == ["646 c.p."] and m["raised_why"] == {"646 c.p.": "controparte"}
-    assert m["fit_raised"] == ["646 c.p."] and "646 c.p." not in m["grade2"]
-    assert O.tier_of("646 c.p.", m) == O.TIER_RAISED and O.tier_of("640 c.p.", m) == O.TIER_LINES
-    assert O.status_line("646 c.p.", m, VERIFIED, _hyp_state()) == O.RAISED_STATUS["controparte"]
-    seen, call = _seen()
-    out = O.write(_hyp_state(), VERIFIED, _rows("640 c.p.", "646 c.p."), "Caso.", "", call=call)
-    system, human = seen[0]
-    assert O.RAISED_RULE in system and out["raised"] == ["646 c.p."]
-    assert human.index("LINEE:") < human.index("DA AFFRONTARE:") < human.index("ARTICOLO: 646 c.p.")
-    assert O.RAISED_STATUS["controparte"] in human
+    assert m["other_side"] == ["646 c.p."] and m["other_side_why"] == {"646 c.p.": "controparte"}
+    assert m["fit_other_side"] == ["646 c.p."] and "646 c.p." not in m["grade2"]
+    assert "646 c.p." not in O.article_labels(_hyp_state(), VERIFIED)
 
 
 def test_off_the_client_own_reading_is_an_alternative_qualification(monkeypatch):
     monkeypatch.setenv("FIT_VETO_HYPOTHESES", "false")
     s = _hyp_state()
     s["read"]["hypotheses"].append({"line": "subordinata", "institutions": ["appropriazione indebita"]})
-    m = O.material(s, VERIFIED)
-    assert m["raised_why"] == {"646 c.p.": "alternativa"}
-    assert O.status_line("646 c.p.", m, VERIFIED, s) == O.RAISED_STATUS["alternativa"]
+    assert O.material(s, VERIFIED)["other_side_why"] == {"646 c.p.": "alternativa"}
 
 
 def test_off_an_article_no_hypothesis_names_is_withheld_as_before(monkeypatch):
@@ -239,8 +232,7 @@ def test_off_an_article_no_hypothesis_names_is_withheld_as_before(monkeypatch):
     s = _hyp_state()
     s["read"]["hypotheses"] = [{"line": "controparte", "institutions": ["furto"]}]
     m = O.material(s, VERIFIED)
-    assert "raised" not in m and m["fit_rejected"] == ["646 c.p."]
-    # and the system text holds no rule for a group that is not there
+    assert "other_side" not in m and m["fit_rejected"] == ["646 c.p."]
     seen, call = _seen()
-    O.write(s, VERIFIED, _rows("640 c.p.", "646 c.p."), "Caso.", "", call=call)
-    assert O.RAISED_RULE not in seen[0][0]
+    out = O.write(s, VERIFIED, _rows("640 c.p.", "646 c.p."), "Caso.", "", call=call)
+    assert len(seen) == 1 and "other_side" not in out

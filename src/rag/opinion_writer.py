@@ -63,7 +63,13 @@ up; never one the fit verifiably said «no» to, nor a repealed one. Logged «li
 parts without the answers to the questions and the standard list in their parenthesis (NO_QUESTIONS_PARTS,
 system_text, writer_parts; the claims call asks no «risposta»); the result's «no_questions». (item 4)
 FIT_VETO_HYPOTHESES (default true, today's behaviour; false: an article a first-read hypothesis names is not withheld
-on the fit's «no» -- the group «Da affrontare», RAISED_STATUS and RAISED_RULE; material «raised», «raised_why»).
+on the fit's «no»).
+
+79.19.40.7 (item 4): FIT_VETO_HYPOTHESES false is a section of its own, not a group of the writer's material -- the
+writer's input is the veto's (those articles withheld, as with the switch on). material lists them («other_side»,
+«other_side_why»; «fit_other_side»); one extra call, beside the writer (other_side_section: the case and those articles'
+texts only, the one task of data/other_side.json), its reply checked as the prose is (checks) and printed by code under
+its own title after the opinion. Logged other_side_section {articles, seconds, chars, error}.
 """
 from __future__ import annotations
 
@@ -102,16 +108,13 @@ CODES = ("c.c.", "c.p.", "c.p.c.", "c.p.p.", "c.p.a.")      # family_gate._ORDIN
 # identified offence, a verified «sì» of the fit), «Possibili» grade 2 by no road (the reranker's first NO_ROAD_TOP_N)
 # and an accused's general-part articles below grade 3; TIERS_RULE in the system text; writer_cited_tiers logged
 TIER_LINES, TIER_CONFIRMED, TIER_POSSIBLE = "Linee", "Confermati", "Possibili"
+TIERS = (TIER_LINES, TIER_CONFIRMED, TIER_POSSIBLE)
 # 79.19.40.6 (item 4): FIT_VETO_HYPOTHESES (default true, today's behaviour) -- false: an article a first-read hypothesis
-# names (posture.named_articles) is not withheld on the fit's «no»; it goes in its own group, TIER_RAISED, labelled
-# RAISED_STATUS by the hypothesis' line (the counterparty's: «controparte»; the client's: «alternativa»)
-TIER_RAISED = "Da affrontare"
-TIERS = (TIER_LINES, TIER_CONFIRMED, TIER_POSSIBLE, TIER_RAISED)
+# names (posture.named_articles) the fit judged «no» is not silently withheld. 79.19.40.7: it is no group of the writer's
+# material (the writer's input is the veto's) but a section of its own (other_side_section), its texts in OTHER_SIDE_FILE
 FIT_VETO_FLAG = "FIT_VETO_HYPOTHESES"
-RAISED_STATUS = {"controparte": "norma che la controparte può sollevare (giudizio di applicabilità: no): da affrontare, "
-                                "non è la linea dell'assistito",
-                 "alternativa": "qualificazione alternativa dei fatti (giudizio di applicabilità: no): da affrontare, "
-                                "non è la linea dell'assistito"}
+OTHER_SIDE_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data",
+                               "other_side.json")
 # v79.19.35 (Flav, the no-road rule): a grade-2 record no road hands over goes only among the NO_ROAD_TOP_N first by the
 # round-1 reranker's place (the record's "rerank"; else its fused rank, "fused_rank"; else the records' order), the rest
 # withheld. The .34 outputs (no reranker score kept: the fused rank instead), 112 case-runs, 23 key / 1182 noise the
@@ -193,10 +196,6 @@ RESOLUTION_RULE = ("Nella risoluzione di un contratto parzialmente eseguito, la 
 DATES_RULE = claims_first.DATES_RULE
 TIERS_RULE = ("Gli articoli sono in tre gruppi: «Linee», «Confermati», «Possibili». Un articolo dei «Possibili» si cita "
               "solo se il parere lo lega a un fatto indicato nel caso, e mai come linea.")       # v79.19.35.1
-# 79.19.40.6 (item 4, FIT_VETO_HYPOTHESES false): a fourth group -- a first-read hypothesis' article the fit judged «no»
-RAISED_RULE = ("Gli articoli del gruppo «Da affrontare» sono norme che la controparte può sollevare o qualificazioni "
-               "alternative dei fatti: trattali per confutarli o per spiegare perché non reggono, mai come linea "
-               "dell'assistito.")
 SYSTEM = (SYSTEM_ROW_112 + "\n" + SYSTEM_RAILS + "\n" + DATES_RULE + "\n" + VERDICTS_RULE + "\n" + QUALIFICATION_RULE
           + "\n" + CONTRACT_TYPE_RULE + "\n" + RESOLUTION_RULE + "\n" + TIERS_RULE)
 # v79.19.28: the register's contract-type map (data); the road's name; the frame's penal riti (no contract type read)
@@ -248,16 +247,13 @@ def enabled() -> bool:
     return feature_flags.enabled(FLAG)
 
 
-def system_text(rulings_given: bool, two_parts: bool = False, questions: bool = True, raised: bool = False) -> str:
+def system_text(rulings_given: bool, two_parts: bool = False, questions: bool = True) -> str:
     """v79.19.33: the system text -- SYSTEM; with checked rulings given as sources (RULINGS_REASONING), the rail «Non
     citare sentenze …» replaced by RULINGS_RAIL and RULINGS_REASONING_RULE. v79.19.34: two_parts -- a civil matter
     beside the penal one (civil_parts): TWO_PARTS_RULE after it. 79.19.40.6 (item 1): questions False -- the case
-    holds no question (no_questions): the parts without the answers (writer_parts). (item 4) raised -- the group
-    «Da affrontare» is in the message: RAISED_RULE after the tiers' rule."""
+    holds no question (no_questions): the parts without the answers (writer_parts)."""
     out = SYSTEM if questions else SYSTEM.replace(ROW_112_PARTS, NO_QUESTIONS_PARTS, 1)
     out = out if not rulings_given else out.replace(NO_RULINGS_RAIL, f"{RULINGS_RAIL}\n{RULINGS_REASONING_RULE}", 1)
-    if raised:
-        out += f"\n{RAISED_RULE}"
     two = TWO_PARTS_RULE if questions else TWO_PARTS_RULE.replace(", le risposte che la riguardano", "", 1)
     return f"{out}\n{two}" if two_parts else out
 
@@ -465,14 +461,15 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
     gp_withheld: List[str] = []
     judge = SecondJudge(state)              # v79.19.15 (Part B): the fit's verdicts, by id
     given: List[str] = []
-    # 79.19.40.6 (item 4): FIT_VETO_HYPOTHESES false -- a first-read hypothesis' article the fit rejects is raised
+    # 79.19.40.6 (item 4): FIT_VETO_HYPOTHESES false -- a first-read hypothesis' article the fit rejects is listed for
+    # the other side's section (79.19.40.7: other_side_section), withheld from the writer as with the switch on
     hyps = {} if fit_veto() else hypothesis_articles(state)
 
     def raise_(label: str) -> bool:
         if label not in hyps:
             return False
-        out.setdefault("raised", []).append(label)
-        out.setdefault("raised_why", {})[label] = hyps[label]
+        out.setdefault("other_side", []).append(label)
+        out.setdefault("other_side_why", {})[label] = hyps[label]
         return True
     for label in line_labels(verified):
         have = keys_of.get(_key(label))
@@ -566,8 +563,8 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
     for label in out["lines"]:          # v79.19.15 (Part B): a line is the step's -- the fit never takes it out
         judge.confirms(label)
     out.update(judge.log())
-    if out.get("raised"):               # 79.19.40.6 (item 4): the fit's «no» on a hypothesis, handed over all the same
-        out["fit_raised"] = list(out["raised"])
+    if out.get("other_side"):           # 79.19.40.7 (item 4): the fit's «no» on a hypothesis, for the other side's section
+        out["fit_other_side"] = list(out["other_side"])
     return out
 
 
@@ -792,7 +789,7 @@ def article_labels(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) ->
     section (general_part_labels, a dropped record too), so the uncited-article check keeps a sentence citing one."""
     m = material(state, verified)
     return m["lines"] + m.get("contract_type", []) + m["general_part"] + m["grade3"] + m["grade2"] \
-        + m.get("general_part_possible", []) + m.get("raised", [])    # v79.19.35.1; 79.19.40.6 (item 4)
+        + m.get("general_part_possible", [])                         # v79.19.35.1
 
 
 def tier_of(label: str, given: Dict[str, Any]) -> str:
@@ -807,8 +804,6 @@ def tier_of(label: str, given: Dict[str, Any]) -> str:
         return TIER_CONFIRMED
     if label in (given.get("grade2") or []) or label in (given.get("general_part_possible") or []):
         return TIER_POSSIBLE
-    if label in (given.get("raised") or []):            # 79.19.40.6 (item 4)
-        return TIER_RAISED
     return ""
 
 
@@ -931,8 +926,6 @@ def status_line(label: str, given: Dict[str, Any], verified: Optional[Dict[str, 
     if label in (given.get("limiting") or []):             # 79.19.37.1 (addendum): «limita art. 1153 c.c.»
         return LIMITING_STATUS.format(articles=", ".join(f"art. {r}" for r in (given.get("limiting_of") or {}).get(
             label) or []))
-    if label in (given.get("raised") or []):               # 79.19.40.6 (item 4): to be addressed, never the line
-        return RAISED_STATUS.get((given.get("raised_why") or {}).get(label) or "", RAISED_STATUS["alternativa"])
     if label in (given.get("general_part") or []):
         return "parte generale"
     if label in (given.get("grade3") or []):
@@ -1038,8 +1031,7 @@ def writer_cited_tiers(text: str, given: Dict[str, Any]) -> Dict[str, str]:
     the prose's order; one cited from no group (the procedural block's) «nessun gruppo»."""
     from . import citations
     by_key: Dict[Tuple[str, str], str] = {}
-    for field in ("lines", "contract_type", "general_part", "grade3", "limiting", "grade2", "general_part_possible",
-                  "raised"):
+    for field in ("lines", "contract_type", "general_part", "grade3", "limiting", "grade2", "general_part_possible"):
         for label in given.get(field) or []:
             by_key.setdefault(_key(label), label)
     out: Dict[str, str] = {}
@@ -1731,8 +1723,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     labels = (given_material["lines"] + given_material.get("contract_type", []) + given_material["general_part"]
               + given_material["grade3"] + given_material.get("limiting", [])       # 79.19.37.1 (addendum)
               + given_material["grade2"]                                            # v79.19.28: the contract type's
-              + given_material.get("general_part_possible", [])             # v79.19.35.1: the «Possibili»'s
-              + given_material.get("raised", []))                           # 79.19.40.6 (item 4): «Da affrontare»
+              + given_material.get("general_part_possible", []))            # v79.19.35.1: the «Possibili»'s
     # v79.19.10 (item 2): a general-part article's row may be in the reserve only (general_part_grading reads both);
     # v79.19.13: a grade-2 record's too
     road_rows = given_material["grade2"] + given_material.get("contract_type", [])     # v79.19.28: and the type's
@@ -1756,8 +1747,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     sources = given_rulings(texts)                 # v79.19.33: the checked rulings given as sources
     parts = civil_parts(verified)                  # v79.19.34: a civil matter beside the penal one
     unasked = no_questions(state)                  # 79.19.40.6 (item 1): no question in the case
-    raised = [t["label"] for t in texts if t.get("tier") == TIER_RAISED and t.get("text")]     # (item 4)
-    system = system_text(bool(sources), two_parts=bool(parts), questions=not unasked, raised=bool(raised))
+    system = system_text(bool(sources), two_parts=bool(parts), questions=not unasked)
     messages = [SystemMessage(content=system), HumanMessage(content=human)]
     raw, error = "", ""
     material_chars = sum(int(t.get("chars") or 0) for t in texts)
@@ -1765,6 +1755,14 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     logger.info("opinion_writer: %d articles, %d characters of article text (cap %d), %d in the message%s",
                 len(given), material_chars, TOTAL_CHARS, len(system) + len(human),
                 f"; left out by the total: {', '.join(omitted)}" if omitted else "")
+    # 79.19.40.7 (item 4): FIT_VETO_HYPOTHESES false -- the other side's section, its own call, beside the writer's
+    other_pool = other_job = None
+    if given_material.get("other_side"):
+        import contextvars
+        from concurrent.futures import ThreadPoolExecutor
+        other_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="other_side")
+        other_job = other_pool.submit(contextvars.copy_context().run, other_side_section, state, verified,
+                                      given_material, list(rows or []) + extra, case, rendered, reference, call, fetch)
     t_call = time.time()
     fell_back: Dict[str, Any] = {}
     claims = (claims_path(state, case, texts, rendered, call, fell_back=fell_back, reference=reference)  # v79.19.30
@@ -1815,8 +1813,13 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
            "max_tokens": MAX_TOKENS, "material_chars": material_chars, "omitted": omitted, "call_s": call_s}
     out["reference_date"] = reference
     out["no_questions"] = unasked               # 79.19.40.6 (item 1)
-    if raised:                                  # 79.19.40.6 (item 4): the «Da affrontare» group given
-        out["raised"] = raised
+    other = other_job.result() if other_job is not None else None      # 79.19.40.7 (item 4)
+    if other_pool is not None:
+        other_pool.shutdown(wait=False)
+    if other is not None:
+        out["other_side"] = {k: v for k, v in other.items() if k != "section"}
+        if text and other.get("section"):
+            out["text"] = f"{text.rstrip()}\n\n{other['section']}"
     from . import followup               # 79.19.40 (FOLLOWUP_NARROW): the annotated texts, whole, for the working
     if followup.enabled():              # set -- interactive_flow.opinion_only takes them out of the result
         out["working_texts"] = list(texts)
@@ -1838,6 +1841,80 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         _log_claims(claims)
     elif fell_back:                     # the claims call failed or held no claim: why, and its reply's length
         out["claims_fallback"] = fell_back
+    return out
+
+
+_OTHER_SIDE: Dict[str, Any] = {}
+
+
+def other_side_data() -> Dict[str, Any]:
+    """79.19.40.7 (item 4): data/other_side.json, read once."""
+    if not _OTHER_SIDE:
+        with open(OTHER_SIDE_FILE, encoding="utf-8") as fh:
+            _OTHER_SIDE.update(json.load(fh))
+    return _OTHER_SIDE
+
+
+def other_side_message(case: str, texts: Sequence[Dict[str, Any]], why: Dict[str, str], reference: str = "") -> str:
+    """79.19.40.7 (item 4): the other side's call's message -- the case, each article under its heading (data «item»)
+    with its text, then the task. Nothing of the writer's material."""
+    d = other_side_data()
+    parts = [f"{CASE_HEADING}:\n{(case or '').strip()}" + (f"\n\n{REFERENCE_LEAD}: {reference}" if reference else "")]
+    for t in texts:
+        if t.get("text"):
+            head = d["item"].format(label=t["label"], why=d.get(f"why_{why.get(t['label']) or 'alternativa'}")
+                                    or d["why_alternativa"])
+            parts.append(head + (f" ({t['rubrica']})" if t.get("rubrica") else "") + f"\n{t['text']}")
+    parts.append(d["task"])
+    return "\n\n".join(parts)
+
+
+def other_side_section(state: Dict[str, Any], verified: Optional[Dict[str, Any]], given: Dict[str, Any],
+                       rows: Sequence[Dict[str, Any]], case: str, rendered: str = "", reference: str = "",
+                       call: Optional[Callable[[List[Any], int], str]] = None,
+                       fetch: Optional[Callable[[List[Tuple[str, str]]], List[Dict[str, Any]]]] = None
+                       ) -> Dict[str, Any]:
+    """79.19.40.7 (item 4, FIT_VETO_HYPOTHESES false): the section on the articles the first read's hypotheses named
+    and the fit judged «no» (material «other_side») -- one call (data/other_side.json: system, task), the case and
+    those articles' texts only; its reply through the prose's checks (checks: an article it was not given removed, a
+    ruling stripped, a date the case lacks taken out ...), printed under data «title». {"articles", "section" (title and
+    checked text; "" when nothing is left), "raw", "checks", "seconds", "error", "chars"}; logged other_side_section
+    {articles, seconds, chars, error}."""
+    from langchain_core.messages import HumanMessage, SystemMessage
+    from .verbose_logger import vlog
+    t0 = time.time()
+    d = other_side_data()
+    labels = list(given.get("other_side") or [])
+    have = {_row_key(r) for r in rows or [] if r.get("_article")}
+    rows = list(rows or []) + [r for r in reserve_rows(state) if r.get("_article") and _row_key(r) in
+                               {_key(x) for x in labels} - have]
+    missing = [x for x in labels if _key(x) not in {_row_key(r) for r in rows if r.get("_article")}]
+    if missing:
+        rows += graph_rows(missing, fetch)
+    texts = article_texts(labels, rows, state.get("records") or {})
+    articles = [t["label"] for t in texts if t.get("text")]
+    out: Dict[str, Any] = {"articles": articles, "section": "", "raw": "", "checks": {}, "error": "", "chars": 0}
+    if articles:
+        messages = [SystemMessage(content=d["system"]),
+                    HumanMessage(content=other_side_message(case, texts, given.get("other_side_why") or {}, reference))]
+        try:
+            out["raw"] = str((call or _default_call)(messages, int(d.get("max_tokens") or 1200)) or "")
+        except Exception as exc:        # noqa: BLE001 -- no section: the opinion stands
+            out["error"] = f"{type(exc).__name__}: {exc}"[:300]
+            logger.warning("opinion_writer: the other side's call failed: %s", out["error"])
+        if out["raw"].strip():
+            known = case + "\n" + "\n".join(str(t.get("text") or "") for t in texts)
+            text, out["checks"] = checks(out["raw"], articles, rendered, verified, known=known,
+                                         dated=f"{case}\n{rendered}\n{reference}", rites=state.get("rites") or (),
+                                         offences=state.get("offence_procedure"))
+            if text.strip():
+                out["section"] = f"**{d['title']}**\n\n{text.strip()}"
+                out["chars"] = len(text.strip())
+    else:
+        out["error"] = "no text for the articles"
+    out["seconds"] = round(time.time() - t0, 1)
+    vlog("other_side_section", {"articles": labels, "given": articles, "seconds": out["seconds"],
+                                "chars": out["chars"], "error": out["error"]})
     return out
 
 

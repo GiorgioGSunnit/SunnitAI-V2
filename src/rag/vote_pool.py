@@ -55,6 +55,8 @@ RRF_K0 = 60
 # With "rrf", the voted articles among the vote's top TAG_TOP that make the cut are tagged _vote.
 TAG_TOP = 20
 _OVERFETCH = 5   # the indexes are queried for K x this, so K rulings' sections survive the filter
+SIMILAR_KEY = "similar_rulings"     # 79.19.40.7 (item 3): analysis[SIMILAR_KEY] -- the case's similar rulings' ids,
+                                    # best first (ruling_vote, source_tiers.ruling_map); rulings.build ranks by it
 
 
 def enabled() -> bool:
@@ -347,23 +349,56 @@ def _card_refs() -> Dict[str, List[tuple]]:
     return _cards_cache["refs"]
 
 
+class RulingRows(list):
+    """79.19.40.7 (item 2): _similar_rulings' rows, one per ruling, with one_per_ruling's counts (`counts`)."""
+    counts: Dict[str, int] = {}
+
+
+def distinct_counts(vector: Any, fulltext: Any) -> Dict[str, Dict[str, int]]:
+    """{"vector"|"fulltext": {before, after, sections}} of _similar_rulings' result ({} for rows without them)."""
+    return {name: dict(getattr(rows, "counts", None) or {}) for name, rows in (("vector", vector), ("fulltext", fulltext))
+            if getattr(rows, "counts", None)}
+
+
+def one_per_ruling(rows: Sequence[Dict[str, Any]], k: int) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+    """79.19.40.7 (item 2): the section rows (best first) collapsed to one row per ruling, its best score, then cut to
+    k -- k rulings, not k sections; and {"before": the distinct rulings among the first k sections (the cut before),
+    "after": the rulings kept, "sections": the rows read}."""
+    best: Dict[str, Dict[str, Any]] = {}
+    for r in rows:
+        doc = r.get("doc_id")
+        if doc and (doc not in best or (r.get("score") or 0) > (best[doc].get("score") or 0)):
+            best[doc] = {"doc_id": doc, "score": r.get("score")}
+    ranked = sorted(best.values(), key=lambda r: (-(r.get("score") or 0), str(r["doc_id"])))[:k]
+    before = len({r.get("doc_id") for r in list(rows)[:k] if r.get("doc_id")})
+    return ranked, {"before": before, "after": len(ranked), "sections": len(rows)}
+
+
 def _similar_rulings(session, text: str, index: str, k: int) -> Tuple[list, list]:
-    """(vector rows, fulltext rows) of ruling Sections, best first, k each: {doc_id, score}."""
+    """(vector rows, fulltext rows) of rulings, best first, k each: {doc_id, score}. 79.19.40.7 (item 2): each index
+    asked for k x _OVERFETCH sections, collapsed to their ruling (its best section) before the cut to k
+    (one_per_ruling), so k means k rulings; each list a RulingRows with its counts (distinct_counts)."""
     from .ai_chat import embedding_model
     from .lookups import _sanitize_fulltext_query
     vector = session.run(
         "CALL db.index.vector.queryNodes($index, $fetch, $embedding) YIELD node, score "
         "WHERE 'Section' IN labels(node) AND node.plain_text IS NOT NULL AND node.plain_text <> '' "
         "MATCH (d:Document)-[:CONTAINS]->(node) WHERE d.document_type = 'interpretation' "
-        "RETURN d.id AS doc_id, score ORDER BY score DESC LIMIT $k",
-        index=index, fetch=k * _OVERFETCH, k=k, embedding=list(embedding_model.embed_query(text))).data()
+        "RETURN d.id AS doc_id, score ORDER BY score DESC",
+        index=index, fetch=k * _OVERFETCH, embedding=list(embedding_model.embed_query(text))).data()
     q = _sanitize_fulltext_query(text)
     fulltext = session.run(
         "CALL db.index.fulltext.queryNodes('section_fulltext', $q, {limit: $fetch}) YIELD node, score "
         "MATCH (d:Document)-[:CONTAINS]->(node) WHERE d.document_type = 'interpretation' "
-        "RETURN d.id AS doc_id, score ORDER BY score DESC LIMIT $k",
-        q=q, fetch=k * _OVERFETCH, k=k).data() if q else []
-    return vector, fulltext
+        "RETURN d.id AS doc_id, score ORDER BY score DESC",
+        q=q, fetch=k * _OVERFETCH).data() if q else []
+    out = []
+    for rows in (vector, fulltext):
+        kept, counts = one_per_ruling(rows, k)
+        kept = RulingRows(kept)
+        kept.counts = counts
+        out.append(kept)
+    return out[0], out[1]
 
 
 def _citations(session, ruling_ids: List[str]) -> Dict[str, set]:
@@ -392,7 +427,10 @@ def ruling_vote(session, driver, database: str, case_text: str, index: str,
         idf, default_idf = table
         k = int(os.getenv(K_ENV) or DEFAULT_K)
         vector, fulltext = _similar_rulings(session, case_text, index, k)
+        info["distinct_rulings"] = distinct_counts(vector, fulltext)     # 79.19.40.7 (item 2)
         sims = ruling_sims(vector, fulltext)
+        if isinstance(analysis, dict):         # 79.19.40.7 (item 3): the case's similar rulings, best first
+            analysis[SIMILAR_KEY] = [r for r, _ in sorted(sims.items(), key=lambda kv: (-kv[1], kv[0]))]
         cites = _citations(session, list(sims))
         cards = _card_refs()
         areas = filter_areas(analysis)

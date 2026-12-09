@@ -320,7 +320,8 @@ def demoted(p: Optional[Dict[str, Any]]) -> bool:
 
 def _order_key(r: Dict[str, Any]) -> Tuple:
     when = r.get("date")
-    return (0 if r.get("su") else 1, 1 if demoted(r.get("parsed")) else 0, -(r.get("score") or 0),
+    return (0 if r.get("in_map") else 1,              # 79.19.40.7 (item 3): in the case's similarity map, first
+            0 if r.get("su") else 1, 1 if demoted(r.get("parsed")) else 0, -(r.get("score") or 0),
             -(when.toordinal() if when else 0), r["id"])
 
 
@@ -1446,6 +1447,7 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
     _parse_label = lambda label: tuple(str(label).partition(" ")[::2])
     records = ctx.get("records") or {}
     disputed = controverted(ctx)
+    similar = {str(x) for x in ctx.get("similar_rulings") or []}     # 79.19.40.7 (item 3): the case's similarity map
     by_label_rows = {}
     for row in rows or []:
         if row.get("_article") and all(unit_key(row)):
@@ -1460,6 +1462,7 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
     for label, rec in records.items():
         row = by_label_rows.get(_key(_parse_label(label)))
         art_log = log["articles"].setdefault(label, {"found": 0, "linked": 0, "unparsed": 0, "off_rubrica": 0,
+                                                            "in_map": 0, "kept_in_map": 0,
                                                             "graded": 0, "kept": 0, "passages": 0,
                                                             "filters": {f: 0 for f in FILTERS}})
         if row is None:
@@ -1489,7 +1492,9 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
             if not chamber(p):
                 log["estremi"]["section_unmapped"] += 1
             when = dated(g, p)              # v79.12.5 (item 9): date_enacted, else the ruling's name
-            cands.append({"id": g["id"], "article": label, "estremi": render_estremi(p, when),
+            in_map = g["id"] in similar
+            art_log["in_map"] += in_map
+            cands.append({"id": g["id"], "article": label, "estremi": render_estremi(p, when), "in_map": in_map,
                           "su": sezioni_unite(p), "date": when,
                           "score": overlap(g["abstract"], mine), "sections": g["sections"], "elements": mine,
                           "parsed": p})
@@ -1580,11 +1585,15 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
                            for r in off]
             graded[k] = [r for r in graded[k] if r not in off]
     log["passage_irrelevant_dropped"] = irrelevant
-    kept = round_robin({k: sorted(graded[k], key=lambda r: (not r.get("passage"), _order_key(r)))[:PER_ARTICLE]
+    # 79.19.40.7 (item 3): a ruling of the case's similarity map before any other, then a quoted passage first
+    kept = round_robin({k: sorted(graded[k], key=lambda r: (not r.get("in_map"), not r.get("passage"),
+                                                           _order_key(r)))[:PER_ARTICLE]
                         for k in records if k in graded}, PER_ANSWER)
+    log["similar_rulings"] = len(similar)
     log["date_nd"] = sum(1 for r in kept if r.get("date") is None)     # v79.12.5 (item 9): printed «data n.d.»
     for r in kept:
         log["articles"][r["article"]]["kept"] += 1
+        log["articles"][r["article"]]["kept_in_map"] += bool(r.get("in_map"))
         log["articles"][r["article"]]["passages"] += bool(r.get("passage"))
         log["passages"]["quoted" if r.get("passage") else "none"] += 1
     orientations = [orientation(e, [r for v in graded.values() for r in v]) for e in disputed]
@@ -1592,7 +1601,7 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
         log["orientation"]["computed" if o["status"] == "prevalente" else "da_verificare"] += 1
     log["dropped_unrelated"] = dropped
     out = {"kept": [{k: r.get(k) for k in ("id", "article", "estremi", "su", "element_id", "passage", "verso",
-                                           "pertinenza")} | {"date": r["date"].isoformat() if r.get("date") else None,
+                                           "pertinenza", "in_map")} | {"date": r["date"].isoformat() if r.get("date") else None,
                                                              "element": next((_plain(e.get("text")) for e in r["elements"]
                                                                               if e["id"] == r.get("element_id")), "")}
                     for r in kept],

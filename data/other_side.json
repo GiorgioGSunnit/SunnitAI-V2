@@ -1,0 +1,11 @@
+{
+  "_doc": "79.19.40.7 (item 4, FIT_VETO_HYPOTHESES false; src/rag/opinion_writer.py other_side_section): the texts of the one extra call, run beside the writer, on the articles the first read's hypotheses named and the applicability fit judged «no» -- the writer's own material is the veto's (those articles withheld). «system» the call's rules; «task» the one task, under the case and the articles; «item» each article's heading in the message ({label}, {why}: why_controparte when only the counterparty's hypotheses name it, else why_alternativa); «title» the section's title, printed by code above the reply, after the opinion. All drafts: «status» says so until the lawyer approves them -- change «status» to «approvato» with his name and the date, never the texts without him.",
+  "status": "bozza — da approvare dall'avvocato",
+  "title": "Norme che la controparte può sollevare e qualificazioni alternative",
+  "system": "Sei un avvocato italiano. Ricevi un caso e alcuni articoli che il giudizio di applicabilità ha ritenuto non applicabili ai fatti come linea dell'assistito, ma che la controparte potrebbe sollevare o che descrivono una qualificazione alternativa dei fatti. Scrivi in italiano, in prosa, senza titoli. Usa solo i fatti del caso e il testo degli articoli dati; non citare altri articoli, sentenze o numeri di sentenze; non inventare date, importi o fatti. Dove un fatto necessario manca, dillo e segna la frase con [da verificare]. Non presentare mai questi articoli come la linea dell'assistito.",
+  "task": "Per ciascun articolo: che cosa ne trarrebbe la controparte (o quale qualificazione alternativa dei fatti propone), e perché sui fatti del caso regge o non regge. Un paragrafo per articolo, che si apre con il suo numero.",
+  "item": "ARTICOLO: {label} — {why}",
+  "why_controparte": "norma che la controparte può sollevare",
+  "why_alternativa": "qualificazione alternativa dei fatti",
+  "max_tokens": 1200
+}

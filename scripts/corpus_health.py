@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+"""79.19.40.7 (item 5): the corpus' health -- READ-ONLY (a READ session, MATCH / RETURN only), one command, one report.
+
+  1. per primary law (Document or LEGAL_DOC, document_type 'primary'): its sections (CONTAINS, and the never-relabelled
+     DOCUMENT_SECTION nodes of its hash no CONTAINS reaches), how many are labelled Section, how many carry the
+     embedding (embedding_config.VECTOR_PROPERTY);
+  2. per primary law, from its section names (article_stats): the articles under a plain number («97»), the fragment
+     sections («97_3», «114_9»), the article numbers with no plain section (only «N.0.0», «N.k.0» or «N_k»);
+  3. the rulings (document_type 'interpretation'): with no CITES to any article, and linked before the linker fix
+     (Document.cites_linked_at earlier than --fixed-at: default 06d5050's time, the «cod pen» list fix) or never;
+  4. the articles data/matter_map.json (entry_articles, approved entry_articles, the rite's articles) and
+     data/matter_floor.json (each matter's articles) name that the article lookup (article_text.article_rows, with
+     79.19.40.7's fallback: «N.0.0», then the «N_k» pieces joined) cannot find.
+
+Exit code: 1 when a law has an unlabelled or an unembedded section, else 0 (2: the graph could not be read).
+
+Usage, from /root/v38 (the test copy; its .env.v45 read in this process only, never printed):
+    venv/bin/python scripts/corpus_health.py --env .env.v45
+    venv/bin/python scripts/corpus_health.py --env .env.v45 --json /root/corpus_health.json --laws all
+
+  --env FILE        an env file loaded first (dotenv; variables already exported win)
+  --json PATH       the whole report as JSON too
+  --laws issues|all the per-law table: the laws with something to report (default), or every law
+  --fixed-at ISO    the linker fix's time (default FIXED_AT)
+"""
+import argparse
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+FIXED_AT = "2026-12-09T21:03:00+01:00"      # 06d5050 (79.19.40.6): «cod pen» without a full stop closes a list
+ARTICLE = r"(?:[a-z]+\d*-)?\d+(?:-[a-z]+)?"    # «97», «2-bis», a second numbering's «prel-8», «all1-112»
+_PLAIN_RE = re.compile(rf"^{ARTICLE}$", re.IGNORECASE)
+_FRAGMENT_RE = re.compile(rf"^({ARTICLE})(?:_\d+)+$", re.IGNORECASE)
+_ANY_RE = re.compile(rf"^({ARTICLE})(?:[._].*)?$", re.IGNORECASE)
+MATTER_MAP = ROOT / "data" / "matter_map.json"
+MATTER_FLOOR = ROOT / "data" / "matter_floor.json"
+SHOW = 8                                       # names shown per list in the report
+
+
+def article_stats(names: Iterable[str]) -> Dict[str, Any]:
+    """From one law's section names: {"plain": the article numbers with a section of that exact name, "fragments":
+    the «N_k» sections, "numbers": every article number a name carries, "no_plain": those with no plain section
+    (sorted)}; counts, and the first no_plain / fragment names."""
+    names = [str(n or "") for n in names]
+    plain = {n for n in names if _PLAIN_RE.match(n)}
+    fragments = [n for n in names if _FRAGMENT_RE.match(n)]
+    numbers = {m.group(1) for n in names for m in [_ANY_RE.match(n)] if m}
+    no_plain = sorted(numbers - plain, key=_number_key)
+    return {"plain": len(plain), "fragments": len(fragments), "numbers": len(numbers), "no_plain": len(no_plain),
+            "no_plain_first": no_plain[:SHOW], "fragments_first": sorted(fragments, key=_number_key)[:SHOW]}
+
+
+def _number_key(name: str) -> list:
+    return [(0, int(p), "") if p.isdigit() else (1, 0, p) for p in re.split(r"[._-]", name)]
+
+
+def law_row(doc: Dict[str, Any], sections: Sequence[Dict[str, Any]], orphans: int = 0) -> Dict[str, Any]:
+    """One law's row: its sections (CONTAINS, plus `orphans` never-relabelled DOCUMENT_SECTION nodes of its hash,
+    neither labelled nor embedded), labelled, embedded, unlabelled, unembedded, and article_stats."""
+    total = len(sections) + orphans
+    labelled = sum(1 for s in sections if s.get("labelled"))
+    embedded = sum(1 for s in sections if s.get("embedded"))
+    return {"name": doc.get("name") or doc.get("id"), "id": doc.get("id"), "label": doc.get("label") or "Document",
+            "sections": total, "labelled": labelled, "embedded": embedded, "unlabelled": total - labelled,
+            "unembedded": total - embedded, "orphans": orphans, **article_stats(s.get("name") for s in sections)}
+
+
+def matter_labels(matter_map: Dict[str, Any], matter_floor: Dict[str, Any]) -> List[Dict[str, str]]:
+    """Every article the two files name, once per label: {"label", "number", "code", "document", "from"}
+    -- the document's name where the file gives one (matter_map's approved entries), else read from the label."""
+    out: List[Dict[str, str]] = []
+    seen: Dict[str, Dict[str, str]] = {}
+
+    def add(label: str, source: str, document: str = "", number: str = ""):
+        label = " ".join(str(label or "").split())
+        num, _, code = label.partition(" ")
+        number = str(number or num)
+        if not number or not (code or document):
+            return
+        if label in seen:       # once per label; the document's name kept when any entry gives it
+            if document and not seen[label]["document"]:
+                seen[label]["document"] = document
+            return
+        seen[label] = {"label": label, "number": number, "code": code, "document": document, "from": source}
+        out.append(seen[label])
+    for m in (matter_map or {}).get("matters") or []:
+        for e in m.get("entry_articles") or []:
+            add(e.get("label"), f"matter_map {m.get('id')}")
+        for e in ((m.get("approved") or {}).get("entry_articles") or []):
+            add(e.get("label"), f"matter_map {m.get('id')} (approved)", e.get("document") or "", e.get("number") or "")
+        for a in ((m.get("rite") or {}).get("articles") or []):
+            add(a if isinstance(a, str) else (a or {}).get("label"), f"matter_map {m.get('id')} (rite)")
+    matters = (matter_floor or {}).get("matters") or {}
+    for key, m in (matters.items() if isinstance(matters, dict) else enumerate(matters)):
+        for label in (m.get("articles") or {}):
+            add(label, f"matter_floor {key}")
+    return out
+
+
+def report_text(laws: Sequence[Dict[str, Any]], rulings: Dict[str, Any], missing: Sequence[Dict[str, str]],
+                checked: int, show: str = "issues") -> str:
+    lines = [f"# Corpus health — {time.strftime('%Y-%m-%d %H:%M')}", ""]
+    bad = [x for x in laws if x["unlabelled"] or x["unembedded"]]
+    lines.append(f"Primary laws: {len(laws)}; with unlabelled or unembedded sections: {len(bad)}.")
+    lines += ["", "| law | sections | labelled | embedded | plain articles | fragments (N_k) | numbers with no plain "
+                  "section | first with no plain |", "|---|---|---|---|---|---|---|---|"]
+    shown = laws if show == "all" else [x for x in laws if x["unlabelled"] or x["unembedded"] or x["fragments"]
+                                        or x["no_plain"]]
+    for x in sorted(shown, key=lambda r: (-(r["unlabelled"] + r["unembedded"]), -r["no_plain"], str(r["name"]))):
+        lines.append(f"| {x['name']} | {x['sections']} | {x['labelled']} | {x['embedded']} | {x['plain']} | "
+                     f"{x['fragments']} | {x['no_plain']} | {', '.join(x['no_plain_first'])} |")
+    lines += ["", f"Rulings: {rulings.get('total', 0)}; with no link to any article: {rulings.get('no_link', 0)}; "
+                  f"links last written before the linker fix ({rulings.get('fixed_at')}): "
+                  f"{rulings.get('before_fix', 0)}; never linked (no cites_linked_at): {rulings.get('never', 0)}.", ""]
+    lines.append(f"Articles named in matter_map.json / matter_floor.json: {checked}; not found by the lookup: "
+                 f"{len(missing)}.")
+    for m in missing:
+        why = "no document by that name" if m.get("why") == "code" else "no article"
+        lines.append(f"- {m['label']}" + (f" ({m['document']})" if m.get("document") else "") + f" — {why}; {m['from']}")
+    return "\n".join(lines)
+
+
+def exit_code(laws: Sequence[Dict[str, Any]]) -> int:
+    return 1 if any(x["unlabelled"] or x["unembedded"] for x in laws) else 0
+
+
+# --- the reads ---------------------------------------------------------------------------------------------------------
+
+LAWS_QUERY = ("MATCH (d) WHERE (d:Document OR d:LEGAL_DOC) AND d.document_type = 'primary' "
+              "RETURN elementId(d) AS eid, d.id AS id, d.name AS name, d.hash AS hash, "
+              "CASE WHEN d:Document THEN 'Document' ELSE 'LEGAL_DOC' END AS label ORDER BY name")
+SECTIONS_QUERY = ("MATCH (d) WHERE elementId(d) = $eid MATCH (d)-[:CONTAINS]->(s) "
+                  "RETURN s.name AS name, 'Section' IN labels(s) AS labelled, s[$prop] IS NOT NULL AS embedded")
+ORPHANS_QUERY = ("MATCH (x:DOCUMENT_SECTION) WHERE x.id STARTS WITH $prefix AND NOT x:Section "
+                 "AND NOT ()-[:CONTAINS]->(x) RETURN count(x) AS n")
+RULINGS_QUERY = ("MATCH (d:Document {document_type: 'interpretation'}) "
+                 "RETURN count(d) AS total, "
+                 "sum(CASE WHEN d.cites_linked_at IS NULL THEN 1 ELSE 0 END) AS never, "
+                 "sum(CASE WHEN d.cites_linked_at < datetime($fixed) THEN 1 ELSE 0 END) AS before_fix")
+NO_LINK_QUERY = ("MATCH (d:Document {document_type: 'interpretation'}) "
+                 "WHERE NOT EXISTS { MATCH (d)-[:CONTAINS]->(:Section)-[:CITES]->() } RETURN count(d) AS n")
+
+
+def read_laws(session, prop: str) -> List[Dict[str, Any]]:
+    out = []
+    for doc in session.run(LAWS_QUERY).data():
+        sections = session.run(SECTIONS_QUERY, eid=doc["eid"], prop=prop).data()
+        orphans = session.run(ORPHANS_QUERY, prefix=f"DOCUMENT_SECTION::{doc['hash']}::").single()["n"] \
+            if doc.get("hash") else 0
+        out.append(law_row(doc, sections, orphans))
+    return out
+
+
+def read_rulings(session, fixed_at: str) -> Dict[str, Any]:
+    row = session.run(RULINGS_QUERY, fixed=fixed_at).single()
+    return {"total": row["total"], "never": row["never"], "before_fix": row["before_fix"], "fixed_at": fixed_at,
+            "no_link": session.run(NO_LINK_QUERY).single()["n"]}
+
+
+DOCUMENTS_QUERY = ("MATCH (d:Document)-[:CONTAINS]->(:Section) WHERE d.document_type IN ['primary', 'special', 'ccnl'] "
+                   "AND coalesce(d.visibility, 'public') = 'public' "
+                   "RETURN DISTINCT d.id AS id, d.name AS name, coalesce(d.aliases, []) AS aliases")
+
+
+def missing_labels(labels: Sequence[Dict[str, str]], found: Iterable[Tuple[str, str]], resolve) -> List[Dict[str, str]]:
+    """The labels with no row: `found` the (number, document) pairs the lookup returned -- a document as
+    defensive_generation._fetch_any marks it (the sigla «c.c.» for the six codes, else the resolved document's name);
+    `resolve(label)` that document for a label, None when its code names no document (then missing, why «code»)."""
+    found = set(found)
+    out = []
+    for x in labels:
+        doc = resolve(x)
+        if doc is None:
+            out.append({**x, "why": "code"})
+        elif (x["number"], doc) not in found:
+            out.append({**x, "why": "article"})
+    return out
+
+
+def find_missing(session, labels: Sequence[Dict[str, str]], documents: Sequence[Dict[str, Any]]
+                 ) -> List[Dict[str, str]]:
+    """The labels the article lookup finds nothing for, read as the strategy reads a ref
+    (defensive_generation._fetch_any: the six codes by sigla, any other law by issue_spotting.resolve_code over the
+    public documents' names and aliases; article_text.article_rows with item 1's fallback); a label whose file gives
+    the document's exact name, by that document."""
+    from src.rag import article_text, defensive_generation as dg
+    from src.rag.issue_spotting import resolve_code
+    by_name = {d["name"]: d for d in documents}
+
+    def resolve(x):
+        if x.get("document") in by_name:
+            return by_name[x["document"]]["name"]
+        if x["code"] in dg._CODE_PREFIXES:
+            return x["code"]
+        doc = resolve_code(x["code"], list(documents)) if x["code"] else None
+        return doc["name"] if doc else None
+
+    def ref(x):
+        return (x["number"], x["document"] if x.get("document") in by_name else x["code"])
+    store = article_text.ArticleStore()
+    rows = dg._fetch_any(session, list(documents), list(dict.fromkeys(ref(x) for x in labels)), store)
+    return missing_labels(labels, (tuple(map(str, r["_article"])) for r in rows if r.get("_article")), resolve)
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    ap = argparse.ArgumentParser(description="The corpus' health, read-only.")
+    ap.add_argument("--env", help="an env file loaded first (dotenv; variables already exported win)")
+    ap.add_argument("--json", help="the report as JSON too")
+    ap.add_argument("--laws", choices=("issues", "all"), default="issues")
+    ap.add_argument("--fixed-at", default=FIXED_AT)
+    args = ap.parse_args(argv)
+    if args.env:
+        from dotenv import load_dotenv
+        load_dotenv(args.env)
+    import neo4j
+    from src.rag import embedding_config
+    from src.rag.main import NEO4J_DATABASE, driver
+    t0 = time.time()
+    try:
+        with driver.session(database=NEO4J_DATABASE, default_access_mode=neo4j.READ_ACCESS) as session:
+            laws = read_laws(session, embedding_config.VECTOR_PROPERTY)
+            rulings = read_rulings(session, args.fixed_at)
+            documents = session.run(DOCUMENTS_QUERY).data()
+            labels = matter_labels(json.loads(MATTER_MAP.read_text(encoding="utf-8")),
+                                   json.loads(MATTER_FLOOR.read_text(encoding="utf-8")))
+            missing = find_missing(session, labels, documents)
+    except Exception as exc:        # noqa: BLE001 -- the report could not be read
+        print(f"corpus_health: the graph could not be read: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 2
+    print(report_text(laws, rulings, missing, len(labels), args.laws))
+    print(f"\n({time.time() - t0:.0f} s; embedding property {embedding_config.VECTOR_PROPERTY})")
+    if args.json:
+        Path(args.json).write_text(json.dumps({"laws": laws, "rulings": rulings, "matter_articles": len(labels),
+                                               "missing": missing}, ensure_ascii=False, indent=1), encoding="utf-8")
+    return exit_code(laws)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

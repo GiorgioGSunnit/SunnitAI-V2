@@ -74,7 +74,8 @@ def test_the_primary_index_is_asked_first_and_the_shared_one_adds_only_new_refs(
     info = {}
     vector, _ = dg._fusion_clean_searches(session, "vizi della barca", "section_embeddings_v2", 3, info)
     assert [a[0] for a in session.asked] == ["primary_section_embeddings_v2", "section_embeddings_v2"]
-    assert session.asked[0][1:] == (3 * 3 * dg._CLEAN_OVERFETCH, 9)        # fetch and limit as before, each index
+    # fetch as before, each index; 79.19.40.7 (item 2): the cut to 9 is the code's, after one row per article
+    assert session.asked[0][1:] == (3 * 3 * dg._CLEAN_OVERFETCH, None)
     assert vector == [("1490", "c.c."), ("1492", "c.c."), ("1218", "c.c.")]     # k = 3: 2043 past it
     assert info["rows"] == {"primary_section_embeddings_v2": 2, "section_embeddings_v2": 3}
     assert info["refs"] == {"primary_section_embeddings_v2": 2, "section_embeddings_v2": 1}

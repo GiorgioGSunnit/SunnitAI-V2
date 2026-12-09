@@ -9133,6 +9133,7 @@ def method_inputs(state: Dict[str, Any], posture: Dict[str, Any], plan: Dict[str
         counters["modules_active"] = _isolated("modules_active", lambda: lawyer_method.modules_active(   # switched it on
             lawyer_method.active_modules(ctx)), {}) or {}
     from . import rulings as rulings_mod
+    ctx["similar_rulings"] = similar_rulings(state)          # 79.19.40.7 (item 3): ranked first among an article's
     record = shared_record if shared_record is not None else (    # v79.6 (item 2): one record for every client
         _isolated("rulings_for_record", lambda: rulings_record(ctx, rows), None) if rulings_mod.enabled() else None)
     if record is not None:      # v78: the registry -- the only citable rulings, the material of every call
@@ -9151,6 +9152,13 @@ def method_inputs(state: Dict[str, Any], posture: Dict[str, Any], plan: Dict[str
     for key in ("thesis_selection_s", "objections_s"):
         state.setdefault("timings", {})[key] = (ctx.get("timings") or {}).get(key)
     return ctx, mplan
+
+
+def similar_rulings(state: Dict[str, Any]) -> List[str]:
+    """79.19.40.7 (item 3): the case's similar rulings' ids, best first -- what the vote or the map read
+    (vote_pool.SIMILAR_KEY in the analysis); [] when neither ran."""
+    from . import vote_pool
+    return [str(x) for x in ((state or {}).get("analysis") or {}).get(vote_pool.SIMILAR_KEY) or []]
 
 
 def rulings_record(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], call=None) -> Dict[str, Any]:
@@ -9199,7 +9207,7 @@ def writer_rulings(state: Dict[str, Any], verified: Optional[Dict[str, Any]], ro
     record: Dict[str, Any] = {"kept": [], "orientations": [], "landmarks": {}, "log": {}}
     if chosen:
         ctx = {"records": chosen, "circumstances": {}, "case": case, "candidates": [dict(STEP_ASIDE_NO_CANDIDATE)],
-               "assessment": {}}
+               "assessment": {}, "similar_rulings": similar_rulings(state)}        # 79.19.40.7 (item 3)
         record = (build or rulings_record)(ctx, rows) or record
     sentences = [(str(x["id"]), str(x.get("text") or "")) for x in state.get("sentences") or []
                  if isinstance(x, dict) and x.get("id") and x.get("source") != "sistema"]

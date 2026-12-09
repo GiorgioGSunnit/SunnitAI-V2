@@ -3626,6 +3626,21 @@ def vector_indexes(index: str) -> List[str]:
     return [primary, index] if primary and primary != index else [index]
 
 
+def one_per_article(rows: List[Dict[str, Any]], limit: Optional[int] = None) -> Tuple[List[Dict[str, Any]], int]:
+    """79.19.40.7 (item 2): the section rows (best first) with one row per article of a document -- «N», «N.0.0»,
+    «N.k.0» are one article (_ARTICLE_SECTION_RE, _article_num), the first (best) kept -- then cut to limit (None: all),
+    so the cut counts articles, not their duplicate sections; and how many rows the collapse took out."""
+    seen, out = set(), []
+    for row in rows:
+        name, doc = str(row.get("name") or ""), row.get("doc_name")
+        key = (doc, _article_num(name)) if _ARTICLE_SECTION_RE.match(name) else (doc, name)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(row)
+    return (out[:limit] if limit else out), len(rows) - len(out)
+
+
 def _primary_vector_rows(session, embedding: List[float], index: str, fetch: int, limit: Optional[int], where: str,
                          info: Dict[str, Any]) -> List[Tuple[str, List[Dict[str, Any]]]]:
     """v79.19.14 (a): [(index, rows)] for each of vector_indexes(index), in order -- the primary documents' Sections
@@ -3638,15 +3653,17 @@ def _primary_vector_rows(session, embedding: List[float], index: str, fetch: int
                 "CALL db.index.vector.queryNodes($index, $fetch, $embedding) YIELD node, score "
                 "WHERE 'Section' IN labels(node) AND node.plain_text IS NOT NULL AND node.plain_text <> '' "
                 "MATCH (d:Document)-[:CONTAINS]->(node) WHERE d.document_type = 'primary' "
-                "RETURN node.name AS name, d.name AS doc_name, score ORDER BY score DESC"
-                + (" LIMIT $limit" if limit else ""),
-                index=name, fetch=fetch, limit=limit, embedding=embedding,
+                "RETURN node.name AS name, d.name AS doc_name, score ORDER BY score DESC",
+                index=name, fetch=fetch, embedding=embedding,
             ).data()
         except Exception as exc:
             _log_exception(where, exc)
             logger.warning("fusion: vector search on index %r failed (does it exist?): %s", name, exc)
             info.setdefault("errors", {})[name] = f"{type(exc).__name__}: {str(exc)[:160]}"
             continue
+        # 79.19.40.7 (item 2): «N» and «N.0.0» of one article are one row before the cut to limit
+        rows, collapsed = one_per_article(rows, limit)
+        info.setdefault("collapsed", {})[name] = collapsed
         info.setdefault("rows", {})[name] = len(rows)
         out.append((name, rows))
     return out
@@ -3776,9 +3793,10 @@ def _fusion_clean_searches(session, text: str, index: str, k: int, info: Optiona
             fulltext = session.run(
                 "CALL db.index.fulltext.queryNodes('section_fulltext', $q, {limit: $fetch}) YIELD node, score "
                 "MATCH (d:Document)-[:CONTAINS]->(node) WHERE d.document_type = 'primary' "
-                "RETURN node.name AS name, d.name AS doc_name, score ORDER BY score DESC LIMIT $limit",
-                q=q, fetch=3 * k * _CLEAN_OVERFETCH, limit=3 * k,
+                "RETURN node.name AS name, d.name AS doc_name, score ORDER BY score DESC",
+                q=q, fetch=3 * k * _CLEAN_OVERFETCH,
             ).data()
+            fulltext, info["fulltext_collapsed"] = one_per_article(fulltext, 3 * k)     # 79.19.40.7 (item 2)
         except Exception as exc:
             _log_exception("_fusion_clean_searches", exc)
             logger.warning("fusion clean: fulltext search failed: %s", exc)

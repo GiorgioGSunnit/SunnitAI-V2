@@ -322,11 +322,15 @@ DATA = (
                           "approvare dall'avvocato"),
     ("followup.json", "Approfondimento sul materiale del parere (FOLLOWUP_NARROW): i testi scritti dal codice — bozza "
                       "da approvare dall'avvocato"),
+    # 79.19.40.7 (item 4): the other side's section's title (FIT_VETO_HYPOTHESES false; its prompts are not printed)
+    ("other_side.json", "Parere, dopo il testo (FIT_VETO_HYPOTHESES false): il titolo della sezione sulle norme della "
+                        "controparte e le qualificazioni alternative — bozza da approvare dall'avvocato"),
 )
 # 79.19.40.1: the keys of a data file that are printed to the user (the rest: prompts, patterns, settings)
 PRINTED_KEYS = {"opinion_note": ("note", "closing", "line_names", "line_item", "article_item", "rubrica", "party",
                                  "party_unknown", "party_names", "sources_missing", "sources_missing_item"),
-                "followup": ("answers", "ask_side_names")}
+                "followup": ("answers", "ask_side_names"),
+                "other_side": ("title",)}
 
 
 def _comments(source: str):

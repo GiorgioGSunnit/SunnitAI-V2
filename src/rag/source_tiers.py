@@ -300,8 +300,11 @@ def ruling_map(session, driver, database: str, case_text: str, index: str,
         idf, default_idf = table
         k = vote_pool.DEFAULT_K
         vector, fulltext = vote_pool._similar_rulings(session, case_text, index, k)
+        info["distinct_rulings"] = vote_pool.distinct_counts(vector, fulltext)     # 79.19.40.7 (item 2)
         sims = vote_pool.ruling_sims(vector, fulltext)
         top = [r for r, _ in sorted(sims.items(), key=lambda kv: (-kv[1], kv[0]))]
+        if isinstance(analysis, dict):         # 79.19.40.7 (item 3): the case's similar rulings, best first
+            analysis[vote_pool.SIMILAR_KEY] = list(top)
         cites = vote_pool._citations(session, top)
         cards = vote_pool._card_refs()
         areas = vote_pool.filter_areas(analysis)

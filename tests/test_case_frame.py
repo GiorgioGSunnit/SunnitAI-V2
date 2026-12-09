@@ -148,7 +148,8 @@ def test_clean_searches_drop_non_laws_by_name_and_keep_k(monkeypatch):
     v, f = dg._fusion_clean_searches(session, "inadempimento", "idx", 2)
     assert v == [("1453", "c.c."), ("1455", "c.c.")]
     assert f == [("108", "Codice dei contratti pubblici")]          # a law, not a contract model
-    assert session.params[0]["fetch"] == 3 * 2 * dg._CLEAN_OVERFETCH and session.params[0]["limit"] == 6
+    # 79.19.40.7 (item 2): the cut to 3k is the code's, after one row per article (one_per_article), not the query's
+    assert session.params[0]["fetch"] == 3 * 2 * dg._CLEAN_OVERFETCH and "limit" not in session.params[0]
 
 
 @pytest.fixture

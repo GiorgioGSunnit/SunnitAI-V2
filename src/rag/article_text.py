@@ -573,10 +573,42 @@ def _fields(best: Dict[str, Dict[str, Any]]) -> tuple:
             next((s.get("titolo_articolo") for s in sections.values() if (s.get("titolo_articolo") or "").strip()), ""))
 
 
+_PIECE_RE = re.compile(r"^(?P<num>.+?)(?:_\d+)+$")
+
+
+def joined_pieces(number: str, best: Dict[str, Dict[str, Any]]) -> Tuple[List[str], str]:
+    """79.19.40.7 (item 1): ([names], text) of article N's «N_k» pieces (N_2, N_3, N_10, their chunks N_k_j) in name
+    order, each piece's text once: a piece another piece holds whole is left out; ([], "") with none."""
+    names = sorted((n for n in best if (m := _PIECE_RE.match(n)) and m.group("num") == number), key=_name_key)
+    texts = [(n, strip_in_force((best[n].get("s") or {}).get("plain_text"))) for n in names]
+    texts = [(n, t) for n, t in texts if t.strip() and not in_force_only(t)]
+    flat = [" ".join(t.split()) for _, t in texts]
+    kept = [(n, t) for i, (n, t) in enumerate(texts)
+            if flat[i] not in flat[:i] and not any(flat[i] in o and len(o) > len(flat[i]) for o in flat)]
+    return [n for n, _ in kept], "\n".join(t.strip() for _, t in kept)
+
+
+def lookup_fallback(number: str, how: str, names: Sequence[str] = ()) -> None:
+    """79.19.40.7 (item 1): logged article_lookup_fallback {article, how: «zero» | «pieces», sections}."""
+    from .verbose_logger import vlog
+    vlog("article_lookup_fallback", {"article": number, "how": how, "sections": list(names)[:12]})
+
+
 def article_rows(number: str, rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """From one document's {"d", "s"} rows for article N: the canonical row carrying the whole text, else its first 3
-    dot fragments in name order, else []."""
+    dot fragments in name order, else []. 79.19.40.7 (item 1): no Section named N -- «N.0.0» when there is one (as
+    before; logged «zero»); neither N nor N.0.0 but «N_k» pieces (a law flattened with its unnumbered commas, the
+    Constitution's «36_3», «114_9»): the row of the first piece with the pieces joined in order as the article's text
+    (joined_pieces; logged «pieces»), never another article's sections. Logged article_lookup_fallback."""
     best = _best_by_name(rows)
+    if number not in best:
+        if f"{number}.0.0" in best:
+            lookup_fallback(number, "zero", [f"{number}.0.0"])
+        else:
+            names, joined = joined_pieces(number, best)
+            if joined:
+                lookup_fallback(number, "pieces", names)
+                return [{**best[names[0]], "s": {**(best[names[0]].get("s") or {}), "plain_text": joined}}]
     text = choose_text(number, *_fields(best))
     names = sorted(best, key=_name_key)
     canonical = best.get(f"{number}.0.0") or best.get(number) or (best[names[0]] if text and names else None)
