@@ -110,17 +110,20 @@ def _extract_document_references(query: str) -> List[str]:
 # Article number detection
 # ---------------------------------------------------------------------------
 
+# 79.19.40.18 (part 3): every Latin suffix the codes use (article_suffix.SUFFIX: «21-nonies», «452-quaterdecies»),
+# hyphenated or not -- was bis … quinquies only, without the hyphen: «articolo 21-nonies» was read as «21»
+from .article_suffix import SUFFIX as _SFX
 _ARTICLE_PATTERNS = [
-    re.compile(r'\bartt?\.?\s*(\d+)\s*(?:bis|ter|quater|quinquies)?\b', re.IGNORECASE),
-    re.compile(r'\barticol[oi]\s+(\d+)\s*(?:bis|ter|quater|quinquies)?\b', re.IGNORECASE),
+    re.compile(rf'\bartt?\.?\s*(\d+)(?:\s*-?\s*{_SFX})?(?![0-9a-z])', re.IGNORECASE),
+    re.compile(rf'\barticol[oi]\s+(\d+)(?:\s*-?\s*{_SFX})?(?![0-9a-z])', re.IGNORECASE),
     re.compile(r'\bartículo\s+(\d+)\b', re.IGNORECASE),
     re.compile(r'\b§\s*(\d+)\b'),
     # Bare number shorthand lawyers use without "art." — e.g. "612 bis cp"
-    re.compile(r'\b(\d{3})\s*(?:bis|ter|quater|quinquies)?\s*(?:c\.?p\.?|cod\.?\s*pen\.?)\b', re.IGNORECASE),
+    re.compile(rf'\b(\d{{3}})(?:\s*-?\s*{_SFX})?\s*(?:c\.?p\.?|cod\.?\s*pen\.?)(?![a-z])', re.IGNORECASE),
     # Second (and later) numbers in a comma-separated "artt." list — e.g. "artt. 582, 583"
     re.compile(r'\bartt\.?\s*\d+\s*,\s*(\d+)\b', re.IGNORECASE),
     # Bare number preceded by "ex" — Italian legal shorthand: "ex 576", "ex 612 bis"
-    re.compile(r'\bex\s+(\d{3})\s*(?:bis|ter|quater|quinquies)?\b', re.IGNORECASE),
+    re.compile(rf'\bex\s+(\d{{3}})(?:\s*-?\s*{_SFX})?(?![0-9a-z])', re.IGNORECASE),
 ]
 
 
@@ -422,15 +425,17 @@ def _extract_article_references(query: str) -> List[tuple]:
     """Return list of (article_number_str, full_match_str) for each unique article found."""
     results = []
     seen: Set[str] = set()
-    _suffix_re = re.compile(r'\b(bis|ter|quater|quinquies)\b', re.IGNORECASE)
+    from .article_suffix import canonical_suffix
+    _suffix_re = re.compile(rf'^\s*-?\s*({_SFX})(?![a-z])', re.IGNORECASE)
     for pat in _ARTICLE_PATTERNS:
         for m in pat.finditer(query):
             number = m.group(1)
             full_match = m.group(0).strip()
-            # Check if bis/ter/quater/quinquies follows the number in the full match
-            suffix_match = _suffix_re.search(full_match[len(number):])
+            # 79.19.40.18 (part 3): any Latin suffix right after the number, in its canonical form («21-novies» is
+            # «21-nonies»)
+            suffix_match = _suffix_re.search(query[m.end(1):m.end()])
             if suffix_match:
-                number = f"{number}-{suffix_match.group(1).lower()}"
+                number = f"{number}-{canonical_suffix(suffix_match.group(1))}"
             if number not in seen:
                 seen.add(number)
                 results.append((number, full_match))

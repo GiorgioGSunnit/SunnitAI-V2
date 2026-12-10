@@ -2689,6 +2689,9 @@ async def _chat_answer(request: ChatRequest, current_user: Optional[dict], db: S
         session = chatbot.create_session(user_id=_uid, tenant_id=_tid)
         session_id = session.session_id
     answer_log.bind(session_id)         # v79.19.18: every log line of this answer prefixed [sid=<session>]
+    from ..rag import channel_guard as _channel_guard, reading_store as _reading_store
+    _reading_store.end(answer_log.clean_sid(session_id))     # 79.19.40.18: nothing left from the session's last request
+    _channel_guard.taken(answer_log.clean_sid(session_id))
     progress.start(session_id, _uid)    # v79.19.22: the answer's progress, read by GET /api/chat/progress/{session_id}
 
     _req_start = time.time()

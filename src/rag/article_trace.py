@@ -12,6 +12,9 @@ logs folder), rewritten at each answer of the session with that answer's record 
                grade when the grading left none)
   fit          every applicability judgment on it: verdict, state, its one sentence, the facts it cited
   gates        (per answer, 79.19.40.16) how many each chapter gate cut and how many passed as strong candidates
+  reading_store, channel_missing
+               (per answer, 79.19.40.18) whether the case's reading was a stored one (reading_store.status: hit, partial,
+               miss, follow_up, off) and the steps that failed twice (channel_guard)
   fate         what became of it, in the pipeline's order -- each {"stage", "what", "why"}: a gate, the grade cap, a
                topic's limit, the record dropped, the fit's removal, a line of the step, given to the writer (with its
                characters, cut at the article's cap, left out by the total), withheld (and why), the ranked trace's
@@ -290,8 +293,12 @@ def record(state: Dict[str, Any], verified: Optional[Dict[str, Any]] = None) -> 
     gates = {name: {"cut": len((e or {}).get("cut") or []), "passed": len((e or {}).get("passed") or []),
                     "on": bool((e or {}).get("on")), "top_n": (e or {}).get("top_n")}
              for name, e in (state.get("gate_strong_pass") or {}).items()}       # 79.19.40.16 (item 2)
+    from . import channel_guard, reading_store
+    reading = reading_store.status()        # 79.19.40.18 (part 2e): hit / partial / miss / follow_up / off ({}: none)
+    missing = channel_guard.seen()          # 79.19.40.18 (part 1b): the steps that failed twice
     return {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "answer": len(state.get("history") or []),
-            **({"gates": gates} if gates else {}), "articles": articles}
+            **({"gates": gates} if gates else {}), "reading_store": reading,
+            **({"channel_missing": missing} if missing else {}), "articles": articles}
 
 
 def path_of(sid: str) -> str:
@@ -322,6 +329,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]] = None) -> O
         answers.append(record(state, verified))
         with open(path, "w", encoding="utf-8") as f:
             json.dump({"sid": sid, "answers": answers}, f, ensure_ascii=False, indent=1, default=str)
+        from . import channel_guard
+        channel_guard.taken()               # read once per answer
         return path
     except Exception as exc:        # noqa: BLE001 -- a diagnostic never fails the answer
         logger.warning("article_trace: not written: %s", exc)

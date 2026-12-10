@@ -506,7 +506,8 @@ def test_the_first_read_timer_measures_the_call_and_the_join_stays_bounded(monke
     monkeypatch.setattr(case_read, "READ_SECONDS", 0.1)
     slow = case_read.start("caso", reader=lambda *a: time.sleep(0.6) or {"x": 1})
     t0 = time.time()
-    assert slow.result() == {} and slow.timed_out and time.time() - t0 < 0.2 and slow.ms is None
+    # 79.19.40.18 (part 1): asked once more at READ_SECONDS, waited for up to twice READ_SECONDS
+    assert slow.result() == {} and slow.timed_out and time.time() - t0 < 0.35 and slow.ms is None
 
 
 VECTORS = {"legittima difesa": [1.0, 0.0, 0.0], "Legittima difesa": [0.98, 0.1, 0.0], "Difesa legittima": [0.97, 0.2, 0.0],

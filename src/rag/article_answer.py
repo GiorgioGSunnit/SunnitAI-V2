@@ -33,6 +33,11 @@ from .verbose_logger import vlog
 
 RELATED_MAX = 6                 # the articles its text refers to, as broaden_article_context reads them
 NOT_FOUND = "L'articolo {number} non risulta nel testo di «{law}» caricato nel sistema."
+# 79.19.40.18 (part 3): the law the router resolved is not the one the request names -- said, and nothing else
+LAW_NOT_FOUND = "Non ho trovato l'articolo {number} di «{law}» tra i testi caricati nel sistema."
+# 79.19.40.18 (part 3): the request names no law -- which one is not guessed
+NO_LAW = ("Non ho cercato l'articolo {number}: la richiesta non dice di quale legge o codice. Indica la legge o il "
+          "codice e lo riporto.")
 OPENING = "**{citation}**{heading}\n\n{text}"
 RELATED_HEAD = "ARTICOLO RICHIAMATO DAL TESTO"
 ASKED_HEAD = "ARTICOLO RICHIESTO"
@@ -63,6 +68,90 @@ def citation(number: str, law_name: str) -> str:
     from .corpus_laws import without_edition
     label = article_codes._label(law_name) or without_edition(law_name)
     return f"Art. {number} {label}".strip()
+
+
+# 79.19.40.18 (part 3): a law's number and year as a request or a document's name writes them -- «241/1990», «n. 241
+# del 1990», «7 agosto 1990, n. 241»
+_PAIR_RES = (re.compile(r"(?<![\w.])(\d{1,5})\s*/\s*((?:18|19|20)\d{2})(?!\d)"),
+             re.compile(r"\bn(?:\.|um\.|umero)?\s*(\d{1,5})\s*,?\s*(?:del(?:l['’])?\s*)?(?:\d{1,2}\s+[a-zà-ù]+\s+)?"
+                        r"((?:18|19|20)\d{2})(?!\d)", re.IGNORECASE))
+_PAIR_DATE_RE = re.compile(r"\b\d{1,2}°?\s+[a-zà-ù]+\s+((?:18|19|20)\d{2})\s*,?\s*n(?:\.|um\.|umero)?\s*(\d{1,5})(?!\d)",
+                           re.IGNORECASE)
+
+
+def pairs_of(text: Any) -> set:
+    """{(number, year)} of the laws the text writes by number and year."""
+    text = str(text or "")
+    out = {(m.group(1).lstrip("0") or "0", m.group(2)) for r in _PAIR_RES for m in r.finditer(text)}
+    out |= {(m.group(2).lstrip("0") or "0", m.group(1)) for m in _PAIR_DATE_RE.finditer(text)}
+    return out
+
+
+def tokens(text: Any) -> List[str]:
+    """The words of a law's name or a request, its abbreviations as one word each («c.p.p.» -> «cpp», «c.p.» -> «cp»),
+    the articles and prepositions left out."""
+    from .reading_store import normalise
+    low = normalise(text).lower()
+    low = re.sub(r"(?<![a-zà-ù])((?:[a-zà-ù]\.\s?){2,})", lambda m: re.sub(r"[.\s]", "", m.group(1)) + " ", low)
+    return [w for w in re.findall(r"[a-zà-ù0-9]+", low) if w not in _GLUE]
+
+
+_GLUE = frozenset("di del della dello dei degli delle d e ed in per sul sulla sui a al alla il lo la i gli le l "
+                  "n".split())          # «Codice Procedura Penale» is «Codice di Procedura Penale»
+
+
+def asked_numbers(message: Any) -> List[str]:
+    """The article numbers the user's own message names, each with its suffix in its canonical form («articolo
+    21-nonies» -> «21-nonies»; «art. 21 novies» too), in order, once each."""
+    from .article_codes import _NUMBER_RE, _RUN_RE
+    from .article_suffix import normalize_number
+    out: List[str] = []
+    for run in _RUN_RE.finditer(str(message or "")):
+        for m in _NUMBER_RE.finditer(run.group(0)):
+            n = normalize_number(m.group(0))
+            if n and n not in out:
+                out.append(n)
+    return out
+
+
+def law_asked(message: Any) -> Dict[str, Any]:
+    """The law the request names: {"text": its words as written, "pairs": [[number, year]]}; text "" when it names
+    none (no code, law, decree … word: article_codes._CODE)."""
+    from .article_codes import _CODE, _RUN_RE
+    text = str(message or "")
+    rest = _RUN_RE.sub(" ", text)
+    m = re.search(rf"(?<![\w])(?:{_CODE})", rest, re.IGNORECASE)
+    words = ""
+    if m:
+        words = re.split(r"[?!;\n]", rest[m.start():])[0]
+        words = " ".join(words.split()).strip(" ,:")[:90]
+    pairs = sorted(pairs_of(text))
+    return {"text": words, "pairs": [list(p) for p in pairs]}
+
+
+def law_matches(asked: Dict[str, Any], law_name: str) -> bool:
+    """The resolved law is the one the request names: its number and year when the request gives them (the name's,
+    its citation's, the corpus table's), else one of its names -- its citation («c.p.»), its title without the edition
+    year, the corpus table's citation and aliases -- written in the request as a run of its words."""
+    from . import article_codes, corpus_laws
+    if not law_name:
+        return False
+    wanted = {tuple(p) for p in asked.get("pairs") or []}
+    label = article_codes._label(law_name) or ""
+    key = corpus_laws.citation_of(law_name)
+    spec = corpus_laws._spec(key) if key else {}
+    if wanted:
+        have = pairs_of(law_name) | pairs_of(label) | pairs_of(key)
+        if spec.get("number") and spec.get("year"):
+            have.add((str(spec["number"]).lstrip("0"), str(spec["year"])))
+        return bool(wanted & have)
+    said = tokens(asked.get("text") or "")
+    forms = [label.strip("()"), corpus_laws.without_edition(law_name), key] + [str(a) for a in spec.get("aliases") or []]
+    for form in forms:
+        want = tokens(form)
+        if want and any(said[i:i + len(want)] == want for i in range(len(said) - len(want) + 1)):
+            return True
+    return False
 
 
 def applies(state: Dict[str, Any]) -> bool:
@@ -162,6 +251,77 @@ def clean_labels(text: str, rows: Sequence[Dict[str, Any]]) -> str:
     return out
 
 
+_CLAUSE_LEFT = (",", ";", ":", " – ", " — ")
+# after the clause's closing comma, a word that opens a clause of its own -- the comma stays (« …, e la pena …»)
+_GOES_ON_RE = re.compile(r"\s*(?:e|ed|o|od|ma|che|mentre|poiché|perché|quindi|cioè|anche|inoltre|tuttavia|purché|"
+                         r"se|quando|sicché|ossia|ovvero)\b", re.IGNORECASE)
+
+
+def drop_clauses(text: str, material: Sequence[Dict[str, Any]], log: Optional[Dict[str, Any]] = None) -> str:
+    """79.19.40.18 (part 3c): a citation of an article the material does not hold goes with its clause -- from the comma
+    (semicolon, colon, dash) before it to the comma after it, a rubrica in brackets right after the citation with it;
+    a citation in a sentence's only clause takes the sentence. Never «che richiama. (Colpa)». log["dropped_clauses"]."""
+    from . import article_codes, plain_grounding, plan_then_write as ptw
+    if not (text or "").strip():
+        return text
+    documents = plain_grounding._documents(material)
+    table = article_codes.codes_by_article(material)
+    cuts: List[Tuple[int, int, bool]] = []          # (start, end, a sentence's start: the next word capitalised)
+    for s0, e0 in ptw._sentence_spans(text):
+        sentence = text[s0:e0]
+        spans = [(a, b) for a, b, refs in ptw._citations(sentence, documents)
+                 if any(not plain_grounding._known(r[0], r[1], table) for r in refs)]
+        for m in plain_grounding._BARE_RE.finditer(sentence):
+            if not article_codes._has_code(sentence, m.start("num") - 4, m.end("num")) \
+                    and not plain_grounding._known(m.group("num"), "", table) \
+                    and not any(a <= m.start("num") < b for a, b in spans):
+                spans.append((m.start(), m.end()))
+        if not spans:
+            continue
+        body_end = s0 + len(sentence.rstrip().rstrip(".!?"))
+        whole = False
+        for a, b in sorted(spans):
+            start, end = s0 + a, s0 + b
+            code = article_codes._AFTER_RE.match(text[end:])            # its code («c.p.»), then its rubrica in brackets
+            if code:
+                end += code.end()
+            rubrica = re.match(r"\s*\([^()\n]{1,80}\)", text[end:])
+            if rubrica:
+                end += rubrica.end()
+            left = max((text.rfind(c, s0, start) for c in _CLAUSE_LEFT), default=-1)
+            rights = [i for i in (text.find(c, end, max(end, body_end)) for c in (",", ";")) if i >= 0]
+            if left < 0 and not rights:         # the sentence's only clause: the sentence, its period and rubrica
+                tail = re.match(r"[ \t]*[.!?]?", text[max(end, e0):])
+                cuts.append((s0, max(end, e0) + (tail.end() if tail else 0), True))
+                whole = True
+                break
+            if left < 0:
+                cuts.append((s0, min(rights) + 1, True))    # the first clause, with the comma after it
+            elif rights and not _GOES_ON_RE.match(text[min(rights) + 1:]):
+                cuts.append((left, min(rights) + 1, False))     # an aside between commas: both commas with it
+            else:
+                cuts.append((left, min(rights) if rights else max(end, body_end), False))
+        if log is not None:
+            log.setdefault("dropped_clauses", []).append(" ".join(sentence.split())[:200] + (" [frase]" if whole else ""))
+    if not cuts:
+        return text
+    merged: List[List[Any]] = []
+    for a, b, first in sorted(cuts):
+        if merged and a <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], b)
+            continue
+        merged.append([a, b, first])
+    for a, b, first in reversed(merged):
+        rest = text[b:].lstrip(" \t")
+        if first and rest[:1].islower():
+            rest = rest[0].upper() + rest[1:]
+        glue = " " if not first and rest[:1] not in tuple(".,;:!?") else ""
+        text = text[:a] + glue + rest
+    text = re.sub(r"[ \t]+([,.;:!?])", r"\1", text)
+    text = re.sub(r",([.;:!?])", r"\1", text)
+    return re.sub(r"\n{3,}", "\n\n", re.sub(r"[ \t]{2,}", " ", text)).strip()
+
+
 def answer(state: Dict[str, Any], call: Callable[..., str], max_tokens: int = 900,
            block: Optional[Callable[[List[str], List[Dict[str, Any]], Dict[str, Any]], str]] = None
            ) -> Dict[str, Any]:
@@ -177,9 +337,26 @@ def answer(state: Dict[str, Any], call: Callable[..., str], max_tokens: int = 90
     rows = [r for r in list(req.get("rows") or []) + list(state.get("raw_result") or []) if isinstance(r, dict)]
     if not law_name:
         law_name = next((str(_doc(r).get("name") or "") for r in rows if _doc(r).get("id") == law_id), "")
-    log: Dict[str, Any] = {"numbers": list(req.get("numbers") or []), "law": law_name}
+    numbers = [str(n) for n in req.get("asked") or req.get("numbers") or []]
+    log: Dict[str, Any] = {"numbers": numbers, "law": law_name}
+    wanted = req.get("law_asked")
+    if isinstance(wanted, dict):
+        # 79.19.40.18 (part 3): the law resolved is the request's (number and year, else a name) -- else said, and
+        # stop: never another law's article
+        stop = ""
+        if not wanted.get("text") and not wanted.get("pairs"):
+            stop = "\n\n".join(NO_LAW.format(number=n) for n in numbers)
+            log["refused"] = "no law named"
+        elif not law_matches(wanted, law_name):
+            said = wanted.get("text") or " ".join("/".join(p) for p in wanted.get("pairs") or [])
+            stop = "\n\n".join(LAW_NOT_FOUND.format(number=n, law=said) for n in numbers)
+            log["refused"] = f"law resolved «{law_name}» is not «{said}»"
+        if stop:
+            vlog("article_answer", log)
+            return {"answer": stop, "references": [], "citations": [],
+                    "status_messages": state.get("status_messages") or []}
     asked, missing = [], []
-    for number in req.get("numbers") or []:
+    for number in numbers:
         row = article_of(str(number), law_id, rows)
         (asked.append(row) if row is not None else missing.append(str(number)))
     log.update({"found": [r["_article"][0] for r in asked], "missing": missing})
@@ -202,6 +379,7 @@ def answer(state: Dict[str, Any], call: Callable[..., str], max_tokens: int = 90
     text = _strip_vague_closing(str(text or "")).strip()
     text = clean_labels(text, rows)
     grounding: Dict[str, Any] = {"deliverable": "article"}
+    text = drop_clauses(text, material, grounding)                    # 79.19.40.18 (3c): a citation with its clause
     text = plain_grounding.ground(text, material, grounding)          # d: the asked row is among them
     text = plain_grounding.no_closing_question(text)
     text, _ = complete_codes(text, material)

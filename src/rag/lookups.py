@@ -467,7 +467,7 @@ def fulltext_lookup(
             "YIELD node, score "
             f"{label_clause}"
             "RETURN elementId(node) AS element_id, labels(node) AS labels, score "
-            "ORDER BY score DESC "
+            "ORDER BY score DESC, element_id "
             f"LIMIT {limit_value}"
         )
         params: Dict[str, Any] = {"index": index_name, "text": value}
@@ -516,7 +516,7 @@ def bm25_lookup(query: str, driver, database: str, k: int = 15) -> List[tuple]:
                 'CALL db.index.fulltext.queryNodes("section_fulltext", $search_text, {limit: $k}) '
                 "YIELD node, score "
                 "RETURN elementId(node) AS eid, score "
-                "ORDER BY score DESC",
+                "ORDER BY score DESC, eid",
                 search_text=search_text,
                 k=k,
             )
@@ -634,7 +634,7 @@ def vector_lookup(
         "  OR ('Section' IN labels(node) AND (node.plain_text IS NULL OR node.plain_text = ''))"
         ") "
     )
-    query = index_filter + "RETURN elementId(node) AS element_id, labels(node) AS labels, score ORDER BY score DESC"
+    query = index_filter + "RETURN elementId(node) AS element_id, labels(node) AS labels, score ORDER BY score DESC, element_id"
     # Text mode, migrated indexes: the same search plus each node's document id
     # and name, the key that tells duplicate copies apart (_distinct_sections).
     keyed_query = (
@@ -642,7 +642,7 @@ def vector_lookup(
         + "OPTIONAL MATCH (d:Document)-[:CONTAINS]->(node) "
         "WITH node, score, head(collect(d.id)) AS doc_id "
         "RETURN elementId(node) AS element_id, labels(node) AS labels, score, doc_id, "
-        "node.name AS name ORDER BY score DESC"
+        "node.name AS name ORDER BY score DESC, doc_id, name, element_id"
     )
     # When the target document is already known, skip the global ANN index
     # (which ranks across all documents and can bury a small document's
@@ -659,7 +659,7 @@ def vector_lookup(
         f"WITH s, vector.similarity.cosine(s.{prop}, $embedding) AS score "
         "WHERE score >= $min_score "
         "RETURN elementId(s) AS element_id, score "
-        "ORDER BY score DESC LIMIT $k"
+        "ORDER BY score DESC, element_id LIMIT $k"
     )
     keyed_doc_scoped_query = (
         "MATCH (d:Document {id: $doc_id})-[:CONTAINS]->(s:Section) "
@@ -667,7 +667,7 @@ def vector_lookup(
         f"WITH d, s, vector.similarity.cosine(s.{prop}, $embedding) AS score "
         "WHERE score >= $min_score "
         "RETURN elementId(s) AS element_id, score, d.id AS doc_id, s.name AS name "
-        "ORDER BY score DESC LIMIT $k"
+        "ORDER BY score DESC, doc_id, name LIMIT $k"
     )
     matches: List[Dict[str, Any]] = []
     for index in indexes:

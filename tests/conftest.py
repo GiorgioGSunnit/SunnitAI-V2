@@ -36,6 +36,13 @@ def _flags_unset(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _reading_store_off(monkeypatch):
+    """79.19.40.18: READING_STORE (default on) off in every test -- one test's stored reading never answers another's
+    call; a test of the store turns it on, with its own STATE_DIR."""
+    monkeypatch.setenv("READING_STORE", "false")
+
+
+@pytest.fixture(autouse=True)
 def _intake_without_model(monkeypatch):
     """v61: no test reaches a model through the intake (src/rag/intake.ask_model): the rules and the defaults decide,
     as with the model unavailable. A test of the model's part stubs ask_model itself."""

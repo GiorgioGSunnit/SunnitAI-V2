@@ -107,6 +107,15 @@ def _cut_json(messages, max_tokens, raw, compact, enough, chat_kwargs):
     return best
 
 
+def _reading_call(step: str, messages: Any, call, ok=None):
+    """79.19.40.18: a call that reads the case before retrieval -- the stored reading of this case for this build
+    (reading_store, READING_STORE), else the call, asked once more on a failure or a reply ok() refuses; the second
+    failure one channel_missing line and channel_guard.Missing (an Exception: the caller's fail-open as before)."""
+    from . import channel_guard, reading_store
+    inputs = messages if isinstance(messages, str) else reading_store.inputs_of(messages)
+    return reading_store.through(step, inputs, lambda: channel_guard.retried(step, call, ok))
+
+
 def _chat_json(messages, max_tokens, compact=_JSON_COMPACT_SUFFIX, enough=None, **chat_kwargs):
     """_chat() + parse_json_reply, with one retry -- the same system message
     plus a stricter closing instruction -- if the first reply has no
@@ -849,7 +858,7 @@ def _heading_index_match(session, doc_id: str, term: str) -> Optional[str]:
             "CALL db.index.vector.queryNodes($index, $k, $embedding) YIELD node, score "
             "MATCH (d:Document)-[:CONTAINS]->(node) WHERE d.id = $doc_id "
             "RETURN node.name AS name, node.titolo_articolo AS titolo_articolo, score "
-            "ORDER BY score DESC LIMIT 5",
+            "ORDER BY score DESC, name LIMIT 5",
             index=_HEADING_VECTOR_INDEX, k=_HEADING_INDEX_K, embedding=embedding, doc_id=doc_id,
         ).data()
     except Exception as exc:
@@ -1033,9 +1042,10 @@ def _analyse_case(facts: str, lang: str, request: str = "",
     empty = {"parte_assistita": "", "posizione": "", "area": "", "richiesta": "", "ricerca_fatti": [],
              "questioni": [], "fatti": []}
     try:
-        parsed = _chat_json([SystemMessage(content=_CASE_ANALYSIS_SYSTEM),
-                            HumanMessage(content=_case_text(facts, request) + _frame_block(frame))],
-                           max_tokens=2500, temperature=0)
+        messages = [SystemMessage(content=_CASE_ANALYSIS_SYSTEM),
+                    HumanMessage(content=_case_text(facts, request) + _frame_block(frame))]
+        parsed = _reading_call("case_analysis", messages, lambda: _chat_json(messages, max_tokens=2500, temperature=0),
+                               ok=lambda p: isinstance(p, dict))
     except Exception as exc:
         _log_exception("_analyse_case", exc)
         logger.warning("case analysis failed: %s", exc)
@@ -1087,10 +1097,10 @@ def _analyse_case_v2(facts: str, lang: str, request: str = "",
         system += _ISSUE_CHECKLISTS_BLOCK
     t0 = time.time()
     try:
-        parsed = _chat_json([SystemMessage(content=system),
-                            HumanMessage(content=_case_text(facts, request) + _frame_block(frame))],
-                           max_tokens=3500 if feature_flags.enabled(ISSUE_CHECKLISTS_FLAG) else 3000,
-                           temperature=0)
+        messages = [SystemMessage(content=system), HumanMessage(content=_case_text(facts, request) + _frame_block(frame))]
+        room = 3500 if feature_flags.enabled(ISSUE_CHECKLISTS_FLAG) else 3000
+        parsed = _reading_call("case_analysis", messages, lambda: _chat_json(messages, max_tokens=room, temperature=0),
+                               ok=lambda p: isinstance(p, dict))
     except Exception as exc:
         _log_exception("_analyse_case_v2", exc)
         logger.warning("case analysis (v2) failed: %s", exc)
@@ -1285,9 +1295,10 @@ def _structured_facts(facts: str, request: str,
     numbered = "\n".join(f"[{i}] {s}" for i, s in enumerate(sentences, 1))
     t0 = time.time()
     try:
-        parsed = _chat_json([SystemMessage(content=_STRUCTURED_FACTS_SYSTEM),
-                             HumanMessage(content=numbered + _frame_block(frame))],
-                            max_tokens=3000, temperature=0)
+        messages = [SystemMessage(content=_STRUCTURED_FACTS_SYSTEM), HumanMessage(content=numbered + _frame_block(frame))]
+        parsed = _reading_call("structured_facts", messages,
+                               lambda: _chat_json(messages, max_tokens=3000, temperature=0),
+                               ok=lambda p: isinstance(p, dict))
     except Exception as exc:
         _log_exception("_structured_facts", exc)
         logger.warning("structured analysis, facts: failed: %s", exc)
@@ -1316,8 +1327,9 @@ def _structured_grid(extracted: Dict[str, Any], grid: List[tuple],
              + _frame_block(frame))
     t0 = time.time()
     try:
-        parsed = _chat_json([SystemMessage(content=_STRUCTURED_GRID_SYSTEM), HumanMessage(content=human)],
-                            max_tokens=3000, temperature=0)
+        messages = [SystemMessage(content=_STRUCTURED_GRID_SYSTEM), HumanMessage(content=human)]
+        parsed = _reading_call("structured_grid", messages, lambda: _chat_json(messages, max_tokens=3000, temperature=0),
+                               ok=lambda p: isinstance(p, list))
     except Exception as exc:
         _log_exception("_structured_grid", exc)
         logger.warning("structured analysis, grid: failed: %s", exc)
@@ -1435,9 +1447,9 @@ def _case_frame(facts: str, request: str) -> Optional[Dict[str, Any]]:
     failure or when it holds neither questions nor central issues."""
     t0 = time.time()
     try:
-        parsed = _chat_json([SystemMessage(content=_CASE_FRAME_SYSTEM),
-                             HumanMessage(content=_case_text(facts, request))],
-                            max_tokens=2500, temperature=0)
+        messages = [SystemMessage(content=_CASE_FRAME_SYSTEM), HumanMessage(content=_case_text(facts, request))]
+        parsed = _reading_call("frame", messages, lambda: _chat_json(messages, max_tokens=2500, temperature=0),
+                               ok=lambda p: isinstance(p, dict))
     except Exception as exc:
         _log_exception("_case_frame", exc)
         logger.warning("case frame failed: %s", exc)
@@ -1655,7 +1667,13 @@ def _frame_and_fact_signals(facts: str, request: str) -> tuple:
 
     def read_facts():
         try:
-            return fact_signals.extract_facts(_case_text(facts, request))
+            case = _case_text(facts, request)
+            # 79.19.40.18: extract_facts asks once more itself; a second failure is one channel_missing line
+            got = _reading_call("fact_signals", case, lambda: fact_signals.extract_facts(case))
+            if not got or got[0] is None:
+                from . import channel_guard
+                channel_guard.missing("fact_signals", (got[1] if got and len(got) > 1 else "") or "nessun fatto letto")
+            return got
         except Exception as exc:
             _log_exception("read_facts", exc)
             logger.warning("fact signals failed, the case is read without them: %s", exc)
@@ -1879,7 +1897,7 @@ GRAPH_WORKERS = 8
 _CODE_SEARCH_QUERY = ("CALL db.index.fulltext.queryNodes('section_fulltext', $t) YIELD node, score "
                       "MATCH (d:Document)-[:CONTAINS]->(node) "
                       "WHERE d.document_type = 'primary' AND any(p IN $prefixes WHERE d.name STARTS WITH p) "
-                      "RETURN d.name AS doc, node.name AS sec, score ORDER BY score DESC LIMIT 10")
+                      "RETURN d.name AS doc, node.name AS sec, score ORDER BY score DESC, doc, sec LIMIT 10")
 
 
 def graph_parallel(driver, database: str, jobs: List[Callable[[Any], Any]], workers: int = GRAPH_WORKERS) -> List[Any]:
@@ -2126,7 +2144,7 @@ def _issue_article_refs(session, doc_id: Optional[str], parole_chiave: List[str]
             "CALL db.index.fulltext.queryNodes('section_fulltext', $t) YIELD node, score "
             "MATCH (d:Document)-[:CONTAINS]->(node) WHERE d.id = $doc_id "
             "RETURN node.name AS sec, node.titolo_articolo AS titolo_articolo, node.title AS title, "
-            "node.plain_text AS plain_text, score ORDER BY score DESC LIMIT 10",
+            "node.plain_text AS plain_text, score ORDER BY score DESC, sec LIMIT 10",
             t=terms, doc_id=doc_id,
         ).data()
     except Exception as exc:
@@ -2521,7 +2539,7 @@ def _search_case_law(session, analysis: Dict[str, Any], numbers: Optional[List[s
                 "CALL db.index.fulltext.queryNodes('section_fulltext', $t) YIELD node, score "
                 "MATCH (d:Document)-[:CONTAINS]->(node) "
                 "WHERE d.document_type IN $types "
-                "RETURN d, node AS s, score ORDER BY score DESC LIMIT 12",
+                "RETURN d, node AS s, score ORDER BY score DESC, d.id, s.name LIMIT 12",
                 t=terms, types=doc_types,
             ).data()
         except Exception as exc:
@@ -2558,7 +2576,7 @@ def _search_similar_facts(session, analysis: Dict[str, Any], exclude_docs: set) 
             "CALL db.index.fulltext.queryNodes('section_fulltext', $t) YIELD node, score "
             "MATCH (d:Document)-[:CONTAINS]->(node) "
             "WHERE d.document_type IN $types "
-            "RETURN d, node AS s, score ORDER BY score DESC LIMIT 12",
+            "RETURN d, node AS s, score ORDER BY score DESC, d.id, s.name LIMIT 12",
             t=terms, types=doc_types,
         ).data()
     except Exception as exc:
@@ -3653,7 +3671,7 @@ def _primary_vector_rows(session, embedding: List[float], index: str, fetch: int
                 "CALL db.index.vector.queryNodes($index, $fetch, $embedding) YIELD node, score "
                 "WHERE 'Section' IN labels(node) AND node.plain_text IS NOT NULL AND node.plain_text <> '' "
                 "MATCH (d:Document)-[:CONTAINS]->(node) WHERE d.document_type = 'primary' "
-                "RETURN node.name AS name, d.name AS doc_name, score ORDER BY score DESC",
+                "RETURN node.name AS name, d.name AS doc_name, score ORDER BY score DESC, doc_name, name",
                 index=name, fetch=fetch, embedding=embedding,
             ).data()
         except Exception as exc:
@@ -3735,7 +3753,7 @@ def _fusion_fulltext_search(session, text: str, k: int) -> List[tuple]:
         rows = session.run(
             "CALL db.index.fulltext.queryNodes('section_fulltext', $q, {limit: $k}) YIELD node, score "
             "MATCH (d:Document)-[:CONTAINS]->(node) WHERE d.document_type = 'primary' "
-            "RETURN node.name AS name, d.name AS doc_name, score ORDER BY score DESC",
+            "RETURN node.name AS name, d.name AS doc_name, score ORDER BY score DESC, doc_name, name",
             q=q, k=k,
         ).data()
     except Exception as exc:
@@ -3793,7 +3811,7 @@ def _fusion_clean_searches(session, text: str, index: str, k: int, info: Optiona
             fulltext = session.run(
                 "CALL db.index.fulltext.queryNodes('section_fulltext', $q, {limit: $fetch}) YIELD node, score "
                 "MATCH (d:Document)-[:CONTAINS]->(node) WHERE d.document_type = 'primary' "
-                "RETURN node.name AS name, d.name AS doc_name, score ORDER BY score DESC",
+                "RETURN node.name AS name, d.name AS doc_name, score ORDER BY score DESC, doc_name, name",
                 q=q, fetch=3 * k * _CLEAN_OVERFETCH,
             ).data()
             fulltext, info["fulltext_collapsed"] = one_per_article(fulltext, 3 * k)     # 79.19.40.7 (item 2)
@@ -3865,8 +3883,15 @@ def _fusion_merge_by_hits(*ref_lists: List[tuple]) -> List[tuple]:
 
 
 def _fusion_distill_bullets(case_text: str) -> List[Dict[str, str]]:
-    parsed = _chat_json([SystemMessage(content=_FUSION_DISTILL_SYSTEM), HumanMessage(content=case_text[:6000])],
-                        max_tokens=1200, temperature=0)
+    from . import channel_guard
+    messages = [SystemMessage(content=_FUSION_DISTILL_SYSTEM), HumanMessage(content=case_text[:6000])]
+    try:
+        parsed = _reading_call("distill", messages, lambda: _chat_json(messages, max_tokens=1200, temperature=0),
+                               ok=lambda p: isinstance(p, list))
+    except channel_guard.Missing as exc:
+        if exc.error is not None:       # the call itself failed twice: the caller's handler, as before
+            raise
+        return []                       # no list twice: no bullets (channel_missing logged)
     if not isinstance(parsed, list):
         return []
     return [{"categoria": str(b.get("categoria") or ""), "testo": str(b.get("testo") or "").strip()}

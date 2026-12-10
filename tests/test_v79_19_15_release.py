@@ -90,7 +90,8 @@ def test_a_late_first_call_is_asked_once_more_and_the_first_back_is_read(monkeyp
         return json.dumps(_reply())
     t0 = time.time()
     res = cf.read(CONDO, call=slow_then_fast)
-    assert time.time() - t0 < 1.2                         # the retry's reply, not the first's
+    # 79.19.40.18 (part 1): a fixed rule, not arrival -- the first call's reply, back (1.5 s) within the 2 s in all
+    assert 1.4 < time.time() - t0 < 1.9
     assert res["status"] == cf.OK and res["attempts"] == 2 and res["counters"]["frame_retried"] == 1
     assert res["counters"]["frame_timeout"] == 0 and res["frame"]["quesiti"] == _reply()["quesiti"]
 
@@ -127,7 +128,8 @@ def test_a_rule_question_not_in_the_text_is_not_kept_and_a_failed_call_takes_no_
         raise RuntimeError("connection refused")
     res = cf.read(CONDO, call=boom, fallback={"quesiti": intake.questions(CONDO)})
     assert res["status"] == cf.FAILED and res["from_rules"] == [] and res["fallback"] == list(cf.FIELDS)
-    assert res["attempts"] == 1 and res["counters"]["frame_retried"] == 0
+    # 79.19.40.18 (part 1b): a failed call is asked once more too
+    assert res["attempts"] == 2 and res["counters"]["frame_retried"] == 1
 
 
 def test_intake_hands_its_questions_to_the_frame_read(monkeypatch):

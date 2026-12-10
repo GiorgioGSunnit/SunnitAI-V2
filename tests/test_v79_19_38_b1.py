@@ -117,8 +117,8 @@ def test_one_reading_timing_out_leaves_the_other_a_single_read(monkeypatch, even
         with lock:
             calls.append(1)
             n = len(calls)
-        if n == 1:
-            time.sleep(0.6)                 # the first call: past the budget
+        if n in (1, 3):
+            time.sleep(0.6)                 # the first call and its retry (79.19.40.18): past the budget
         return T38._read(T38.MISAPPROPRIATION)
     got = case_read.start("caso", reader=reader).result()
     assert got["pair"]["single"] is True and got["pair"]["missing"] == "timeout"

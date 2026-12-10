@@ -1386,12 +1386,18 @@ def rerank_candidates(rows: Sequence[Dict[str, Any]], case: str, keep: Sequence[
         return None
     keys = list(first)
     t0 = time.time()
+    from . import channel_guard
+
+    def scored() -> List[float]:
+        got = (score or reranker.score)(" ".join(str(case or "").split())[:RERANK_QUERY_CHARS],
+                                        [rerank_document(first[k]) for k in keys],
+                                        timeout=RERANK_TIMEOUT_S, requests_max=RERANK_REQUESTS)
+        if len(got) != len(keys):
+            raise ValueError(f"{len(got)} scores for {len(keys)} articles")
+        return got
     try:
-        scores = (score or reranker.score)(" ".join(str(case or "").split())[:RERANK_QUERY_CHARS],
-                                           [rerank_document(first[k]) for k in keys],
-                                           timeout=RERANK_TIMEOUT_S, requests_max=RERANK_REQUESTS)
-        if len(scores) != len(keys):
-            raise ValueError(f"{len(scores)} scores for {len(keys)} articles")
+        # 79.19.40.18 (part 1): late or failed, asked once more; the second failure one channel_missing line
+        scores = channel_guard.retried("rerank_candidates", scored)
     except Exception as exc:            # noqa: BLE001 -- today's order
         _log("rerank_candidates.fallback", {"n": len(keys), "seconds": round(time.time() - t0, 2),
                                             "error": f"{type(exc).__name__}: {exc}"[:300]})
@@ -1517,7 +1523,7 @@ def frame_query_rows(session, documents: List[Dict[str, Any]], store, rows: List
                 "CALL db.index.vector.queryNodes($index, $fetch, $embedding) YIELD node, score "
                 "WHERE 'Section' IN labels(node) AND node.plain_text IS NOT NULL AND node.plain_text <> '' "
                 "MATCH (d:Document)-[:CONTAINS]->(node) WHERE d.document_type = 'primary' "
-                "RETURN node.name AS name, d.name AS doc_name, score ORDER BY score DESC",
+                "RETURN node.name AS name, d.name AS doc_name, score ORDER BY score DESC, doc_name, name",
                 index=index, fetch=k * FRAME_QUERY_OVERFETCH, embedding=list(vector)).data()
         except Exception as exc:    # noqa: BLE001 -- that query only
             log["errors"][kind] = f"{type(exc).__name__}: {str(exc)[:160]}"
@@ -3104,6 +3110,8 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
                    "over_budget": round(t2 - t0, 1) > reserve["retrieval_budget_s"]}
         _log("retrieval_budget", reserve)
     read = pending.result() if pending is not None else {}
+    from . import reading_store             # 79.19.40.18 (part 2): every call that reads the case is back -- stored
+    _isolated("reading_store", reading_store.finish)
     unanchored: List[Dict[str, Any]] = []
     read_side = ""
     if pending is not None:

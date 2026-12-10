@@ -170,7 +170,9 @@ def test_the_router_names_a_bare_request(message, refs, law, keywords, yes):
     got = RT.article_request({"raw_query": message}, refs, law, keywords)
     assert bool(got) is yes
     if yes:
-        assert got == {"numbers": [refs[0][0]], "law_id": law}
+        # 79.19.40.18 (part 3): the request also carries the numbers as written and the law it names
+        assert {k: got[k] for k in ("numbers", "law_id")} == {"numbers": [refs[0][0]], "law_id": law}
+        assert got["asked"] == [refs[0][0]] and got["law_asked"]["text"]
         named = RT.request_named(got, [_row("640", TEXT)], None, "neo4j")
         assert named["law_name"] == ("Codice Penale 2026" if law == "DOC_ALFA" else "")
 

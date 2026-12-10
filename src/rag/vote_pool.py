@@ -420,13 +420,13 @@ def _similar_rulings(session, text: str, index: str, k: int) -> Tuple[list, list
         "CALL db.index.vector.queryNodes($index, $fetch, $embedding) YIELD node, score "
         "WHERE 'Section' IN labels(node) AND node.plain_text IS NOT NULL AND node.plain_text <> '' "
         "MATCH (d:Document)-[:CONTAINS]->(node) WHERE d.document_type = 'interpretation' "
-        "RETURN d.id AS doc_id, score ORDER BY score DESC",
+        "RETURN d.id AS doc_id, score ORDER BY score DESC, doc_id",
         index=index, fetch=k * _OVERFETCH, embedding=list(embedding_model.embed_query(text))).data()
     q = _sanitize_fulltext_query(text)
     fulltext = session.run(
         "CALL db.index.fulltext.queryNodes('section_fulltext', $q, {limit: $fetch}) YIELD node, score "
         "MATCH (d:Document)-[:CONTAINS]->(node) WHERE d.document_type = 'interpretation' "
-        "RETURN d.id AS doc_id, score ORDER BY score DESC",
+        "RETURN d.id AS doc_id, score ORDER BY score DESC, doc_id",
         q=q, fetch=k * _OVERFETCH).data() if q else []
     out = []
     for rows in (vector, fulltext):

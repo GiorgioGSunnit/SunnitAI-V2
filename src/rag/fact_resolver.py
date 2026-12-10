@@ -139,7 +139,7 @@ def candidates(session, doc_id: str, name: str) -> List[Dict[str, Any]]:
             "CALL db.index.vector.queryNodes($index, $k, $embedding) YIELD node, score "
             "MATCH (d:Document)-[:CONTAINS]->(node) WHERE d.id = $doc_id "
             "RETURN node.name AS name, coalesce(node.titolo_articolo, node.title) AS heading, score "
-            "ORDER BY score DESC LIMIT 25",
+            "ORDER BY score DESC, name LIMIT 25",
             index=dg._HEADING_VECTOR_INDEX, k=dg._HEADING_INDEX_K, embedding=embedding, doc_id=doc_id).data(),
             "heading index")
     except Exception as exc:
@@ -151,7 +151,7 @@ def candidates(session, doc_id: str, name: str) -> List[Dict[str, Any]]:
                 "CALL db.index.fulltext.queryNodes($index, $lucene) YIELD node, score "
                 "MATCH (d:Document)-[:CONTAINS]->(node) WHERE d.id = $doc_id "
                 "RETURN node.name AS name, coalesce(node.titolo_articolo, node.title) AS heading, score "
-                "ORDER BY score DESC LIMIT 25",
+                "ORDER BY score DESC, name LIMIT 25",
                 index=_TITLE_FULLTEXT_INDEX, lucene=" ".join(f"titolo_articolo:{w}* title:{w}*" for w in words),
                 doc_id=doc_id).data(), "heading full text")
         except Exception as exc:
@@ -163,7 +163,7 @@ def candidates(session, doc_id: str, name: str) -> List[Dict[str, Any]]:
                 "CALL db.index.fulltext.queryNodes('section_fulltext', $t) YIELD node, score "
                 "MATCH (d:Document)-[:CONTAINS]->(node) WHERE d.id = $doc_id "
                 "RETURN node.name AS name, coalesce(node.titolo_articolo, node.title) AS heading, score "
-                "ORDER BY score DESC LIMIT 25", t=terms, doc_id=doc_id).data(), "text full text")
+                "ORDER BY score DESC, name LIMIT 25", t=terms, doc_id=doc_id).data(), "text full text")
         except Exception as exc:
             logger.info("fact resolver: text full text failed: %s", exc)
     return list(out.values())
@@ -457,7 +457,7 @@ def text_channel(session, documents: List[Dict[str, Any]], name: str, codice: st
         found = session.run(
             "CALL db.index.fulltext.queryNodes('section_fulltext', $t) YIELD node, score "
             "MATCH (d:Document)-[:CONTAINS]->(node) WHERE d.id = $doc_id "
-            "RETURN node.name AS name, score ORDER BY score DESC LIMIT $k", t=terms, doc_id=doc["id"], k=TEXT_TOP).data()
+            "RETURN node.name AS name, score ORDER BY score DESC, name LIMIT $k", t=terms, doc_id=doc["id"], k=TEXT_TOP).data()
     except Exception as exc:            # noqa: BLE001 -- the index missing: no channel
         log["why"] = f"text full text failed: {exc}"[:200]
         return [], log
@@ -490,7 +490,7 @@ def text_channel_docs(session, docs: Sequence[Dict[str, Any]], name: str, nouns:
         found = session.run(
             "CALL db.index.fulltext.queryNodes('section_fulltext', $t) YIELD node, score "
             "MATCH (d:Document)-[:CONTAINS]->(node) WHERE d.id IN $ids "
-            "RETURN d.id AS doc_id, node.name AS name, score ORDER BY score DESC LIMIT $k",
+            "RETURN d.id AS doc_id, node.name AS name, score ORDER BY score DESC, doc_id, name LIMIT $k",
             t=terms, ids=list(by_id), k=TEXT_TOP).data()
     except Exception as exc:            # noqa: BLE001 -- the index missing: no channel
         log["why"] = f"text full text failed: {exc}"[:200]

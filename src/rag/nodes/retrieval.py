@@ -511,11 +511,15 @@ def article_request(state: Dict[str, Any], article_refs: List[tuple], law_hint: 
     """79.19.40.17 (part A): {"numbers", "law_id"} when the turn is a bare article request (intake.
     direct_article_question on the user's own message) whose numbers the query names and whose law the router
     resolved (law_hint); None otherwise -- the general synthesis then answers as before."""
-    from .. import intake
+    from .. import article_answer, intake
     message = str(state.get("raw_query") or state.get("query") or "")
     if from_keywords or not article_refs or not law_hint or not intake.direct_article_question(message):
         return None
-    return {"numbers": [str(n) for n, _ in article_refs], "law_id": str(law_hint)}
+    # 79.19.40.18 (part 3): the numbers as the user's message writes them, suffix included («21-nonies»), and the law
+    # it names -- the answer is given only for that article of that law (article_answer.law_matches)
+    return {"numbers": [str(n) for n, _ in article_refs], "law_id": str(law_hint),
+            "asked": article_answer.asked_numbers(message) or [str(n) for n, _ in article_refs],
+            "law_asked": article_answer.law_asked(message)}
 
 
 def request_named(request: Dict[str, Any], rows: List[Dict[str, Any]], driver, database: str) -> Dict[str, Any]:
@@ -1717,7 +1721,7 @@ def context_retrieval(state: Dict[str, Any], driver, database: str) -> Dict[str,
                         "MATCH (d:Document)-[:CONTAINS]->(node) "
                         "WHERE d.document_type = 'special' "
                         "RETURN d, node AS s, score "
-                        "ORDER BY score DESC LIMIT 4",
+                        "ORDER BY score DESC, d.id, s.name LIMIT 4",
                         q=bm25_query,
                     ).data()
                     for row in bm25_results:
@@ -1849,7 +1853,7 @@ def _scoped_dottrina_rows(session, law_doc_id: str, query: str, keywords: List[s
                 for row in session.run(
                     "CALL db.index.fulltext.queryNodes('section_fulltext', $q) YIELD node, score "
                     "MATCH (d:Document)-[:CONTAINS]->(node) WHERE d.id IN $ids "
-                    "RETURN d, node AS s, score ORDER BY score DESC LIMIT 4",
+                    "RETURN d, node AS s, score ORDER BY score DESC, d.id, s.name LIMIT 4",
                     q=" ".join(keywords[:6]), ids=ids,
                 ).data():
                     row["_source"] = "special_dottrina_bm25"
@@ -1939,7 +1943,7 @@ def dottrina_search(state: Dict[str, Any], driver, database: str) -> Dict[str, A
                     "MATCH (d:Document)-[:CONTAINS]->(node) "
                     "WHERE d.document_type = 'special' "
                     "RETURN d, node AS s, score "
-                    "ORDER BY score DESC LIMIT 4",
+                    "ORDER BY score DESC, d.id, s.name LIMIT 4",
                     q=bm25_query,
                 ).data()
                 for row in bm25_results:

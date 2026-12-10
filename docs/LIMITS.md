@@ -461,12 +461,45 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   only.
 - **Two runs of one case (79.19.40.17, part B).** Every model call before the writer goes at temperature 0 with the
   fixed seed (`DETERMINISTIC_CALLS`), and the channel merges break ties by the article id. At temperature 0 vLLM
-  decodes greedily: the seed changes nothing unless a call samples. What can still differ between runs: the server's
-  batching (the same request decoded differently), the case frame's two calls (the first reply back wins), the first
-  read joined within `READ_SECONDS` (a late read dropped), each call's own deadline, and the Cypher searches' `ORDER BY
-  score` with no second key (a tie at the `LIMIT` returned in the engine's order). A row with no fused rank keeps its
+  decodes greedily: the seed changes nothing unless a call samples. What could still differ between runs (79.19.40.17):
+  the server's batching (the same request decoded differently), the case frame's two calls (the first reply back
+  won), the first read joined within `READ_SECONDS` (a late read dropped), each call's own deadline, and the Cypher
+  searches' `ORDER BY score` with no second key -- all but the batching addressed in 79.19.40.18 (part 1, below). A row with no fused rank keeps its
   place in the grade cap's order (no score to tie on). `scripts/repeat_check.py SID1 SID2` measures it from two article
   traces (ARTICLE_TRACE on).
+- **No races before retrieval (79.19.40.18, part 1).** Every step that feeds retrieval is waited for and asked once
+  more when it fails or misses its deadline (`channel_guard`): the case frame (`case_frame.read`, 15 s, 30 s in all:
+  the first call's reply when it is back by 30 s, else the second's -- a fixed rule, never the first to arrive), the
+  first read (`READ_SECONDS` 30 s: not back, asked once more and waited for up to 60 s from its start -- the first's
+  read, else the second's), and the calls made in the step's own thread (the intake, the analysis' frame, the fact
+  signals, the fact issues and their renaming, the case analysis, the structured analysis, the distill bullets, the
+  reranker). A step that fails twice: the answer goes on without it and one `channel_missing` {step, reason} line says
+  so (the article trace and `repeat_check` print it). The searches that order by score break ties by the article id
+  (document, then section name) or by the node id. What can still differ between runs: the server's batching (the same
+  request decoded differently), a reply that comes back in one run and not in the other (now logged), the calls after
+  retrieval (grading, fit, writer). Added waiting per answer, expected: none when every step comes back in time (the
+  common case: the first read lands before retrieval ends; the frame's first reply is read as soon as it lands); a
+  step that fails or times out costs one more call (about 10-25 s for the reading calls, up to 5 s for the reranker),
+  where before the step was dropped; at worst the frame waits 15 s more (its first call hanging, the second back
+  sooner) and the first read 30 s more (both readings late). The extra key in the Cypher sorts costs nothing
+  measurable. Not measured on the server.
+- **The same case gets the same reading (79.19.40.18, part 2, READING_STORE, default on).** A first turn's reading
+  calls are stored per build and per normalised case text; a later first turn of the same case for the same build
+  reuses them (no calls). What it does not cover: a case written differently beyond white space and quote forms (a
+  word changed: a new key), a call whose input differs (its step made again: logged), every call after retrieval
+  (grading, fit, writer: made each time), follow-up turns (never stored). The store keeps the first reading made: a
+  wrong reading is reused until the build changes or the entry is cleared (`scripts/reading_store.py clear`). Entries
+  are never pruned by age. `READ_MERGE_N` above 1 builds the entry from N readings merged (union of lists, majority of
+  single values): it widens what is searched, it does not make a reading right; not measured.
+- **A bare article request answers only that article of that law (79.19.40.18, part 3).** The numbers are read from
+  the user's own message with every Latin suffix (`article_suffix`: «21-nonies», «452-quaterdecies»); the law the
+  router resolved must match the law the request names -- its number and year when given, else its citation, title
+  (without the edition year) or a corpus alias written in the request. Otherwise one line says which article of which
+  law was not found and nothing else is printed (no model call); a request naming no law at all is not guessed (it asks
+  for the law: `NO_LAW`) -- before, the router's law was used. A law whose name carries neither the number and year
+  nor a corpus entry is matched by its words only. In the explanation, a citation of an article not in the material is
+  removed with its clause (and the rubrica in brackets after it); a citation in a sentence's only clause removes the
+  sentence.
 - **The article trace is a record, not a judgment (79.19.40.15, ARTICLE_TRACE, default off).** It writes what the
   state holds when the opinion writer has run (or the step, on the page path): the grader's sentence is kept for the
   first grading only (round 1's `_filter_applicable_articles`; a later re-grade shows the record's grade beside it),

@@ -24,7 +24,8 @@ Each value is mapped onto intake's own vocabulary by the data (ruolo «imputato/
 verified value carries both («valore», «intake»). A failed call, a reply that is no JSON object, a call not back by
 «deadline_s» (15 s): the whole frame empty, every field to the fallback, logged -- never a crash. v79.19.15
 (release): a call not back by «deadline_s» is asked once more («retries», 1), the first still running, within
-«deadline_total_s» (30 s) in all -- whichever comes back first is read (frame_retried); none in time: frame_timeout,
+«deadline_total_s» (30 s) in all -- 79.19.40.18 (part 1): the first call's reply when it is back by then, else the
+second's (a fixed rule, never the first to arrive: channel_guard.waited; a failed call is asked once more too) (frame_retried); none in time: frame_timeout,
 logged «frame_timeout», and the fallback field by field -- the rules' own values (read's «fallback»: intake's
 questions) verified as a reply's are (a whole question of the text), the other fields to intake's and posture's rules
 as before; never the whole frame.
@@ -1166,26 +1167,6 @@ def parse_reply(raw: Any) -> Dict[str, Any]:
 RULE_FIELDS = ("quesiti",)       # v79.19.15 (release): the fields a call not back takes from the rules' own values
 
 
-def _first_reply(futures: Sequence[Any], timeout: float) -> Any:
-    """The first of the futures to come back with a reply, within timeout; the last one's exception when every one
-    failed; _Timeout when none is back in time."""
-    from concurrent.futures import FIRST_COMPLETED, wait
-    end = time.time() + max(0.0, timeout)
-    pending, error = set(futures), None
-    while pending:
-        left = end - time.time()
-        if left <= 0:
-            break
-        done, pending = wait(pending, timeout=left, return_when=FIRST_COMPLETED)
-        for fut in done:
-            if fut.exception() is None:
-                return fut.result()
-            error = fut.exception()
-    if error is not None and not pending:
-        raise error
-    raise _Timeout()
-
-
 def read(text: str, call: Optional[Callable[[List[Any], Dict[str, Any]], str]] = None,
          rito_hint: str = "", fallback: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The step: the call (within «deadline_s»; v79.19.15: one retry, «deadline_total_s» in all), then verify. A failed
@@ -1203,31 +1184,55 @@ def read(text: str, call: Optional[Callable[[List[Any], Dict[str, Any]], str]] =
         deadline = float(cfg.get("deadline_s") or 15)
         total = max(deadline, float(cfg.get("deadline_total_s") or 2 * deadline))
         retries = int(cfg.get("retries", 1) or 0)
-        pool = ThreadPoolExecutor(max_workers=1 + retries, thread_name_prefix="case_frame")
+        from . import channel_guard, reading_store
+        # each reading (READ_MERGE_N) its two calls at once
+        pool = ThreadPoolExecutor(max_workers=(2 + 2 * retries) * reading_store.merge_n(), thread_name_prefix="case_frame")
         messages, kwargs = build_messages(text), request_kwargs()
+        tried = {"n": 0}
 
         def submit() -> Any:
+            tried["n"] += 1
             return pool.submit(contextvars.copy_context().run, call or _default_call, messages, kwargs)
+
+        def retried(why: str) -> None:
+            logger.info("case_frame: %s after %s s, asked once more (%s s in all)", why, deadline, total)
+            counters_extra["frame_retried"] = 1
+
+        def asked() -> Any:
+            # 79.19.40.18 (part 1): the first call waited for; not back by «deadline» (or failed), asked once more, and
+            # the reply chosen by a fixed rule -- the first call's when it is back by «total», else the second's --
+            # never by which comes back first (channel_guard.waited)
+            if not retries:                     # «retries» 0: the one call, within «deadline»
+                from concurrent.futures import wait
+                only = submit()
+                wait([only], timeout=deadline)
+                if not only.done():
+                    raise _Timeout()
+                return only.result()
+            return channel_guard.waited("case_frame", submit, deadline, total, on_retry=retried)[0]
         try:
-            futures = [submit()]
-            attempts = 1
-            try:
-                reply = _first_reply(futures, deadline)
-            except _Timeout:
-                if not retries:
-                    raise
-                logger.info("case_frame: not back in %s s, asked once more (%s s in all)", deadline, total)
-                futures.append(submit())
-                attempts = 2
-                counters_extra["frame_retried"] = 1
-                reply = _first_reply(futures, total - (time.time() - t0))
+            # 79.19.40.18 (part 2): a stored reading of the same case for this build answers without a call
+            reply = reading_store.through("case_frame", reading_store.inputs_of(messages), asked)
+            attempts = tried["n"]
             raw = parse_reply(reply)
         except _Timeout:
-            status, error = TIMEOUT, f"oltre {total if attempts > 1 else deadline} s ({attempts} chiamate)"
+            attempts = tried["n"]
+            status, error = TIMEOUT, f"oltre {deadline} s (1 chiamata)"
+            channel_guard.missing("case_frame", error)
+        except channel_guard.Missing as exc:
+            attempts = tried["n"]
+            if exc.timeout:
+                status, error = TIMEOUT, f"oltre {total if attempts > 1 else deadline} s ({attempts} chiamate)"
+            else:
+                status, error = FAILED, (channel_guard.why(exc.error) if exc.error else exc.reason)[:300]
         except ValueError as exc:
+            attempts = tried["n"]
             status, error = MALFORMED, str(exc)[:300]
+            channel_guard.missing("case_frame", f"risposta non leggibile: {error}")
         except Exception as exc:    # noqa: BLE001 -- every field falls back
+            attempts = tried["n"]
             status, error = FAILED, f"{type(exc).__name__}: {exc}"[:300]
+            channel_guard.missing("case_frame", error)
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
     from_rules: List[str] = []

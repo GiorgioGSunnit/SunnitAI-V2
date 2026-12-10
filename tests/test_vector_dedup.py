@@ -34,7 +34,7 @@ TOKEN_QUERY = (
     "  ('LegalAct' IN labels(node) AND (node.name IS NULL OR node.name = '' OR node.name IN ['string', 'Fonte non classificata']))"
     "  OR ('Section' IN labels(node) AND (node.plain_text IS NULL OR node.plain_text = ''))"
     ") "
-    "RETURN elementId(node) AS element_id, labels(node) AS labels, score ORDER BY score DESC"
+    "RETURN elementId(node) AS element_id, labels(node) AS labels, score ORDER BY score DESC, element_id"   # 79.19.40.18
 )
 
 

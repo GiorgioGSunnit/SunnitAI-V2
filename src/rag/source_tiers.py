@@ -232,7 +232,7 @@ def rank_by_similarity(session, ruling_ids: Sequence[str], text: str) -> Dict[st
     rows = session.run(
         "UNWIND $ids AS id MATCH (d:Document {id: id})-[:CONTAINS]->(s:Section) "
         f"WHERE s.{prop} IS NOT NULL "
-        f"WITH d, s, vector.similarity.cosine(s.{prop}, $embedding) AS sim ORDER BY sim DESC "
+        f"WITH d, s, vector.similarity.cosine(s.{prop}, $embedding) AS sim ORDER BY sim DESC, s.name "
         "WITH d, head(collect({s: s, sim: sim})) AS best "
         "RETURN d, best.s AS s, best.sim AS sim",
         ids=list(ruling_ids), embedding=embedding).data()
@@ -419,7 +419,7 @@ def primary_search(session, fulltext_text: str, vector_text: str, k: int = PRIMA
             fulltext = session.run(
                 "CALL db.index.fulltext.queryNodes('section_fulltext', $q, {limit: $fetch}) YIELD node, score "
                 f"MATCH (d:Document)-[:CONTAINS]->(node) WHERE {where} "
-                "RETURN d, node AS s, score ORDER BY score DESC LIMIT $k",
+                "RETURN d, node AS s, score ORDER BY score DESC, d.id, s.name LIMIT $k",
                 q=q, fetch=PRIMARY_RERUN_FETCH, k=k, user_id=user_id, tenant_id=tenant_id).data()
         except Exception as exc:
             info["fulltext_error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
@@ -440,7 +440,7 @@ def primary_search(session, fulltext_text: str, vector_text: str, k: int = PRIMA
                 "WHERE 'Section' IN labels(node) AND node.plain_text IS NOT NULL AND node.plain_text <> '' "
                 "AND score >= $min_score "
                 f"MATCH (d:Document)-[:CONTAINS]->(node) WHERE {where} "
-                "RETURN d, node AS s, score ORDER BY score DESC LIMIT $k",
+                "RETURN d, node AS s, score ORDER BY score DESC, d.id, s.name LIMIT $k",
                 index=index, fetch=PRIMARY_RERUN_FETCH, k=k, min_score=-1.0 if min_score is None else min_score,
                 embedding=list(_cached_embed_query(vector_text)), user_id=user_id, tenant_id=tenant_id).data()
         except Exception as exc:

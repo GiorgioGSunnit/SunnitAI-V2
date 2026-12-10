@@ -9,7 +9,8 @@ src/rag/article_trace.py).
 Prints, per channel (the stage as the trace names it: «vector·primary», «frame_query», «first_read·testo» …), how many
 articles each run has and how many they share; then the same for the graded articles (any grade, grade 2 or more, grade
 3), the step's lines (an article and its kind) and the lead (linea_principale): each run's and whether they are the
-same. No model call, no graph: JSON in, lines out."""
+same. 79.19.40.18: first, whether each run used a stored reading of the case (READING_STORE) and the steps that
+failed twice (channel_missing). No model call, no graph: JSON in, lines out."""
 from __future__ import annotations
 
 import json
@@ -68,11 +69,29 @@ def row(name: str, a: Set[Any], b: Set[Any], width: int) -> str:
     return f"{name:<{width}} {len(a):>6} {len(b):>6} {len(a & b):>7}"
 
 
+def reading(answer: Dict[str, Any]) -> str:
+    """79.19.40.18 (part 2e): whether the run used a stored reading of the case -- «memorizzata» (hit), «in parte»
+    (partial: some calls made), «nuova» (miss: made and stored), «seguito» (a follow-up), «spenta» (off), «-» (none)."""
+    got = (answer or {}).get("reading_store") or {}
+    word = {"hit": "memorizzata", "partial": "in parte", "miss": "nuova", "follow_up": "seguito",
+            "off": "spenta"}.get(str(got.get("result") or ""), "-")
+    more = [f"{k} {got[k]}" for k in ("reused", "made") if got.get(k) is not None]
+    return word + (f" ({', '.join(more)})" if more else "")
+
+
+def missing(answer: Dict[str, Any]) -> str:
+    """79.19.40.18 (part 1b): the steps that failed twice in the run (channel_missing), «nessuno» when none."""
+    got = [f"{m.get('step')} ({m.get('reason')})" for m in (answer or {}).get("channel_missing") or []]
+    return "; ".join(got) or "nessuno"
+
+
 def report(one: Dict[str, Any], two: Dict[str, Any]) -> List[str]:
     ca, cb = channels(one), channels(two)
     names = sorted(set(ca) | set(cb))
     width = max([len(n) for n in names] + [24])
-    out = [f"{'canale':<{width}} {'run 1':>6} {'run 2':>6} {'comuni':>7}"]
+    out = [f"lettura del caso: run 1 {reading(one)}, run 2 {reading(two)}",
+           f"canali mancanti: run 1 {missing(one)}; run 2 {missing(two)}", ""]
+    out += [f"{'canale':<{width}} {'run 1':>6} {'run 2':>6} {'comuni':>7}"]
     out += [row(n, ca.get(n, set()), cb.get(n, set()), width) for n in names]
     out += ["", f"{'graduati':<{width}} {'run 1':>6} {'run 2':>6} {'comuni':>7}"]
     for name, least in (("qualsiasi grado", 0), ("grado 2 o più", 2), ("grado 3", 3)):

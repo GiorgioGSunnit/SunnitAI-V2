@@ -4,7 +4,8 @@ the subordinate line, the other side's likely line), each naming the legal insti
 numbers) with the facts it needs proven and the evidence to collect.
 
 It runs beside the analysis and retrieval (start(): a thread), so it adds no wall time; its answer is taken when
-retrieval ends, waiting at most READ_SECONDS from the start, else none. Every list is bounded and every string cut
+retrieval ends, waiting READ_SECONDS from the start; 79.19.40.18 (part 1): a read not back by then is asked once more
+and waited for up to twice READ_SECONDS (Pending.result: never dropped silently -- channel_missing). Every list is bounded and every string cut
 (clean()); a reply that does not parse is no read. The user's request is never one of the facts (not_request()).
 
 79.19.38 (B, READ_TWICE, default off since the B2 measure): the read is the one judgement with nothing under it -- on
@@ -177,6 +178,11 @@ CLIENT_SET = ("IL CLIENTE È: {client}. Tutte le linee sono di questa parte: la 
               "la controparte quella che l'altra parte sosterrà contro di lei.")
 
 
+def reading_call(step: str, messages: Any, call) -> Any:
+    from . import defensive_generation as dg
+    return dg._reading_call(step, messages, call, ok=lambda p: isinstance(p, dict))
+
+
 def read(text: str, request: str = "", lang: str = "it", client: str = "", parties: Sequence[str] = ()) -> Dict[str, Any]:
     """The first read, one model call (READ_TOKENS); {} on any failure (logged). client (v60e): the party settled, all
     the lines its own (the re-read for the settled client). parties (v60g 4): only these parties' lines (the top-up)."""
@@ -185,9 +191,11 @@ def read(text: str, request: str = "", lang: str = "it", client: str = "", parti
     case = dg._case_text(text, request)
     human = f"CASO:\n{case}" + (f"\n\n{CLIENT_SET.format(client=client)}" if client else "") \
         + (f"\n\n{TOPUP.format(parties='; '.join(parties))}" if parties and not client else "")
+    messages = [SystemMessage(content=_SYSTEM), HumanMessage(content=human)]
     try:
-        raw = dg._chat_json([SystemMessage(content=_SYSTEM), HumanMessage(content=human)],
-                            max_tokens=READ_TOKENS, temperature=0)
+        # 79.19.40.18: the stored reading of this case, else the call (asked once more on a failure: channel_guard)
+        raw = reading_call("first_read_topup" if parties and not client else "first_read", messages,
+                           lambda: dg._chat_json(messages, max_tokens=READ_TOKENS, temperature=0))
     except Exception as exc:
         logger.warning("case_read: the first read failed: %s", exc)
         return {}
@@ -251,9 +259,13 @@ def topup_read(text: str, request: str, lang: str, read_: Dict[str, Any], second
 
 
 class Pending:
-    """The first read running beside the rest of round 1. result() waits at most what is left of READ_SECONDS from
-    the start (0 when the rest took longer): the join is bounded at READ_SECONDS. ms is the call itself (its own thread,
-    start to end; None while it runs), wait_ms what result() waited, llm the chat calls it made (its own stage meter)."""
+    """The first read running beside the rest of round 1. 79.19.40.18 (part 1): result() waits for it -- what is left of
+    READ_SECONDS from the start; a read not back by then is asked once more (a second call: retried) and the first's
+    read taken when it is back by twice READ_SECONDS, else the second's when that one is back by then (a fixed rule,
+    never the first to arrive); neither: {} and one channel_missing line (timed_out). A read back with its top-up still
+    running waits for the top-up as long; a late top-up leaves the first call's read (channel_missing
+    first_read_topup). ms is the call itself (its own thread, start to end; None while it runs), wait_ms what result()
+    waited, llm the chat calls it made (its own stage meter)."""
 
     def __init__(self, text: str, request: str = "", lang: str = "it", reader=None, topup=None):
         from . import stage_meter
@@ -261,6 +273,7 @@ class Pending:
         self.ms: Optional[float] = None
         self.wait_ms: Optional[float] = None
         self.timed_out = False
+        self.retried = False
         self.first: Dict[str, Any] = {}         # v60g: the first call's read, while a top-up runs
         self.meter = stage_meter.Meter()
         reader = reader or read
@@ -272,35 +285,67 @@ class Pending:
                     self.meter.mark("first_read")
                     out = reader(text, request, lang)
                     if topup is not None and out:
-                        self.first = out
+                        self.first = self.first or out
                         self.meter.mark("first_read_topup")
                         out = topup(text, request, lang, out, READ_SECONDS - (time.time() - self.t0))
                     return out
             finally:
-                self.ms = (time.time() - started) * 1000
-        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="case_read")
+                if self.ms is None:
+                    self.ms = (time.time() - started) * 1000
+        self._run = run
+        self._pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="case_read")
         self._future = self._pool.submit(run)
 
     @property
     def llm(self) -> int:
         return int(self.meter.total("llm"))
 
+    def _taken(self, fut) -> Optional[Dict[str, Any]]:
+        if not fut.done():
+            return None
+        try:
+            return fut.result() or {}
+        except Exception as exc:        # noqa: BLE001 -- a failed read is no read
+            logger.warning("case_read: the first read failed: %s", exc)
+            return None
+
     def result(self) -> Dict[str, Any]:
         """The read (cached: v60d takes it before grading, for the first-read search, and again after retrieval)."""
         if getattr(self, "_out", None) is not None:
             return self._out
-        left = max(0.0, READ_SECONDS - (time.time() - self.t0))
+        from concurrent.futures import wait
+        from . import channel_guard
         t_wait = time.time()
-        try:
-            out = self._future.result(timeout=left) or {}
-        except FutureTimeout:
-            self.timed_out = True
-            out = dict(self.first)          # v60g: the top-up late, the first call's read stands
-            if out:
+        wait([self._future], timeout=max(0.0, READ_SECONDS - (time.time() - self.t0)))
+        out = self._taken(self._future)
+        end = self.t0 + 2 * READ_SECONDS
+        if out is None and not self._future.done() and self.first:
+            # the read is back, its top-up is not: the top-up waited for as long again, else the first call's read
+            wait([self._future], timeout=max(0.0, end - time.time()))
+            out = self._taken(self._future)
+            if out is None:
+                self.timed_out = True
+                out = dict(self.first)          # v60g: the top-up late, the first call's read stands
                 out["topped_up"] = {"parties": missing_parties(out), "lines": 0, "skipped": "timeout"}
-        except Exception as exc:
-            logger.warning("case_read: the first read failed: %s", exc)
-            out = {}
+                channel_guard.missing("first_read_topup", f"oltre {2 * READ_SECONDS:g} s")
+        elif out is None:
+            # 79.19.40.18 (part 1): not back (or failed) -- asked once more; the second's read, else the first's
+            self.retried = True
+            logger.info("case_read: the first read not back in %s s, asked once more", READ_SECONDS)
+            second = self._pool.submit(self._run)
+            if not self._future.done():
+                wait([self._future], timeout=max(0.0, end - time.time()))
+            out = self._taken(self._future)
+            if out is None:
+                wait([second], timeout=max(0.0, end - time.time()))
+                out = self._taken(second)
+            if out is None:
+                self.timed_out = True
+                out = dict(self.first) if self.first else {}
+                if out:
+                    out["topped_up"] = {"parties": missing_parties(out), "lines": 0, "skipped": "timeout"}
+                channel_guard.missing("first_read", f"oltre {2 * READ_SECONDS:g} s (2 chiamate)" if not (
+                    self._future.done() and second.done()) else "fallita due volte")
         self.wait_ms = (time.time() - t_wait) * 1000
         self._pool.shutdown(wait=False)
         self._out = out

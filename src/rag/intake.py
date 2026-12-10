@@ -1632,9 +1632,11 @@ def ask_model(message: str, upload: str, history: Sequence[Dict[str, Any]], fiel
     helps = {**_FIELD_HELP, **act_help()} if any(f in ACT_FIELDS for f in fields) else _FIELD_HELP
     system = _MODEL_SYSTEM.format(fields="\n".join(f"- {helps[f]}" for f in fields))
     room = MODEL_TOKENS + (ACT_TOKENS if ACT_FIELD in fields else 0)        # 79.19.40.15 (item 2): the act's sentence
+    messages = [SystemMessage(content=system), HumanMessage(content=_view(message, upload, history))]
     try:
-        reply = _call_chat([SystemMessage(content=system), HumanMessage(content=_view(message, upload, history))],
-                           max_tokens=room, temperature=0)
+        from . import channel_guard, reading_store        # 79.19.40.18: the stored reading, else the call, asked once more
+        reply = reading_store.through("intake", reading_store.inputs_of(messages), lambda: channel_guard.retried(
+            "intake", lambda: _call_chat(messages, max_tokens=room, temperature=0)))
     except Exception as exc:
         logger.warning("intake: the model call failed, the defaults: %s", exc)
         return {}
@@ -2296,6 +2298,8 @@ def request_intake(message: str, upload: str = "", history: Sequence[Dict[str, A
     import time
     from . import progress
     progress.emit("frame")      # v79.19.22: the answer's progress -- «Leggo il caso» (a no-op with no answer bound)
+    from . import reading_store             # 79.19.40.18 (part 2): a first turn's reading stored / reused; a follow-up none
+    reading_store.open(f"{message}\n{upload or ''}", first_turn=not list(history or []))
     t0 = time.time()
     frame = read_frame(message, upload or "", refers_to_upload)    # v79.14.0 (CASE_FRAME): the frame, before the rules
     extra = {"frame": frame} if frame is not None else {}
