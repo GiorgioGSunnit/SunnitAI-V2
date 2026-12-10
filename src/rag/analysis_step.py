@@ -1126,8 +1126,13 @@ def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
         out["user_named"] = []
     # 79.19.40.14 (item 8): an administrative case's challenged act (intake.challenged_act, through posture.of) -- the
     # line step leads with the rules that govern it when they are graded
-    act = (state.get("posture") or {}).get("challenged_act") if isinstance(state.get("posture"), dict) else None
+    posture_ = state.get("posture") if isinstance(state.get("posture"), dict) else {}
+    act = posture_.get("challenged_act")
     out["challenged_act"] = dict(act) if isinstance(act, dict) and act.get("articles") else {}
+    # 79.19.40.15 (item 2): why no act is recorded (intake.ACT_WHY_*; «not_administrative» outside that rito)
+    out["challenged_act_why"] = "" if out["challenged_act"] else str(
+        posture_.get("challenged_act_why") or ("not_administrative" if posture_.get("family") != "amministrativo"
+                                               else "not_asked"))
     # 79.19.38 (B, READ_TWICE): the two first readings apart -- no settled charge, each reading's offence a candidate
     out["read_charges"] = [str(x) for x in (state.get("charge") or {}).get("readings") or []] \
         if isinstance(state.get("charge"), dict) else []

@@ -1829,15 +1829,23 @@ def charge_pena(label: str, rows: Sequence[Dict[str, Any]]) -> Tuple[str, str]:
 
 
 def charge_rites(records: Dict[str, Dict[str, Any]], rows: Sequence[Dict[str, Any]], posture: Dict[str, Any],
-                 article: str = "", circumstances: Optional[Dict[str, Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+                 article: str = "", circumstances: Optional[Dict[str, Dict[str, Any]]] = None,
+                 hypothesis: str = "") -> List[Dict[str, Any]]:
     """v79.10.3 (C1): the riti's statuses for the case's charge (main_threat, else the given article, else the intake's
     first charge) in a penal matter; [] outside one. One computation for the method's lines (prepare), §8's block
     (render_computed.stage_blocks) and the plan's subordinate lines (posture.apply_plan). v79.10.7: circumstances, the
     case's circumstance records -- the attenuanti held (held_attenuanti) give the patteggiamento's best case; each
-    status carries them («attenuanti»)."""
+    status carries them («attenuanti»). 79.19.40.15 (item 1): hypothesis, the opinion's leading offence when no charge
+    is confirmed (interactive_flow.procedure_on_lead) -- it sets the riti, never a threat record's order; each status
+    carries it («hypothesis»)."""
     if _family_key(posture or {}) != "penale":
         return []
     from . import posture as posture_mod, issue_records
+    if hypothesis:
+        pena_text, number = charge_pena(hypothesis, rows)
+        held = held_attenuanti(circumstances)
+        return [{**x, "charge": hypothesis, "pena": pena_text, "attenuanti": held, "hypothesis": True}
+                for x in rite_statuses(pena_text, number, held)]
     # v79.12.4 (item 3): among several charged articles the one with the highest maximum pena from the store sets the
     # riti, never the list's order (posture.heaviest; main_threat's, then the order, when the store states none)
     threats = [x for x in _charged(records or {}) if (records or {})[x].get("side") == "threat" and _live(records[x])

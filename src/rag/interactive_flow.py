@@ -2395,6 +2395,9 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                 _log("grade_funnel_cost", {k: out["grade_funnel"].get(k) for k in ("cap", "hits", "graded", "graded_n",
                                                                                      "calls", "grading_s")})
             out["grading"]["grades"] = dict(limits.get("grades_all") or {})      # v79.19.16 (item 2): the flip rate's
+            from . import article_trace
+            if article_trace.enabled():     # 79.19.40.15 (item 6): the grader's sentences, kept for the trace only
+                out["grade_verdicts"] = dict(limits.get("grade_verdicts") or {})
             if out.get("co_cited_anchors"):     # v79.19.20 (item 4): what the grader made of the anchors
                 _isolated("co_cited_grades", lambda: co_cited_grades(out))
             out["grade3_cited"] = grade3_cited_log(limits.get("grade3_cited"))    # the re-ask on the 3s
@@ -3079,6 +3082,7 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
         "retrieved": list(found.get("retrieved") or []),                   # v79.19.13
         "gate_of": dict(found.get("gate_of") or {}),                       # v79.19.13
         "retrieved_by": _jsonable(found.get("retrieved_by") or {}),        # v79.19.17 (scripts/answer_trace.py)
+        **({"grade_verdicts": _jsonable(found["grade_verdicts"])} if found.get("grade_verdicts") else {}),   # .15 (6)
         "defence_gate": _jsonable(found.get("defence_gate") or {}),         # v79 (D1, D4)
         "family_gate": _jsonable(found.get("family_gate") or {}),           # v79.9 (C1, C2)
         "code_scope": _jsonable(found.get("code_scope") or {}),             # v79.12.1: the Capo-scope gate, every book
@@ -8052,17 +8056,7 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
             records, offences, alternatives_done["fits"] if alternatives_done else None)
         if focus_log:
             _log("procedure_offences", focus_log)
-    offence_facts = offence_facts_of(offences, rows, all_rows)       # 4 Dec review (row 170)
-    if records:                 # v60h (1): each d'ufficio condition with its record status, the line's verdict
-        offence_facts = {n: procedural_facts.with_statuses(f, (records.get(f"{n} c.p.") or {}).get("procedibilita") or [])
-                         for n, f in offence_facts.items()}
-        # v79.19.30: a condition the case frame settles (an employee: art. 61 n. 11; a charged 625) «provato»
-        offence_facts = _isolated("procedibilita_frame", lambda: frame_settled_facts(state, offence_facts),
-                                  offence_facts) or offence_facts
-        _log("procedibilita", {f"{n} c.p.": {"esito": f.get("ufficio_esito") or "", "condizioni": [
-            {"comma": c.get("comma"), "text": c.get("text", "")[:160], "status": c.get("status"), "why": c.get("why"),
-             **({"by": c["by"]} if c.get("by") else {})}
-            for c in f.get("ufficio_condizioni") or []]} for n, f in offence_facts.items() if f.get("querela")})
+    offence_facts = procedure_facts_for(state, offences, rows, all_rows)       # 4 Dec review (row 170); v60h (1)
     # v79.19.30: the offences' procedibilità as the block renders it, for the opinion's reconciliation
     state["offence_procedure"] = {n: {"rubrica": r, "facts": offence_facts[n]} for n, r in offences
                                   if n in offence_facts}
@@ -8091,14 +8085,7 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     store_terms = _isolated("store_terms", lambda: store_terms_for(posture, analysis_p, all_rows), {}) or {}
     analysis_p = {**analysis_p, "store_terms": store_terms}        # v66: §4's terms are the store's
     mark("render")
-    rendered = _isolated("render_computed", lambda: render_computed.render(analysis_p, who), state.get("rendered")) or ""
-    if single:                  # v60k: §4's open points in the single-shot form, for the section and the writer alike
-        rendered = open_points_wording(rendered)
-        # 79.19.38 (C2): its «il caso non dice …» lines, when more than one, one line listing the items
-        once = _isolated("unknown_once", lambda: unknown_once(rendered), None)
-        if once is not None and once[1]:
-            rendered = once[0]
-            _log("repetition_removed", {"where": "computed", **once[1]})
+    rendered = render_procedure(state, analysis_p, who, single)
     # v79.15.0 (build B, ANALYSIS_STEP): the verified analysis step -- after the frame and applicability_fit, on the
     # records as decomposed and linked; its view decides the method's §1, §4's tables, §6, §9, the counts and the
     # answers' line (None: the flag off -- 79.14.3's rendering; no records: the step has no input, «da determinare»)
@@ -8112,6 +8099,21 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
         from . import analysis_step         # a step that raised: the leading line «da determinare», never the old one
         verified = _isolated("analysis_step", lambda: analysis_step_run(state), None) or analysis_step.view(None, None)
         _isolated("step_aside_if_no_line", lambda: step_aside_if_no_line(state, verified), False)   # v79.19.4 (rule 3)
+    # 79.19.40.15 (item 1): no charge confirmed and the step leading with an offence -- the procedural block (exposure,
+    # riti, art. 131-bis c.p., procedibilità) computed on that lead, printed as the opinion's hypothesis; the exposure's
+    # source logged in every case (procedure_exposure)
+    on_lead = _isolated("procedure_on_lead", lambda: procedure_on_lead(state, verified, posture, all_rows,
+                                                                                offences), None)
+    if on_lead:
+        rites = on_lead["rites"]
+        state["rites"] = rites
+        offences = on_lead["offences"]
+        offence_facts = procedure_facts_for(state, offences, rows, all_rows)
+        state["offence_procedure"] = {n: {"rubrica": r, "facts": offence_facts[n]} for n, r in offences
+                                      if n in offence_facts}
+        analysis_p = {**analysis_p, "rites": rites, "offences": offences, "offence_facts": offence_facts,
+                      "procedure_focus": [], "hypothesis_lead": on_lead["lead"]}
+        rendered = render_procedure(state, analysis_p, who, single)
     # v79.19.9 (Part 2, OPINION_WRITER): one call on the case, the live records' article texts (the step's lines first)
     # and the rendered procedural section -- the opinion, checked (opinion_writer.checks), is what the user gets
     # (opinion_answer). v79.19.10 (item 4): the page is no longer built beside it. Off: nothing called, nothing changes.
@@ -8130,6 +8132,9 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
         mark("opinion_writer")
         state["opinion_writer"] = _isolated("opinion_writer", lambda: opinion_writer.write(
             state, verified, all_rows, case, rendered or ""), None)
+    from . import article_trace     # 79.19.40.15 (item 6, ARTICLE_TRACE): every article's path, uncut -- a diagnostic
+    _isolated("article_trace", lambda: article_trace.write(state, verified))
+    if opinion_flag():
         # v79.19.10 (item 4): an opinion with text is the answer -- the page's method and write stages are not run
         # (records, the analysis step, render_computed and the rulings section are); a failed call: the page as today
         if state.get("opinion_writer") is not None and not state["opinion_writer"].get("text"):
@@ -8678,6 +8683,108 @@ def method_inputs_clients(state: Dict[str, Any], posture: Dict[str, Any], plan: 
     if record is not None:
         state["rulings_record"] = record
     _log("method_clients", {"clients": names, "counts": counts})
+    return out
+
+
+def procedure_facts_for(state: Dict[str, Any], offences: Sequence[Tuple[str, str]], rows: Sequence[Dict[str, Any]],
+                        all_rows: Sequence[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """The procedural block's offences' facts (offence_facts_of) -- with records, each d'ufficio condition with its
+    record status (v60h (1)) and the ones the case frame settles (v79.19.30), logged «procedibilita»."""
+    from . import procedural_facts
+    records = state.get("records") or {}
+    offence_facts = offence_facts_of(offences, rows, all_rows)
+    if not records:
+        return offence_facts
+    offence_facts = {n: procedural_facts.with_statuses(f, (records.get(f"{n} c.p.") or {}).get("procedibilita") or [])
+                     for n, f in offence_facts.items()}
+    # v79.19.30: a condition the case frame settles (an employee: art. 61 n. 11; a charged 625) «provato»
+    offence_facts = _isolated("procedibilita_frame", lambda: frame_settled_facts(state, offence_facts),
+                              offence_facts) or offence_facts
+    _log("procedibilita", {f"{n} c.p.": {"esito": f.get("ufficio_esito") or "", "condizioni": [
+        {"comma": c.get("comma"), "text": c.get("text", "")[:160], "status": c.get("status"), "why": c.get("why"),
+         **({"by": c["by"]} if c.get("by") else {})}
+        for c in f.get("ufficio_condizioni") or []]} for n, f in offence_facts.items() if f.get("querela")})
+    return offence_facts
+
+
+def render_procedure(state: Dict[str, Any], analysis_p: Dict[str, Any], who: str, single: bool) -> str:
+    """The procedural block (render_computed.render) -- in the single-shot form its open points' wording (v60k) and
+    its «il caso non dice …» lines once (79.19.38 (C2))."""
+    from . import render_computed
+    rendered = _isolated("render_computed", lambda: render_computed.render(analysis_p, who), state.get("rendered")) or ""
+    if single:
+        rendered = open_points_wording(rendered)
+        once = _isolated("unknown_once", lambda: unknown_once(rendered), None)
+        if once is not None and once[1]:
+            rendered = once[0]
+            _log("repetition_removed", {"where": "computed", **once[1]})
+    return rendered
+
+
+# 79.19.40.15 (item 1): who set the procedural block's exposure (procedure_exposure's «source»)
+EXPOSURE_CHARGE = "charge"            # a fixed, user-named or confirmed charge (the records' «charged», the intake's)
+EXPOSURE_LEAD = "lead"                # no charge confirmed: the line step's leading offence, the opinion's hypothesis
+EXPOSURE_THREAT = "threat_record"     # no charge and no offence leading: the first threat record (as before)
+EXPOSURE_NONE = "none"                # nothing computed (no penal charge, no threat)
+
+
+def lead_offence(label: str, posture: Optional[Dict[str, Any]]) -> bool:
+    """79.19.40.15 (item 1): the step's lead is an offence -- a penal posture, a c.p. delitto or contravvenzione
+    (rule_quote.offence: Libro II-III) that cp_offences does not mark as no offence (posture.not_offence). Another
+    code's or law's article is not judged (the procedural store reads the c.p.'s penalties alone): False."""
+    from . import lawyer_method, posture as posture_mod, rule_quote
+    if not label or lawyer_method._family_key(posture or {}) != "penale":
+        return False
+    try:
+        ref = _parse_label(label)
+    except Exception:           # noqa: BLE001 -- an unparseable label is no offence
+        return False
+    return bool(ref) and rule_quote.offence(ref) and not posture_mod.not_offence(label)
+
+
+def procedure_on_lead(state: Dict[str, Any], verified: Optional[Dict[str, Any]], posture: Dict[str, Any],
+                      rows: Sequence[Dict[str, Any]], offences: Sequence[Tuple[str, str]] = ()
+                      ) -> Optional[Dict[str, Any]]:
+    """79.19.40.15 (item 1): with no charge confirmed (no record charged after the positive-fit rule, no intake charge)
+    and the step's lead an offence (lead_offence), {lead, rites, offences}: the riti, the exposure and art. 131-bis c.p.
+    on the lead (lawyer_method.charge_rites, hypothesis), the lead first among the procedural block's offences (the
+    others after it, as they were). None
+    otherwise -- a fixed, user-named or confirmed charge wins, a lead that is no offence leaves the block as it was.
+    Always logged «procedure_exposure» {source, article, lead, charged, why}."""
+    from . import lawyer_method, posture as posture_mod
+    records = state.get("records") or {}
+    rites = state.get("rites") or []
+    lead = str((((verified or {}).get("analysis") or {}).get("linea_principale") or {}).get("articolo") or "")
+    charged = lawyer_method._charged(records) + [x for x in posture_mod.intake_charges(posture or {})
+                                                 if x not in lawyer_method._charged(records)]
+    why = ""
+    if charged:
+        source = EXPOSURE_CHARGE
+    elif not lead:
+        source, why = (EXPOSURE_THREAT if rites else EXPOSURE_NONE), "no_lead"
+    elif not lead_offence(lead, posture):
+        source, why = (EXPOSURE_THREAT if rites else EXPOSURE_NONE), "lead_not_offence"
+    else:
+        source = EXPOSURE_LEAD
+    out = None
+    if source == EXPOSURE_LEAD:
+        circ = lawyer_method.circumstance_records(lawyer_method.circumstance_candidates(case_text(state), records,
+                                                                                        posture or {}))
+        new = lawyer_method.charge_rites(records, rows, posture, circumstances=circ, hypothesis=lead)
+        number = _parse_label(lead)[0]
+        rubrica = next((str(o[1]) for o in offences or [] if str(o[0]) == number and o[1]), "") or \
+            str((records.get(lead) or {}).get("rubrica") or "")
+        if not rubrica:
+            from . import article_text, rule_quote
+            rubrica = next((rule_quote.clean_rubrica(article_text.heading(r.get("s"))) for r in rows
+                            if r.get("_article") and _key(r["_article"]) == _key(_parse_label(lead))), "")
+        offences = [(number, rubrica)] + [tuple(o) for o in offences or [] if str(o[0]) != number]
+        out = {"lead": {"article": lead, "rubrica": rubrica}, "rites": new, "offences": offences}
+        rites = new
+    _log("procedure_exposure", {"source": source, "article": (rites[0].get("charge") if rites else "") or "",
+                                "lead": lead, "charged": charged, **({"why": why} if why else {}),
+                                **({"pena": rites[0].get("pena") or ""} if rites else {})})
+    state.setdefault("block_counters", {})["procedure_exposure_lead"] = int(source == EXPOSURE_LEAD)
     return out
 
 
@@ -11941,7 +12048,17 @@ _CLIENT_STATED_RE = re.compile(
     # 79.19.40.12 (D): the defence asked for -- «Redigi la difesa della società Alfa S.r.l.», «difendere la società X»
     + r"|\b(?i:redig\w*|scriv\w*|prepar\w*|predispo\w*|impost\w*|cur[ao]|curare|elabor\w*|assum\w*)\s+"
       r"(?i:la\s+|una\s+)?(?i:difesa)\s+(?:(?i:di|del|della|dello|dei|delle)\s+|(?i:dell['’])\s*)" + _TITLE + _NAME
-    + r"|\b(?i:difendere)\s+" + _TITLE + _NAME)
+    + r"|\b(?i:difendere)\s+" + _TITLE + _NAME
+    # 79.19.40.15 (item 4): whose defence or whose lawyer the opinion is for, in any rito -- «parere per la difesa di
+    # X», «in favore della difesa di X», «nell'interesse di X», «assunta la difesa di X», «l'avvocato di X, rediga …»
+    + r"|\b(?i:per\s+la|in\s+favore\s+della|a\s+favore\s+della|nell['’]interesse\s+della|assunt[oa]\s+la|"
+      r"assunt[oa]|assumendo\s+la)\s+(?i:difesa)\s+(?:(?i:di|del|della|dello|dei|delle)\s+|(?i:dell['’])\s*)"
+    + _TITLE + _NAME
+    + r"|\b(?i:parere|difesa)\s+(?:(?i:\w+)\s+){0,2}?(?i:nell['’]interesse|in\s+favore|a\s+favore|per\s+conto)\s+"
+      r"(?:(?i:di|del|della|dello|dei|delle)\s+|(?i:dell['’])\s*)" + _TITLE + _NAME
+    + r"|(?:^|[.;:]\s+)(?i:l['’]\s*|il\s+|la\s+)(?i:avvocat[oa]|difensore|legale)\s+(?i:di|del|della|dello)\s+"
+    + _TITLE + _NAME + r"(?=\s*,?\s+(?i:redig|predispong|prepar[ai]|scriv[ai]|formul[ai]|elabor[ai]|"
+      r"esprim[ai]))")        # the opinion's drafting verbs only: «il legale di Tizio chiede …» is the other side
 # v60d: the client by the role the case gives it («difendo l'imputato», «assisto la persona offesa», «il mio cliente è
 # il convenuto»): the party whose role holds the word
 _ROLE_WORDS = (r"imputat[oa]|indagat[oa]|persona offesa|vittima|querelante|denunciante|attore|attrice|convenut[oa]|"
@@ -13429,14 +13546,37 @@ def followup_side(state: Dict[str, Any]) -> str:
     it over to the view's words)."""
     from . import case_frame, followup
     got = case_frame.held(state)
-    if got is None:
-        return ""
-    role = str(case_frame.bound(state, "ruolo") or "")
+    role = str(case_frame.bound(state, "ruolo") or "") if got is not None else ""
     unknown = str(case_frame.config().get("unknown") or "sconosciuto")
     if not role or role == unknown:
-        return ""
+        # 79.19.40.15 (item 4): no side in the frame, but a role recorded for the client (the posture's, else the
+        # intake's) -- that side; the note never says the case does not indicate the assisted party while one is
+        recorded = recorded_side(state)
+        if recorded:
+            _log("conversation_side_recorded", {"role": recorded, "frame": role or ""})
+        return recorded
     own = str(((got.get("frame") or {}).get("ruolo") or {}).get("valore") or "")
     return own if own in followup.SAME_SIDE and followup.SAME_SIDE[own] == role else role
+
+
+# 79.19.40.15 (item 4): a recorded role in the conversation's side words (followup.SIDE_VIEW)
+RECORDED_SIDE = {"imputato": "imputato", "indagato": "imputato", "persona_offesa": "persona_offesa",
+                 "parte_civile": "persona_offesa", "attore": "attore", "convenuto": "convenuto",
+                 "ricorrente": "ricorrente", "resistente": "resistente"}
+
+
+def recorded_side(state: Dict[str, Any]) -> str:
+    """79.19.40.15 (item 4): the client's role the case recorded -- the posture's (intake.resolve's, the opinion's own),
+    else the intake's -- in the side's words (RECORDED_SIDE); "" when none is (unknown, «terzo») or no client is held
+    (the frame's honesty line: case_frame.NO_CLIENT_HOW)."""
+    from . import case_frame
+    if str((state.get("client") or {}).get("how") or "") == case_frame.NO_CLIENT_HOW:
+        return ""
+    for source in (state.get("posture"), state.get("intake")):
+        role = str((source or {}).get("role") or "") if isinstance(source, dict) else ""
+        if role in RECORDED_SIDE:
+            return RECORDED_SIDE[role]
+    return ""
 
 
 def followup_turn(message: str, state: Dict[str, Any], t0: float) -> Dict[str, Any]:

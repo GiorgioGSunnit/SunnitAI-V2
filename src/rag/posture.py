@@ -134,6 +134,8 @@ def of(state: Dict[str, Any], analysis: Dict[str, Any]) -> Dict[str, Any]:
            "intake_client": str((resolved.get("client") or {}).get("name") or "")}
     if resolved.get("challenged_act") and family(rito) == "amministrativo":    # 79.19.40.14 (item 8)
         out["challenged_act"] = dict(resolved["challenged_act"])
+    elif family(rito) == "amministrativo":      # 79.19.40.15 (item 2): why none was recorded (act_fixed logs it)
+        out["challenged_act_why"] = str(resolved.get("challenged_act_why") or intake_mod.ACT_WHY_NOT_ASKED)
     out["entry"] = entry_for(rito, role, stage)
     return out
 

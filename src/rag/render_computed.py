@@ -1222,10 +1222,34 @@ def own_trascrizione(analysis: Dict[str, Any], gated: set, untriggered_tools: Se
     return C.capital(point) + "."
 
 
+# 79.19.40.15 (item 1): no charge confirmed, the block computed on the opinion's leading offence -- said as the
+# hypothesis it is, never as the charge (a draft until the lawyer approves it)
+HYPOTHESIS_TITLE = "Ipotesi del parere"
+HYPOTHESIS_LINE = ("Nessun addebito risulta confermato dai fatti: pena edittale, riti alternativi e particolare tenuità "
+                   "del fatto (art. 131-bis c.p.) sono valutati sull'ipotesi di reato che il parere pone come linea "
+                   "principale, art. {article}{rubrica}, non su un addebito contestato.")
+
+
+def hypothesis_block(analysis: Dict[str, Any]) -> Optional[Tuple[str, str]]:
+    """(HYPOTHESIS_TITLE, its line) when the block was computed on the step's lead (analysis["hypothesis_lead"]), else
+    None."""
+    lead = (analysis or {}).get("hypothesis_lead") or {}
+    if not lead.get("article"):
+        return None
+    rubrica = str(lead.get("rubrica") or "").strip().rstrip(".")
+    return HYPOTHESIS_TITLE, HYPOTHESIS_LINE.format(article=lead["article"],
+                                                    rubrica=f" ({rubrica})" if rubrica else "")
+
+
 def render(analysis: Dict[str, Any], party: str = "") -> str:
     """The section's text, each block a paragraph under its bold title; "" with nothing computed. party: the client's
-    name and position (the plan's), for the side of the heads of damage."""
-    return _named("\n\n".join(f"**{title}**\n\n{body}" for title, body in blocks(analysis, party)), analysis)
+    name and position (the plan's), for the side of the heads of damage. 79.19.40.15 (item 1): computed on the
+    opinion's hypothesis, its line first (hypothesis_block)."""
+    found = list(blocks(analysis, party))
+    lead = hypothesis_block(analysis)
+    if found and lead:
+        found = [lead] + found
+    return _named("\n\n".join(f"**{title}**\n\n{body}" for title, body in found), analysis)
 
 
 def read_only_block(rendered: str, title: str = "") -> str:

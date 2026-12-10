@@ -213,7 +213,8 @@ def test_the_model_is_asked_only_for_the_fields_the_rules_leave_empty(monkeypatc
     monkeypatch.setattr(intake, "ask_model", ask)
     read = intake.detect("Tizio colpisce Caio con un pugno al volto, causandogli lesioni. Il candidato, assunte le "
                          "vesti del difensore di Tizio, rediga motivato parere.")
-    assert asked == [["role", "stage"]] or asked == [["rito", "role", "stage"]]
+    # 79.19.40.15 (item 2): with the rito unread, the same call reads the act too (a case that may be administrative)
+    assert asked == [["role", "stage"]] or asked == [["rito", "role", "stage"] + list(intake.ACT_FIELDS)]
     assert read["role"] == "imputato" and read["confidence"]["role"] == intake.MODEL
     assert read["confidence"]["deliverable"] == intake.RULE
     asked.clear()

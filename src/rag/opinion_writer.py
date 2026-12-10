@@ -1314,7 +1314,9 @@ def empty_log() -> Dict[str, Any]:
             "rito_removed": [], "pena_flagged": [], "terms_removed": [],    # v79.19.37 (A, lever 2); 79.19.40.12 (F)
             # 79.19.40.14 (item 4): a ruling's clause left dangling by a stripped citation, its sentence when nothing
             # stands without it; a list point emptied by a removal; a list renumbered after one
-            "ruling_clause_removed": [], "ruling_sentence_removed": [], "empty_point_removed": [], "renumbered": []}
+            "ruling_clause_removed": [], "ruling_sentence_removed": [], "empty_point_removed": [], "renumbered": [],
+            # 79.19.40.15 (item 5): a letterhead line the writer added; the section headings renumbered after it
+            "letterhead_removed": [], "sections_renumbered": []}
 
 
 # 79.19.40.14 (item 4b, c): a citation stripped from a sentence (rulings_stripped, rulings_ungrounded) takes its clause
@@ -1343,6 +1345,53 @@ _RULING_LEAN_RE = re.compile(
     rf"^\s*(?:\w+\s+){{0,2}}?{_ONE_RULING_WORDS}\s+(?:ha|hanno|afferma|affermano|chiarisce|ribadisce|precisa|"
     r"stabilisce|riconosce|ritiene|insegna)\b",
     re.IGNORECASE)
+
+
+# 79.19.40.15 (item 3): a citation stripped inside a heading or a bracket takes its connective with it -- «(art. 2043
+# c.c. e Cass. n. 1/2020)» is «(art. 2043 c.c.)», never «(art. 2043 c.c. e:»; the bracket the citation's match took
+# (_RULING_RE reads an opening or a closing one with it) is given back when its other half stays
+RULING_GONE = "\x01"
+_CONNECTIVE = r"(?:,|;|\be\b|\bed\b|\bnonch[ée]\b|\boppure\b|\bo\b|\bnonch[eé]\s+anche\b)"
+_CONNECTIVE_BEFORE_RE = re.compile(rf"(?:\s*{_CONNECTIVE})+\s*$", re.IGNORECASE)      # «, nonché» left by an earlier one
+_CONNECTIVE_AFTER_RE = re.compile(rf"^(?:\s*{_CONNECTIVE})+\s*", re.IGNORECASE)
+_HEADING_RE = re.compile(r"^\s*(?:#{1,6}\s|\*\*|(?:\d{1,2}|[IVX]{1,4})[.)]\s+\*\*)")
+
+
+def heading_line(paragraph: str) -> bool:
+    """The paragraph is a heading: «# …», a bold line, a numbered bold title."""
+    return bool(_HEADING_RE.match(paragraph or ""))
+
+
+def gone_ruling(match: str) -> str:
+    """What a stripped citation leaves: RULING_GONE, with the bracket it took when it took only one of a pair."""
+    text = match or ""
+    opened, closed = text.lstrip().startswith("("), text.rstrip().endswith(")")
+    if opened and not closed:
+        return "(" + RULING_GONE
+    if closed and not opened:
+        return RULING_GONE + ")"
+    return RULING_GONE
+
+
+def connective_out(text: str, heading: bool = False) -> str:
+    """Each RULING_GONE out of the text -- in a heading or inside a bracket with the connective that joined it to what
+    stays («e», «ed», «nonché», «o», «oppure», a comma, a semicolon): the one before it, else the one after it.
+    Elsewhere the mark alone goes (as before)."""
+    out = text or ""
+    while RULING_GONE in out:
+        i = out.index(RULING_GONE)
+        before, after = out[:i], out[i + len(RULING_GONE):]
+        if heading or before.count("(") > before.count(")") or before.count("[") > before.count("]"):
+            m = _CONNECTIVE_BEFORE_RE.search(before)
+            if m and m.start() > 0 and not before[:m.start()].rstrip().endswith(("(", "[")):
+                before = before[:m.start()]
+            else:
+                after = _CONNECTIVE_AFTER_RE.sub("", after, count=1)
+        join = " " if before and after and not before.endswith((" ", "(", "[")) \
+            and not after.startswith((" ", ")", "]", ",", ".", ":", ";")) else ""
+        out = before + join + after
+    out = re.sub(r"([(\[])\s+", r"\1", out)
+    return re.sub(r"\s+([)\]])", r"\1", out)
 
 
 def ruling_clause_out(sentence: str) -> str:
@@ -1435,6 +1484,7 @@ REMOVAL_REASONS = {
     "empty_point_removed": "punto d'elenco rimasto vuoto dopo una rimozione",
     "points_answers_removed": "sezione di risposte ai punti da verificare (o a domande non poste)",
     "repetition_removed": "frase di pronuncia ripetuta",
+    "letterhead_removed": "riga d'intestazione aggiunta dal redattore (richiedente, data, avvocato)",
 }
 
 
@@ -1793,6 +1843,10 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
             out_paragraphs.append(paragraph)
             touched.append(False)
             continue
+        if letterhead(paragraph):       # 79.19.40.15 (item 5): no letterhead from the writer
+            log["letterhead_removed"].append({"sentence": paragraph.strip()[:200]})
+            removed_any = True
+            continue
         kept: List[str] = []
         reopen: Optional[str] = None     # row 192: a removed rito sentence opened the paragraph (its list marker)
         reopen_log = "rito_removed"      # the log of the removal that opened it
@@ -1840,8 +1894,10 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                 if hit:                     # v79.19.33: a ruling given as a source stays
                     return m.group(0)
                 log["rulings_stripped"].append(m.group(0).strip())
-                return ""
+                return gone_ruling(m.group(0))
             stripped = _RULING_RE.sub(ruling, stripped)
+            if RULING_GONE in stripped:     # 79.19.40.15 (item 3): in a heading or a bracket, its connective with it
+                stripped = connective_out(stripped, heading_line(paragraph))
             for e in rulings or ():
                 if cites_ruling(stripped, e) and e not in log["rulings_cited"]:
                     log["rulings_cited"].append(e)
@@ -1922,10 +1978,71 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
             out_paragraphs.append(f"{GONE_POINT}{m.group(2)}{m.group(3)} ")
             touched.append(True)
         removed_any = removed_any or changed
+    out_paragraphs = renumber_sections(out_paragraphs, log)       # 79.19.40.15 (item 5): unique, in order
     if not removed_any:
         return "\n".join(out_paragraphs).strip(), log
     out_paragraphs = tidy_lists(out_paragraphs, touched, log, True)       # 79.19.40.14 (item 4b)
     return re.sub(r"\n{3,}", "\n\n", "\n".join(out_paragraphs)).strip(), log
+
+
+# 79.19.40.15 (item 5): the lines of a letterhead the writer adds -- «Richiedente:», «Data di riferimento:», «Avvocato:
+# [Nome e Cognome]», «Data:» … -- a label alone on its line with a short value, or a placeholder alone; never printed
+_LETTERHEAD_LABELS = (r"richiedente|data(?:\s+di\s+(?:riferimento|redazione|emissione))?|luogo\s+e\s+data|"
+                      r"avvocat[oa]|avv\.|legale|difensore|studio(?:\s+legale)?|firma|mittente|destinatari[oa]|"
+                      r"redatto\s+da|protocollo|rif\.|riferimento\s+pratica|pratica|cliente\s+richiedente")
+_LETTERHEAD_RE = re.compile(
+    rf"^\s*(?:[-*•]\s+)?(?:\*\*|__)?\s*(?:{_LETTERHEAD_LABELS})\s*(?:\*\*|__)?\s*:\s*(?:\*\*|__)?[^\n]{{0,80}}$"
+    r"|^\s*(?:\*\*|__)?\s*\[[^\]\n]{1,40}\]\s*(?:\*\*|__)?\s*$", re.IGNORECASE)
+_LETTERHEAD_SENTENCE_RE = re.compile(r"[.;]\s+[A-ZÀ-Ü]\w+\s+\w+")      # a value that is prose: never a letterhead
+
+
+def letterhead(line: str) -> bool:
+    """79.19.40.15 (item 5): the line is a letterhead's (_LETTERHEAD_RE) -- a label and a short value, never a
+    sentence of the opinion («Data: il caso …» with prose after it is one)."""
+    text = (line or "").strip()
+    if not text or VERIFY_MARK in text or not _LETTERHEAD_RE.match(text):     # a mark alone is the bare-mark check's
+        return False
+    value = text.split(":", 1)[1] if ":" in text else ""
+    return not _LETTERHEAD_SENTENCE_RE.search(value)
+
+
+_SECTION_RE = re.compile(r"^(\s*(?:(#{1,6})\s*)?(\*\*)?\s*)(\d{1,2})([.)])(\s+)(?=\S)")
+_BOLD_TITLE_RE = re.compile(r"^\s*\d{1,2}[.)]\s+\*\*[^*\n]+\*\*\s*:?\s*$")
+
+
+def _section_level(line: str) -> Optional[int]:
+    """A numbered section heading's level -- «## 2. …» its «#»s, «**2. …**» or «2. **…**» (a bold line) 7 -- None
+    for any other line (a numbered list point is no heading)."""
+    m = _SECTION_RE.match(line or "")
+    if not m:
+        return None
+    if m.group(2):
+        return len(m.group(2))
+    if m.group(3) or _BOLD_TITLE_RE.match(line):
+        return 7
+    return None
+
+
+def renumber_sections(paragraphs: Sequence[str], log: Dict[str, Any]) -> List[str]:
+    """79.19.40.15 (item 5): the numbered section headings unique and in order -- per level, from the first one's own
+    number, counted again after each heading of a higher level; each changed one logged «sections_renumbered»
+    {was, now, heading}."""
+    out = list(paragraphs)
+    counters: Dict[int, int] = {}
+    for i, line in enumerate(out):
+        level = _section_level(line)
+        if level is None:
+            continue
+        for k in [k for k in counters if k > level]:
+            del counters[k]
+        m = _SECTION_RE.match(line)
+        was = int(m.group(4))
+        now = counters[level] + 1 if level in counters else was
+        counters[level] = now
+        if now != was:
+            out[i] = f"{m.group(1)}{now}{m.group(5)}{m.group(6)}{line[m.end():]}"
+            log.setdefault("sections_renumbered", []).append({"was": was, "now": now, "heading": line.strip()[:120]})
+    return out
 
 
 def _clause_diff(before: str, after: str) -> str:

@@ -4919,6 +4919,10 @@ def _filter_applicable_articles(facts: str, request: str, article_rows: List[Dic
                  else "ungraded (kept)" if label in ungraded else "missing" for label in texts}
     else:
         shown = {label: (verdicts.get(_applicability_key(label)) or {}).get("verdict", "missing") for label in texts}
+    if graded and isinstance(limits, dict):     # 79.19.40.15 (item 6): the grader's own sentence, for ARTICLE_TRACE
+        limits.setdefault("grade_verdicts", {}).update({
+            label: {"grade": _grade(v), "reason": str(v.get("reason") or ""), "issue": str(v.get("issue") or "")}
+            for label in texts for v in [verdicts.get(_applicability_key(label))] if isinstance(v, dict)})
     log = {
         "checked": sorted(texts),
         "verdicts": shown,

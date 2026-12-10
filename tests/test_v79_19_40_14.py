@@ -308,35 +308,53 @@ ADMIN_CASE = ("La società Delta aveva ottenuto dal Comune di Alfa una concessio
               "difendersi.")
 
 
-@pytest.mark.parametrize("case,kind", [
-    (ADMIN_CASE, "revoca"),
-    ("L'amministrazione ha respinto l'istanza di permesso di costruire presentata da Caio.", "diniego"),
-    ("La stazione appaltante ha escluso l'impresa Beta dalla gara per un'irregolarità contributiva.", "esclusione"),
-    ("Il Comune non ha mai risposto all'istanza presentata da Mevio sei mesi fa.", "silenzio"),
-    ("La Regione ha dichiarato decaduto Sempronio dal contributo ottenuto.", "decadenza"),
-    ("Il Comune di Beta ha aggiudicato l'appalto all'impresa Gamma.", "aggiudicazione"),
-])
-def test_the_act_the_administration_adopted_is_read(case, kind):
-    assert intake.challenged_act(case)["kind"] == kind
+# 79.19.40.15 (item 2): the act is the intake call's reading (intake.read_act), no longer a wording match -- these
+# tests give the reading the call would return
 
 
-@pytest.mark.parametrize("case", [
-    "Delta vuole chiedere la revoca del contratto con il fornitore.",                 # no administration
-    "Il Comune potrebbe revocare la concessione se il canone non viene pagato.",      # hypothetical
-    "Delta intende chiedere al TAR l'annullamento del bando del Comune.",             # a request: the remedy
+def _reading(kind, sentence, words=""):
+    return {"asked": True, "kind": kind, "sentence": sentence, "words": words}
+
+
+@pytest.mark.parametrize("sentence,kind,words", [
+    ("Con provvedimento del 4 maggio il Comune ha revocato la concessione per ragioni di interesse pubblico.",
+     "revoca", "revocato"),
+    ("L'amministrazione ha respinto l'istanza di permesso di costruire presentata da Caio.", "diniego", "ha respinto"),
+    ("La stazione appaltante ha escluso l'impresa Beta dalla gara per un'irregolarità contributiva.", "esclusione",
+     "ha escluso"),
+    ("Il Comune non ha mai risposto all'istanza presentata da Mevio sei mesi fa.", "silenzio", "non ha mai risposto"),
 ])
-def test_no_act_where_the_administration_adopted_none(case):
-    assert intake.challenged_act(case) == {}
+def test_the_act_the_administration_adopted_is_read(sentence, kind, words):
+    act, why = intake.read_act(_reading(kind, sentence, words), f"Premessa del caso. {sentence} Cosa fare?")
+    assert act["kind"] == kind and why == "" and act["sentence"] == sentence
+
+
+@pytest.mark.parametrize("sentence,kind,words,why", [
+    ("Il Comune potrebbe revocare la concessione se il canone non viene pagato.", "revoca", "revocare",
+     "hypothetical"),
+    ("Delta intende chiedere al TAR l'annullamento del bando del Comune.", "annullamento d'ufficio", "annullamento",
+     "requested"),
+])
+def test_no_act_where_the_administration_adopted_none(sentence, kind, words, why):
+    assert intake.read_act(_reading(kind, sentence, words), sentence) == ({}, why)
 
 
 def test_resolve_records_the_act_on_an_administrative_case_only():
-    got = intake._resolve({"rito": "amministrativo", "role": "attore", "stage": "pre_filing",
+    reading = _reading("revoca", "Con provvedimento del 4 maggio il Comune ha revocato la concessione per ragioni di "
+                                 "interesse pubblico.", "revocato")
+    got = intake._resolve({"rito": "amministrativo", "role": "attore", "stage": "pre_filing", "act_reading": reading,
                            "confidence": {"rito": intake.RULE, "role": intake.RULE}}, {flow.CASE_KEY: ADMIN_CASE})
     assert got["challenged_act"]["kind"] == "revoca"
     assert got["challenged_act"]["articles"] == ["21-quinquies l. 241/1990"]
-    civil = intake._resolve({"rito": "civile", "role": "attore", "stage": "pre_filing",
+    civil = intake._resolve({"rito": "civile", "role": "attore", "stage": "pre_filing", "act_reading": reading,
                              "confidence": {"rito": intake.RULE, "role": intake.RULE}}, {flow.CASE_KEY: ADMIN_CASE})
     assert "challenged_act" not in civil
+
+
+def _admin_act():
+    return intake.read_act(_reading("revoca", "Il Comune ha revocato la concessione per ragioni di interesse pubblico.",
+                                    "revocato"), ADMIN_CASE + " Il Comune ha revocato la concessione per ragioni di "
+                                                              "interesse pubblico.")[0]
 
 
 ADMIN_FACTS = [{"id": "S1", "text": "La società Delta aveva ottenuto dal Comune di Alfa una concessione per un chiosco."},
@@ -356,7 +374,7 @@ def _admin_inp(act=True, user_named=(), fit_no=False, act_grade=2):
                        {"article": "3 l. 241/1990", "grade": 2}],
                places={"822 c.c.": {"rerank": 1}, "21-quinquies l. 241/1990": {"rerank": 3}}, settled_charge="",
                aliases={}, contract_type={}, frame_matters=[], user_named=list(user_named),
-               challenged_act=intake.challenged_act(ADMIN_CASE) if act else {})
+               challenged_act=_admin_act() if act else {})
     return inp
 
 

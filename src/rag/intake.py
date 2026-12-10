@@ -1409,31 +1409,93 @@ def acts_table() -> Dict[str, Any]:
     return _ACTS["data"]
 
 
-def challenged_act(text: str) -> Dict[str, Any]:
-    """79.19.40.14 (item 8): {"kind", "words", "articles", "acts"} -- the first act the case states the administration
-    adopted (a sentence naming an administration -- the table's «agent» -- and an act's words; never a future or
-    hypothetical mention, nor the words of a request: «chiede l'annullamento», «impugnare la revoca» name the remedy or
-    the act, the act read from its own words); «acts» every kind found, in the text's order. {} with none."""
-    table = acts_table()
-    agent = re.compile(str(table.get("agent") or r"(?!x)x"), re.IGNORECASE)
-    request = re.compile(str(table.get("request") or r"(?!x)x"), re.IGNORECASE)
-    found: List[Tuple[int, int, Dict[str, Any], str]] = []
-    for n, sentence in enumerate(sentences(text or "")):
-        if not agent.search(sentence):
-            continue
-        for act in table.get("acts") or []:
-            for pattern in act.get("patterns") or []:
-                for m in re.finditer(pattern, sentence, re.IGNORECASE):
-                    if hypothetical(sentence, m.start(), m.end()) or request.search(sentence[:m.start()]):
-                        continue
-                    found.append((n, m.start(), act, _flat(m.group(0))))
-                    break
-    if not found:
-        return {}
-    found.sort(key=lambda x: (x[0], x[1]))
-    _, _, act, words = found[0]
-    return {"kind": str(act.get("kind") or ""), "words": words, "articles": list(act.get("articles") or []),
-            "acts": list(dict.fromkeys(str(a.get("kind") or "") for _, _, a, _ in found))}
+# 79.19.40.15 (item 2): the act is read by the intake's model call (ACT_FIELDS, asked with the other fields whenever the
+# case may be administrative) -- no wording match: the sentence it relies on must be the case's own, never a request or
+# a hypothetical mention
+ACT_FIELD, ACT_SENTENCE, ACT_WORDS = "atto", "atto_frase", "atto_parole"
+ACT_FIELDS = (ACT_FIELD, ACT_SENTENCE, ACT_WORDS)
+ACT_NONE = "nessuno"
+ACT_TOKENS = 260                # the call's room for the sentence it copies
+ADMIN_RITO = "amministrativo"
+# why no act is recorded (act_fixed's «why» then)
+ACT_WHY_NOT_ASKED = "not_asked"             # the call was not made or not asked for the act (a non-administrative rito)
+ACT_WHY_NONE = "none_adopted"               # the call says no act of the list (or none at all)
+ACT_WHY_NOT_LISTED = "not_listed"           # the call named a kind outside data/administrative_acts.json
+ACT_WHY_NO_SENTENCE = "sentence_not_in_text"    # the sentence it relies on is not the case's
+ACT_WHY_REQUESTED = "requested"             # the act is what the client asks for («chiede l'annullamento»)
+ACT_WHY_HYPOTHETICAL = "hypothetical"       # a future or hypothetical mention («potrebbe revocare»)
+
+
+def act_kinds() -> List[str]:
+    """The kinds of data/administrative_acts.json, in its order."""
+    return [str(a.get("kind") or "") for a in acts_table().get("acts") or [] if a.get("kind")]
+
+
+def act_help() -> Dict[str, str]:
+    """The three act fields' help for the intake's call."""
+    kinds = ", ".join(act_kinds())
+    return {
+        ACT_FIELD: f"{ACT_FIELD}: solo per un caso amministrativo, l'atto che la pubblica amministrazione HA GIÀ "
+                   f"adottato nei confronti del cliente -- uno tra: {kinds}; «{ACT_NONE}» se il testo non ne riferisce "
+                   f"uno adottato (un atto chiesto dal cliente, temuto o ipotetico non conta)",
+        ACT_SENTENCE: f"{ACT_SENTENCE}: la frase del testo, copiata alla lettera, che riferisce l'atto adottato "
+                      f"(\"\" se {ACT_FIELD} è «{ACT_NONE}»)",
+        ACT_WORDS: f"{ACT_WORDS}: le parole di quella frase che nominano l'atto, copiate alla lettera",
+    }
+
+
+def _norm_kind(value: str) -> str:
+    return " ".join(re.sub(r"[_\s]+", " ", str(value or "")).lower().replace("’", "'").split())
+
+
+def _sentence_in(sentence: str, text: str) -> str:
+    """The case's sentence the model's one is (whitespace, quotes and case aside; the model may drop its stop), "" for
+    none."""
+    want = _norm_kind(_flat(sentence)).rstrip(" .;:")
+    if len(want) < 8:
+        return ""
+    for own in sentences(text or ""):
+        if want in _norm_kind(own):
+            return own
+    return ""
+
+
+def read_act(reading: Optional[Dict[str, Any]], text: str) -> Tuple[Dict[str, Any], str]:
+    """79.19.40.15 (item 2): (the challenged act {"kind", "words", "sentence", "articles", "acts", "by"}, "") from the
+    intake call's reading ({kind, sentence, words}: act_of), or ({}, why) -- ACT_WHY_*: the call not asked, no act, a
+    kind not listed, a sentence not the case's, an act the client asks for (the table's «request» before its words) or
+    a hypothetical mention (hypothetical) never counts."""
+    if not isinstance(reading, dict) or not reading.get("asked"):
+        return {}, ACT_WHY_NOT_ASKED
+    kind = _norm_kind(reading.get("kind") or "")
+    if not kind or kind == ACT_NONE:
+        return {}, ACT_WHY_NONE
+    act = next((a for a in acts_table().get("acts") or [] if _norm_kind(a.get("kind") or "") == kind), None)
+    if act is None:
+        return {}, ACT_WHY_NOT_LISTED
+    sentence = _sentence_in(str(reading.get("sentence") or ""), text)
+    if not sentence:
+        return {}, ACT_WHY_NO_SENTENCE
+    words = _flat(str(reading.get("words") or ""))
+    at = sentence.lower().find(words.lower()) if words else -1
+    if at < 0:                  # the model's words not the sentence's: the act's own words in it, if any
+        m = next((m for p in act.get("patterns") or [] for m in [re.search(p, sentence, re.IGNORECASE)] if m), None)
+        at, words = (m.start(), m.group(0)) if m else (-1, "")
+    start, end = (at, at + len(words)) if at >= 0 else (0, len(sentence))
+    request = re.compile(str(acts_table().get("request") or r"(?!x)x"), re.IGNORECASE)
+    if at >= 0 and request.search(sentence[:start]):
+        return {}, ACT_WHY_REQUESTED
+    if hypothetical(sentence, start, end):
+        return {}, ACT_WHY_HYPOTHETICAL
+    return {"kind": str(act.get("kind") or ""), "words": _flat(words) if at >= 0 else "", "sentence": sentence,
+            "articles": list(act.get("articles") or []), "acts": [str(act.get("kind") or "")], "by": MODEL}, ""
+
+
+def act_of(answer: Dict[str, Any], asked: bool) -> Dict[str, Any]:
+    """The intake call's act reading {asked, kind, sentence, words} (asked False: the call did not ask for it)."""
+    answer = answer or {}
+    return {"asked": bool(asked), "kind": str(answer.get(ACT_FIELD) or ""),
+            "sentence": str(answer.get(ACT_SENTENCE) or ""), "words": str(answer.get(ACT_WORDS) or "")}
 
 
 def prior_decisions(text: str) -> List[Dict[str, Any]]:
@@ -1512,10 +1574,12 @@ def ask_model(message: str, upload: str, history: Sequence[Dict[str, Any]], fiel
     logged). Never a field it was not asked, never «sconosciuto»."""
     from langchain_core.messages import HumanMessage, SystemMessage
     from .ai_chat import _call_chat
-    system = _MODEL_SYSTEM.format(fields="\n".join(f"- {_FIELD_HELP[f]}" for f in fields))
+    helps = {**_FIELD_HELP, **act_help()} if any(f in ACT_FIELDS for f in fields) else _FIELD_HELP
+    system = _MODEL_SYSTEM.format(fields="\n".join(f"- {helps[f]}" for f in fields))
+    room = MODEL_TOKENS + (ACT_TOKENS if ACT_FIELD in fields else 0)        # 79.19.40.15 (item 2): the act's sentence
     try:
         reply = _call_chat([SystemMessage(content=system), HumanMessage(content=_view(message, upload, history))],
-                           max_tokens=MODEL_TOKENS, temperature=0)
+                           max_tokens=room, temperature=0)
     except Exception as exc:
         logger.warning("intake: the model call failed, the defaults: %s", exc)
         return {}
@@ -1527,6 +1591,11 @@ def ask_model(message: str, upload: str, history: Sequence[Dict[str, Any]], fiel
         return {}
     out = {}
     for field in fields:
+        if field in ACT_FIELDS:         # 79.19.40.15 (item 2): the act's kind and words as written (read_act checks)
+            value = str((raw or {}).get(field) or "").strip() if isinstance(raw, dict) else ""
+            if value:
+                out[field] = value
+            continue
         value = str((raw or {}).get(field) or "").strip().lower().replace(" ", "_")
         if value in _ALLOWED[field] and value != UNKNOWN:
             out[field] = value
@@ -1994,8 +2063,11 @@ def detect(message: str, upload: str = "", history: Sequence[Dict[str, Any]] = (
         wanted.append("deliverable")
     if case or "deliverable" not in values:
         wanted += [f for f in ("rito", "role", "stage") if f not in values]
-    if model and wanted:
-        answer = ask_model(message, upload, history, wanted) or {}
+    # 79.19.40.15 (item 2): a case that may be administrative -- the same call reads the act the administration adopted
+    act_asked = bool(model and case and (values.get("rito") == ADMIN_RITO or "rito" in wanted))
+    answer = {}
+    if model and (wanted or act_asked):
+        answer = ask_model(message, upload, history, list(wanted) + (list(ACT_FIELDS) if act_asked else [])) or {}
         for field in wanted:
             value = str(answer.get(field) or "")
             if field == "rito" and value == "lavoro" and not employment(f"{message}\n{upload}"):
@@ -2051,6 +2123,7 @@ def detect(message: str, upload: str = "", history: Sequence[Dict[str, Any]] = (
             refers_to_upload or not _narrative(message)) else "message",
         "confidence": {f: confidence[f] for f in FIELDS},
         "why": {f: why.get(f, "") for f in FIELDS},
+        "act_reading": act_of(answer, act_asked),           # 79.19.40.15 (item 2): read at _resolve (read_act)
     }
     result["route"] = route_of(result, bool(upload))
     if frame is not None:                       # v79.14.0: the frame read, carried to the flow (take_intake)
@@ -2183,7 +2256,7 @@ def log_view(result: Dict[str, Any]) -> Dict[str, Any]:
     """The [VERBOSE:intake] line: the fields, their confidence and reasons, the blocks, the route."""
     out = {k: result.get(k) for k in ("deliverable", "route", "rito", "role", "stage", "requested_blocks",
                                        "named_articles", "prior_decisions", "client", "facts", "upload", "case_in", "confidence", "why",
-                                       "error")
+                                       "act_reading", "error")
            if k in result}
     frame = result.get("case_frame")
     if isinstance(frame, dict):                 # v79.14.0: the frame's outcome, with CASE_FRAME only
@@ -2317,9 +2390,15 @@ def _resolve(result: Optional[Dict[str, Any]], analysis: Dict[str, Any]) -> Opti
     from . import posture as posture_mod
     if posture_mod.family(str(out.get("rito") or "")) == "amministrativo" or \
             (out.get("rito") in ("", UNKNOWN) and family == "amministrativo"):
-        act = challenged_act(str((analysis or {}).get(interactive_flow.CASE_KEY) or ""))
+        # 79.19.40.15 (item 2): from the intake call's reading (read_act), never a wording match; why none, kept
+        act, act_why = read_act(out.get("act_reading"), str((analysis or {}).get(interactive_flow.CASE_KEY) or ""))
         if act:
             out["challenged_act"] = act
+        else:
+            out.pop("challenged_act", None)
+            out["challenged_act_why"] = act_why
+        vlog("intake_challenged_act", {"kind": act.get("kind") or "", "sentence": act.get("sentence") or "",
+                                       "why": act_why, "reading": out.get("act_reading") or {}})
     return out
 
 

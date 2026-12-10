@@ -552,6 +552,20 @@ def fixed_act(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]]) -> Dict[str,
             **({"user_named": named} if named else {})}
 
 
+NO_ACT_CHARGE = "charge_fixed"      # 79.19.40.15 (item 2): a fixed charge leads -- the act not read for the lead
+NO_ACT = "no_act"                   # no act and no reason given (an input without «challenged_act_why»)
+
+
+def no_act(inp: Dict[str, Any], fixed: Dict[str, Any]) -> Dict[str, Any]:
+    """79.19.40.15 (item 2): act_fixed's entry when fixed_act gives none -- {"kind" (the act's, when a fixed charge set
+    it aside), "fixed": False, "why"}: NO_ACT_CHARGE when the charge was fixed, else the input's «challenged_act_why»
+    (intake.ACT_WHY_*, «not_administrative»), else NO_ACT."""
+    act = inp.get("challenged_act") or {}
+    why = NO_ACT_CHARGE if fixed.get("fixed") else str(inp.get("challenged_act_why") or NO_ACT)
+    return {"kind": str(act.get("kind") or ""), "words": str(act.get("words") or ""),
+            "articles": list(act.get("articles") or []), "id": "", "article": "", "fixed": False, "why": why}
+
+
 def defence_candidates(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]] = (),
                        unlisted_out: Optional[List[str]] = None) -> List[Dict[str, Any]]:
     """v79.19.36.1 (Flav, after row 156): an accused's «difesa» candidates (D1..) -- the fitted norms of the case's
@@ -1046,6 +1060,8 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
     fixed = fixed_charge(inp, cands)                                    # 79.19.37.1 (row 172)
     counters["line_step_charge_fixed"] = int(bool(fixed.get("fixed")))
     act = fixed_act(inp, cands) if not fixed.get("fixed") else {}       # 79.19.40.14 (item 8)
+    if not act:                 # 79.19.40.15 (item 2): act_fixed is logged in every case -- with no act, why none
+        act = no_act(inp, fixed)
     counters["line_step_act_fixed"] = int(bool(act.get("fixed")))
     keys = ("id", "article", "rubrica", "grade", "road", "text_chars", "fit", "fit_ids")
     _log("line_candidates", {"candidates": [{k: c.get(k) for k in keys} for c in cands],
@@ -1112,7 +1128,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
                      "forced": bool((got or {}).get("charge_forced")), "status": status,
                      "lead": str(((analysis or {}).get("linea_principale") or {}).get("articolo") or "")}
             _log("charge_fixed", fixed)
-        if act:                 # 79.19.40.14 (item 8): the act, and whether it fixed the lead
+        if act:                 # 79.19.40.14 (item 8): the act, and whether it fixed the lead (always: no_act)
             lead_art = str(((analysis or {}).get("linea_principale") or {}).get("articolo") or "")
             act = {**act, "status": status, "lead": lead_art,
                    "fixed_lead": bool(act.get("fixed")) and bool(lead_art) and lead_art == act.get("article"),

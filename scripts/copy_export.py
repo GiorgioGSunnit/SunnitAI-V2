@@ -37,6 +37,10 @@ EXTRA = (
     ("render_computed", "negotiation_of", "Risposta, «Profili processuali»: la negoziazione assistita"),
     ("render_computed", "NEGOTIATION_TITLE", "Risposta, «Profili processuali»: titolo del paragrafo"),
     ("render_computed", "PROCEDURE_TITLE", "Risposta, «Profili processuali»: titolo del paragrafo dei reati"),
+    ("render_computed", "HYPOTHESIS_TITLE", "Parere, «Profili processuali»: nessun addebito confermato, il blocco "
+                                            "calcolato sull'ipotesi del parere -- titolo (79.19.40.15, voce 1)"),
+    ("render_computed", "HYPOTHESIS_LINE", "Parere, «Profili processuali»: nessun addebito confermato, il blocco "
+                                           "calcolato sull'ipotesi del parere (79.19.40.15, voce 1)"),
     ("render_computed", "_fact_lines", "Risposta, «Profili processuali»: «Procedibilità e competenza»"),
     ("procedural_facts", "QUERELA_DEFAULT", "Risposta, «Procedibilità e competenza»: termine di querela"),
     ("procedural_facts", "REMISSIONE_DEFAULT", "Risposta, «Procedibilità e competenza»: remissione"),

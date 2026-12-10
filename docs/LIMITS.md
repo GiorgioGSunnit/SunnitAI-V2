@@ -272,6 +272,22 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   reads «addebito come ricostruito dalla lettura verificata del caso», a confirmed hypothesis «ipotesi d'accusa che i
   fatti confermano».
 
+- No charge confirmed (79.19.40.15): when no offence is charged after the positive-fit rule (no record charged, no
+  intake charge) and the line step leads with a c.p. offence, the procedural block computes the pena, the riti and
+  art. 131-bis on that lead and lists it first under procedibilità, under a first line «Ipotesi del parere» saying it
+  is the opinion's hypothesis, not a charge. A charge (fixed, named, confirmed) still sets them; a lead that is no
+  c.p. offence (another code, a special law: the store holds c.p. penalties only) leaves the block as before. Logged
+  «procedure_exposure» {source: charge | lead | threat_record | none, article, lead, why}. The block is computed a
+  second time after the step in that case; the page path (opinion writer off or failed) keeps its plan's earlier riti.
+
+### The client
+
+- The client is the party whose defence or whose lawyer the case says the opinion is for, in any rito (79.19.40.15):
+  «per la difesa di X», «in favore della difesa di X», «assunta la difesa di X», «parere nell'interesse di X», «l'avvocato
+  di X, rediga …» (the drafting verbs only: «il legale di Tizio chiede …» is the other side). The note at the top names
+  the recorded role (the posture's, else the intake's) when the case frame holds none, and says the assisted party is
+  not indicated only when no role is recorded or the frame keeps no client.
+
 ### The stage
 
 - A first-instance judgment the case states as given (a conviction, an acquittal, a ruling on the claim: «è stato
@@ -290,8 +306,14 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   first as the «linea» (79.19.40.14): the reply's «linea» on another candidate becomes a subordinate. Not when the fit
   said «no» to it, nor when the user names another article among the candidates (the user's wins), nor when none of
   the act's rules is graded 2 or more. Logged «act_fixed» {kind, words, article, fixed, why, lead, fixed_lead}. The act
-  is read from the first sentence that names an administration and the act's words, never from a request
-  («chiede l'annullamento») nor a hypothetical; the table's articles per act are a first list, to be confirmed.
+  is read by the intake's model call (79.19.40.15): the call that returns the rito, the role and the stage also returns
+  the act's kind (one of the table's, or «nessuno») and the sentence it relies on, whenever the case may be
+  administrative (the rito read so, or not yet read) -- a case whose rules settle every field now makes that call for
+  the act alone. The sentence must be the case's own (whitespace and case aside); an act the client asks for (the
+  table's «request» words before the act's) or a hypothetical mention never counts. «act_fixed» is logged in every
+  answer the line step runs, with «why» when no act is recorded (not_asked, none_adopted, not_listed,
+  sentence_not_in_text, requested, hypothetical, not_administrative, charge_fixed). The call can still name the wrong
+  kind; the table's articles per act are a first list, to be confirmed.
 
 ### Points to verify
 
@@ -315,6 +337,14 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   sentence that still leans on that one ruling («La Suprema Corte ha affermato che …», «tale sentenza …») goes whole;
   a sentence on case law in general («La giurisprudenza esclude …») stays without the estremi. A list point left
   empty goes, a removed first sentence's list marker passes to the next one, numbered lists are renumbered.
+- In a heading or inside a bracket a stripped citation takes the connective that joined it (79.19.40.15): «(art. 2043
+  c.c. e Cass. …)» is «(art. 2043 c.c.)», «, nonché» and a comma likewise; the bracket the citation's match took is
+  given back when its other half stays. In running prose outside a bracket only the citation goes, as before.
+- No letterhead from the writer (79.19.40.15): a line that is a label and a short value -- «Richiedente:», «Data:»,
+  «Data di riferimento:», «Avvocato: [Nome e Cognome]», «Firma», a bracketed placeholder alone -- is removed
+  (`opinion_writer.letterhead`, logged «letterhead_removed»); a label followed by prose («Data: il caso non dice …»)
+  stays. Numbered section headings («## 2.», «**3. …**») are renumbered in order per level from the first one's own
+  number («sections_renumbered»); numbered list points are not headings.
 - The line step never takes a ruling as an element of a line (its elements come from the records), so «decide the
   rulings before the writer sees them» would withhold every ruling: the writer still gets the checked rulings under
   their articles, and a citation the checks strip goes with its clause (79.19.40.14 flag).
@@ -396,6 +426,12 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   of the older layout. `scripts/interactive_review.py` checks an `--interactive-sim` report against the interactive
   rules, with no model and no database. Neither uses `lawyer_method` or `issue_records`. So a change to the method,
   the thesis selection, the writer or the record checks does not show in a replay.
+- **The article trace is a record, not a judgment (79.19.40.15, ARTICLE_TRACE, default off).** It writes what the
+  state holds when the opinion writer has run (or the step, on the page path): the grader's sentence is kept for the
+  first grading only (round 1's `_filter_applicable_articles`; a later re-grade shows the record's grade beside it),
+  the ranked trace exists only on the page path's method, and a session's file grows with each answer
+  (`<STATE_DIR>/logs/article_trace/<sid>.json`, never pruned). On the server STATE_DIR is /opt/chatbot/state when
+  /opt/chatbot exists, so the test copy writes there too.
 
 ## 6. Operational limits
 
