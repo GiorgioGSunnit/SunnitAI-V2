@@ -224,14 +224,14 @@ def vote(sims, refs_by_ruling, idf, default_idf) -> List[tuple]:
 
 def weighted_rrf(pool: Sequence[tuple], voted: Sequence[tuple], w_pool: float, w_vote: float,
                  k0: int = RRF_K0) -> List[tuple]:
-    """pool and voted merged by w/(k0 + rank) summed over the lists holding each article;
-    ties keep the pool's order, then the vote's."""
+    """pool and voted merged by w/(k0 + rank) summed over the lists holding each article; 79.19.40.17 (part B3): ties
+    broken by the article id (evidence_tiers.ref_key), never the lists' order."""
+    from .evidence_tiers import ref_key
     scores: Dict[tuple, float] = {}
     for weight, ranked in ((w_pool, pool), (w_vote, voted)):
         for rank, ref in enumerate(ranked, start=1):
             scores[ref] = scores.get(ref, 0.0) + weight / (k0 + rank)
-    order = {ref: i for i, ref in enumerate(list(dict.fromkeys(list(pool) + list(voted))))}
-    return sorted(scores, key=lambda r: (-scores[r], order[r]))
+    return sorted(scores, key=lambda r: (-round(scores[r], 12), ref_key(r)))
 
 
 def new_votes(voted: Sequence[tuple], present: Iterable[tuple], n: int) -> List[tuple]:

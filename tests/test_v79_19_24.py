@@ -104,8 +104,14 @@ def test_a_voted_grader_call_at_a_temperature_goes_at_0_under_the_flag(bodies, m
         assert bodies[-1]["temperature"] == want and ("seed" in bodies[-1]) is (setting == "true")
 
 
-def test_other_calls_send_no_seed(bodies):
-    """Only the five: a call outside them (here a plain _call_chat) sends no seed."""
+def test_other_calls_send_the_seed_too(bodies, monkeypatch):
+    """79.19.40.17 (part B2): every call at temperature 0 (here a plain _call_chat) sends the seed; none off."""
+    try:
+        dg._chat(MSGS, max_tokens=50, temperature=0)
+    except Captured:
+        pass
+    assert bodies[-1]["seed"] == deterministic_calls.SEED and bodies[-1]["temperature"] == 0
+    monkeypatch.setenv(deterministic_calls.FLAG, "false")
     try:
         dg._chat(MSGS, max_tokens=50, temperature=0)
     except Captured:

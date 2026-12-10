@@ -506,6 +506,34 @@ def _law_hint_fallback(query: str, driver, database: str) -> str:
     return _dynamic_law_hint(query, driver, database)
 
 
+def article_request(state: Dict[str, Any], article_refs: List[tuple], law_hint: str,
+                    from_keywords: bool) -> Optional[Dict[str, Any]]:
+    """79.19.40.17 (part A): {"numbers", "law_id"} when the turn is a bare article request (intake.
+    direct_article_question on the user's own message) whose numbers the query names and whose law the router
+    resolved (law_hint); None otherwise -- the general synthesis then answers as before."""
+    from .. import intake
+    message = str(state.get("raw_query") or state.get("query") or "")
+    if from_keywords or not article_refs or not law_hint or not intake.direct_article_question(message):
+        return None
+    return {"numbers": [str(n) for n, _ in article_refs], "law_id": str(law_hint)}
+
+
+def request_named(request: Dict[str, Any], rows: List[Dict[str, Any]], driver, database: str) -> Dict[str, Any]:
+    """The request with its law's name -- a row's, else the graph's Document; "" when neither reads."""
+    name = next((str((r.get("d") or {}).get("name") or "") for r in rows
+                 if (r.get("d") or {}).get("id") == request["law_id"]), "")
+    if not name and driver is not None:
+        try:
+            with driver.session(database=database) as session:
+                got = session.run("MATCH (d:Document {id: $id}) RETURN d.name AS name", id=request["law_id"]).single()
+                name = str(got["name"] or "") if got else ""
+        except Exception as exc:        # noqa: BLE001 -- no name: the answer says «la legge indicata»
+            logger.warning("[article_router] law name not read: %s", exc)
+    # the router's own rows ride with the request: a later reformulation that replaces raw_result never takes the asked
+    # article's text from the answer
+    return {**request, "law_name": name, "rows": list(rows)}
+
+
 def article_router(state: Dict[str, Any], driver, database: str) -> Dict[str, Any]:
     query = state.get("query", "")
     user_id = state.get("user_id") or ""
@@ -678,6 +706,9 @@ def article_router(state: Dict[str, Any], driver, database: str) -> Dict[str, An
         }
 
     all_refs = [ref for _, ref in article_refs]
+    # 79.19.40.17 (part A): a bare article request («articolo N <law>») in a law the router resolved -- answered from
+    # the article as loaded (article_answer); the numbers the query names, never the keyword model's
+    request = article_request(state, article_refs, law_hint, used_keyword_fallback)
 
     _multi_doc_names = state.get("_multi_article_doc_names") or {}
     all_data: List[Dict[str, Any]] = []
@@ -856,6 +887,7 @@ def article_router(state: Dict[str, Any], driver, database: str) -> Dict[str, An
             "bm25_from_article_lookup": True,
             "abrogated_articles": abrogated,
             "law_hint_doc_id": state.get("law_hint_doc_id") or law_hint,
+            **({"article_request": request_named(request, all_data, driver, database)} if request else {}),
         }
 
     vlog(
@@ -866,6 +898,7 @@ def article_router(state: Dict[str, Any], driver, database: str) -> Dict[str, An
         "article_router_fired": False,
         "article_refs_found": all_refs,
         "law_hint_doc_id": state.get("law_hint_doc_id") or law_hint,
+        **({"article_request": request_named(request, [], driver, database)} if request else {}),
     }
 
 
@@ -929,6 +962,22 @@ _OTHER_ACT_AFTER = re.compile(
 )
 
 
+def text_references(text: str) -> List[str]:
+    """The article numbers an article's own text refers to in its own code («degli articoli 581 e 582», «art. 61»),
+    in their order, each once -- never a run followed by another act («dell'articolo 186 del decreto legislativo …»).
+    79.19.40.17 (part A): shared by broaden_article_context and the bare article answer (article_answer)."""
+    out: List[str] = []
+    for run_match in _CROSS_REF_RUN.finditer(text or ""):
+        if _OTHER_ACT_AFTER.match(text, run_match.end(), run_match.end() + 160):
+            continue   # another act's articles, not this code's
+        for num_match in _CROSS_REF_NUM.finditer(run_match.group(0)):
+            number, suffix = num_match.group(1), num_match.group(2)
+            full_number = f"{number}-{canonical_suffix(suffix)}" if suffix else number
+            if full_number not in out:
+                out.append(full_number)
+    return out
+
+
 def broaden_article_context(state: Dict[str, Any], driver, database: str) -> Dict[str, Any]:
     """Supplements an exact article-number match with the other articles it
     textually cross-references, on the "fired" path that otherwise goes
@@ -982,15 +1031,10 @@ def broaden_article_context(state: Dict[str, Any], driver, database: str) -> Dic
         # Abstract is a fallback only for the rare section with no plain_text.
         _plain_text = section.get('plain_text') or ''
         text = _plain_text if _plain_text.strip() else (section.get('abstract') or '')
-        for run_match in _CROSS_REF_RUN.finditer(text):
-            if _OTHER_ACT_AFTER.match(text, run_match.end(), run_match.end() + 160):
-                continue   # another act's articles, not this code's
-            for num_match in _CROSS_REF_NUM.finditer(run_match.group(0)):
-                number, suffix = num_match.group(1), num_match.group(2)
-                full_number = f"{number}-{canonical_suffix(suffix)}" if suffix else number
-                if full_number in matched_numbers:
-                    continue
-                referenced_by_doc.setdefault(source_doc_id, set()).add(full_number)
+        for full_number in text_references(text):
+            if full_number in matched_numbers:
+                continue
+            referenced_by_doc.setdefault(source_doc_id, set()).add(full_number)
 
     if not referenced_by_doc:
         vlog("broaden_article_context", {"existing_rows": len(existing_raw), "added_rows": 0})

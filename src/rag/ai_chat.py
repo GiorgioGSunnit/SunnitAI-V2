@@ -342,6 +342,13 @@ def _call_chat(
     not to lower it further, since 0 is already the floor.
     """
     _stage_count()
+    # 79.19.40.17 (part B2): every call that leaves its sampling to chat_model (temperature none or 0, no seed) goes as
+    # the graders do under DETERMINISTIC_CALLS -- temperature 0 and the fixed seed; a call that asks a temperature above
+    # 0 (the n-sample theses, GRADER_VOTE off) keeps its own
+    if seed is None and (temperature is None or temperature == 0):
+        from . import deterministic_calls
+        if deterministic_calls.enabled():
+            temperature, seed = 0, deterministic_calls.SEED
     bind_kwargs = {}
     if max_tokens is not None:
         bind_kwargs["max_tokens"] = max_tokens

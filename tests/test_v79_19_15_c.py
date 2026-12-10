@@ -108,13 +108,14 @@ def test_frame_query_rows_tag_the_candidates_and_add_the_new_ones_at_their_place
                                 embed=lambda texts: [[0.1] * 3 for _ in texts], fetch=fetch)
     assert [kw["index"] for kw in session.asked] == ["primary_section_embeddings_v2"] * 2
     assert session.asked[0]["fetch"] == flow.FRAME_QUERY_K * flow.FRAME_QUERY_OVERFETCH
-    assert [r["_article"] for r in got] == [("1136", "c.c."), ("1137", "c.c."), ("1123", "c.c.")]
+    # 79.19.40.17 (part B3): two new rows of one rank in the article id's order (1123 before 1137)
+    assert [r["_article"] for r in got] == [("1136", "c.c."), ("1123", "c.c."), ("1137", "c.c.")]
     assert got[0]["_frame_query"] == "quesito 1" and got[0]["_fused_rank"] == 4       # a candidate: tagged, rank kept
-    assert got[1]["_fused_rank"] == 1 and got[1]["_frame_query"] == "quesito 1"       # its best place over the queries
-    assert got[2]["_fused_rank"] == 1 and got[2]["_frame_query"] == "addebito"
+    assert got[2]["_fused_rank"] == 1 and got[2]["_frame_query"] == "quesito 1"       # its best place over the queries
+    assert got[1]["_fused_rank"] == 1 and got[1]["_frame_query"] == "addebito"
     assert fetched == [[("1137", "c.c."), ("1123", "c.c.")]]                          # the manual never (a book)
     log = out["frame_query"]
-    assert log["tagged"] == ["1136 c.c."] and log["added"] == ["1137 c.c.", "1123 c.c."] and log["missing"] == []
+    assert log["tagged"] == ["1136 c.c."] and log["added"] == ["1123 c.c.", "1137 c.c."] and log["missing"] == []
     assert [q["kind"] for q in log["queries"]] == ["quesito 1", "addebito"] and "errors" not in log
     assert [e for e, _ in logged] == ["frame_query"]
     # k 0 (FRAME_QUERY_K=0), no query: the rows as given, nothing asked

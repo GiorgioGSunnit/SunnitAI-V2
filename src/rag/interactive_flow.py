@@ -1397,7 +1397,8 @@ def rerank_candidates(rows: Sequence[Dict[str, Any]], case: str, keep: Sequence[
                                             "error": f"{type(exc).__name__}: {exc}"[:300]})
         return None
     seconds = round(time.time() - t0, 2)
-    ranked = sorted(range(len(keys)), key=lambda i: (-scores[i], i))
+    from . import evidence_tiers          # 79.19.40.17 (part B3): a tie broken by the article id
+    ranked = sorted(range(len(keys)), key=lambda i: (-scores[i], evidence_tiers.ref_key(keys[i]), i))
     positions = {keys[i]: n for n, i in enumerate(ranked)}
     before = {_key(r["_article"]) for r in grade_cap(rows, keep, anchors=anchors)[0] if r.get("_article")}
     after = {_key(r["_article"]) for r in grade_cap(rows, keep, anchors=anchors, reranked=positions)[0]
@@ -1547,7 +1548,8 @@ def frame_query_rows(session, documents: List[Dict[str, Any]], store, rows: List
         for row in fetch([ref for _, _, _, ref in wanted]) or []:
             if row.get("_article"):
                 got.setdefault(_key(row["_article"]), row)
-        for key, rank, kind, _ in sorted(wanted, key=lambda w: w[1]):
+        from . import evidence_tiers      # 79.19.40.17 (part B3): a tie broken by the article id
+        for key, rank, kind, _ in sorted(wanted, key=lambda w: (w[1], evidence_tiers.ref_key(w[0]))):
             row = got.get(key)
             if row is None:
                 log["missing"].append(_label(key))
@@ -1741,7 +1743,9 @@ STRONG_CHANNELS = 2
 
 
 def capo_strong_pass() -> bool:
-    return feature_flags.enabled(CAPO_GATE_STRONG_FLAG, True)
+    """79.19.40.16 (item 2); 79.19.40.17 (part C): default false -- on real runs the rule let about 60 articles past the
+    gate instead of a few; the switch and its code stay."""
+    return feature_flags.enabled(CAPO_GATE_STRONG_FLAG, False)
 
 
 def capo_gate_top_n() -> int:
@@ -10854,11 +10858,16 @@ RANKED_TOP = 10          # v79 (D1, D2): the retrieval step's top-ranked article
 
 
 def _rank_of(row: Dict[str, Any], position: int) -> tuple:
+    """(rank, tie, position). 79.19.40.17 (part B3): two rows of one fused rank in the article id's order
+    (evidence_tiers.ref_key); a row with no rank (10**6) keeps its place -- it holds no score to tie on."""
+    from . import evidence_tiers
     fused = row.get("_fused_rank")
-    rank = fused if isinstance(fused, (int, float)) else 10 ** 6
+    ranked = isinstance(fused, (int, float))
+    rank = fused if ranked else 10 ** 6
     if row.get("_demoted"):         # v79.19.1 (item 6a, GATES_DEMOTE): a demoted row after every undemoted one
         rank += 10 ** 7
-    return (rank, position)
+    tie = evidence_tiers.ref_key(_key(row["_article"])) if ranked and row.get("_article") else ("", 0, "")
+    return (rank, tie, position)
 
 
 # v79.19.17 (scripts/answer_trace.py): a candidate's source tag as the stage that found it
@@ -10915,7 +10924,7 @@ def retrieval_top(rows: Sequence[Dict[str, Any]], n: int = RANKED_TOP) -> List[D
     rank}] -- its fused rank, else its place in the list."""
     order = sorted(((_rank_of(r, i), r) for i, r in enumerate(rows or []) if r.get("_article")), key=lambda x: x[0])
     out: List[Dict[str, Any]] = []
-    for (fused, position), r in order:
+    for (fused, _tie, position), r in order:      # 79.19.40.17 (B3): _rank_of carries the tie
         label = _label(_key(r["_article"]))
         if label not in {x["article"] for x in out}:
             out.append({"article": label, "rank": fused if fused < 10 ** 6 else position + 1})

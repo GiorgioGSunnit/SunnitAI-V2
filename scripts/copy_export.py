@@ -45,6 +45,9 @@ EXTRA = (
                                                 "calcolato sull'articolo della richiesta (79.19.40.16, voce 3)"),
     ("render_computed", "HYPOTHESIS_LINE_CONFIRMED", "Parere, «Profili processuali»: nessun addebito indicato, il "
                                                      "blocco calcolato sull'ipotesi confermata (79.19.40.16, voce 3)"),
+    ("article_answer", "NOT_FOUND", "Domanda su un articolo: l'articolo non è nella legge indicata (79.19.40.17, parte A)"),
+    ("article_answer", "EXPLAIN_SYSTEM", "Domanda su un articolo: istruzione al modello per la breve spiegazione del "
+                                         "testo (79.19.40.17, parte A)"),
     ("render_computed", "_fact_lines", "Risposta, «Profili processuali»: «Procedibilità e competenza»"),
     ("procedural_facts", "QUERELA_DEFAULT", "Risposta, «Procedibilità e competenza»: termine di querela"),
     ("procedural_facts", "REMISSIONE_DEFAULT", "Risposta, «Procedibilità e competenza»: remissione"),

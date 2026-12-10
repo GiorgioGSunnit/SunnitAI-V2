@@ -138,6 +138,10 @@ def synthesize_answer(state: Dict[str, Any]) -> Dict[str, Any]:
     abrogated = abrogated_answer.guard(state)      # v79.19.30: an abrogated article -- the note, nothing else
     if abrogated is not None:
         return abrogated
+    from .. import article_answer                  # 79.19.40.17 (part A): a bare article request, from its text
+    if article_answer.applies(state):
+        return article_answer.answer(state, _call_chat,
+                                     max_tokens=_ANSWER_TOKENS[setting_level(state.get("response_length"))])
     lang = _session_lang(state)
     error = state.get("execution_error") or state.get("cypher_generation_error")
     _raw_result = state.get("raw_result") or []

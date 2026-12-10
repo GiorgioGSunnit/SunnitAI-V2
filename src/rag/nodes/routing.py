@@ -16,7 +16,11 @@ def route_after_decompose(state: Dict[str, Any]) -> str:
 
 
 def route_after_article_router(state: Dict[str, Any]) -> str:
-    return "fired" if state.get("article_router_fired") else "pass"
+    if state.get("article_router_fired"):
+        return "fired"
+    # 79.19.40.17 (part A, g): a bare article request in a resolved law that holds no such article -- the answer says
+    # so (article_answer), no other retrieval
+    return "not_found" if (state.get("article_request") or {}).get("law_id") else "pass"
 
 
 def route_after_intersection(state: Dict[str, Any]) -> str:

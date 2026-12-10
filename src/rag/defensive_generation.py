@@ -3820,7 +3820,8 @@ def _fusion_best_rank_merge(*ref_lists: List[tuple]) -> List[tuple]:
         for rank, ref in enumerate(ranked, start=1):
             if ref not in best or rank < best[ref]:
                 best[ref] = rank
-    return sorted(best, key=lambda ref: best[ref])
+    from .evidence_tiers import ref_key       # 79.19.40.17 (part B3): a tie broken by the article id
+    return sorted(best, key=lambda ref: (best[ref], ref_key(ref)))
 
 
 def _fusion_text_search(session, text: str, index: str, k: int) -> List[tuple]:
@@ -3859,7 +3860,8 @@ def _fusion_merge_by_hits(*ref_lists: List[tuple]) -> List[tuple]:
     this function, not a separate copy) for the same reason as
     _fusion_best_rank_merge above."""
     hits, best_rank = _fusion_hits_and_best_rank(*ref_lists)
-    return sorted(hits, key=lambda ref: (-hits[ref], best_rank[ref]))
+    from .evidence_tiers import ref_key       # 79.19.40.17 (part B3): a tie broken by the article id
+    return sorted(hits, key=lambda ref: (-hits[ref], best_rank[ref], ref_key(ref)))
 
 
 def _fusion_distill_bullets(case_text: str) -> List[Dict[str, str]]:
@@ -4135,7 +4137,8 @@ def _select_articles_fusion(session, driver, database: str, facts: str, request:
     signals = [current_refs, baseline_refs, distill_refs] + ([frame_refs] if frame_refs else []) \
         + ([issue_refs] if issue_refs else [])
     hits, best_rank = _fusion_hits_and_best_rank(*signals)
-    fused = sorted(hits, key=lambda ref: (-hits[ref], best_rank[ref]))
+    from .evidence_tiers import ref_key as _ref_key        # 79.19.40.17 (part B3): a tie broken by the article id
+    fused = sorted(hits, key=lambda ref: (-hits[ref], best_rank[ref], _ref_key(ref)))
     # VOTE_POOL_ENABLED: the articles the rulings most similar to the case's facts cite
     # (vote_pool.py), joined as VOTE_POOL_MODE says: appended after the cap, or merged into
     # the ranking before it. Never a signal of its own: a voted article is not multi-signal.
@@ -5048,7 +5051,9 @@ def _prefiltered(texts: Dict[str, str], case: str, top: int, embed_query=None, e
         query = list(embed_query(case[:4000]))
         labels = list(texts)
         vectors = embed_documents([f"{label}: {texts[label][:_PREFILTER_TEXT_CHARS]}" for label in labels])
-        scored = sorted(range(len(labels)), key=lambda i: -_cosine(query, list(vectors[i])))
+        from .evidence_tiers import ref_key   # 79.19.40.17 (part B3): a tie broken by the article id
+        sims = [_cosine(query, list(vectors[i])) for i in range(len(labels))]
+        scored = sorted(range(len(labels)), key=lambda i: (-sims[i], ref_key(tuple(str(labels[i]).split(" ", 1)))))
         keep = set(scored[:top])
     except Exception as exc:
         logger.warning("grade prefilter failed, every candidate graded: %s", exc)

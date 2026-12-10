@@ -1,0 +1,225 @@
+"""79.19.40.17 (part A): a bare article request on the direct route («articolo N <law>», «art. 640 c.p.») that the
+router resolved -- the article and the law it is in -- answered from the article as loaded.
+
+Why (A1): the request reached the general synthesis, which
+  - handed the model the rows as JSON node dumps: the document's «description», the section's «abstract», its internal
+    name («640.0.0») and its text cut at 1,500 characters, nowhere labelled «art. 640 c.p.» -- the model read the
+    article as «non citato direttamente nei dati forniti» and quoted «la descrizione del documento»;
+  - read the request as a «cenni» (intake.DIRECT_ARTICLE) and restricted the rows to the code area its words share a
+    stem with (plain_grounding.cenni_restrict: «articolo», «codice», the law's name are content stems), reading that
+    area's first articles in their place -- the asked article's row could leave the material and another article
+    (one of the area's, under its raw section name) come in;
+  - then grounded the answer on what was left (plain_grounding.ground): a citation whose article no row holds is
+    dropped with its words, so «Nell'articolo 640 del Codice Penale si punisce …» printed «Nel del Codice Penale si
+    punisce …»;
+  - and closed with the Fonti line's archive names and section ids.
+
+Now (A2), in this order:
+  a. the answer opens with the article as loaded: «Art. N <citation>», its rubrica, its text in full -- the section's
+     text (article_text.article_rows: N, N.0.0 and its fragments one article), never its abstract;
+  b. a short explanation follows, from one model call given that text only (EXPLAIN_SYSTEM);
+  c. the call is handed the row labelled as the text of that article;
+  d. the explanation's checks run on the asked article's row too: its citation is never dropped;
+  e. the only other rows: the articles its text refers to (nodes.retrieval.text_references), once each;
+  f. no raw label: a section id («640-quater.0.0») and an archive name with its edition year («Codice Penale 2026»)
+     are written as citations in the explanation (clean_labels); the Fonti line is not printed;
+  g. an article the resolved law does not hold: NOT_FOUND, nothing else, no model call;
+  h. the sources-and-currency block as the opinion path prints it (law_currency.block_for, SOURCES_CURRENCY).
+Logged «article_answer» {numbers, law, found, missing, related, dropped, grounding, block}."""
+import re
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+from .verbose_logger import vlog
+
+RELATED_MAX = 6                 # the articles its text refers to, as broaden_article_context reads them
+NOT_FOUND = "L'articolo {number} non risulta nel testo di «{law}» caricato nel sistema."
+OPENING = "**{citation}**{heading}\n\n{text}"
+RELATED_HEAD = "ARTICOLO RICHIAMATO DAL TESTO"
+ASKED_HEAD = "ARTICOLO RICHIESTO"
+EXPLAIN_SYSTEM = (
+    "Sei un avvocato italiano. L'utente ha chiesto un articolo di legge: il testo dell'articolo è già stampato sopra la "
+    "tua risposta, parola per parola. Scrivi una breve spiegazione di quel testo (uno o due paragrafi): che cosa "
+    "dispone, a chi si applica, quali sono i suoi elementi. Fondati solo sul testo dell'articolo richiesto e, se "
+    "servono a spiegarlo, sugli articoli che quel testo richiama, forniti sotto. Non riportare di nuovo il testo per "
+    "intero, non aggiungere altre norme, sentenze o fonti, non porre domande. Cita gli articoli nella forma in cui "
+    "sono intestati sotto.")
+SECTION_RE = re.compile(r"^(\d+(?:-[a-z]+)?)(?:[._]|$)", re.IGNORECASE)
+# a section id as the graph names it: «640.0.0», «640-quater.0.0», «2051.1», «36_3» -- never a date («4.5.2020»)
+_SECTION_ID_RE = re.compile(r"(?<![\w./])(\d{1,4}(?:-[a-z]{3,16})?)(?:\.\d{1,2}){1,2}(?![\w/]|\.\d)|"
+                            r"(?<![\w./])(\d{1,4}(?:-[a-z]{3,16})?)_\d{1,2}(?![\w./])", re.IGNORECASE)
+
+
+def number_of(section_name: Any) -> str:
+    """The article number a section's name belongs to («640.0.0», «640_3», «640» -> «640»), "" for none."""
+    from .article_suffix import normalize_number
+    m = SECTION_RE.match(str(section_name or "").strip())
+    return normalize_number(m.group(1)) if m else ""
+
+
+def citation(number: str, law_name: str) -> str:
+    """«Art. 640 c.p.», «Art. 21-quinquies l. 241/1990» -- the standard form (article_codes._label), never the archive
+    name with its year."""
+    from . import article_codes
+    from .corpus_laws import without_edition
+    label = article_codes._label(law_name) or without_edition(law_name)
+    return f"Art. {number} {label}".strip()
+
+
+def applies(state: Dict[str, Any]) -> bool:
+    """The turn is a bare article request the router resolved: «article_request» (article_router) with a law."""
+    req = state.get("article_request") or {}
+    return bool(req.get("numbers")) and bool(req.get("law_id"))
+
+
+def _doc(row: Dict[str, Any]) -> Dict[str, Any]:
+    return row.get("d") if isinstance(row.get("d"), dict) else {}
+
+
+def _sec(row: Dict[str, Any]) -> Dict[str, Any]:
+    return row.get("s") if isinstance(row.get("s"), dict) else {}
+
+
+def article_of(number: str, law_id: str, rows: Sequence[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The article N of the law as one row -- its stored copies (N, N.0.0) and its fragments one article, the whole
+    text the shared rule chooses (article_text.article_rows) -- tagged «_article» (N, the law's label); None when the
+    law's rows hold no text of it (an abstract is no text)."""
+    from . import article_codes, article_text
+    mine = [r for r in rows or [] if _doc(r).get("id") == law_id and number_of(_sec(r).get("name")) == number]
+    if not mine:
+        return None
+    got = article_text.article_rows(number, [dict(r) for r in mine])
+    if not got:
+        return None
+    row = dict(got[0])
+    s = dict(_sec(row))
+    text = str(s.get("plain_text") or s.get("text") or "").strip()
+    if not text:
+        return None
+    if len(got) > 1:                # no canonical row: its fragments in order, one text
+        text = "\n".join(str(_sec(g).get("plain_text") or "").strip() for g in got if _sec(g).get("plain_text"))
+    s["plain_text"] = text
+    if not article_text.heading(s):         # the rubrica of any of its stored copies (N carries it, N.0.0 may not)
+        s["titolo_articolo"] = next((article_text.heading(_sec(r)) for r in mine if article_text.heading(_sec(r))), "")
+    name = str(_doc(row).get("name") or "")
+    row.update({"s": s, "_article": (number, article_codes._label(name) or name)})
+    return row
+
+
+def related_of(asked: Sequence[Dict[str, Any]], law_id: str, rows: Sequence[Dict[str, Any]]
+               ) -> List[Dict[str, Any]]:
+    """The articles the asked ones' texts refer to (nodes.retrieval.text_references), among the rows, of the same law,
+    each once (N and N.0.0 one), in the texts' order; at most RELATED_MAX."""
+    from .nodes.retrieval import text_references
+    own = {r["_article"][0] for r in asked}
+    out: List[Dict[str, Any]] = []
+    for r in asked:
+        for number in text_references(str(_sec(r).get("plain_text") or "")):
+            if number in own or any(x["_article"][0] == number for x in out):
+                continue
+            row = article_of(number, law_id, rows)
+            if row is not None:
+                out.append(row)
+    return out[:RELATED_MAX]
+
+
+def human_message(query: str, asked: Sequence[Dict[str, Any]], related: Sequence[Dict[str, Any]],
+                  law_name: str) -> str:
+    """c: each row labelled as the text of its article."""
+    from . import article_text
+    parts = [f"Domanda: {query}", ""]
+    for head, rows in ((ASKED_HEAD, asked), (RELATED_HEAD, related)):
+        for r in rows:
+            rubrica = article_text.heading(_sec(r))
+            parts += [f"{head}: {citation(r['_article'][0], law_name)}" + (f" ({rubrica})" if rubrica else ""),
+                      "Testo dell'articolo:", str(_sec(r).get("plain_text") or "").strip(), ""]
+    return "\n".join(parts).strip()
+
+
+def opening(row: Dict[str, Any], law_name: str) -> str:
+    """a: «**Art. N <citation>** – rubrica», then the text in full."""
+    from . import article_text
+    rubrica = article_text.heading(_sec(row))
+    return OPENING.format(citation=citation(row["_article"][0], law_name),
+                          heading=f" – {rubrica}" if rubrica else "",
+                          text=str(_sec(row).get("plain_text") or "").strip())
+
+
+def clean_labels(text: str, rows: Sequence[Dict[str, Any]]) -> str:
+    """f: a section id written as a number («640-quater.0.0» -> «640-quater»), an archive name with its year written
+    as its citation («del Codice Penale 2026» -> «c.p.»)."""
+    from . import article_codes
+    from .corpus_laws import without_edition
+    out = _SECTION_ID_RE.sub(lambda m: m.group(1) or m.group(2), text or "")
+    names = sorted({str(_doc(r).get("name") or "") for r in rows or [] if _doc(r).get("name")}, key=len, reverse=True)
+    for name in names:
+        if without_edition(name) == name:
+            continue                # no edition year: its own words
+        label = article_codes._label(name) or without_edition(name)
+        # a label ending in a period takes the sentence's own («… c.p..» is «… c.p.»)
+        tail = r"(\.(?!\.))?" if label.endswith(".") else "()"
+        out = re.sub(rf"\b(?:del|della|dello|dell['’]|nel|nella|nello|nell['’])\s*{re.escape(name)}{tail}", label, out)
+        out = re.sub(rf"{re.escape(name)}{tail}", label, out)
+    return out
+
+
+def answer(state: Dict[str, Any], call: Callable[..., str], max_tokens: int = 900,
+           block: Optional[Callable[[List[str], List[Dict[str, Any]], Dict[str, Any]], str]] = None
+           ) -> Dict[str, Any]:
+    """The turn's result {"answer", "references", "citations", "status_messages"} for a bare article request.
+    call(messages, max_tokens=…) -> the explanation; block(labels, rows, log) -> the sources block (default
+    law_currency.block_for)."""
+    from langchain_core.messages import HumanMessage, SystemMessage
+    from . import plain_grounding
+    from .answer_processing import _extract_citations, _strip_vague_closing
+    from .article_codes import complete_codes
+    req = state.get("article_request") or {}
+    law_id, law_name = str(req.get("law_id") or ""), str(req.get("law_name") or "")
+    rows = [r for r in list(req.get("rows") or []) + list(state.get("raw_result") or []) if isinstance(r, dict)]
+    if not law_name:
+        law_name = next((str(_doc(r).get("name") or "") for r in rows if _doc(r).get("id") == law_id), "")
+    log: Dict[str, Any] = {"numbers": list(req.get("numbers") or []), "law": law_name}
+    asked, missing = [], []
+    for number in req.get("numbers") or []:
+        row = article_of(str(number), law_id, rows)
+        (asked.append(row) if row is not None else missing.append(str(number)))
+    log.update({"found": [r["_article"][0] for r in asked], "missing": missing})
+    from .corpus_laws import without_edition
+    law_words = without_edition(law_name) if law_name else "la legge indicata"
+    gone = "\n\n".join(NOT_FOUND.format(number=n, law=law_words) for n in missing)
+    if not asked:                   # g: say so plainly and stop
+        vlog("article_answer", log)
+        return {"answer": gone, "references": [], "citations": [], "status_messages": state.get("status_messages") or []}
+    related = related_of(asked, law_id, rows)
+    kept = {id(r) for r in rows if (_doc(r).get("id"), number_of(_sec(r).get("name")))
+            in {(law_id, x["_article"][0]) for x in asked + related}}
+    log["related"] = [r["_article"][0] for r in related]
+    log["dropped"] = [f"{_doc(r).get('name') or ''} {_sec(r).get('name') or ''}".strip() for r in rows
+                      if id(r) not in kept][:30]
+    material = list(asked) + list(related)
+    query = str(state.get("raw_query") or state.get("query") or "")
+    text = call([SystemMessage(content=EXPLAIN_SYSTEM),
+                 HumanMessage(content=human_message(query, asked, related, law_name))], max_tokens=max_tokens)
+    text = _strip_vague_closing(str(text or "")).strip()
+    text = clean_labels(text, rows)
+    grounding: Dict[str, Any] = {"deliverable": "article"}
+    text = plain_grounding.ground(text, material, grounding)          # d: the asked row is among them
+    text = plain_grounding.no_closing_question(text)
+    text, _ = complete_codes(text, material)
+    log["grounding"] = {k: v for k, v in grounding.items() if v}
+    labels = [f"{r['_article'][0]} {r['_article'][1]}" for r in material]
+    src_log: Dict[str, Any] = {}
+    try:
+        if block is None:
+            from . import law_currency
+            sources = law_currency.block_for(labels, material, src_log)
+        else:
+            sources = block(labels, material, src_log)
+    except Exception as exc:        # noqa: BLE001 -- no block: the answer without it
+        src_log["error"] = f"{type(exc).__name__}: {exc}"[:200]
+        sources = ""
+    log["block"] = bool(sources)
+    head = "\n\n".join(opening(r, law_name) for r in asked)
+    out = "\n\n".join(x for x in (head, text, gone, sources) if x and x.strip())
+    vlog("article_answer", log)
+    return {"answer": out, "references": material, "citations": _extract_citations(material),
+            "status_messages": state.get("status_messages") or []}

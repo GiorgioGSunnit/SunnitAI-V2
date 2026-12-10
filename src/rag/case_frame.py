@@ -1122,8 +1122,11 @@ def _finish(rep: _Report, failed: bool = False) -> Dict[str, Any]:
 # --- the call ---------------------------------------------------------------------------------------------------------
 
 def request_kwargs() -> Dict[str, Any]:
-    """The call's bind kwargs: temperature 0, the reply's budget, thinking off (applicability.request_kwargs')."""
-    return {"temperature": 0, "max_tokens": int(config().get("max_tokens") or 1500),
+    """The call's bind kwargs: temperature 0, the reply's budget, thinking off (applicability.request_kwargs').
+    79.19.40.17 (part B2): the graders' sampling (deterministic_calls.sampling: temperature 0 and the fixed seed under
+    DETERMINISTIC_CALLS)."""
+    from . import deterministic_calls
+    return {"temperature": 0, **deterministic_calls.sampling(0), "max_tokens": int(config().get("max_tokens") or 1500),
             "extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}
 
 

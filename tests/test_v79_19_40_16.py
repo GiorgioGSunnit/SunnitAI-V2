@@ -36,9 +36,10 @@ def events(monkeypatch):
 def test_the_two_switches_are_registered_and_documented():
     import conftest
     assert {"FIT_WITHHOLD", "CAPO_GATE_STRONG_PASS"} <= set(conftest.FLAGS)
-    assert not W.fit_withhold() and flow.capo_strong_pass() and flow.capo_gate_top_n() == flow.CAPO_GATE_TOP_N == 10
+    # 79.19.40.17 (part C): CAPO_GATE_STRONG_PASS off by default
+    assert not W.fit_withhold() and not flow.capo_strong_pass() and flow.capo_gate_top_n() == flow.CAPO_GATE_TOP_N == 10
     docs = (ROOT / "docs" / "FLAGS.md").read_text(encoding="utf-8")
-    assert "| `FIT_WITHHOLD` | **false** |" in docs and "| `CAPO_GATE_STRONG_PASS` | **true** |" in docs
+    assert "| `FIT_WITHHOLD` | **false** |" in docs and "| `CAPO_GATE_STRONG_PASS` | **false** |" in docs
 
 
 # --- 1. the fit judges, it does not withhold --------------------------------------------------------------------------
@@ -111,6 +112,11 @@ def test_the_query_line_and_the_trace_show_the_no_given(legacy_roads):
 
 # --- 2. the chapter gate lets strong candidates through ---------------------------------------------------------------
 
+@pytest.fixture
+def strong_on(monkeypatch):
+    """79.19.40.17 (part C): the switch is off by default -- these tests turn it on."""
+    monkeypatch.setenv("CAPO_GATE_STRONG_PASS", "true")
+
 def _row(number, code="c.c.", found=(), rank=None):
     r = {"_article": (number, code), "_found_by": list(found)}
     if rank is not None:
@@ -126,7 +132,7 @@ def _gate(monkeypatch=None):
     return [kept, two, top, weak], [kept]
 
 
-def test_a_strong_candidate_passes_the_gate_in_its_place(events):
+def test_a_strong_candidate_passes_the_gate_in_its_place(events, strong_on):
     before, after = _gate()
     out: dict = {}
     log = {"rows": [{"article": "1571 c.c."}, {"article": "1575 c.c."}, {"article": "1580 c.c."}]}
@@ -148,7 +154,7 @@ def test_the_channels_count_the_retrieval_stages_once_and_never_the_pool():
     assert flow.strong_channels(r, {"1571 c.c.": ["bm25"]}) == ["vector", "bm25"]
 
 
-def test_the_top_n_is_configurable(events, monkeypatch):
+def test_the_top_n_is_configurable(events, monkeypatch, strong_on):
     monkeypatch.setenv("CAPO_GATE_TOP_N", "2")
     before, after = _gate()
     out: dict = {}

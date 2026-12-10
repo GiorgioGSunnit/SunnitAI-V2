@@ -347,7 +347,9 @@ def test_call_chat_binds_the_thinking_body_under_per_call(monkeypatch):
     assert bound[-1]["extra_body"]["chat_template_kwargs"]["enable_thinking"] is True
     assert bound[-1]["max_tokens"] == 500 + ai_chat.THINKING_EXTRA_TOKENS
     ai_chat._call_chat([], max_tokens=500)
-    assert bound[-1] == {"max_tokens": 500}
+    # 79.19.40.17 (part B2): a call leaving its sampling goes at temperature 0 with the fixed seed
+    from src.rag import deterministic_calls
+    assert bound[-1] == {"max_tokens": 500, "temperature": 0, "seed": deterministic_calls.SEED}
 
 
 def test_the_thesis_selection_is_timed_and_cleaned(tmp_path, monkeypatch):

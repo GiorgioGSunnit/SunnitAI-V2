@@ -443,13 +443,30 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   fit no longer keeps an article from the writer: it is handed over after the «sì» and the unjudged of its grade, and
   the writer may cite it. The page path (`applicability.effects`) still removes on a «no», and `followup_expand` still
   refuses an article the fit says «no» to. With the switch false `FIT_VETO_HYPOTHESES` has nothing to veto.
-- **The chapter gates let strong candidates through (79.19.40.16, CAPO_GATE_STRONG_PASS default true).** Two channels
+- **The chapter gates let strong candidates through (79.19.40.16, CAPO_GATE_STRONG_PASS; default false from 79.19.40.17: on real runs about 60 articles passed instead of a few).** Two channels
   or a fused rank within `CAPO_GATE_TOP_N` (10) pass the contract-type and the Capo-scope gate; N is set from the
   ranked top the traces already read, not from a measured run: up to 10 more rows per gate reach the grade cap.
 - **The act's sentence tolerates the case's spelling (79.19.40.16).** The intake call's quote is matched after folding
   case, accents, punctuation and whitespace (`intake.sentence_match`): inside a case sentence, or within `ACT_MATCH_RATIO`
   (0.85, difflib) of one of its parts of the quote's length. A quote rewritten in other words is still no sentence of
   the case. The matched sentence, the quote and the ratio are logged with the act («intake_challenged_act», act_fixed).
+- **A bare article request is answered from the article as loaded (79.19.40.17, part A).** «articolo N <law>» on the
+  direct route, with the router resolving the article and the law (`article_answer`): the article's citation, rubrica
+  and full text printed by code, then one short model explanation from that text and the articles it refers to, then
+  the sources block (`SOURCES_CURRENCY`). Not covered: a request whose law the router did not resolve (no
+  `law_hint_doc_id`: the general synthesis as before), a request with facts (the case path), an article the router
+  found only through the keyword model. No nota dottrinale, no rulings and no «Fonti:» line in this answer; the side
+  panel's citations are the article's rows as before. An article whose stored copies hold only an abstract is said not
+  to be in the loaded text. The explanation's citations are checked against the article and its referred articles
+  only.
+- **Two runs of one case (79.19.40.17, part B).** Every model call before the writer goes at temperature 0 with the
+  fixed seed (`DETERMINISTIC_CALLS`), and the channel merges break ties by the article id. At temperature 0 vLLM
+  decodes greedily: the seed changes nothing unless a call samples. What can still differ between runs: the server's
+  batching (the same request decoded differently), the case frame's two calls (the first reply back wins), the first
+  read joined within `READ_SECONDS` (a late read dropped), each call's own deadline, and the Cypher searches' `ORDER BY
+  score` with no second key (a tie at the `LIMIT` returned in the engine's order). A row with no fused rank keeps its
+  place in the grade cap's order (no score to tie on). `scripts/repeat_check.py SID1 SID2` measures it from two article
+  traces (ARTICLE_TRACE on).
 - **The article trace is a record, not a judgment (79.19.40.15, ARTICLE_TRACE, default off).** It writes what the
   state holds when the opinion writer has run (or the step, on the page path): the grader's sentence is kept for the
   first grading only (round 1's `_filter_applicable_articles`; a later re-grade shows the record's grade beside it),

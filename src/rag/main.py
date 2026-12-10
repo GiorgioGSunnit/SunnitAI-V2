@@ -130,6 +130,8 @@ class AgentState(TypedDict, total=False):
     article_router_fired: Optional[bool]
     abrogated_articles: Optional[List[Dict[str, Any]]]   # v79.19.30: the router's repeal notes (abrogated_answer)
     article_refs_found: List[str]
+    # 79.19.40.17 (part A): a bare article request the router resolved {numbers, law_id, law_name} (article_answer)
+    article_request: Optional[Dict[str, Any]]
     keyword_article_refs: List[tuple]
     bm25_doc_ids: List[str]
     bm25_from_article_lookup: Optional[bool]
@@ -295,7 +297,8 @@ def build_graph(compile_graph: bool = True):
     graph.add_conditional_edges(
         "article_router",
         route_after_article_router,
-        {"fired": "broaden_article_context", "pass": "entity_linking"},
+        {"fired": "broaden_article_context", "pass": "entity_linking",
+         "not_found": "synthesize_answer"},          # 79.19.40.17 (part A, g): the article not in the law -- say so
     )
     graph.add_edge("broaden_article_context", "dottrina_search")
     graph.add_edge("dottrina_search", "evaluate_retrieval_quality")

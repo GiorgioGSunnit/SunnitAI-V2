@@ -19,6 +19,12 @@ pools. Default off: on three synthetic cases the grader's identical requests fli
 (the flips are the server's), for about +65 s a case. Each fit call's own deadline (applicability.calls_each_timed) is
 not this flag's: it holds either way.
 
+79.19.40.17 (part B2): every other call before the writer too -- ai_chat._call_chat sends temperature 0 and SEED for a
+call that leaves its sampling to the model (no temperature, or 0, and no seed), case_frame.request_kwargs likewise; a call
+asking a temperature above 0 keeps its own. The note above holds: at temperature 0 vLLM decodes greedily, the seed pins a
+call only should it sample; a difference between two runs at 0 is the server's batching, a timing (the case frame's
+first reply, the first read's READ_SECONDS, a call's deadline) or a tie (part B3: broken by the article id).
+
   enabled()                  the flag
   sampling(temperature)      a decision call's sampling kwargs: {"temperature": 0, "seed": SEED} on; off
                              {"temperature": temperature}, {} with none
