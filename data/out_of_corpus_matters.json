@@ -1,10 +1,10 @@
 {
-  "_doc": "79.19.40.10 (item 1): the matters outside the corpus, moved here from src/rag/intake.py OUT_OF_CORPUS and src/rag/interaction_copy.py OUT_OF_CORPUS_MATTERS, contents unchanged; read by src/rag/out_of_corpus.py. «matters»: per intake rito, the matter's name in the copy interaction_copy.OUT_OF_CORPUS_MATTER ({materia}). A parere on one of them whose rito a rule or the verified frame read gets that copy (intake.route_of, route out_of_scope). The process setting OUT_OF_CORPUS_LIFT (the environment, read on every call) names one matter of this list: for that process it is treated as any other rito -- a parere on it takes the case-first route -- so it can be tried on the test copy alone; unset, empty or a name not listed lifts nothing (a name not listed is logged). «map_matters»: per matter, its rows of the matter map (data/matter_taxonomy.json ids: the area «tributario»'s; for fallimentare the row «crisi d'impresa e fallimento» of the area «commerciale»). «statutes_only»: 79.19.40.10 (item 3) -- the one line the code prints under the opinion of a case on a lifted matter when the matter has no row in the matter map (data/matter_floor.json, the pipeline's reading of the reviewed map) the case's words name, or no ruling linked to the articles of its lines (no ruling the linker stamped whose sections CITES one of them: out_of_corpus.LINKED_QUERY, one read-only query; the linker links the codes only, never a special law): the opinion rests on the statutes alone. «statutes_only_why» fills {why}: no map row, no ruling, or both. A draft for the lawyer: «statutes_only_status» says so until he approves it -- change it to «approvato» with his name and the date, never the text without him.",
+  "_doc": "79.19.40.11 (item 1, as corrected 10 Dec; src/rag/out_of_corpus.py). A matter is refused only when no primary law loaded in the graph belongs to it (a document belongs when its data/special_laws.json entry's family is one of the matter's rito families, special_laws «rito_families»), or when «force_refused» names it -- the setting to force a refusal, empty by default. «matters»: the matters the intake checks, each with its name in the copy interaction_copy.OUT_OF_CORPUS_MATTER ({materia}); with the laws now loaded both are answered. «map_matters»: per matter its rows of the matter map (data/matter_taxonomy.json ids: the area «tributario»'s; for fallimentare the row «crisi d'impresa e fallimento» of the area «commerciale»). «readiness»: per matter the record scripts/corpus_health.py --readiness fills and prints (the primary laws loaded, their completeness -- articles missing per law, from the BE check's JSON --, the frame's sides of the matter's own view, the rite's articles, the time-limit blocks, the map rows the pipeline uses, the rulings linked to its statutes; «missing» the empty ones, «ready» none empty) -- never used to refuse. «limits»: the block printed by code under the opinion of a case on a listed matter: {materia}, {items} the record's empty fields and this case's (no map row its words name, no ruling linked to its lines' articles), each from «items». Drafts for the lawyer: «status» says so until the lawyer approves them -- change it to «approvato» with the lawyer's name and the date, never the texts without the lawyer.",
   "matters": {
     "tributario": "tributaria",
     "fallimentare": "fallimentare (crisi d'impresa e insolvenza)"
   },
-  "lift_setting": "OUT_OF_CORPUS_LIFT",
+  "force_refused": [],
   "map_matters": {
     "tributario": [
       "accertamento_tributario",
@@ -17,11 +17,79 @@
       "crisi_impresa_fallimento"
     ]
   },
-  "statutes_only_status": "bozza — da approvare dall'avvocato",
-  "statutes_only": "Per la materia {materia} il parere si fonda sul solo testo delle norme: {why}. Le pronunce e gli orientamenti applicativi vanno verificati a parte.",
-  "statutes_only_why": {
-    "no_map_row": "la mappa delle materie consultata non ha voci per questo caso",
-    "no_ruling": "nessuna pronuncia del corpus è collegata agli articoli delle linee del parere",
-    "both": "la mappa delle materie consultata non ha voci per questo caso e nessuna pronuncia del corpus è collegata agli articoli delle linee del parere"
+  "readiness": {
+    "tributario": {
+      "laws": [
+        "Accertamento delle Imposte sui Redditi 2026",
+        "Codice del Processo Tributario 2026",
+        "Statuto dei Diritti del Contribuente 2025",
+        "Testo Unico IVA 2026",
+        "Testo unico delle imposte sui redditi 2026"
+      ],
+      "completeness": {
+        "Accertamento delle Imposte sui Redditi 2026": 0,
+        "Codice del Processo Tributario 2026": 0,
+        "Statuto dei Diritti del Contribuente 2025": 0,
+        "Testo Unico IVA 2026": 0,
+        "Testo unico delle imposte sui redditi 2026": 0
+      },
+      "sides": [],
+      "rite": [],
+      "time_limits": 0,
+      "map_rows": [
+        "accertamento_tributario",
+        "riscossione"
+      ],
+      "rulings": 0,
+      "date": "2026-12-10",
+      "missing": [
+        "sides",
+        "rite",
+        "time_limits",
+        "rulings"
+      ],
+      "ready": false
+    },
+    "fallimentare": {
+      "laws": [
+        "Codice della crisi d'impresa e dell'insolvenza 2026",
+        "Legge fallimentare EDIZIONE 2023"
+      ],
+      "completeness": {
+        "Codice della crisi d'impresa e dell'insolvenza 2026": 0,
+        "Legge fallimentare EDIZIONE 2023": 0
+      },
+      "sides": [],
+      "rite": [
+        "37 Codice della crisi d'impresa e dell'insolvenza 2026",
+        "40 Codice della crisi d'impresa e dell'insolvenza 2026",
+        "49 Codice della crisi d'impresa e dell'insolvenza 2026",
+        "121 Codice della crisi d'impresa e dell'insolvenza 2026"
+      ],
+      "time_limits": 0,
+      "map_rows": [],
+      "rulings": 0,
+      "date": "2026-12-10",
+      "missing": [
+        "sides",
+        "time_limits",
+        "map_rows",
+        "rulings"
+      ],
+      "ready": false
+    }
+  },
+  "limits": {
+    "status": "bozza — da approvare dall'avvocato",
+    "block": "Limiti delle fonti per la materia {materia}: {items}. Le pronunce, i termini e gli orientamenti applicativi vanno verificati a parte.",
+    "items": {
+      "completeness": "il testo di alcune leggi della materia è incompleto nel corpus (articoli mancanti: {items})",
+      "completeness_unknown": "la completezza del testo delle leggi della materia non è stata verificata",
+      "sides": "le parti sono lette con i ruoli del giudizio civile (attore, convenuto), non con quelli propri della materia",
+      "rite": "il corpus non collega al caso le norme di rito della materia",
+      "time_limits": "i termini processuali della materia non sono calcolati",
+      "map_rows": "la mappa delle materie consultata non ha voci per questo caso",
+      "rulings": "nessuna pronuncia del corpus è collegata agli articoli delle linee del parere"
+    }
   }
 }

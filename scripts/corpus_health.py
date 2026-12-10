@@ -15,6 +15,13 @@
      data/matter_floor.json (each matter's articles) name that the article lookup (article_text.article_rows, with
      79.19.40.7's fallback: «N.0.0», then the «N_k» pieces joined) cannot find.
 
+  5. (79.19.40.11, item 4) the laws data/corpus_expected.json «currency» leaves with an empty text_as_of or status
+     (scripts/law_currency.py derives them; a loading day alone is listed too); the primary documents that are no
+     statute, by name (law_currency.statute_kind); each matter data/out_of_corpus_matters.json lists, with its primary
+     laws loaded, and the matters that would be refused now (out_of_corpus.refused: forced, or no law loaded); with
+     --readiness, each matter's readiness record (out_of_corpus.readiness: laws, completeness, sides, rite, time
+     limits, map rows, rulings linked to its statutes) -- printed, and written to --readiness-out for --apply-readiness.
+
 Exit code: 1 when a law has an unlabelled, an unembedded or a non-PrimarySection section, else 0 (2: the graph could
 not be read). scripts/label_primary_sections.py puts the label on (dry run by default).
 
@@ -26,6 +33,11 @@ Usage, from /root/v38 (the test copy; its .env.v45 read in this process only, ne
   --json PATH       the whole report as JSON too
   --laws issues|all the per-law table: the laws with something to report (default), or every law
   --fixed-at ISO    the linker fix's time (default FIXED_AT)
+  --readiness       the matters' readiness records too (one more read-only count per matter)
+  --completeness F  the BE completeness check's results (SunnitAI-BE scripts/check_article_completeness.py --json: a
+                    list of {pdf, name, headings, sections, missing}), matched to a document by its file name
+  --readiness-out F the records as JSON (no write to the graph, none to data/)
+  --apply-readiness F  (no graph read) the records of F into data/out_of_corpus_matters.json «readiness»
 """
 import argparse
 import json
@@ -145,6 +157,89 @@ def report_text(laws: Sequence[Dict[str, Any]], rulings: Dict[str, Any], missing
     return "\n".join(lines)
 
 
+def currency_gaps(names: Sequence[str], currency: Dict[str, Any]) -> Dict[str, List[str]]:
+    """79.19.40.11 (item 4): the statutes (law_currency.statute_kind empty) whose «currency» record has no text_as_of
+    (with a loading day or not) or no status; the documents that are no statute {name: kind}."""
+    from src.rag import law_currency as L
+    statutes = [n for n in names if not L.statute_kind(n)]
+    rec = {n: currency.get(" ".join(str(n).split())) or {} for n in statutes}
+    return {"no_record": [n for n in statutes if not rec[n]],
+            "no_text_as_of": [n for n in statutes if rec[n] and not rec[n].get("text_as_of") and not rec[n].get("loaded_on")],
+            "loaded_on_only": [n for n in statutes if not rec[n].get("text_as_of") and rec[n].get("loaded_on")],
+            "no_status": [n for n in statutes if rec[n] and not rec[n].get("status")],
+            "not_vigente": [n for n in statutes if str(rec[n].get("status") or "vigente") != "vigente"],
+            "not_statutes": {n: L.statute_kind(n) for n in names if L.statute_kind(n)}}
+
+
+def matters_report(names: Sequence[str]) -> Dict[str, Any]:
+    """Each listed matter's primary laws loaded, and the matters refused now (out_of_corpus.refused)."""
+    from src.rag import out_of_corpus
+    return {"laws": {m: out_of_corpus.laws_of(m, names) for m in out_of_corpus.matters()},
+            "forced": out_of_corpus.forced(), "refused": out_of_corpus.refused(names)}
+
+
+def _norm_pdf(name: Any) -> str:
+    base = re.sub(r"(?:[\s._-]*pdf)+$", "", os.path.basename(str(name or "")), flags=re.I)   # «…-DEF pdf.pdf»
+    return re.sub(r"[^0-9a-z]", "", base.lower())
+
+
+def completeness_of(results: Sequence[Dict[str, Any]], files: Dict[str, str]) -> Dict[str, Optional[int]]:
+    """{document name: the articles the BE check found with no section} for the documents whose file name one result
+    is of; a document with none: None (not checked)."""
+    by_pdf = {_norm_pdf(r.get("pdf")): r for r in results or [] if isinstance(r, dict)}
+    out: Dict[str, Optional[int]] = {}
+    for name, file_name in files.items():
+        r = by_pdf.get(_norm_pdf(file_name))
+        miss = (r or {}).get("missing")
+        out[name] = None if r is None else (len(miss) if isinstance(miss, list) else int(miss or 0))
+    return out
+
+
+def readiness_records(names: Sequence[str], completeness: Dict[str, Optional[int]],
+                      rulings: Dict[str, Optional[int]], date: str) -> Dict[str, Any]:
+    from src.rag import out_of_corpus
+    out = {}
+    for m in out_of_corpus.matters():
+        laws = out_of_corpus.laws_of(m, names) or []
+        out[m] = out_of_corpus.readiness(m, laws, {n: completeness.get(n) for n in laws}, rulings.get(m), date)
+    return out
+
+
+def matters_text(gaps: Dict[str, Any], matters: Dict[str, Any], records: Optional[Dict[str, Any]] = None) -> str:
+    lines = ["", f"Currency (data/corpus_expected.json «currency»): statutes with no record {len(gaps['no_record'])}, "
+                 f"with no text_as_of nor loading day {len(gaps['no_text_as_of'])}, with the loading day only "
+                 f"{len(gaps['loaded_on_only'])}, with no status {len(gaps['no_status'])}, not «vigente» "
+                 f"{len(gaps['not_vigente'])}."]
+    for key, title in (("no_record", "no record"), ("no_text_as_of", "no text_as_of"), ("no_status", "no status"),
+                       ("not_vigente", "not «vigente»")):
+        if gaps[key]:
+            lines.append(f"- {title}: " + "; ".join(gaps[key]))
+    lines += ["", f"Primary documents that are no statute: {len(gaps['not_statutes'])}."]
+    lines += [f"- {n} ({k})" for n, k in sorted(gaps["not_statutes"].items())]
+    lines += ["", "Matters (data/out_of_corpus_matters.json): forced refused: "
+                  f"{', '.join(matters['forced']) or 'none'}; refused now: {', '.join(matters['refused']) or 'none'}."]
+    for m, laws in matters["laws"].items():
+        lines.append(f"- {m}: " + ("names not read" if laws is None else f"{len(laws)} primary laws loaded"
+                                    + (": " + "; ".join(laws) if laws else " -- refused")))
+    for m, rec in (records or {}).items():
+        lines.append(f"  readiness {m}: {'READY' if rec['ready'] else 'missing ' + ', '.join(rec['missing'])}; "
+                     f"completeness {rec['completeness']}; sides {rec['sides']}; rite {len(rec['rite'])} articles; "
+                     f"time limits {rec['time_limits']} blocks; map rows {rec['map_rows']}; rulings {rec['rulings']}")
+    return "\n".join(lines)
+
+
+def apply_readiness(path: str, target: Optional[Path] = None) -> int:
+    """The records of `path` (--readiness-out's file) into data/out_of_corpus_matters.json «readiness»."""
+    from src.rag import out_of_corpus
+    target = target or Path(out_of_corpus.DATA_FILE)
+    got = json.loads(Path(path).read_text(encoding="utf-8"))
+    data = json.loads(target.read_text(encoding="utf-8"))
+    data["readiness"] = got.get("readiness") or got
+    target.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"readiness of {', '.join(data['readiness'])} -> {target}")
+    return 0
+
+
 def exit_code(laws: Sequence[Dict[str, Any]]) -> int:
     return 1 if any(faulty(x) for x in laws) else 0
 
@@ -169,6 +264,14 @@ RULINGS_QUERY = ("MATCH (d:Document {document_type: 'interpretation'}) "
                  "sum(CASE WHEN d.cites_linked_at < datetime($fixed) THEN 1 ELSE 0 END) AS before_fix")
 NO_LINK_QUERY = ("MATCH (d:Document {document_type: 'interpretation'}) "
                  "WHERE NOT EXISTS { MATCH (d)-[:CONTAINS]->(:Section)-[:CITES]->() } RETURN count(d) AS n")
+
+
+FILES_QUERY = ("MATCH (d:Document) WHERE d.document_type = 'primary' RETURN d.name AS name, d.file_name AS file_name")
+# the rulings the linker stamped whose sections CITES an article of these laws (out_of_corpus.LINKED_QUERY's match)
+MATTER_RULINGS_QUERY = (
+    "MATCH (law:Document)-[:CONTAINS]->(t:Section) WHERE law.name IN $names "
+    "MATCH (rs:Section)-[:CITES]->(t) MATCH (d:Document)-[:CONTAINS]->(rs) "
+    "WHERE d.document_type = 'interpretation' AND d.cites_linked_at IS NOT NULL RETURN count(DISTINCT d) AS n")
 
 
 def read_laws(session, prop: str) -> List[Dict[str, Any]]:
@@ -246,7 +349,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--json", help="the report as JSON too")
     ap.add_argument("--laws", choices=("issues", "all"), default="issues")
     ap.add_argument("--fixed-at", default=FIXED_AT)
+    ap.add_argument("--readiness", action="store_true")
+    ap.add_argument("--completeness")
+    ap.add_argument("--readiness-out")
+    ap.add_argument("--apply-readiness")
     args = ap.parse_args(argv)
+    if args.apply_readiness:
+        return apply_readiness(args.apply_readiness)
     if args.env:
         from dotenv import load_dotenv
         load_dotenv(args.env)
@@ -263,15 +372,32 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             labels = matter_labels(json.loads(MATTER_MAP.read_text(encoding="utf-8")),
                                    json.loads(MATTER_FLOOR.read_text(encoding="utf-8")))
             missing = find_missing(session, labels, documents)
+            files = {r["name"]: r["file_name"] for r in session.run(FILES_QUERY).data()}
+            names = sorted(files)
+            gaps = currency_gaps(names, (json.loads((ROOT / "data" / "corpus_expected.json").read_text(
+                encoding="utf-8")).get("currency") or {}))
+            matters = matters_report(names)
+            records = None
+            if args.readiness:
+                results = json.loads(Path(args.completeness).read_text(encoding="utf-8")) if args.completeness else []
+                completeness = completeness_of(results, files)
+                rulings = {m: session.run(MATTER_RULINGS_QUERY, names=laws).single()["n"] if laws else 0
+                           for m, laws in matters["laws"].items() if laws is not None}
+                records = readiness_records(names, completeness, rulings, time.strftime("%Y-%m-%d"))
     except Exception as exc:        # noqa: BLE001 -- the report could not be read
         print(f"corpus_health: the graph could not be read: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
     print(report_text(laws, rulings, missing, len(labels), args.laws, indexes))
+    print(matters_text(gaps, matters, records))
+    if records is not None and args.readiness_out:
+        Path(args.readiness_out).write_text(json.dumps({"readiness": records}, ensure_ascii=False, indent=1),
+                                            encoding="utf-8")
     print(f"\n({time.time() - t0:.0f} s; embedding property {embedding_config.VECTOR_PROPERTY})")
     if args.json:
         Path(args.json).write_text(json.dumps({"laws": laws, "indexes": indexes, "rulings": rulings,
                                                "matter_articles": len(labels),
-                                               "missing": missing}, ensure_ascii=False, indent=1), encoding="utf-8")
+                                               "missing": missing, "currency": gaps, "matters": matters,
+                                               "readiness": records}, ensure_ascii=False, indent=1), encoding="utf-8")
     return exit_code(laws)
 
 

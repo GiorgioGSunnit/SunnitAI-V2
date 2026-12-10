@@ -544,5 +544,1547 @@
     "d.lgs. 285/1992",
     "d.P.R. 309/1990",
     "d.lgs. 206/2005"
-  ]
+  ],
+  "currency": {
+    "Accertamento delle Imposte sui Redditi 2026": {
+      "text_as_of": "",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {}
+    },
+    "Codice Civile 2026": {
+      "text_as_of": "",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {}
+    },
+    "Codice Penale 2026": {
+      "text_as_of": "",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {}
+    },
+    "Codice Rosso 2026": {
+      "text_as_of": "2026-11-26",
+      "status": "vigente",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "altre disposizioni in materia di tutela delle vittime di violenza domestica e di genere. (19G00076) Vigente al: 26-11-2026 La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRESIDENTE DELLA REPUBBLICA Promulga la seguente legge: Art. 1 Obbligo di riferire la notizia del reato "
+        },
+        "status": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "altre disposizioni in materia di tutela delle vittime di violenza domestica e di genere. (19G00076) Vigente al: 26-11-2026 La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRESIDENTE DELLA REPUBBLICA Promulga la seguente legge: Art. 1 Obbligo di riferire la notizia del reato ",
+          "quote": "altre disposizioni in materia di tutela delle vittime di violenza domestica e di genere. (19G00076) Vigente al: 26-11-2026 La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRESIDENTE DELLA REPUBBLICA Promulga la seguente legge: Art. 1 Obbligo di riferire la notizia del reato "
+        }
+      }
+    },
+    "Codice antimafia": {
+      "text_as_of": "2025-10-16",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "antimafia Edizione 2025 Altalex Wolters Kluwer 16/10/2025 Decreto legislativo 06/09/2011, n. 159"
+        }
+      }
+    },
+    "Codice degli Appalti 2026": {
+      "text_as_of": "2026-05-28",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "(D.Lgs. 31 marzo 2023, n. 36) Edizione 2026 Altalex Wolters Kluwer 28/05/2026 Decreto legislativo 31/03/2023, n. 36"
+        }
+      }
+    },
+    "Codice dei beni culturali e del paesaggio 2026": {
+      "text_as_of": "2026-06-03",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "e del paesaggio Edizione 2026 Altalex Wolters Kluwer 03/06/2026 Decreto legislativo 22/01/2004, n. 42"
+        }
+      }
+    },
+    "Codice dei medicinali 2025": {
+      "text_as_of": "2025-12-18",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "dei medicinali Edizione 2025 Altalex Wolters Kluwer 18/12/2025 Decreto legislativo 24/04/2006, n. 219"
+        }
+      }
+    },
+    "Codice del Consumo 2026": {
+      "text_as_of": "",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {}
+    },
+    "Codice del Processo Tributario 2026": {
+      "text_as_of": "2026-12-08",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "DECRETO LEGISLATIVO 31 dicembre 1992 , n. 546 Disposizioni sul processo tributario in attuazione della delega al Governo contenuta nell'art. 30 della legge 30 dicembre 1991, n. 413. Vigente al : 8-12-2026"
+        }
+      }
+    },
+    "Codice del Terzo Settore 2025": {
+      "text_as_of": "",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {}
+    },
+    "Codice del Turismo 2021": {
+      "text_as_of": "2021-04-15",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "properties",
+          "where": "properties: file_name",
+          "passage": "codice-del-turismo-15-aprile-2021 pdf.pdf"
+        }
+      }
+    },
+    "Codice del processo amministrativo 2025": {
+      "text_as_of": "2025-12-02",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "amministrativo Edizione 2025 Altalex Wolters Kluwer 02/12/2025 Decreto legislativo 02/07/2010, n. 104"
+        }
+      }
+    },
+    "Codice dell'amministrazione digitale 2026": {
+      "text_as_of": "2026-05-11",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "Edizione 2026 Altalex Wolters Kluwer 11/05/2026 Decreto legislativo 07/03/2005, n. 82 Codice dell'amministrazione digitale."
+        }
+      }
+    },
+    "Codice della Privacy 2026": {
+      "text_as_of": "2026-05-11",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "Edizione 2026 Altalex Wolters Kluwer 11/05/2026 Decreto legislativo 30/06/2003, n. 196 Codice in materia di protezione dei dati personali, recante disposizioni per l'adeguamento dell'ordinamento nazionale al regolamento"
+        }
+      }
+    },
+    "Codice della crisi d'impresa e dell'insolvenza 2026": {
+      "text_as_of": "2026-02-05",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "properties",
+          "where": "properties: file_name",
+          "passage": "codice-crisi-impresa-5-febbraio-2026-DEF pdf.pdf"
+        }
+      }
+    },
+    "Codice della nautica da diporto 2026": {
+      "text_as_of": "2026-06-04",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "da diporto Edizione 2026 Altalex Wolters Kluwer 04/06/2026 Decreto legislativo 18/07/2005, n. 171"
+        }
+      }
+    },
+    "Codice della proprietà industriale (D.Lgs. 30/2005)": {
+      "text_as_of": "",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {}
+    },
+    "Codice della strada 2026": {
+      "text_as_of": "2026-05-26",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "della strada Edizione 2026 Altalex Wolters Kluwer 26/05/2026 Decreto legislativo 30/04/1992, n. 285"
+        }
+      }
+    },
+    "Codice delle Assicurazioni Private 2026": {
+      "text_as_of": "2026-05-29",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "private Edizione 2026 Altalex Wolters Kluwer 29/05/2026 Decreto legislativo 07/09/2005, n. 209"
+        }
+      }
+    },
+    "Codice delle Comunicazioni Elettroniche 2026": {
+      "text_as_of": "2026-06-04",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "elettroniche Edizione 2026 Altalex Wolters Kluwer 04/06/2026 Decreto legislativo 01/08/2003, n. 259"
+        }
+      }
+    },
+    "Codice delle Pari Opportunità 2026": {
+      "text_as_of": "2026-06-09",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "uomo e donna Edizione 2026 Altalex Wolters Kluwer 09/06/2026 Decreto legislativo 11/04/2006, n. 198"
+        }
+      }
+    },
+    "Codice di giustizia contabile 2026": {
+      "text_as_of": "2026-06-03",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "contabile Edizione 2026 Altalex Wolters Kluwer 03/06/2026 Decreto legislativo 26/08/2016, n. 174"
+        }
+      }
+    },
+    "Codice di procedura civile Edizione 2026": {
+      "text_as_of": "",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {}
+    },
+    "Codice di procedura penale 2026": {
+      "text_as_of": "",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {}
+    },
+    "Competenza Penale del Giudice di Pace 2026": {
+      "text_as_of": "2026-11-26",
+      "status": "vigente",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "mpetenza penale del giudice di pace, a norma dell'articolo 14 della legge 24 novembre 1999, n. 468. Vigente al: 26-11-2026 Titolo I PROCEDIMENTO DAVANTI AL GIUDICE DI PACE Capo I Soggetti, giurisdizione e competenza IL PRESIDENTE DELLA REPUBBLICA Visti gli articoli 76 e 87 della Costituzione; Visto "
+        },
+        "status": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "mpetenza penale del giudice di pace, a norma dell'articolo 14 della legge 24 novembre 1999, n. 468. Vigente al: 26-11-2026 Titolo I PROCEDIMENTO DAVANTI AL GIUDICE DI PACE Capo I Soggetti, giurisdizione e competenza IL PRESIDENTE DELLA REPUBBLICA Visti gli articoli 76 e 87 della Costituzione; Visto ",
+          "quote": "mpetenza penale del giudice di pace, a norma dell'articolo 14 della legge 24 novembre 1999, n. 468. Vigente al: 26-11-2026 Titolo I PROCEDIMENTO DAVANTI AL GIUDICE DI PACE Capo I Soggetti, giurisdizione e competenza IL PRESIDENTE DELLA REPUBBLICA Visti gli articoli 76 e 87 della Costituzione; Visto "
+        }
+      }
+    },
+    "Contratto a Tutele Crescenti 2026": {
+      "text_as_of": "2026-11-26",
+      "status": "vigente",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "po indeterminato a tutele crescenti, in attuazione della legge 10 dicembre 2014, n. 183. (15G00037) Vigente al: 26-11-2026 IL PRESIDENTE DELLA REPUBBLICA Visti gli articoli 76, 87, quinto comma, e 117, secondo comma, della Costituzione; Visto l'articolo 1, comma 7, della legge 10 dicembre 2014, n. 1"
+        },
+        "status": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "po indeterminato a tutele crescenti, in attuazione della legge 10 dicembre 2014, n. 183. (15G00037) Vigente al: 26-11-2026 IL PRESIDENTE DELLA REPUBBLICA Visti gli articoli 76, 87, quinto comma, e 117, secondo comma, della Costituzione; Visto l'articolo 1, comma 7, della legge 10 dicembre 2014, n. 1",
+          "quote": "po indeterminato a tutele crescenti, in attuazione della legge 10 dicembre 2014, n. 183. (15G00037) Vigente al: 26-11-2026 IL PRESIDENTE DELLA REPUBBLICA Visti gli articoli 76, 87, quinto comma, e 117, secondo comma, della Costituzione; Visto l'articolo 1, comma 7, della legge 10 dicembre 2014, n. 1"
+        }
+      }
+    },
+    "Convenzione per la salvaguardia dei Diritti dell’Uomo e delle Libertà fondamentali": {
+      "text_as_of": "",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {}
+    },
+    "Costituzione della Repubblica Italiana 2025": {
+      "text_as_of": "",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {}
+    },
+    "Council Decision (EU) 2022/2572": {
+      "text_as_of": "",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {}
+    },
+    "D.Lgs. 33/2013 - Accesso civico, pubblicità e trasparenza": {
+      "text_as_of": "2026-12-09",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "((Riordino della disciplina riguardante il diritto di accesso civico e gli obblighi di pubblicità, trasparenza e diffusione di informazioni da parte delle pubbliche amministrazioni.)) (13G00076) Vigente al : 9-12-2026 Capo I"
+        }
+      }
+    },
+    "D.Lgs. 346/1990 - Testo unico dell'imposta sulle successioni e donazioni": {
+      "text_as_of": "2026-12-09",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "DECRETO LEGISLATIVO 31 ottobre 1990 , n. 346 Approvazione del testo unico delle disposizioni concernenti l'imposta sulle successioni e donazioni. Vigente al : 9-12-2026 IL PRESIDENTE DELLA REPUBBLICA"
+        }
+      }
+    },
+    "D.Lgs. 95/2017 - Revisione dei ruoli delle Forze di polizia": {
+      "text_as_of": "2026-12-09",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "a), della legge 7 agosto 2015, n. 124, in materia di riorganizzazione delle amministrazioni pubbliche. (17G00087) Vigente al : 9-12-2026 Capo I"
+        }
+      }
+    },
+    "D.P.R. 131/1986 - Testo unico dell'imposta di registro": {
+      "text_as_of": "2026-12-09",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "DECRETO DEL PRESIDENTE DELLA REPUBBLICA 26 aprile 1986 , n. 131 Approvazione del testo unico delle disposizioni concernenti l'imposta di registro. Vigente al : 9-12-2026 IL PRESIDENTE DELLA REPUBBLICA"
+        }
+      }
+    },
+    "D.P.R. 327/2001 - Testo unico sulle espropriazioni per pubblica utilità": {
+      "text_as_of": "2026-12-09",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "Testo unico delle disposizioni legislative e regolamentari in materia di espropriazione per pubblica utilità. (Testo A) Vigente al : 9-12-2026 Titolo I"
+        }
+      }
+    },
+    "D.P.R. 335/1982 - Ordinamento del personale della Polizia di Stato": {
+      "text_as_of": "2026-12-09",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "DECRETO DEL PRESIDENTE DELLA REPUBBLICA 24 aprile 1982 , n. 335 Ordinamento del personale della Polizia di Stato che espleta funzioni di polizia. Vigente al : 9-12-2026 TITOLO I"
+        }
+      }
+    },
+    "D.P.R. 445/2000 - Testo unico sulla documentazione amministrativa": {
+      "text_as_of": "2026-12-09",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "Testo unico delle disposizioni legislative e regolamentari in materia di documentazione amministrativa. (Testo A). Vigente al : 9-12-2026 CAPO I"
+        }
+      }
+    },
+    "D.P.R. 487/1994 - Accesso agli impieghi nelle pubbliche amministrazioni": {
+      "text_as_of": "2026-12-09",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "Regolamento recante norme sull'accesso agli impieghi nelle pubbliche amministrazioni e le modalità di svolgimento dei concorsi, dei concorsi unici e delle altre forme di assunzione nei pubblici impieghi. Vigente al : 9-12-2026 Capo I"
+        }
+      }
+    },
+    "DECRETO LEGISLATIVO 21 novembre 2007, n. 231": {
+      "text_as_of": "",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {}
+    },
+    "DIRETTIVA 94/25/CE DEL PARLAMENTO EUROPEO E DEL CONSIGLIO sul ravvicinamento delle disposizioni legislative, regolamentari ed amministrative degli Stati membri riguardanti le imbarcazioni da diporto": {
+      "text_as_of": "",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {}
+    },
+    "Depenalizzazione e Sanzioni Amministrative 2026": {
+      "text_as_of": "2026-11-26",
+      "status": "vigente",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "26/11/26, 17:00 Normattiva - Export LEGGE 24 novembre 1981 , n. 689 Modifiche al sistema penale. Vigente al: 26-11-2026 CAPO I LE SANZIONI AMMINISTRATIVE SEZIONE I PRINCIPI GENERALI La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRESIDENTE DELLA REPUBBLICA PROMULGA la segue"
+        },
+        "status": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "26/11/26, 17:00 Normattiva - Export LEGGE 24 novembre 1981 , n. 689 Modifiche al sistema penale. Vigente al: 26-11-2026 CAPO I LE SANZIONI AMMINISTRATIVE SEZIONE I PRINCIPI GENERALI La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRESIDENTE DELLA REPUBBLICA PROMULGA la segue",
+          "quote": "26/11/26, 17:00 Normattiva - Export LEGGE 24 novembre 1981 , n. 689 Modifiche al sistema penale. Vigente al: 26-11-2026 CAPO I LE SANZIONI AMMINISTRATIVE SEZIONE I PRINCIPI GENERALI La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRESIDENTE DELLA REPUBBLICA PROMULGA la segue"
+        }
+      }
+    },
+    "Disciplina Organica dei Contratti di Lavoro 2026": {
+      "text_as_of": "2026-11-26",
+      "status": "vigente",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "ema di mansioni, a norma dell'articolo 1, comma 7, della legge 10 dicembre 2014, n. 183. (15G00095) Vigente al: 26-11-2026 Capo I Disposizioni in materia di rapporto di lavoro IL PRESIDENTE DELLA REPUBBLICA Visti gli articoli 76, 87, quinto comma, e 117, terzo comma, della Costituzione; Visto l'arti"
+        },
+        "status": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "ema di mansioni, a norma dell'articolo 1, comma 7, della legge 10 dicembre 2014, n. 183. (15G00095) Vigente al: 26-11-2026 Capo I Disposizioni in materia di rapporto di lavoro IL PRESIDENTE DELLA REPUBBLICA Visti gli articoli 76, 87, quinto comma, e 117, terzo comma, della Costituzione; Visto l'arti",
+          "quote": "ema di mansioni, a norma dell'articolo 1, comma 7, della legge 10 dicembre 2014, n. 183. (15G00095) Vigente al: 26-11-2026 Capo I Disposizioni in materia di rapporto di lavoro IL PRESIDENTE DELLA REPUBBLICA Visti gli articoli 76, 87, quinto comma, e 117, terzo comma, della Costituzione; Visto l'arti"
+        }
+      }
+    },
+    "Disciplina delle Armi 2026": {
+      "text_as_of": "2026-11-26",
+      "status": "vigente",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "ntegrative della disciplina vigente per il controllo delle armi, delle munizioni e degli esplosivi. Vigente al: 26-11-2026 Art. 1 Armi da guerra, armi tipo guerra e munizioni da guerra Agli effetti delle leggi penali, di quelle di pubblica sicurezza e delle altre disposizioni legislative o regolamen"
+        },
+        "status": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "ntegrative della disciplina vigente per il controllo delle armi, delle munizioni e degli esplosivi. Vigente al: 26-11-2026 Art. 1 Armi da guerra, armi tipo guerra e munizioni da guerra Agli effetti delle leggi penali, di quelle di pubblica sicurezza e delle altre disposizioni legislative o regolamen",
+          "quote": "ntegrative della disciplina vigente per il controllo delle armi, delle munizioni e degli esplosivi. Vigente al: 26-11-2026 Art. 1 Armi da guerra, armi tipo guerra e munizioni da guerra Agli effetti delle leggi penali, di quelle di pubblica sicurezza e delle altre disposizioni legislative o regolamen"
+        }
+      }
+    },
+    "L. 184/1983 - Diritto del minore ad una famiglia": {
+      "text_as_of": "2026-12-09",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "LEGGE 4 maggio 1983 , n. 184 ((Diritto del minore ad una famiglia)). Vigente al : 9-12-2026 TITOLO I"
+        }
+      }
+    },
+    "L. 47/1948 - Disposizioni sulla stampa": {
+      "text_as_of": "2026-12-09",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "LEGGE 8 febbraio 1948 , n. 47 Disposizioni sulla stampa. Vigente al : 9-12-2026 IL PRESIDENTE DELLA REPUBBLICA"
+        }
+      }
+    },
+    "LEGGE 23 settembre 2025, n. 132": {
+      "text_as_of": "",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {}
+    },
+    "Legge Gelli-Bianco Responsabilità Sanitaria 2026": {
+      "text_as_of": "2026-11-26",
+      "status": "vigente",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "chè in materia di responsabilità professionale degli esercenti le professioni sanitarie. (17G00041) Vigente al: 26-11-2026 La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRESIDENTE DELLA REPUBBLICA Promulga la seguente legge: Art. 1 Sicurezza delle cure in sanità 1. La sicu"
+        },
+        "status": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "chè in materia di responsabilità professionale degli esercenti le professioni sanitarie. (17G00041) Vigente al: 26-11-2026 La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRESIDENTE DELLA REPUBBLICA Promulga la seguente legge: Art. 1 Sicurezza delle cure in sanità 1. La sicu",
+          "quote": "chè in materia di responsabilità professionale degli esercenti le professioni sanitarie. (17G00041) Vigente al: 26-11-2026 La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRESIDENTE DELLA REPUBBLICA Promulga la seguente legge: Art. 1 Sicurezza delle cure in sanità 1. La sicu"
+        }
+      }
+    },
+    "Legge Professionale Forense 2026": {
+      "text_as_of": "2026-06-23",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "forense Edizione 2026 Altalex Wolters Kluwer 23/06/2026 Legge 31/12/2012, n. 247"
+        }
+      }
+    },
+    "Legge cambiaria (R.D. 1669/1933)": {
+      "text_as_of": "2026-12-08",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "REGIO DECRETO 5 dicembre 1933 , n. 1669 Modificazioni alle norme sulla cambiale e sul vaglia cambiario. (033U1669) Vigente al : 8-12-2026 VITTORIO EMANUELE III"
+        }
+      }
+    },
+    "Legge fallimentare EDIZIONE 2023": {
+      "text_as_of": "",
+      "status": "sostituita",
+      "status_from": "",
+      "replaced_by": "D.Lgs. 12 gennaio 2019, n. 14",
+      "replaced_by_document": "Codice della crisi d'impresa e dell'insolvenza 2026",
+      "loaded_on": "",
+      "source": {
+        "status": {
+          "from": "document",
+          "where": "document: last page",
+          "passage": "(839) (837) A norma dell'art. 294, comma 2, D.Lgs. 12 gennaio 2019, n. 14, i rinvii al presente provvedimento contenuti in leggi speciali in materia di liquida- zione coatta amministrativa si intendono effettuati alle disposizioni del me- desimo D.Lgs. n. 14/2019.",
+          "quote": "i rinvii al presente provvedimento contenuti in leggi speciali in materia di liquidazione coatta amministrativa si intendono effettuati alle disposizioni del medesimo D.Lgs. n. 14/2019.",
+          "whole": "self"
+        }
+      }
+    },
+    "Legge sui Reati Tributari 2024": {
+      "text_as_of": "2025-01-16",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "properties",
+          "where": "properties: file_name",
+          "passage": "legge-reati-tributari-16-gennaio-2025-DEF pdf.pdf"
+        }
+      }
+    },
+    "Legge sul Procedimento Amministrativo 2026": {
+      "text_as_of": "2026-05-04",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "amministrativo Edizione 2026 Altalex Wolters Kluwer 04/05/2026 Legge 07/08/1990, n. 241"
+        }
+      }
+    },
+    "Legge sul diritto internazionale privato 2023": {
+      "text_as_of": "",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {}
+    },
+    "Legge sul divorzio 2024": {
+      "text_as_of": "2024-12-05",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "properties",
+          "where": "properties: file_name",
+          "passage": "legge-divorzio-5-dicembre-2024-DEF pdf.pdf"
+        }
+      }
+    },
+    "Legge sull'assegno (R.D. 1736/1933)": {
+      "text_as_of": "2026-12-08",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "Disposizioni sull'assegno bancario, sull'assegno circolare e su alcuni titoli speciali dell'Istituto di emissione, del Banco di Napoli e del Banco di Sicilia. (033U1736) Vigente al : 8-12-2026 VITTORIO EMANUELE III"
+        }
+      }
+    },
+    "Legge sull'ordinamento penitenziario 2026": {
+      "text_as_of": "2026-05-26",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "penitenziario Edizione 2026 Altalex Wolters Kluwer 26/05/2026 Legge 26/07/1975, n. 354"
+        }
+      }
+    },
+    "Legge sull'usura (L. 108/1996)": {
+      "text_as_of": "",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {}
+    },
+    "Legge sulle locazioni abitative 2023": {
+      "text_as_of": "1998-12-30",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: last page",
+          "passage": "In vigore dal 30 dicembre 1998 (45) Articolo così sostituito dall'art. 1, comma 59, L. 28 dicembre 2015, n. 208, a decorrere dal 1° gennaio 2016."
+        }
+      }
+    },
+    "Legge sullo sciopero nei servizi pubblici essenziali 2021": {
+      "text_as_of": "2021-10-05",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "properties",
+          "where": "properties: file_name",
+          "passage": "legge-sullo-sciopero-nei-servizi-pubblici-5-ottobre-2021 pdf.pdf"
+        }
+      }
+    },
+    "Licenziamenti Collettivi e Cassa Integrazione 2026": {
+      "text_as_of": "2026-11-26",
+      "status": "vigente",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "ella Comunità europea, avviamento al lavoro ed altre disposizioni in materia di mercato del lavoro. Vigente al: 26-11-2026 Titolo I NORME IN MATERIA DI INTEGRAZIONE SALARIALE E DI ECCEDENZE DI PERSONALE Capo I NORME IN MATERIA DI INTEGRAZIONE SALARIALE La Camera dei deputati ed il Senato della Repub"
+        },
+        "status": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "ella Comunità europea, avviamento al lavoro ed altre disposizioni in materia di mercato del lavoro. Vigente al: 26-11-2026 Titolo I NORME IN MATERIA DI INTEGRAZIONE SALARIALE E DI ECCEDENZE DI PERSONALE Capo I NORME IN MATERIA DI INTEGRAZIONE SALARIALE La Camera dei deputati ed il Senato della Repub",
+          "quote": "ella Comunità europea, avviamento al lavoro ed altre disposizioni in materia di mercato del lavoro. Vigente al: 26-11-2026 Titolo I NORME IN MATERIA DI INTEGRAZIONE SALARIALE E DI ECCEDENZE DI PERSONALE Capo I NORME IN MATERIA DI INTEGRAZIONE SALARIALE La Camera dei deputati ed il Senato della Repub"
+        }
+      }
+    },
+    "Licenziamenti Individuali L. 108/1990 2026": {
+      "text_as_of": "2026-11-26",
+      "status": "vigente",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": ", 16:50 Normattiva - Export LEGGE 11 maggio 1990 , n. 108 Disciplina dei licenziamenti individuali. Vigente al: 26-11-2026 La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRESIDENTE DELLA REPUBBLICA PROMULGA la seguente legge: Art. 1 Reintegrazione 1. I primi due commi dell'"
+        },
+        "status": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": ", 16:50 Normattiva - Export LEGGE 11 maggio 1990 , n. 108 Disciplina dei licenziamenti individuali. Vigente al: 26-11-2026 La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRESIDENTE DELLA REPUBBLICA PROMULGA la seguente legge: Art. 1 Reintegrazione 1. I primi due commi dell'",
+          "quote": ", 16:50 Normattiva - Export LEGGE 11 maggio 1990 , n. 108 Disciplina dei licenziamenti individuali. Vigente al: 26-11-2026 La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRESIDENTE DELLA REPUBBLICA PROMULGA la seguente legge: Art. 1 Reintegrazione 1. I primi due commi dell'"
+        }
+      }
+    },
+    "Licenziamenti Individuali L. 604/1966 2026": {
+      "text_as_of": "2026-11-26",
+      "status": "vigente",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "11/26, 16:48 Normattiva - Export LEGGE 15 luglio 1966 , n. 604 Norme sui licenziamenti individuali. Vigente al: 26-11-2026 La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRESIDENTE DELLA REPUBBLICA PROMULGA la seguente legge: Art. 1 Nel rapporto di lavoro a tempo indetermin"
+        },
+        "status": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "11/26, 16:48 Normattiva - Export LEGGE 15 luglio 1966 , n. 604 Norme sui licenziamenti individuali. Vigente al: 26-11-2026 La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRESIDENTE DELLA REPUBBLICA PROMULGA la seguente legge: Art. 1 Nel rapporto di lavoro a tempo indetermin",
+          "quote": "11/26, 16:48 Normattiva - Export LEGGE 15 luglio 1966 , n. 604 Norme sui licenziamenti individuali. Vigente al: 26-11-2026 La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRESIDENTE DELLA REPUBBLICA PROMULGA la seguente legge: Art. 1 Nel rapporto di lavoro a tempo indetermin"
+        }
+      }
+    },
+    "Locazioni Abitative 2026": {
+      "text_as_of": "2026-11-26",
+      "status": "vigente",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "re 1998 , n. 431 Disciplina delle locazioni e del rilascio degli immobili adibiti ad uso abitativo. Vigente al: 26-11-2026 Capo I LOCAZIONE DI IMMOBILI ADIBITI AD USO ABITATIVO La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRESIDENTE DELLA REPUBBLICA Promulga la seguente l"
+        },
+        "status": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "re 1998 , n. 431 Disciplina delle locazioni e del rilascio degli immobili adibiti ad uso abitativo. Vigente al: 26-11-2026 Capo I LOCAZIONE DI IMMOBILI ADIBITI AD USO ABITATIVO La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRESIDENTE DELLA REPUBBLICA Promulga la seguente l",
+          "quote": "re 1998 , n. 431 Disciplina delle locazioni e del rilascio degli immobili adibiti ad uso abitativo. Vigente al: 26-11-2026 Capo I LOCAZIONE DI IMMOBILI ADIBITI AD USO ABITATIVO La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRESIDENTE DELLA REPUBBLICA Promulga la seguente l"
+        }
+      }
+    },
+    "Locazioni di Immobili Urbani 2026": {
+      "text_as_of": "2026-11-26",
+      "status": "vigente",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "58 Normattiva - Export LEGGE 27 luglio 1978 , n. 392 Disciplina delle locazioni di immobili urbani. Vigente al: 26-11-2026 TITOLO I DEL CONTRATTO DI LOCAZIONE Capo I LOCAZIONE DI IMMOBILI URBANI ADIBITI AD USO DI ABITAZIONE La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRE"
+        },
+        "status": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "58 Normattiva - Export LEGGE 27 luglio 1978 , n. 392 Disciplina delle locazioni di immobili urbani. Vigente al: 26-11-2026 TITOLO I DEL CONTRATTO DI LOCAZIONE Capo I LOCAZIONE DI IMMOBILI URBANI ADIBITI AD USO DI ABITAZIONE La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRE",
+          "quote": "58 Normattiva - Export LEGGE 27 luglio 1978 , n. 392 Disciplina delle locazioni di immobili urbani. Vigente al: 26-11-2026 TITOLO I DEL CONTRATTO DI LOCAZIONE Capo I LOCAZIONE DI IMMOBILI URBANI ADIBITI AD USO DI ABITAZIONE La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRE"
+        }
+      }
+    },
+    "Mediazione Civile e Commerciale 2026": {
+      "text_as_of": "2026-11-26",
+      "status": "vigente",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "ria di mediazione finalizzata alla conciliazione delle controversie civili e commerciali. (10G0050) Vigente al: 26-11-2026 Capo I DISPOSIZIONI GENERALI IL PRESIDENTE DELLA REPUBBLICA Visti gli articoli 76 e 87 della Costituzione; Visto l'articolo 60 della legge 19 giugno 2009, n. 69, recante delega "
+        },
+        "status": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "ria di mediazione finalizzata alla conciliazione delle controversie civili e commerciali. (10G0050) Vigente al: 26-11-2026 Capo I DISPOSIZIONI GENERALI IL PRESIDENTE DELLA REPUBBLICA Visti gli articoli 76 e 87 della Costituzione; Visto l'articolo 60 della legge 19 giugno 2009, n. 69, recante delega ",
+          "quote": "ria di mediazione finalizzata alla conciliazione delle controversie civili e commerciali. (10G0050) Vigente al: 26-11-2026 Capo I DISPOSIZIONI GENERALI IL PRESIDENTE DELLA REPUBBLICA Visti gli articoli 76 e 87 della Costituzione; Visto l'articolo 60 della legge 19 giugno 2009, n. 69, recante delega "
+        }
+      }
+    },
+    "Mediazione civile (Decreto Legislativo n. 28/2010) Edizione 2025": {
+      "text_as_of": "2025-09-08",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "n. 28/2010) Edizione 2025 Altalex Wolters Kluwer 08/09/2025 Decreto legislativo 04/03/2010, n. 28"
+        }
+      }
+    },
+    "Misure Urgenti Sicurezza Pubblica e Stalking 2026": {
+      "text_as_of": "2026-12-08",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "Misure urgenti in materia di sicurezza pubblica e di contrasto alla violenza sessuale, nonchè in tema di atti persecutori. Vigente al : 8-12-2026 CAPO I"
+        }
+      }
+    },
+    "Negoziazione Assistita 2026": {
+      "text_as_of": "2026-12-08",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "Misure urgenti di degiurisdizionalizzazione ed altri interventi per la definizione dell'arretrato in materia di processo civile. (14G00147) Vigente al : 8-12-2026 Capo I"
+        }
+      }
+    },
+    "Normativa antiriciclaggio (D.Lgs. 231/2007)": {
+      "text_as_of": "2026-12-08",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "scopo di riciclaggio dei proventi di attività criminose e di finanziamento del terrorismo nonchè della direttiva 2006/70/CE che ne reca misure di esecuzione. Vigente al : 8-12-2026 Titolo I"
+        }
+      }
+    },
+    "REGOLAMENTO (UE) 2022/2554 DEL PARLAMENTO EUROPEO E DEL CONSIGLIO": {
+      "text_as_of": "",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {}
+    },
+    "REGOLAMENTO (UE) N. 692/2014 DEL CONSIGLIO": {
+      "text_as_of": "",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {}
+    },
+    "Regolamento generale sulla protezione dei dati 2019": {
+      "text_as_of": "2019-01-24",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "properties",
+          "where": "properties: file_name",
+          "passage": "gdpr-24-01-2019 pdf.pdf"
+        }
+      }
+    },
+    "Responsabilità Amministrativa di Società ed Enti 2026": {
+      "text_as_of": "2026-06-04",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "e degli enti Edizione 2026 Altalex Wolters Kluwer 04/06/2026 Decreto legislativo 08/06/2001, n. 231"
+        }
+      }
+    },
+    "Riforma del Lavoro Fornero 2026": {
+      "text_as_of": "2026-03-31",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "lavoro Fornero Edizione 2026 Altalex Wolters Kluwer 31/03/2026 Legge 28/06/2012, n. 92"
+        }
+      }
+    },
+    "Riscossione delle imposte sul reddito (D.P.R. 602/1973)": {
+      "text_as_of": "2026-12-08",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "DECRETO DEL PRESIDENTE DELLA REPUBBLICA 29 settembre 1973 , n. 602 Disposizioni sulla riscossione delle imposte sul reddito. Vigente al : 8-12-2026 TITOLO I"
+        }
+      }
+    },
+    "Riti Civili Semplificati 2026": {
+      "text_as_of": "2026-11-26",
+      "status": "vigente",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "imenti civili di cognizione, ai sensi dell'articolo 54 della legge 18 giugno 2009, n. 69. (11G0192) Vigente al: 26-11-2026 Capo I Disposizioni Generali IL PRESIDENTE DELLA REPUBBLICA Visti gli articoli 76 e 87, quinto comma, della Costituzione; Visto l'articolo 54 della legge 18 giugno 2009, n. 69, "
+        },
+        "status": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "imenti civili di cognizione, ai sensi dell'articolo 54 della legge 18 giugno 2009, n. 69. (11G0192) Vigente al: 26-11-2026 Capo I Disposizioni Generali IL PRESIDENTE DELLA REPUBBLICA Visti gli articoli 76 e 87, quinto comma, della Costituzione; Visto l'articolo 54 della legge 18 giugno 2009, n. 69, ",
+          "quote": "imenti civili di cognizione, ai sensi dell'articolo 54 della legge 18 giugno 2009, n. 69. (11G0192) Vigente al: 26-11-2026 Capo I Disposizioni Generali IL PRESIDENTE DELLA REPUBBLICA Visti gli articoli 76 e 87, quinto comma, della Costituzione; Visto l'articolo 54 della legge 18 giugno 2009, n. 69, "
+        }
+      }
+    },
+    "Sanzioni amministrative tributarie, disposizioni generali (D.Lgs. 472/1997)": {
+      "text_as_of": "2026-12-08",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "DECRETO LEGISLATIVO 18 dicembre 1997 , n. 472 Disposizioni generali in materia di sanzioni amministrative per le violazioni di norme tributarie, a norma dell'articolo 3, comma 133, della legge 23 dicembre 1996, n. 662. Vigente al : 8-12-2026"
+        }
+      }
+    },
+    "Sanzioni tributarie non penali (D.Lgs. 471/1997)": {
+      "text_as_of": "2026-12-08",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "di riscossione dei tributi, a norma dell'articolo 3, comma 133, lettera q) , della legge 23 dicembre 1996, n. 662. Vigente al : 8-12-2026 Titolo I"
+        }
+      }
+    },
+    "Servizi di Pagamento 2026": {
+      "text_as_of": "2026-11-26",
+      "status": "vigente",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "direttive 97/7/CE, 2002/65/CE, 2005/60/CE, 2006/48/CE, e che abroga la direttiva 97/5/CE. (10G0027) Vigente al: 26-11-2026 TITOLO I Definizioni e ambito di applicazione IL PRESIDENTE DELLA REPUBBLICA VISTI gli articoli 76 e 87 della Costituzione; VISTA la direttiva 2007/64/CE del Parlamento europeo "
+        },
+        "status": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "direttive 97/7/CE, 2002/65/CE, 2005/60/CE, 2006/48/CE, e che abroga la direttiva 97/5/CE. (10G0027) Vigente al: 26-11-2026 TITOLO I Definizioni e ambito di applicazione IL PRESIDENTE DELLA REPUBBLICA VISTI gli articoli 76 e 87 della Costituzione; VISTA la direttiva 2007/64/CE del Parlamento europeo ",
+          "quote": "direttive 97/7/CE, 2002/65/CE, 2005/60/CE, 2006/48/CE, e che abroga la direttiva 97/5/CE. (10G0027) Vigente al: 26-11-2026 TITOLO I Definizioni e ambito di applicazione IL PRESIDENTE DELLA REPUBBLICA VISTI gli articoli 76 e 87 della Costituzione; VISTA la direttiva 2007/64/CE del Parlamento europeo "
+        }
+      }
+    },
+    "Sicurezza Urbana 2026": {
+      "text_as_of": "2026-05-29",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "urbana Edizione 2026 Altalex Wolters Kluwer 29/05/2026 Decreto legge 20/02/2017, n. 14"
+        }
+      }
+    },
+    "Statuto dei Diritti del Contribuente 2025": {
+      "text_as_of": "2026-01-07",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "contribuente Edizione 2025 Altalex Wolters Kluwer 07/01/2026 Legge 27/07/2000, n. 212"
+        }
+      }
+    },
+    "Statuto dei Lavoratori 2026": {
+      "text_as_of": "2026-11-26",
+      "status": "vigente",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": ", della libertà sindacale e dell'attività sindacale, nei luoghi di lavoro e norme sul collocamento. Vigente al: 26-11-2026 TITOLO I DELLA LIBERTÀ E DIGNITÀ DEL LAVORATORE La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRESIDENTE DELLA REPUBBLICA PROMULGA la seguente legge: "
+        },
+        "status": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": ", della libertà sindacale e dell'attività sindacale, nei luoghi di lavoro e norme sul collocamento. Vigente al: 26-11-2026 TITOLO I DELLA LIBERTÀ E DIGNITÀ DEL LAVORATORE La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRESIDENTE DELLA REPUBBLICA PROMULGA la seguente legge: ",
+          "quote": ", della libertà sindacale e dell'attività sindacale, nei luoghi di lavoro e norme sul collocamento. Vigente al: 26-11-2026 TITOLO I DELLA LIBERTÀ E DIGNITÀ DEL LAVORATORE La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRESIDENTE DELLA REPUBBLICA PROMULGA la seguente legge: "
+        }
+      }
+    },
+    "Testo Unico Bancario 2026": {
+      "text_as_of": "2026-05-04",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "Edizione 2026 Altalex Wolters Kluwer 04/05/2026 Decreto legislativo 01/09/1993, n. 385 Testo unico delle leggi in materia bancaria e creditizia."
+        }
+      }
+    },
+    "Testo Unico IVA 2026": {
+      "text_as_of": "2026-06-09",
+      "status": "sostituita",
+      "status_from": "2027-01-01",
+      "replaced_by": "D.Lgs. 19 gennaio 2026, n. 10",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "IVA Edizione 2026 Altalex Wolters Kluwer 09/06/2026 Decreto Presidente della Repubblica 26/10/1972, n. 633"
+        },
+        "status": {
+          "from": "notes",
+          "where": "art. 165.3_9 (ripetuta in 18 articoli su 26)",
+          "passage": "[979]Per l’abrogazione del presente articolo, a decorrere dal 1° gennaio 2027, vedi l’art. 170, comma 1, lett. a), del Testo unico allegato al D.Lgs. 19 gennaio 2026, n. 10.",
+          "quote": "Per l’abrogazione del presente articolo, a decorrere dal 1° gennaio 2027, vedi l’art. 170, comma 1, lett. a), del Testo unico allegato al D.Lgs. 19 gennaio 2026, n. 10.",
+          "whole": "repeated"
+        }
+      }
+    },
+    "Testo Unico Pubblico Impiego 2026": {
+      "text_as_of": "2026-11-26",
+      "status": "vigente",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": " n. 165 Norme generali sull'ordinamento del lavoro alle dipendenze delle amministrazioni pubbliche. Vigente al: 26-11-2026 Titolo I PRINCIPI GENERALI IL PRESIDENTE DELLA REPUBBLICA Visti gli articoli 76 ed 87 della Costituzione. Vista la legge 23 ottobre1992, n. 421, ed in particolare l'articolo 2; "
+        },
+        "status": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": " n. 165 Norme generali sull'ordinamento del lavoro alle dipendenze delle amministrazioni pubbliche. Vigente al: 26-11-2026 Titolo I PRINCIPI GENERALI IL PRESIDENTE DELLA REPUBBLICA Visti gli articoli 76 ed 87 della Costituzione. Vista la legge 23 ottobre1992, n. 421, ed in particolare l'articolo 2; ",
+          "quote": " n. 165 Norme generali sull'ordinamento del lavoro alle dipendenze delle amministrazioni pubbliche. Vigente al: 26-11-2026 Titolo I PRINCIPI GENERALI IL PRESIDENTE DELLA REPUBBLICA Visti gli articoli 76 ed 87 della Costituzione. Vista la legge 23 ottobre1992, n. 421, ed in particolare l'articolo 2; "
+        }
+      }
+    },
+    "Testo Unico Spese di Giustizia 2026": {
+      "text_as_of": "2026-11-26",
+      "status": "vigente",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "o unico delle disposizioni legislative e regolamentari in materia di spese di giustizia. (Testo A). Vigente al: 26-11-2026 PARTE I DISPOSIZIONI GENERALI Titolo I Oggetto e definizioni IL PRESIDENTE DELLA REPUBBLICA VISTI gli articoli 76 e 87, quinto comma, della Costituzione; VISTI gli articoli 14, "
+        },
+        "status": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "o unico delle disposizioni legislative e regolamentari in materia di spese di giustizia. (Testo A). Vigente al: 26-11-2026 PARTE I DISPOSIZIONI GENERALI Titolo I Oggetto e definizioni IL PRESIDENTE DELLA REPUBBLICA VISTI gli articoli 76 e 87, quinto comma, della Costituzione; VISTI gli articoli 14, ",
+          "quote": "o unico delle disposizioni legislative e regolamentari in materia di spese di giustizia. (Testo A). Vigente al: 26-11-2026 PARTE I DISPOSIZIONI GENERALI Titolo I Oggetto e definizioni IL PRESIDENTE DELLA REPUBBLICA VISTI gli articoli 76 e 87, quinto comma, della Costituzione; VISTI gli articoli 14, "
+        }
+      }
+    },
+    "Testo Unico della Finanza 2026": {
+      "text_as_of": "",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {}
+    },
+    "Testo Unico della Previdenza Complementare 2026": {
+      "text_as_of": "",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {}
+    },
+    "Testo Unico della radiotelevisione 2019": {
+      "text_as_of": "",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {}
+    },
+    "Testo Unico delle Disposizioni Legislative Vigenti in Materia di Istruzione Relative alle Scuole di Ogni Ordine e Grado 2026": {
+      "text_as_of": "2026-05-28",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "di Istruzione Edizione 2026 Altalex Wolters Kluwer 28/05/2026 Decreto legislativo 16/04/1994, n. 297"
+        }
+      }
+    },
+    "Testo Unico in materia di foreste e filiere forestali 2025": {
+      "text_as_of": "2025-09-24",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "forestali Edizione 2025 Altalex Wolters Kluwer 24/09/2025 Decreto legislativo 03/04/2018, n. 34"
+        }
+      }
+    },
+    "Testo Unico sugli Stupefacenti 2026": {
+      "text_as_of": "2026-05-26",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "properties",
+          "where": "properties: file_name",
+          "passage": "testo-unico-stupefacenti-26-maggio-2026-DEF pdf.pdf"
+        }
+      }
+    },
+    "Testo Unico sulla Sicurezza del Lavoro 2026": {
+      "text_as_of": "2026-03-30",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "properties",
+          "where": "properties: file_name",
+          "passage": "testo-unico-sicurezza-lavoro-30-marzo-2026-DEF pdf.pdf"
+        }
+      }
+    },
+    "Testo unico degli enti locali 2026": {
+      "text_as_of": "",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {}
+    },
+    "Testo unico delle imposte sui redditi 2026": {
+      "text_as_of": "2026-06-09",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "sui redditi Edizione 2026 Altalex Wolters Kluwer 09/06/2026 Decreto Presidente della Repubblica 22/12/1986, n. 917"
+        }
+      }
+    },
+    "Testo unico delle società partecipate 2026": {
+      "text_as_of": "2026-05-11",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "partecipate Edizione 2026 Altalex Wolters Kluwer 11/05/2026 Decreto legislativo 19/08/2016, n. 175"
+        }
+      }
+    },
+    "Testo unico in materia edilizia Edizione 2025": {
+      "text_as_of": "2025-12-18",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: header",
+          "passage": "edilizia Edizione 2025 Altalex Wolters Kluwer 18/12/2025 Decreto Presidente della Repubblica 06/06/2001, n. 380"
+        }
+      }
+    },
+    "Testo unico sul casellario giudiziale 2024": {
+      "text_as_of": "2024-05-28",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "properties",
+          "where": "properties: file_name",
+          "passage": "TU_Casellario-giudiziale -28052024.pdf"
+        }
+      }
+    },
+    "Testo unico sull'immigrazione 2026": {
+      "text_as_of": "2026-06-23",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "properties",
+          "where": "properties: file_name",
+          "passage": "testo-unico-immigrazione-23-giugno-2026-DEF pdf.pdf"
+        }
+      }
+    },
+    "Testo unico sulla maternità e paternità 2026": {
+      "text_as_of": "",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {}
+    },
+    "UNIONE EUROPEA TRATTATI CARTA DEI DIRITTI FONDAMENTALI": {
+      "text_as_of": "",
+      "status": "",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {}
+    },
+    "Unioni Civili e Convivenze 2026": {
+      "text_as_of": "2026-11-26",
+      "status": "vigente",
+      "status_from": "",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "text_as_of": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "azione delle unioni civili tra persone dello stesso sesso e disciplina delle convivenze. (16G00082) Vigente al: 26-11-2026 La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRESIDENTE DELLA REPUBBLICA Promulga la seguente legge: Art. 1 1. La presente legge istituisce l'unione "
+        },
+        "status": {
+          "from": "document",
+          "where": "document: first page (Vigente al)",
+          "passage": "azione delle unioni civili tra persone dello stesso sesso e disciplina delle convivenze. (16G00082) Vigente al: 26-11-2026 La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRESIDENTE DELLA REPUBBLICA Promulga la seguente legge: Art. 1 1. La presente legge istituisce l'unione ",
+          "quote": "azione delle unioni civili tra persone dello stesso sesso e disciplina delle convivenze. (16G00082) Vigente al: 26-11-2026 La Camera dei deputati ed il Senato della Repubblica hanno approvato; IL PRESIDENTE DELLA REPUBBLICA Promulga la seguente legge: Art. 1 1. La presente legge istituisce l'unione "
+        }
+      }
+    }
+  },
+  "currency_derived": {
+    "date": "2026-12-10",
+    "by": "scripts/law_currency.py"
+  },
+  "not_statutes": {
+    "CIRCOLARE N. 10/E - Regime forfetario": "circular",
+    "CONTRATTO DI LOCAZIONE AD USO TRANSITORIO": "contract template",
+    "Circolare n. 285 del 17 dicembre 2013": "circular",
+    "Circolare n. 286 del 17 dicembre 2013": "circular",
+    "Circolare n. 286 del 17 dicembre 2013 –11° aggiornamento del 16 gennaio 2018": "circular",
+    "Circolare n. 286 del 17 dicembre 2013 –13° aggiornamento del 23 luglio 2019": "circular",
+    "Circolare n. 286 del 17 dicembre 2013 –18° aggiornamento del 3 dicembre 2025": "circular",
+    "Circolare n. 302 dell’8 giugno 2018 – 1° aggiornamento febbraio 2022": "circular",
+    "Circolare n. 302 dell’8 giugno 2018 – 2° aggiornamento marzo 2025": "circular",
+    "Codice deontologico forense 2026": "professional or federation code",
+    "Codice di Giustizia Sportiva della Federazione Italiana Giuoco Calcio 2024": "professional or federation code",
+    "Contratto di Locazione Abitativa (3+2)": "contract template",
+    "DISPOSIZIONI IN MATERIA DI ADEGUATA VERIFICA DELLA CLIENTELA PER IL CONTRASTO DEL RICICLAGGIO E DEL FINANZIAMENTO DEL TERRORISMO": "supervisory provision",
+    "ISTRUZIONI PER LA RICHIESTA DI REGISTRAZIONE E ADEMPIMENTI SUCCESSIVI CONTRATTI DI LOCAZIONE E AFFITTO DI IMMOBILI (Modello RLI)": "form instructions",
+    "Indicatori di Anomalia Antiriciclaggio Versione 7.0": "supervisory provision",
+    "Istruzioni per la rilevazione dei tassi effettivi globali medi – luglio 2016": "form instructions",
+    "LOCAZIONE ABITATIVA DI NATURA TRANSITORIA": "contract template",
+    "LOCAZIONE ABITATIVA PER STUDENTI UNIVERSITARI": "contract template",
+    "MANUALE APPLICATIVO PER LE SEGNALAZIONI DELLE SOCIETÀ VEICOLO": "form instructions",
+    "Provvedimento della Banca d'Italia Disposizioni in materia di obblighi informativi e statistici delle società veicolo coinvolte in operazioni di cartolarizzazione": "supervisory provision",
+    "Provvedimento della Banca d'Italia recante disposizioni in materia di procedure sanzionatorie in caso di inosservanza degli obblighi di segnalazione statistica ai sensi del Regolamento (UE) 2022/1917 della Banca Centrale Europea": "supervisory provision",
+    "Provvedimento della UIF su indicatori di anomalia 2023": "supervisory provision",
+    "RELAZIONE FINALE – ORIENTAMENTI SULLA GESTIONE DI ESPOSIZIONI DETERIORATE E OGGETTO DI MISURE DI CONCESSIONE": "guidelines",
+    "Regime agevolato forfettario - Requisiti": "agency guidance",
+    "Regolamento Generale della Banca d'Italia": "supervisory provision"
+  }
 }

@@ -558,6 +558,8 @@ def test_review_the_extractions_position_takes_the_frame_roles_side(monkeypatch)
 
 
 def test_review_a_frame_rito_out_of_the_corpus_keeps_the_out_of_scope_copy(monkeypatch):
+    from src.rag import corpus_laws         # 79.19.40.11: refused only with none of the matter's laws loaded
+    monkeypatch.setitem(corpus_laws._NAMES, "names", ["Codice Civile 2026"])
     text = ("Assisto la società Airone S.r.l., che ha ricevuto dall'Agenzia delle Entrate un avviso di accertamento per "
             "IVA non versata di 40.000 euro relativo al 2023. Redigi un parere: come può impugnare l'avviso di "
             "accertamento davanti alla corte di giustizia tributaria?")

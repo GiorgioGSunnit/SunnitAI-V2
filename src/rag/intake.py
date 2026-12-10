@@ -8,9 +8,10 @@ detect(message, upload, history) -> one dict, logged as [VERBOSE:intake] and att
                     | atto | quesito, subject}]; empty for a plain narrative (one ask at most, the parere's own).
                     Passed to the plan, not consumed yet (v61).
   rito              civile | lavoro | famiglia | esecuzione | penale | penale_gdp | amministrativo | tributario |
-                    fallimentare | sconosciuto. Tributario and fallimentare are out of the corpus: a parere on them
-                    gets the copy that says so (route out_of_scope, interaction_copy.OUT_OF_CORPUS_MATTER). 79.19.40.10:
-                    the list is data (data/out_of_corpus_matters.json); OUT_OF_CORPUS_LIFT lifts one for a process.
+                    fallimentare | sconosciuto. 79.19.40.11: a parere on a matter with no primary law loaded in the graph, or one
+                    data/out_of_corpus_matters.json forces, gets the copy that says so (route out_of_scope,
+                    interaction_copy.OUT_OF_CORPUS_MATTER; out_of_corpus.refused) -- with the laws loaded, tributario
+                    and fallimentare are answered.
   role              the client's position: attore | convenuto | imputato | persona_offesa | parte_civile | terzo |
                     sconosciuto
   stage             pre_filing | indagini | primo_grado | impugnazione | esecuzione | sconosciuto
@@ -52,8 +53,8 @@ ROLES = ("attore", "convenuto", "imputato", "persona_offesa", "parte_civile", "t
 STAGES = ("pre_filing", "indagini", "primo_grado", "impugnazione", "esecuzione", "sconosciuto")
 BLOCK_KINDS = ("cenni", "parere", "alternative", "atto", "quesito")
 UNKNOWN = "sconosciuto"
-# 79.19.40.10 (item 1): the matters out of the corpus are data (data/out_of_corpus_matters.json, out_of_corpus.py),
-# contents unchanged; route_of reads out_of_corpus.excluded() -- the list minus the matter OUT_OF_CORPUS_LIFT lifts
+# 79.19.40.11 (item 1): the matters the intake checks (data/out_of_corpus_matters.json «matters»); route_of refuses
+# only out_of_corpus.refused() -- a matter with no primary law loaded, or forced («force_refused», empty by default)
 from . import out_of_corpus as _out_of_corpus
 OUT_OF_CORPUS = tuple(_out_of_corpus.matters())
 CASE_DELIVERABLES = ("parere", "atto")
@@ -1431,9 +1432,9 @@ def route_of(result: Dict[str, Any], has_upload: bool = False) -> str:
     review without an upload the plain answer; a parere on an out-of-corpus matter the rules found, the out-of-scope
     copy -- a question or a calculation on it keeps the plain answer, whose calculation gate reaches the tax
     calculators. v79.14.0: the rito the verified case frame read (FRAME) is the text's as much as a rule's. 79.19.40.10:
-    the matter OUT_OF_CORPUS_LIFT lifts is any other rito's (out_of_corpus.excluded)."""
+    79.19.40.11: only a matter out_of_corpus.refused() names (no primary law of it loaded, or forced)."""
     deliverable = result.get("deliverable") or "altro"
-    if result.get("rito") in _out_of_corpus.excluded() and (result.get("confidence") or {}).get("rito") in (RULE, FRAME) \
+    if result.get("rito") in OUT_OF_CORPUS and result.get("rito") in _out_of_corpus.refused() and (result.get("confidence") or {}).get("rito") in (RULE, FRAME) \
             and deliverable == "parere":
         return OUT_OF_SCOPE
     if deliverable == "atto" and has_upload and (result.get("why") or {}).get("deliverable", "").startswith(

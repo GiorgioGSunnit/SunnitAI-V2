@@ -1,0 +1,13 @@
+{
+  "_doc": "79.19.40.11 (item 3, flag SOURCES_CURRENCY, default off; src/rag/law_currency.py sources_block): the sources block printed by code under an opinion and a follow-up answer -- never written by the model. «title», then per law the reply cites one line: «as_of» with the date its loaded text is current to (data/corpus_expected.json «currency» text_as_of), else «loaded_on» with the day it was loaded (printed as such, never as the date it is current to), else «no_date». When the law's status is not «vigente», one warning line: «warning» + «warning_from» (status_from) + «warning_by» (replaced_by) + «warning_loaded» (the replacing law's document, when it is loaded: the user can ask about it) + «end». Drafts for the lawyer: «status» says so until the lawyer approves them -- change it to «approvato» with the lawyer's name and the date, never the texts without the lawyer.",
+  "status": "bozza — da approvare dall'avvocato",
+  "title": "Fonti normative e aggiornamento dei testi:",
+  "as_of": "{law}: testo aggiornato al {date}",
+  "loaded_on": "{law}: testo caricato il {date}",
+  "no_date": "{law}: il corpus non indica la data di aggiornamento del testo",
+  "warning": "Attenzione: per {law} questo è l'ultimo testo disponibile; il corpus lo segna come «{status}»",
+  "warning_from": " dal {date}",
+  "warning_by": "; norma che lo sostituisce: {law}",
+  "warning_loaded": "; il testo di «{document}» è nel corpus e si può chiedere di consultarlo",
+  "end": "."
+}

@@ -28,22 +28,37 @@ The intake reads every request once and picks one route (`src/rag/intake.py:ROUT
   «La ricerca di giurisprudenza (sentenze, massime, orientamenti) non rientra tra le richieste che gestisco…». The
   rule does not fire when the same message also asks for a parere or a defence
   (`src/rag/intake.py:deliverable_rule`).
-- **Tax and insolvency matters are outside the corpus.** The list is data: `data/out_of_corpus_matters.json`
-  «matters» = `tributario`, `fallimentare` (read by `src/rag/out_of_corpus.py`). A parere on one of them gets
-  `src/rag/interaction_copy.py:OUT_OF_CORPUS_MATTER`: «La materia {materia} non rientra nelle fonti che consulto…».
-  The matter's name comes from the same file, either «tributaria» or «fallimentare (crisi d'impresa e insolvenza)».
-  The reply is built in `src/chatbot/api.py:_out_of_scope_reply`.
+- **A matter is refused only when no law of it is loaded.** `data/out_of_corpus_matters.json` «matters» lists the
+  matters the intake checks: `tributario`, `fallimentare` (read by `src/rag/out_of_corpus.py`). A parere on one of
+  them is refused only when no primary statute loaded in the graph belongs to it (`out_of_corpus.laws_of`: a document
+  whose `data/special_laws.json` entry's family is one of the matter's rito families; circulars, forms and contract
+  templates do not count), or when «force_refused» names it (empty by default). With the laws loaded on 10 Dec 2026
+  both matters are answered. A refused parere gets `src/rag/interaction_copy.py:OUT_OF_CORPUS_MATTER`: «La materia
+  {materia} non rientra nelle fonti che consulto…», built in `src/chatbot/api.py:_out_of_scope_reply`.
   - The refusal fires only when the *rules* or the verified case frame found the rito (confidence `rule` or `frame`).
-    If the model found it, the request is not refused and follows the normal route (`src/rag/intake.py:route_of`).
-  - The process setting `OUT_OF_CORPUS_LIFT=<matter>` lifts one matter of the list, so it can be tried on the test
-    copy alone: its parere takes the case-first route. An opinion on it with no map row the case's words name, or no
-    ruling linked to its lines' articles, carries one line printed by code saying it rests on the statutes alone
-    (data «statutes_only», a draft for the lawyer).
-  - A request to draft an act (`atto`) on either matter is never refused, lifted or not: it takes the generation
-    route.
+    If the model found it, the request is not refused (`src/rag/intake.py:route_of`). When the graph's names could
+    not be read, only a forced matter is refused.
+  - Tax laws with no entry in `data/special_laws.json` do not count for the matter: D.P.R. 602/1973, d.lgs.
+    471/1997 and 472/1997, D.P.R. 131/1986, d.lgs. 346/1990. The reati tributari law is in the penal family.
+  - Each matter has a readiness record (data «readiness», filled by `scripts/corpus_health.py --readiness`): the
+    laws loaded, their completeness, the frame's own sides, the rite's articles, the time-limit blocks, the map rows,
+    the rulings linked to its statutes. It never refuses. On 10 Dec 2026, tributario lacks its own sides, rite
+    articles, time limits and linked rulings; fallimentare lacks its own sides, time limits, map rows and linked
+    rulings. An opinion on either carries the «Limiti delle fonti» block, printed by code (data «limits», a draft
+    for the lawyer), listing these gaps and, for the case, no map row its words name or no ruling linked to its
+    lines.
+  - A request to draft an act (`atto`) on either matter is never refused: it takes the generation route.
   - A *question* or a *calculation* on a tax matter is not refused. It gets the plain answer, whose calculation gate
-    reaches the tax calculators (`src/rag/intake.py:route_of` docstring). Read such an answer knowing that the
-    matter is outside the corpus for a parere.
+    reaches the tax calculators (`src/rag/intake.py:route_of` docstring).
+- **How current a law's text is, is read from the corpus.** `data/corpus_expected.json` «currency» holds, per loaded
+  statute, the date its text is current to (a Normattiva print's «Vigente al», an edition's own date, the file
+  name's date), its status (only `vigente` from a print's «Vigente al»; `sostituita`, `abrogata`, `non ancora in
+  vigore` from a note or a later law that speaks of the law as a whole) and the passage each value was read from
+  (`scripts/law_currency.py`, offline; rerun after any load). A law with no supporting passage has the field empty:
+  on 10 Dec 2026, 25 statutes have no date and 81 no status. The graph stores no load day; it comes from the BE
+  ingest log (`scripts/ingest_load_days.py`, run on be2) and is printed as the loading day, never as the date the
+  text is current to. With `SOURCES_CURRENCY` on, an opinion and a follow-up end with the «Fonti normative e
+  aggiornamento dei testi» block (data/sources_block.json, a draft for the lawyer).
 - **Short questions get a plain answer, not a parere.** A single question of at most
   `src/rag/intake.py:QUESTION_MAX_WORDS` = 35 words with no facts is a `quesito`. A message naming an article in at
   most `ARTICLE_ONLY_MAX_WORDS` = 15 words is read as a request to explain it. Both get the RAG answer, which does

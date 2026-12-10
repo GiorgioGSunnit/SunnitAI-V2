@@ -137,7 +137,10 @@ def test_the_rito_by_its_markers(message, rito):
     assert rules(message)["rito"] == rito
 
 
-def test_a_tax_or_insolvency_matter_is_out_of_the_corpus_and_the_answer_says_so():
+def test_a_tax_or_insolvency_matter_is_refused_only_with_none_of_its_laws_loaded(monkeypatch):
+    # 79.19.40.11 (item 1, as corrected): refused only when no primary law of the matter is loaded (or forced)
+    from src.rag import corpus_laws
+    monkeypatch.setitem(corpus_laws._NAMES, "names", ["Codice Civile 2026"])
     tax = rules("L'Agenzia delle Entrate ha notificato a Tizio una cartella esattoriale per IVA non versata. Come "
                 "contestarla?")
     assert tax["rito"] == "tributario" and tax["route"] == intake.OUT_OF_SCOPE
@@ -359,6 +362,8 @@ def test_case_law_gets_the_out_of_scope_copy_and_the_intake_is_logged(api_client
 def test_a_tax_case_gets_the_out_of_corpus_copy(api_client, monkeypatch):
     api, client, _ = api_client
     _no_rag(api, monkeypatch)
+    from src.rag import corpus_laws     # 79.19.40.11: refused only with none of the matter's laws loaded
+    monkeypatch.setitem(corpus_laws._NAMES, "names", ["Codice Civile 2026"])
     body = client.post("/api/chat", json={"message": "L'Agenzia delle Entrate ha notificato a Tizio un avviso di "
                                                      "accertamento IRPEF. Come contestarlo?"}).json()
     assert body["answer"] == C.OUT_OF_CORPUS_MATTER.format(materia=C.OUT_OF_CORPUS_MATTERS["tributario"])

@@ -929,6 +929,18 @@ def turn(message: str, state: Dict[str, Any], select_call: Optional[Callable] = 
     else:
         body = "" if head else str(a.get("nothing_found"))
     answer = "\n\n".join(x for x in ["\n".join(head), body, "" if ask else more(ws, kept_ids)] if x)
+    # 79.19.40.11 (item 3, SOURCES_CURRENCY): the sources block of the turn's material -- by code, never the writer's
+    src_log: Dict[str, Any] = {}
+    sources = ""
+    if not ask and (written is not None or written_untied is not None):
+        from . import law_currency
+        labels = [i["label"] for i in kept if i.get("label")] + [i["label"] for i in untied if i.get("label")]
+        try:
+            sources = law_currency.block_for(labels, (), src_log)
+        except Exception as exc:        # noqa: BLE001 -- the answer stands without the block
+            src_log["error"] = f"{type(exc).__name__}: {exc}"[:200]
+        if sources:
+            answer = "\n\n".join(x for x in (answer, sources) if x)
     log = {"turn": n, "set_size": len(ws["items"]), "kept": len(kept) + len(untied), "expanded": expanded,
            "added": len(added), "untied": [i["label"] for i in untied], "capped": sel.get("capped") or 0,
            "cited_outside_subset": len((written or {}).get("cited_outside_subset") or [])
@@ -951,6 +963,7 @@ def turn(message: str, state: Dict[str, Any], select_call: Optional[Callable] = 
            "reread": reread_lines, "outside_removed": len((written or {}).get("outside_removed") or [])
            + len((written_untied or {}).get("outside_removed") or []),
            "writer_called": written is not None or written_untied is not None,
+           "sources_block": {**src_log, "block": sources} if src_log or sources else {},
            "writer_error": (written or {}).get("error") or (written_untied or {}).get("error") or ""}
     ws.setdefault("log", []).append({**{k: log[k] for k in ("turn", "set_size", "kept", "expanded", "added",
                                                             "cited_outside_subset", "seconds", "side", "side_source",
