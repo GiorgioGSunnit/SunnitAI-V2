@@ -69,7 +69,9 @@ def test_the_writer_gets_no_standard_question_list_when_the_case_asks_nothing():
     seen2, call2 = _seen()
     asked = _unasked(intake={"questions": ["Posso chiedere i danni?"]})
     assert O.write(asked, None, _rows("640 c.p."), "Caso.", "", call=call2)["no_questions"] is False
-    assert O.ROW_112_PARTS in seen2[0][0] and "oneri di prova" in seen2[0][0]
+    # 79.19.40.14 (item 3): the request's own questions, in their order -- never the standard list
+    assert O.ROW_112_PARTS in seen2[0][0] and "oneri di prova" not in seen2[0][0]
+    assert "nell'ordine in cui la richiesta le pone" in seen2[0][0]
 
 
 def test_the_texts_without_questions_keep_everything_else():

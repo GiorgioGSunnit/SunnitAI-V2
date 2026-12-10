@@ -15,6 +15,8 @@ os.environ.setdefault("EMBEDDING_API_KEY", "test-key")
 import src.rag.defensive_generation as dg  # noqa: E402
 from src.rag import issue_spotting  # noqa: E402
 from src.rag.article_suffix import canonical_suffix, normalize_number, number_variants  # noqa: E402
+from src.rag import article_suffix  # noqa: E402
+import pytest  # noqa: E402
 
 
 def test_spellings_normalise_to_one_form():
@@ -58,3 +60,15 @@ def test_fetch_article_tries_the_canonical_spelling_then_legacy_ones():
     rows = issue_spotting.fetch_article(session, "doc", "21-nonies")
     assert rows and rows[0]["s"]["name"] == "21-novies.0.0"
     assert session.asked == ["21-nonies", "21-novies"]       # one query per spelling, the canonical one first
+
+
+# 79.19.40.14 (item 6): 31 -- «triciessemel», as the testi unici tributari print it (69-tricies, 69-triciessemel)
+@pytest.mark.parametrize("raw,canonical,ordinal", [
+    ("69-novenvicies", "69-novenvicies", 29), ("69-undetricies", "69-novenvicies", 29),
+    ("69-tricies", "69-tricies", 30), ("69-triciessemel", "69-triciessemel", 31),
+    ("69-tricies semel", "69-triciessemel", 31), ("69 TRICIESSEMEL", "69-triciessemel", 31),
+    ("69-untricies", "69-triciessemel", 31)])
+def test_tricies_and_triciessemel_are_two_numbers(raw, canonical, ordinal):
+    assert article_suffix.normalize_number(raw) == canonical
+    assert article_suffix.ORDINAL[canonical.split("-")[1]] == ordinal
+

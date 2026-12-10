@@ -254,7 +254,9 @@ def test_the_checks_alone():
                                               "terms_unmarked_by_known": [], "facts_contested": [],   # v79.19.10
                                               "date_removed": [], "bare_marks": [],                  # v79.19.31
                                               "rulings_ungrounded": [],                              # v79.19.35
-                                              "rito_removed": [], "pena_flagged": [], "terms_removed": []})  # v79.19.37 (A); 79.19.40.12 (F)
+                                              "rito_removed": [], "pena_flagged": [], "terms_removed": [],  # v79.19.37 (A); 79.19.40.12 (F)
+                                              "ruling_clause_removed": [], "ruling_sentence_removed": [],   # 79.19.40.14
+                                              "empty_point_removed": [], "renumbered": []})
     text, log = O.checks("Lo dice la sent. n. 44/2019 della Corte.", [], "", None)
     assert text == "Lo dice la della Corte." or text == "Lo dice la  della Corte." or "44/2019" not in text
     assert log["rulings_stripped"] == ["sent. n. 44/2019"]

@@ -760,6 +760,11 @@ def write_subset(state: Dict[str, Any], ws: Dict[str, Any], items: Sequence[Dict
     allowed = list(given) + [citations.label(r) for r in citations.article_refs(rendered)]
     text, removed = without_outside(text, allowed)
     text = without_empty_items(text)
+    # 79.19.40.14 (item 4a): one line per removal, with the session -- the writer's checks' and the subset's own
+    log["removals"] = W.removal_entries(log) + [
+        {"check": "outside_removed", "reason": "articolo fuori dai testi di questo turno: " + ", ".join(
+            str(x) for x in r.get("articles") or []), "text": str(r.get("sentence") or "")[:300]} for r in removed]
+    W.log_removals(log["removals"], "followup")
     return {"text": text.strip(), "raw": raw, "error": error, "checks": log, "given": given,
             "outside_removed": removed, "cited_outside_subset": outside(text, allowed),
             "prompt_chars": len(system) + len(human), "call_s": call_s}

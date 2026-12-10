@@ -121,6 +121,8 @@ def of(state: Dict[str, Any], analysis: Dict[str, Any]) -> Dict[str, Any]:
         rito = case_frame.defer(state, "rito", "posture.of", rito)     # this step's own (logged, it loses)
         role = case_frame.defer(state, "ruolo", "posture.of", role)
         stage = case_frame.defer(state, "stadio", "posture.of", stage)
+        # 79.19.40.14 (item 2): a judgment the case states as given -- the appeal's stage over the frame's earlier one
+        stage = intake_mod.stage_after_judgment(stage, case, "posture.of")[0]
         resist = resist if role == "convenuto" else ""
         read = case_frame.bound(state, "rito") or read
     out = {"rito": rito, "family": family(rito), "role": role, "stage": stage, "resisting": resist,
@@ -130,6 +132,8 @@ def of(state: Dict[str, Any], analysis: Dict[str, Any]) -> Dict[str, Any]:
            "intake_role": role, "role_why": str(resolved.get("role_why") or (resolved.get("why") or {}).get("role")
                                                 or ""),
            "intake_client": str((resolved.get("client") or {}).get("name") or "")}
+    if resolved.get("challenged_act") and family(rito) == "amministrativo":    # 79.19.40.14 (item 8)
+        out["challenged_act"] = dict(resolved["challenged_act"])
     out["entry"] = entry_for(rito, role, stage)
     return out
 
@@ -407,6 +411,13 @@ NO_CHARGE_RULE = "none"
 # 79.19.38 (B, READ_TWICE): the two first readings name different articles (or one names none) -- no settled charge,
 # each reading's offence (state["charge"]["readings"]) a candidate of the line step with its fit verdict
 READ_DISAGREE_RULE = "readings_disagree"
+# 79.19.40.14 (item 1): a charge the case and the user do not name (the read's hypothesis, the rubrica match) is charged
+# only on a verified «sì» of the applicability judgment -- the rules it applies to, and the side's reasons
+FIT_GATED_RULES = ("read_hypothesis", "rubrica_match")
+NAMED_WHY = "nominata nell'addebito o nella domanda del caso"
+FRAME_WHY = "addebito come ricostruito dalla lettura verificata del caso"
+FIT_WHY = "ipotesi d'accusa che i fatti confermano (giudizio di applicabilità: sì)"
+READ_WHY = "ipotesi d'accusa tratta dalla lettura del caso"
 _LINE_RANK = {"principale": 0, "subordinata": 1, "controparte": 2}
 
 
@@ -737,6 +748,27 @@ def choose_charge(state: Dict[str, Any], posture: Optional[Dict[str, Any]], reco
         interactive_flow_log("charge_frame_not_over_user", {"user_article": article, "frame": framed})
     if framed and article == framed:        # v79.19.0 (items 3, 5): the frame's other charges are charged too --
         extra = [x for x in case_frame.alternative_charges(state) if x not in repealed] + list(extra)   # alternative
+    # 79.19.40.14 (item 1): an offence neither the case nor the user names is charged only on a verified «sì» -- a «no»
+    # (verified, weak or discarded) or no judgment leaves it out of the charge and the exposure; the user's article,
+    # the named ones and the frame's charge (with its alternatives) as before. Only once the judgment ran
+    # (state["applicability"]); the unjudged ones wait for fit_charged_topup, which judges them (then mark_sides again)
+    unconfirmed: List[str] = []
+    unconfirmed_fit: Dict[str, Any] = {}
+    if rule in FIT_GATED_RULES and fit_ran(state):
+        exempt = set(user) | set(by_name)
+        if framed and article == framed:
+            exempt |= {framed} | set(case_frame.alternative_charges(state))
+        cands = list(dict.fromkeys(([article] if article else []) + list(extra)))
+        verdicts = {x: positive_fit(state, x) for x in cands if x not in exempt}
+        unconfirmed = [x for x, v in verdicts.items() if not v["confirmed"]]
+        unconfirmed_fit = {x: {k: verdicts[x][k] for k in ("fit", "state")} for x in unconfirmed}
+        if unconfirmed:
+            kept = [x for x in cands if x not in unconfirmed]
+            extra = [x for x in extra if x in kept]
+            if article in unconfirmed:
+                article = kept[0] if kept else ""
+                if not article:
+                    rule, extra, chosen_h = NO_CHARGE_RULE, [], None
     order = list(dict.fromkeys(([article] if article else []) + user + extra + by_name))                 # lines
     # v79.12.4 (item 3): the heaviest charged fattispecie -- (review) never a circumstance (583 c.p., counted False),
     # the same filter main_threat and charge_rites read
@@ -746,11 +778,14 @@ def choose_charge(state: Dict[str, Any], posture: Optional[Dict[str, Any]], reco
            "no_offence": list(no_offence),
            "from_read": list(dict.fromkeys([article] + extra)) if rule == "read_hypothesis" else [],
            "exposure": exposure, "event": event, "event_refused": refused, "remedies": remedies,
-           "readings": readings if not article else []}
+           "readings": readings if not article else [],
+           "named": list(dict.fromkeys(user + by_name)), "unconfirmed": list(unconfirmed),    # 79.19.40.14 (item 1)
+           "framed": framed if framed and article == framed else ""}
     if isinstance(state, dict):
         state["charge"] = {"article": article, "rule": rule,             # v79.12.4 (item 3): a heavier charged one
                            **({"exposure": exposure} if exposure and exposure != article else {}),
-                           **({"readings": readings} if readings and not article else {})}     # 79.19.38 (B)
+                           **({"readings": readings} if readings and not article else {}),     # 79.19.38 (B)
+                           **({"unconfirmed": list(unconfirmed)} if unconfirmed else {})}      # 79.19.40.14 (item 1)
         counters = state.setdefault("block_counters", {})
         if not (state.get("client_scope") or {}).get("others") or "charge_rule" not in counters:
             counters["charge_rule"] = rule
@@ -759,6 +794,7 @@ def choose_charge(state: Dict[str, Any], posture: Optional[Dict[str, Any]], reco
             counters["charge_event_mismatch"] = int(event_refuses(article, event, chosen_h))
             counters["charge_event_refused"] = len(refused)
             counters["charge_victim_remedies"] = len(remedies)
+            counters["charge_fit_unconfirmed"] = len(unconfirmed)       # 79.19.40.14 (item 1)
     from . import interactive_flow
     interactive_flow._log("charge_rule", {"article": article, "rule": rule, "order": order, "scores": scores,
                                           "user": user, "by_name": by_name, "exposure": exposure, "event": event,
@@ -766,9 +802,35 @@ def choose_charge(state: Dict[str, Any], posture: Optional[Dict[str, Any]], reco
                                           "no_offence": list(no_offence),
                                           **({"readings": readings} if readings and not article else {}),
                                           **({"other_contract": list(other_type)} if other_type else {}),
+                                          **({"fit_unconfirmed": unconfirmed_fit} if unconfirmed else {}),
                                           "client": (state.get("client_scope") or {}).get("name", "")
                                           if isinstance(state, dict) else ""})
     return out
+
+
+def fit_ran(state: Any) -> bool:
+    """79.19.40.14 (item 1): the applicability judgment ran on this answer (its switch on, its result in the state)."""
+    from . import applicability
+    return isinstance(state, dict) and isinstance(state.get("applicability"), dict) and applicability.enabled()
+
+
+def positive_fit(state: Dict[str, Any], label: str) -> Dict[str, Any]:
+    """79.19.40.14 (item 1): {"confirmed", "fit", "state"} -- the label's applicability judgment (analysis_step.fit_checks:
+    a norm judged twice, its verified judgment) is a «sì» in state «verified»; a «sì» weak or unverified, a «no» or a
+    «dipende», no judgment («fit» "") confirm nothing. A special law's label reads its store document's judgment too
+    (state["charge_aliases"])."""
+    from . import analysis_step, applicability, interactive_flow
+    checks = analysis_step.fit_checks(state)
+    aliases = (state or {}).get("charge_aliases") or {}
+    for x in dict.fromkeys([label, aliases.get(label, label)] + [a for a, b in aliases.items() if b == label]):
+        try:
+            got = checks.get(interactive_flow._key(interactive_flow._parse_label(x)))
+        except Exception:           # noqa: BLE001 -- an unparseable label: unjudged
+            got = None
+        if got:
+            return {"confirmed": got["fit"] == "si" and got["state"] == applicability.STATE_VERIFIED,
+                    "fit": got["fit"], "state": got["state"]}
+    return {"confirmed": False, "fit": "", "state": ""}
 
 
 def not_offence(label: str) -> bool:
@@ -1020,8 +1082,8 @@ def mark_sides(state: Dict[str, Any], posture: Dict[str, Any]) -> Dict[str, Any]
         if label in named:                  # v65: the user's own words decide -- invoked by the client, or used against it
             why = f"usata contro il cliente («{named[label].get('verb')}»)" if named[label]["use"] == "threat" else ""
         elif accused and not own:           # v63: the client's own alternative is never the charge
-            if label in charged:
-                why = "nominata nell'addebito o nella domanda del caso"
+            if label in charged:            # 79.19.40.14 (item 1): «nominata» only where the case or the user names it
+                why = charged_why(label, choice, state)
             elif rec.get("relied_by"):
                 why = f"la controparte vi si fonda ({rec['relied_by']})"
         if why:
@@ -1066,6 +1128,17 @@ def mark_sides(state: Dict[str, Any], posture: Dict[str, Any]) -> Dict[str, Any]
         interactive_flow._log("record_bindings_failed", {"error": f"{type(exc).__name__}: {exc}"[:200]})
     interactive_flow._log("record_sides", out)
     return out
+
+
+def charged_why(label: str, choice: Dict[str, Any], state: Dict[str, Any]) -> str:
+    """79.19.40.14 (item 1): a charged article's reason -- NAMED_WHY only for one the case or the user names (the user's
+    article, one named by its rubrica); the frame's charge FRAME_WHY; one the judgment confirmed FIT_WHY; else (the
+    judgment off) READ_WHY."""
+    if label in (choice.get("named") or []):
+        return NAMED_WHY
+    if choice.get("framed") and (label == choice["framed"] or choice.get("rule") == FRAME_CHARGE_RULE):
+        return FRAME_WHY
+    return FIT_WHY if fit_ran(state) and positive_fit(state, label)["confirmed"] else READ_WHY
 
 
 def client_role_words(state: Dict[str, Any]) -> List[str]:

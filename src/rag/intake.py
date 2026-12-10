@@ -38,6 +38,7 @@ and a parere on an out-of-corpus matter -> the out-of-scope copy.
 
 import json
 import logging
+import os
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -1343,6 +1344,98 @@ def _articles_text(message: str, rito: str) -> str:
     return cp_offences.with_code(message, criminal_only=rito not in PENAL_RITI)
 
 
+# 79.19.40.14 (item 2): a first-instance judgment the case states as given -- a conviction, an acquittal, a ruling on the
+# claim («è stato condannato», «con sentenza n. 12/2026 il Tribunale ha assolto», «il Tribunale ha rigettato la
+# domanda»): the stage is the appeal's. Never a decree (a decreto penale di condanna, a decreto ingiuntivo: opposed in
+# the first instance), a judgment asked for or feared («chiede la condanna», «rischia di essere condannato»: _actual and
+# _NOT_YET_RE), nor an earlier conviction in another matter (precedenti, recidiva, «in passato»)
+_JUDGMENT_GIVEN_RE = re.compile(
+    r"\b(?:è|sono|viene|vengono|veniva|venivano|venne|vennero|fu|furono|è stat[oa]|sono stat[ie]|era stat[oa]|"
+    r"erano stat[ie]) (?:condannat|assolt|prosciolt)\w*|"
+    r"\bsentenz\w*\b[^.]{0,80}?\b(?:condann|assol|proscio|rigett|accol|respin)\w*|"
+    r"\b(?:il tribunale|la corte|il giudice|il gip|il gup|il tar|il giudice di pace)\b[^.]{0,60}?\b(?:ha |aveva |hanno )"
+    r"(?:condannat|assolt|prosciolt)\w*|"
+    r"\b(?:rigettat|respint|accolt)\w* (?:la domanda|le domande|il ricorso|l['’]opposizione)\b|"
+    r"\b(?:ha|aveva|hanno) (?:rigettato|respinto|accolto) (?:la domanda|le domande|il ricorso|l['’]opposizione)\b|"
+    r"\bdichiarat\w* inammissibil\w* (?:la domanda|il ricorso)\b",
+    re.IGNORECASE)
+_NOT_THIS_JUDGMENT_RE = re.compile(
+    r"\bdecret\w* (?:penale|ingiuntiv)\w*|\bprecedent\w*|\bin passato\b|\brecidiv\w*|\bpregiudicat\w*|"
+    r"\bgià (?:stat[oa] )?condannat\w*|\banni fa\b|\bpassat\w* in giudicato\b|\birrevocabil\w*|\bdefinitiv\w*",
+    re.IGNORECASE)
+EARLY_STAGES = ("", UNKNOWN, "pre_filing", "indagini", "primo_grado")
+APPEAL_STAGE = "impugnazione"
+
+
+def judgment_given(text: str) -> str:
+    """79.19.40.14 (item 2): the words of the first sentence stating a first-instance judgment as given (the module's
+    rule above), "" with none."""
+    for sentence in sentences(text or ""):
+        if _NOT_THIS_JUDGMENT_RE.search(sentence):
+            continue
+        m = _actual(_JUDGMENT_GIVEN_RE, sentence)
+        if m and not _NOT_YET_RE.search(sentence[:m.start()]):
+            return _flat(m.group(0))[:80]
+    return ""
+
+
+def stage_after_judgment(stage: str, text: str, step: str = "") -> Tuple[str, str]:
+    """79.19.40.14 (item 2): (stage, words) -- an early stage (none, pre_filing, indagini, primo_grado) becomes the
+    appeal's when the case states a first-instance judgment as given (judgment_given); a later one (impugnazione,
+    esecuzione) stays. Logged «intake_stage_after_judgment» {was, words, step} when it changes."""
+    if str(stage or "") not in EARLY_STAGES:
+        return stage, ""
+    words = judgment_given(text)
+    if not words:
+        return stage, ""
+    vlog("intake_stage_after_judgment", {"was": stage or "", "stage": APPEAL_STAGE, "words": words, "step": step})
+    return APPEAL_STAGE, words
+
+
+# 79.19.40.14 (item 8): the act the administration adopted, as the case states it -- data/administrative_acts.json
+ACTS_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data",
+                         "administrative_acts.json")
+_ACTS: Dict[str, Any] = {}
+
+
+def acts_table() -> Dict[str, Any]:
+    """data/administrative_acts.json, read once ({} when missing or unreadable)."""
+    if "data" not in _ACTS:
+        try:
+            with open(ACTS_FILE, encoding="utf-8") as f:
+                _ACTS["data"] = json.load(f)
+        except (OSError, ValueError):
+            _ACTS["data"] = {}
+    return _ACTS["data"]
+
+
+def challenged_act(text: str) -> Dict[str, Any]:
+    """79.19.40.14 (item 8): {"kind", "words", "articles", "acts"} -- the first act the case states the administration
+    adopted (a sentence naming an administration -- the table's «agent» -- and an act's words; never a future or
+    hypothetical mention, nor the words of a request: «chiede l'annullamento», «impugnare la revoca» name the remedy or
+    the act, the act read from its own words); «acts» every kind found, in the text's order. {} with none."""
+    table = acts_table()
+    agent = re.compile(str(table.get("agent") or r"(?!x)x"), re.IGNORECASE)
+    request = re.compile(str(table.get("request") or r"(?!x)x"), re.IGNORECASE)
+    found: List[Tuple[int, int, Dict[str, Any], str]] = []
+    for n, sentence in enumerate(sentences(text or "")):
+        if not agent.search(sentence):
+            continue
+        for act in table.get("acts") or []:
+            for pattern in act.get("patterns") or []:
+                for m in re.finditer(pattern, sentence, re.IGNORECASE):
+                    if hypothetical(sentence, m.start(), m.end()) or request.search(sentence[:m.start()]):
+                        continue
+                    found.append((n, m.start(), act, _flat(m.group(0))))
+                    break
+    if not found:
+        return {}
+    found.sort(key=lambda x: (x[0], x[1]))
+    _, _, act, words = found[0]
+    return {"kind": str(act.get("kind") or ""), "words": words, "articles": list(act.get("articles") or []),
+            "acts": list(dict.fromkeys(str(a.get("kind") or "") for _, _, a, _ in found))}
+
+
 def prior_decisions(text: str) -> List[Dict[str, Any]]:
     """[{court, outcome, date}] the decisions the text states as given («il Tribunale di Alfa con sentenza del 3 marzo
     2021 ha condannato …», «vengono condannati»), one per sentence; a decision asked for or feared is not one. v71: a
@@ -2213,6 +2306,20 @@ def _resolve(result: Optional[Dict[str, Any]], analysis: Dict[str, Any]) -> Opti
                 out["client"] = {**(out.get("client") or {}), "side": "accused"}
                 out["role_why"] = RESIST_WHY.format(words=resist)
     _penal_side(out, family)
+    # 79.19.40.14 (item 2): a first-instance judgment the case states as given -- the appeal's stage, over a model's,
+    # a rule's or the frame's earlier one
+    stage, words = stage_after_judgment(str(out.get("stage") or ""),
+                                        str((analysis or {}).get(interactive_flow.CASE_KEY) or ""), "intake.resolve")
+    if words:
+        out["stage_was"], out["stage"], out["stage_judgment"] = out.get("stage") or "", stage, words
+        out["confidence"]["stage"] = RULE
+    # 79.19.40.14 (item 8): an administrative case -- the act the administration adopted, the challenged act
+    from . import posture as posture_mod
+    if posture_mod.family(str(out.get("rito") or "")) == "amministrativo" or \
+            (out.get("rito") in ("", UNKNOWN) and family == "amministrativo"):
+        act = challenged_act(str((analysis or {}).get(interactive_flow.CASE_KEY) or ""))
+        if act:
+            out["challenged_act"] = act
     return out
 
 

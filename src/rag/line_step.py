@@ -432,6 +432,12 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
         out.append(_candidate(n, f"C{len(out) + 1}", road, grades.get(n["article"]), inp))
     # v79.19.36.2: the «addebito definito» slot only on a penal frame -- on any other the settled charge (the first
     # read's hypothesis, posture.choose_charge) enters as any record does, by its grade and the reranker's place
+    # 79.19.40.14 (item 8): an administrative case's challenged act -- the graded rules that govern it, first
+    act = inp.get("challenged_act") or {}
+    for art in act.get("articles") or []:
+        n = find(art)
+        if n is not None and isinstance(grades.get(n["article"]), int) and grades[n["article"]] >= 2:
+            add(n, str(roads.get("act") or "atto impugnato: {kind}").format(kind=act.get("kind") or ""))
     if "settled_charge" in took["order"]:
         add(find(inp.get("settled_charge")), str(roads.get("settled_charge") or "addebito definito"))
     # 79.19.38 (B, READ_TWICE): the two first readings apart (no settled charge) -- each reading's offence, in the
@@ -518,6 +524,32 @@ def fixed_charge(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]]) -> Dict[s
     why = "fit_no" if c.get("fit_no") or c.get("fit_said_no") else "hypothesis" if str(inp.get("settled_charge_rule") or "") in HYPOTHESIS_RULES \
         else ""
     return {"id": c["id"], "article": c["article"], "fixed": not why, "why": why}
+
+
+def act_road(c: Dict[str, Any]) -> bool:
+    """79.19.40.14 (item 8): the candidate came by the challenged act's road."""
+    road = str((config().get("roads") or {}).get("act") or "atto impugnato: {kind}")
+    return str(c.get("road") or "").startswith(road.split("{")[0].rstrip(": "))
+
+
+def fixed_act(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """79.19.40.14 (item 8): {"id", "article", "kind", "words", "fixed", "why"} of an administrative case's challenged
+    act (the input's «challenged_act»: intake.challenged_act) -- its first graded rule among the candidates (the road
+    «atto impugnato») is the «linea», as the fixed charge is (fixed_charge): «fixed» False with why «fit_no» (the fit
+    said «no» to it) or «user_named» (the user names an article among the candidates that is none of the act's: the
+    user's wins); why «not_graded» and no id when none of the act's rules is graded; {} with no act."""
+    act = inp.get("challenged_act") or {}
+    if not act.get("kind"):
+        return {}
+    base = {"kind": str(act.get("kind") or ""), "words": str(act.get("words") or ""),
+            "articles": list(act.get("articles") or [])}
+    c = next((c for c in cands if act_road(c)), None)
+    if c is None:
+        return {**base, "id": "", "article": "", "fixed": False, "why": "not_graded"}
+    named = [x["article"] for x in cands if not act_road(x) and user_named(x["article"], inp)]
+    why = "fit_no" if c.get("fit_no") or c.get("fit_said_no") else "user_named" if named else ""
+    return {**base, "id": c["id"], "article": c["article"], "fixed": not why, "why": why,
+            **({"user_named": named} if named else {})}
 
 
 def defence_candidates(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]] = (),
@@ -613,6 +645,11 @@ def human_text(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others: Seq
             note += " " + str(labels.get("charge_fixed_defence") or
                               "Tra gli articoli D puoi indicare una «linea difensiva».")
         parts += ["", note]
+    elif (act := fixed_act(inp, cands)).get("fixed"):     # 79.19.40.14 (item 8): the challenged act's rule leads
+        parts += ["", str(labels.get("act_fixed") or
+                          "{id} (art. {article}) è la «linea»: disciplina l'atto impugnato ({kind}). Le norme sulla "
+                          "materia sottostante sono «subordinata» o «esclusa».").format(
+                              id=act["id"], article=act["article"], kind=act["kind"])]
     return "\n".join(parts)
 
 
@@ -1008,6 +1045,8 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
     counters["line_step_defence_unlisted"] = len(unlisted)              # 79.19.37.1 (row 173)
     fixed = fixed_charge(inp, cands)                                    # 79.19.37.1 (row 172)
     counters["line_step_charge_fixed"] = int(bool(fixed.get("fixed")))
+    act = fixed_act(inp, cands) if not fixed.get("fixed") else {}       # 79.19.40.14 (item 8)
+    counters["line_step_act_fixed"] = int(bool(act.get("fixed")))
     keys = ("id", "article", "rubrica", "grade", "road", "text_chars", "fit", "fit_ids")
     _log("line_candidates", {"candidates": [{k: c.get(k) for k in keys} for c in cands],
                              "others": [o["article"] for o in others],
@@ -1023,6 +1062,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
         over: List[Dict[str, Any]] = []         # v79.19.36.2 (addendum): every attempt's «line_over_fit_no»
         charge_id = charge_candidate(inp, cands)        # 4 Dec review (row 168)
         fixed_id = fixed["id"] if fixed.get("fixed") else ""        # 79.19.37.1 (row 172)
+        fixed_id = fixed_id or (act["id"] if act.get("fixed") else "")      # 79.19.40.14 (item 8): the act's rule
 
         def parse_for(refuse: bool) -> Callable[[Any], Dict[str, Any]]:
             def parse(raw: Any) -> Dict[str, Any]:
@@ -1072,7 +1112,17 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
                      "forced": bool((got or {}).get("charge_forced")), "status": status,
                      "lead": str(((analysis or {}).get("linea_principale") or {}).get("articolo") or "")}
             _log("charge_fixed", fixed)
+        if act:                 # 79.19.40.14 (item 8): the act, and whether it fixed the lead
+            lead_art = str(((analysis or {}).get("linea_principale") or {}).get("articolo") or "")
+            act = {**act, "status": status, "lead": lead_art,
+                   "fixed_lead": bool(act.get("fixed")) and bool(lead_art) and lead_art == act.get("article"),
+                   **({"said": (got or {}).get("charge_fixed", {}).get("said", ""),
+                       "demoted": (got or {}).get("charge_fixed", {}).get("demoted", []),
+                       "forced": bool((got or {}).get("charge_forced"))} if act.get("fixed") else {})}
+            _log("act_fixed", act)
     else:
+        if act:
+            _log("act_fixed", {**act, "status": status, "lead": "", "fixed_lead": False})
         counters[A.SKIPPED_REASON] = A.SKIP_NO_INPUT
     counters["analysis_calls"] = len(calls)
     counters["line_step_tokens_out"] = sum(int(c.get("tokens_out") or 0) for c in calls)
@@ -1093,6 +1143,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
              "over_fit_no": list(over) if cands else [], "retry_note": retry_note,           # v79.19.36.2
              "charge_forced": (got or {}).get("charge_forced") or "",                        # 4 Dec review (row 168)
              "charge_fixed": fixed, "defence_unlisted": unlisted,                            # 79.19.37.1
+             "act_fixed": act,                                                                # 79.19.40.14
              "fallback": bool(counters["line_step_fallback"]), "tokens_out": counters["line_step_tokens_out"],
              "reserve_s": deadline, "prompt_hash": prompt_hash(), **candidate_order(inp)}     # v79.19.36.2
     result = {"status": status, "error": error, "analysis": analysis, "counters": counters,

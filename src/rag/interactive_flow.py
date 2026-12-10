@@ -7944,7 +7944,10 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     if records:                 # v62: each record a weapon or a threat for the client (the charge, the claim)
         _isolated("record_sides", lambda: posture_mod.mark_sides(state, posture))
     if records and fit_on:      # 79.19.37.1 (row 172): the fit on every charged record, the charge now marked
-        _isolated("fit_charged_topup", lambda: fit_charged_topup(state, posture, all_rows))
+        topped = _isolated("fit_charged_topup", lambda: fit_charged_topup(state, posture, all_rows), []) or []
+        waiting = (state.get("charge") or {}).get("unconfirmed") if isinstance(state.get("charge"), dict) else None
+        if set(topped) & set(waiting or []):    # 79.19.40.14 (item 1): an offence judged now -- the charge anew
+            _isolated("record_sides_after_fit", lambda: posture_mod.mark_sides(state, posture))
     if records:                 # v60s (1): an offence issue with no offence article left goes, with all its articles
         topics = _isolated("issue_survival", lambda: surviving_issues(state, topics, all_rows, dead), topics) or []
         if not topics:
@@ -9744,6 +9747,9 @@ def step_aside_answer(state: Dict[str, Any], draft: str, rows: Sequence[Dict[str
     after = [(t, x if t in skip else _same_spacing(x, rule_statements.check_declared(x, src, own, rules_log)))
              for t, x in before]
     if rules_log:
+        from . import opinion_writer     # 79.19.40.14 (item 4a): one line per removal
+        opinion_writer.log_removals([{"check": "step_aside:rules", "reason": str(e.get("reason") or ""),
+                                      "text": str(e.get("sentence") or "")[:300]} for e in rules_log], "step_aside")
         ledger = answer_ledger.Ledger()
         ledger.record("step_aside:rules", before, after)
         merge_removals(state, [e for e in ledger.entries if e["kind"] in ("removed", "rewritten")])
@@ -10039,6 +10045,10 @@ def fit_charged_topup(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequ
     settled = str((state.get("charge") or {}).get("article") or "") if isinstance(state.get("charge"), dict) else ""
     # 79.19.38 (B, READ_TWICE): with the two readings apart, each reading's offence -- a candidate with its fit verdict
     readings = list((state.get("charge") or {}).get("readings") or []) if isinstance(state.get("charge"), dict) else []
+    # 79.19.40.14 (item 1): the offences left out of the charge for want of a verified «sì» -- the unjudged ones judged
+    # now (the flow then marks the sides again: posture.mark_sides)
+    readings += list((state.get("charge") or {}).get("unconfirmed") or []) if isinstance(state.get("charge"), dict) \
+        else []
     for x in [settled] + readings:
         if x in records and isinstance(records[x], dict) and not records[x].get("dropped"):
             charged.append(x)

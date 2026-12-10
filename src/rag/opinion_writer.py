@@ -155,12 +155,14 @@ PROCEDURE_HEADING = "Profili processuali (calcolati)"
 VERIFY_MARK = "[da verificare]"
 
 # Antonelo's system text (strategy_review_ceiling_28nov.md, row 112, «The opinion writer we used»); 29 Nov review
-# (row 120): four parts, the procedural profiles being the code's section 5 (final_text), no longer a fifth of its own
+# (row 120): four parts, the procedural profiles being the code's section 5 (final_text), no longer a fifth of its own.
+# 79.19.40.14 (item 3): part (3) answers the request's own questions in their order -- the standard list (rimedi, contro
+# chi, termini, oneri di prova, che cosa conviene, che cosa si può ottenere) no longer in it
 ROW_112_PARTS = (
     "Il parere contiene, in quest'ordine: (1) la qualificazione giuridica dei fatti e la posizione dell'assistito; (2) "
     "la linea principale, argomentata applicando le norme ai fatti del caso, e una linea subordinata se esiste; (3) la "
-    "risposta a ciascuna domanda posta nella richiesta (rimedi, contro chi, termini, oneri di prova, che cosa conviene, "
-    "che cosa si può ottenere), una per una; (4) i rischi.\n"
+    "risposta a ciascuna domanda posta nella richiesta, una per una e nell'ordine in cui la richiesta le pone, senza "
+    "aggiungere risposte a domande che la richiesta non pone; (4) i rischi.\n"
     # 79.19.40.12 (H): the points to clarify are questions for the client, never answered
     "I punti da chiarire con il cliente non sono domande della richiesta: non rispondere a essi e non scrivere una "
     "sezione di risposte ai punti da verificare.\n")
@@ -927,6 +929,13 @@ def engine_questions(state: Dict[str, Any]) -> List[str]:
     return list(dict.fromkeys(x for x in out if x))[:QUESTIONS_MAX]
 
 
+def asked_line(state: Dict[str, Any]) -> str:
+    """79.19.40.14 (item 3): «Domande poste: 1) <q> 2) <q> …» -- the request's questions (asked_questions) numbered in
+    their order, for the writer's single call when no quesito came in pieces; "" with none."""
+    asked = asked_questions(state)
+    return f"{QUESTIONS_LEAD}: " + " ".join(f"{n}) {q}" for n, q in enumerate(asked, 1)) if asked else ""
+
+
 def questions_line(state: Dict[str, Any]) -> str:
     """v79.19.16 (item 1): «Domande poste: <quesito> (a) <piece> (b) <piece> …» -- the request's questions (intake's,
     the frame's first) each followed by the sub-questions the frame read for it (intake «sub_questions»); "" when no
@@ -1302,7 +1311,167 @@ def writer_rendered(rendered: str, labels: Sequence[str], records: Dict[str, Any
 def empty_log() -> Dict[str, Any]:
     return {"articles_removed": [], "rulings_stripped": [], "terms_flagged": [], "terms_unmarked_by_known": [],
             "facts_contested": [], "date_removed": [], "bare_marks": [], "rulings_ungrounded": [],
-            "rito_removed": [], "pena_flagged": [], "terms_removed": []}    # v79.19.37 (A, lever 2); 79.19.40.12 (F)
+            "rito_removed": [], "pena_flagged": [], "terms_removed": [],    # v79.19.37 (A, lever 2); 79.19.40.12 (F)
+            # 79.19.40.14 (item 4): a ruling's clause left dangling by a stripped citation, its sentence when nothing
+            # stands without it; a list point emptied by a removal; a list renumbered after one
+            "ruling_clause_removed": [], "ruling_sentence_removed": [], "empty_point_removed": [], "renumbered": []}
+
+
+# 79.19.40.14 (item 4b, c): a citation stripped from a sentence (rulings_stripped, rulings_ungrounded) takes its clause
+# with it -- «, come confermato dalla pronuncia», «secondo la Cassazione,», «(in tal senso)» -- and the whole sentence
+# when what is left still leans on the ruling («La Suprema Corte ha affermato che …», «tale pronuncia …») or holds no
+# content; never a sentence whose citation stayed
+_RULING_WORDS = (r"(?:pronunc\w*|sentenz\w*|giurisprudenz\w*|cassazion\w*|suprema\s+corte|corte\s+di\s+cassazione|"
+                 r"corte\s+suprema|ordinanz\w*|massim\w*|precedent\w*|arrest\w*|giudici\s+di\s+legittimità|"
+                 r"sezioni\s+unite|s\.?\s?u\.)")
+_RULING_CLAUSE_RE = re.compile(
+    r"[,;]?\s*\(?\s*(?:come|così\s+come|secondo\s+quanto|per\s+quanto)\s+(?:\w+\s+){0,2}?"
+    r"(?:confermat|affermat|chiarit|ribadit|precisat|stabilit|riconosciut|statuit|osservat|evidenziat|sottolineat|"
+    r"rilevat|espress|insegnat|indicat|ritenut|sostenut|enunciat)\w*\s+(?:anche\s+)?(?:\w+\s+){0,2}?"
+    rf"(?:da|dalla|dalle|dal|dai|dagli|nella|nelle|nel|in)\s+(?:\w+\s+){{0,3}}?{_RULING_WORDS}"
+    r"(?:\s+(?:citat|richiamat|menzionat|sopra\s+citat|indicat)\w*)?[^,.;:()]*\)?"
+    rf"|^\s*(?:secondo|per|come\s+(?:afferma|chiarisce|insegna|ricorda))\s+(?:\w+\s+){{0,3}}?{_RULING_WORDS}"
+    r"(?:\s+(?:citat|richiamat)\w*)?[^,.;:]*,\s*"
+    r"|[,;]?\s*\(?\s*(?:in\s+(?:tal|questo|senso\s+conforme)\s+senso|cfr\.?|si\s+veda|v\.)\s*\)?\s*(?=[,.;:]|$)",
+    re.IGNORECASE)
+# one ruling (never «la giurisprudenza», a body of case law: the sentence stands without the estremi, as before)
+_ONE_RULING_WORDS = (r"(?:pronunc\w*|sentenz\w*|cassazion\w*|suprema\s+corte|corte\s+di\s+cassazione|corte\s+suprema|"
+                     r"ordinanz\w*|massim\w*|precedent\w*|arrest\w*|sezioni\s+unite|s\.?\s?u\.)")
+_RULING_LEAN_RE = re.compile(
+    rf"\b(?:la|le|il|i|lo|gli|una|un|tale|tali|questa|queste|questo|detta|dette|citat\w+|richiamat\w+|medesim\w+|"
+    rf"stess\w+)\s+(?:\w+\s+)?{_ONE_RULING_WORDS}|\b(?:la|le)\s+corte\s+(?:ha|hanno)\b|"
+    rf"^\s*(?:\w+\s+){{0,2}}?{_ONE_RULING_WORDS}\s+(?:ha|hanno|afferma|affermano|chiarisce|ribadisce|precisa|"
+    r"stabilisce|riconosce|ritiene|insegna)\b",
+    re.IGNORECASE)
+
+
+def ruling_clause_out(sentence: str) -> str:
+    """79.19.40.14 (item 4b, c): the sentence a stripped citation left, without the clause that pointed to the ruling
+    (_RULING_CLAUSE_RE); "" when what is left still leans on a ruling (_RULING_LEAN_RE) or holds no content of its own --
+    the whole sentence goes."""
+    from .rulings import content_stems
+    out = _RULING_CLAUSE_RE.sub("", sentence or "")
+    out = re.sub(r"\(\s*\)", "", out)
+    out = re.sub(r"\s+([,.;:])", r"\1", re.sub(r"\s{2,}", " ", out)).strip()
+    out = re.sub(r"^[,;:]\s*", "", out)
+    if not content_stems(out) or _RULING_LEAN_RE.search(out):
+        return ""
+    if out and out[0].islower() and sentence.lstrip()[:1].isupper():
+        out = out[0].upper() + out[1:]
+    return out
+
+
+GONE_POINT = "\x00"            # a numbered point removed whole (checks -> tidy_lists, never printed)
+_EMPTY_POINT_RE = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)])\s*(?:\*\*[^*\n]{0,120}\*\*|[^.;\n]{0,80}:)?\s*:?\s*$")
+_NUMBERED_RE = re.compile(r"^(\s*)(\d{1,2})([.)])(\s+)")
+
+
+def tidy_lists(paragraphs: Sequence[str], touched: Sequence[bool], log: Dict[str, Any], removed: bool = False
+               ) -> List[str]:
+    """79.19.40.14 (item 4b): after the removals -- a list point a removal left with no content (its marker, or its
+    marker and a heading) dropped (log «empty_point_removed»); then each run of numbered points (the same delimiter,
+    only blank lines between) with a gap renumbered from its first number (log «renumbered» {was, now}). touched: the
+    paragraphs a removal changed; the writer's own numbering is renumbered only where a point was removed."""
+    kept: List[str] = []
+    gone = False
+    for p, t in zip(paragraphs, touched):
+        if p.startswith(GONE_POINT):
+            kept.append(p)
+            gone = True
+            continue
+        if t and p.strip() and _EMPTY_POINT_RE.match(p):
+            log["empty_point_removed"].append(p.strip()[:200])
+            gone = True
+            m = _NUMBERED_RE.match(p + " ")
+            if m:                       # its place kept for the renumbering
+                kept.append(f"{GONE_POINT}{m.group(2)}{m.group(3)} ")
+            continue
+        kept.append(p)
+    if not gone and not removed and not any(touched):
+        return kept
+    out = list(kept)
+    run: List[int] = []
+
+    def close() -> None:
+        real = [i for i in run if not out[i].startswith(GONE_POINT)]
+        if not real or len(run) < 2:
+            return
+        first = int(_NUMBERED_RE.match(out[run[0]].lstrip(GONE_POINT)).group(2))
+        nums = [int(_NUMBERED_RE.match(out[i]).group(2)) for i in real]
+        want = list(range(first, first + len(real)))
+        every = [int(_NUMBERED_RE.match(out[i].lstrip(GONE_POINT)).group(2)) for i in run]
+        if nums != want and all(b > a for a, b in zip(every, every[1:])):
+            for i, n in zip(real, want):
+                m = _NUMBERED_RE.match(out[i])
+                out[i] = f"{m.group(1)}{n}{m.group(3)}{m.group(4)}{out[i][m.end():]}"
+            log["renumbered"].append({"was": nums, "now": want})
+    delim = ""
+    for i, p in enumerate(out):
+        m = _NUMBERED_RE.match(p.lstrip(GONE_POINT))
+        if m and (not run or m.group(3) == delim):
+            run.append(i)
+            delim = m.group(3)
+        elif m:
+            close()
+            run, delim = [i], m.group(3)
+        elif p.strip():
+            close()
+            run, delim = [], ""
+    close()
+    return [p for p in out if not p.startswith(GONE_POINT)]
+
+
+# 79.19.40.14 (item 4a): each removal the writer's checks make, as one log line -- {check, reason, text}
+REMOVAL_REASONS = {
+    "articles_removed": "articolo non tra i testi dati al redattore: {articles}",
+    "rito_removed": "rito che la tabella del capo d'accusa esclude: {rites}",
+    "rulings_stripped": "pronuncia non tra quelle date come fonte",
+    "rulings_ungrounded": "pronuncia data ({estremi}), ma la frase non ne condivide il passaggio",
+    "date_removed": "data che né il caso né il blocco né la data di riferimento contengono: {dates}",
+    "terms_removed": "termine senza tabella processuale per la materia: {terms}",
+    "bare_marks": "segno «da verificare» rimasto senza frase",
+    "ruling_clause_removed": "inciso che rinviava a una pronuncia tolta",
+    "ruling_sentence_removed": "frase che si reggeva su una pronuncia tolta",
+    "empty_point_removed": "punto d'elenco rimasto vuoto dopo una rimozione",
+    "points_answers_removed": "sezione di risposte ai punti da verificare (o a domande non poste)",
+    "repetition_removed": "frase di pronuncia ripetuta",
+}
+
+
+def removal_entries(log: Dict[str, Any]) -> List[Dict[str, str]]:
+    """79.19.40.14 (item 4a): [{check, reason, text}] -- one per removal in the checks' log (REMOVAL_REASONS' keys):
+    the text removed (the sentence, the citation, the heading, the date), the check, the reason with its particulars."""
+    out: List[Dict[str, str]] = []
+    for check, reason in REMOVAL_REASONS.items():
+        for e in (log or {}).get(check) or []:
+            if isinstance(e, dict):
+                fill = {k: ", ".join(str(x) for x in v) if isinstance(v, (list, tuple)) else str(v)
+                        for k, v in e.items()}
+                try:
+                    why = reason.format(**fill)
+                except (KeyError, IndexError):
+                    why = reason.split(":")[0]
+                if check == "date_removed" and e.get("now"):
+                    text = ", ".join(str(x) for x in e.get("dates") or [])      # the dates only: the sentence stays
+                elif check == "ruling_clause_removed":
+                    text = str(e.get("clause") or "")
+                else:
+                    text = str(e.get("sentence") or e.get("estremi") or "")
+            else:
+                why, text = reason.split(":")[0], str(e)
+            if e.get("follows") if isinstance(e, dict) else False:
+                why = f"{why} (frase che rinviava a quella tolta)"
+            out.append({"check": check, "reason": why, "text": text[:300]})
+    return out
+
+
+def log_removals(entries: Sequence[Dict[str, str]], where: str = "writer") -> None:
+    """79.19.40.14 (item 4a): one «writer_removal» line per removal (the session's [sid=…] prefix: verbose_logger)."""
+    if not entries:
+        return
+    from .verbose_logger import vlog
+    for n, e in enumerate(entries, 1):
+        vlog("writer_removal", {"where": where, "n": n, "of": len(entries), **e})
 
 
 # 79.19.40.12 (J): the marks an article of the other side's section carries (hypothesis_articles); none: not there
@@ -1615,15 +1784,27 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
         log["rulings_cited"] = []
     facts = proven_facts(verified)
     out_paragraphs: List[str] = []
+    touched: List[bool] = []        # 79.19.40.14 (item 4b): the paragraphs a removal changed (tidy_lists)
+    removed_any = False
     text = re.sub(rf"(?:{re.escape(VERIFY_MARK)}\s*){{2,}}", VERIFY_MARK + " ", text or "")
     previous = ""                   # v79.19.35.1 (row 138): the last sentence with content of its own, any paragraph
     for paragraph in (text or "").split("\n"):
         if not paragraph.strip():
             out_paragraphs.append(paragraph)
+            touched.append(False)
             continue
         kept: List[str] = []
         reopen: Optional[str] = None     # row 192: a removed rito sentence opened the paragraph (its list marker)
         reopen_log = "rito_removed"      # the log of the removal that opened it
+        carry = ""                  # 79.19.40.14 (item 4b): another removal opened it -- its list marker, carried
+        changed = False
+
+        def dropped(sentence: str) -> None:     # the sentence removed: its list marker kept for the next one kept
+            nonlocal carry, changed
+            changed = True
+            mark = _LIST_MARK_RE.match(sentence)
+            if not kept and mark and reopen is None and not carry:
+                carry = mark.group(0)
         for sentence in _sentences(paragraph):
             # v79.19.35.1 (row 138): a citation standing alone on its line («- Cass. …;», «(Cass. …).») belongs to the
             # sentence before it -- grounded on that sentence's content
@@ -1631,20 +1812,24 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
             prior, previous = previous, (previous if alone else sentence)
             if sentence.strip() == VERIFY_MARK:         # v79.19.30: a mark whose sentence is gone
                 log["bare_marks"].append(paragraph[:200])
+                changed = True
                 continue
             refs = citations.article_refs(sentence)
             outside = [citations.label(r) for r in refs if _key(citations.label(r)) not in allowed]
             if outside:
                 log["articles_removed"].append({"articles": list(dict.fromkeys(outside)), "sentence": sentence[:200]})
+                dropped(sentence)
                 continue
             offered = offers_precluded(sentence, rites) if rites else []
             if offered:                 # v79.19.37 (A): a rito the table precludes is never proposed
+                changed = True
                 log["rito_removed"].append({"rites": offered, "sentence": sentence[:200]})
                 if not kept:            # row 192: it opened its paragraph -- the next sentence kept opens it
                     mark = _LIST_MARK_RE.match(sentence)
                     reopen, reopen_log = reopen or (mark.group(0) if mark else ""), "rito_removed"
                 continue
             stripped = sentence
+            n_stripped = len(log["rulings_stripped"]) + len(log["rulings_ungrounded"])
 
             def ruling(m: "re.Match[str]") -> str:
                 hit = next((e for e in rulings or () if cites_ruling(m.group(0), e)), "")
@@ -1662,6 +1847,20 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                     log["rulings_cited"].append(e)
             stripped = re.sub(r"\(\s*\)", "", stripped)
             stripped = re.sub(r"\s+([,.;:])", r"\1", re.sub(r"\s{2,}", " ", stripped)).strip()
+            if len(log["rulings_stripped"]) + len(log["rulings_ungrounded"]) > n_stripped:
+                # 79.19.40.14 (item 4b, c): a citation stripped -- its clause with it, or the sentence leaning on it
+                changed = True
+                mark = _LIST_MARK_RE.match(stripped)
+                body = stripped[mark.end():] if mark else stripped
+                clean = ruling_clause_out(body)
+                if not clean:
+                    log["ruling_sentence_removed"].append({"sentence": sentence[:200], "now": body[:200]})
+                    dropped(sentence)
+                    continue
+                if clean != body:
+                    log["ruling_clause_removed"].append({"clause": _clause_diff(body, clean), "sentence": sentence[:200],
+                                                         "now": clean[:200]})
+                stripped = (mark.group(0) if mark else "") + clean
             # v79.19.31: a date neither the case nor the block nor the reference date has is removed -- the sentence
             # rewritten without it, or dropped (without_dates) -- and counted; the writer's instruction stays
             invented = invented_dates(stripped, ctx)
@@ -1669,7 +1868,9 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                 now = without_dates(stripped, list(dict.fromkeys(invented)))
                 log["date_removed"].append({"dates": list(dict.fromkeys(invented)), "sentence": stripped[:200],
                                             "now": now[:200]})
+                changed = True
                 if not now:
+                    dropped(stripped)
                     continue
                 stripped = now
             terms = [m.group(0) for m in _TERM_RE.finditer(stripped)]
@@ -1682,6 +1883,7 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                                                        "sentence": stripped[:200]})
             if missing and no_terms:   # 79.19.40.12 (F): no table to take a term from -- the sentence goes
                 log["terms_removed"].append({"terms": list(dict.fromkeys(missing)), "sentence": stripped[:200]})
+                dropped(stripped)
                 continue
             if missing and not stripped.endswith(VERIFY_MARK):
                 log["terms_flagged"].append({"terms": list(dict.fromkeys(missing)), "sentence": stripped[:200]})
@@ -1707,10 +1909,35 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                 if opened != stripped:
                     last["next_opens"] = {"was": stripped[:200], "now": opened[:200]}
                 stripped, reopen = opened, None
+            if carry and not kept:      # 79.19.40.14 (item 4b): the point keeps its marker, never a half line
+                stripped = carry + (stripped[_LIST_MARK_RE.match(stripped).end():] if _LIST_MARK_RE.match(stripped)
+                                    else stripped.lstrip())
+                carry = ""
             kept.append(stripped)
         if kept:
             out_paragraphs.append(" ".join(kept))
-    return "\n".join(out_paragraphs).strip(), log
+            touched.append(changed)
+        elif changed and _NUMBERED_RE.match(paragraph):     # a numbered point gone whole: its place, for tidy_lists
+            m = _NUMBERED_RE.match(paragraph)
+            out_paragraphs.append(f"{GONE_POINT}{m.group(2)}{m.group(3)} ")
+            touched.append(True)
+        removed_any = removed_any or changed
+    if not removed_any:
+        return "\n".join(out_paragraphs).strip(), log
+    out_paragraphs = tidy_lists(out_paragraphs, touched, log, True)       # 79.19.40.14 (item 4b)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out_paragraphs)).strip(), log
+
+
+def _clause_diff(before: str, after: str) -> str:
+    """79.19.40.14 (item 4a): the words of before that after no longer holds -- the clause removed, for the log."""
+    a, b = before.split(), after.split()
+    i = 0
+    while i < min(len(a), len(b)) and a[i] == b[i]:
+        i += 1
+    j = 0
+    while j < min(len(a), len(b)) - i and a[-1 - j] == b[-1 - j]:
+        j += 1
+    return " ".join(a[i:len(a) - j])
 
 
 # --- the call ---------------------------------------------------------------------------------------------------------------
@@ -1853,7 +2080,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     rendered = writer_rendered(rendered, labels, records)      # 29 Nov review (row 119)
     reference = reference_date(state)                         # v79.19.30
     asked = engine_questions(state)                       # v79.19.35 (row 128)
-    human = human_message(case, texts, rendered, questions_line(state), reference, asked)   # v79.19.16: «Domande poste»
+    human = human_message(case, texts, rendered, questions_line(state) or asked_line(state), reference,   # v79.19.16:
+                          asked)        # «Domande poste»; 79.19.40.14 (item 3): the questions numbered, in their order
     no_procedure = procedure_unavailable(state) if not (rendered or "").strip() else ""     # 79.19.40.12 (F)
     if no_procedure:
         human += f"\n\n{PROCEDURE_HEADING}:\n{PROCEDURE_NONE_WRITER}"
@@ -1920,6 +2148,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         if log["repetition_removed"]:
             from .verbose_logger import vlog
             vlog("repetition_removed", {"where": "prose", "removed": log["repetition_removed"]})
+    log["removals"] = removal_entries(log)         # 79.19.40.14 (item 4a): one line per removal, with the session
+    log_removals(log["removals"])
     cited_tiers = writer_cited_tiers(text, given_material)          # v79.19.35.1: each cited article's group
     if cited_tiers:
         from .verbose_logger import vlog

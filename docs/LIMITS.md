@@ -90,6 +90,16 @@ The intake reads every request once and picks one route (`src/rag/intake.py:ROUT
   which. `scripts/eu_treaties_split.py` cuts the EUR-Lex consolidated print into the TUE, the TFUE and the Charter
   (protocols, annexes, declarations and tables in a fourth file, not loaded); the three are cited «TUE», «TFUE»,
   «CDFUE». Until Flav replaces the combined Document (the script's dry run prints the commands), it stays mapped.
+- **A law's title becomes its citation, an institute's name does not (79.19.40.14).** The printed text turns a loaded
+  law's archive name into its citation (`corpus_laws.cite_titles`: «Testo Unico sugli Stupefacenti» -> «d.P.R.
+  309/1990»). A name that does not itself name an act («Negoziazione Assistita», «Mediazione Civile e Commerciale»,
+  «Contratto a Tutele Crescenti») is also an institute's name: it becomes the citation only as the archive writes it,
+  capitals included, or with its loading year, or in brackets as the archive writes it; «la negoziazione assistita
+  obbligatoria» stays words. A name opening with a kind of act («Legge …», «Codice …», «Testo unico …», «Statuto …»)
+  is replaced in any case, as before.
+- **Article numbers to 31 (79.19.40.14).** The shared suffix table (V2 `src/rag/article_suffix.py`, BE
+  `parsing_utils/article_suffix.py`, identical) reads «triciessemel» («tricies semel», «untricies»): 69-tricies and
+  69-triciessemel are two articles. Numbers past 31 («triciesbis» …) are not in the table.
 - **Short questions get a plain answer, not a parere.** A single question of at most
   `src/rag/intake.py:QUESTION_MAX_WORDS` = 35 words with no facts is a `quesito`. A message naming an article in at
   most `ARTICLE_ONLY_MAX_WORDS` = 15 words is read as a request to explain it. Both get the RAG answer, which does
@@ -251,6 +261,36 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
 - A supposed charge (a reading's hypothesis, a rubrica match, the frame's own) must be an offence: a c.p. article
   with no penalty (competence, procedure, circumstances, an extension, a repealed article) never takes the charge's
   slot. Articles of other codes and laws are not judged by this list (the procedural store holds c.p. penalties only).
+- A supposed charge needs a positive fit (79.19.40.14). An offence that neither the case nor the user names (a reading's
+  hypothesis, a rubrica match) is charged, and sets the exposure, the riti and the 131-bis table, only on a verified
+  «sì» of the applicability judgment. A «no» (verified, weak or discarded), a «dipende», a «sì» with no fact cited
+  or no judgment leaves it out; an unjudged one is judged after the sides are marked and the sides are marked again.
+  The user's article, one the case names by its rubrica, and the frame's charge are charged as before. With
+  APPLICABILITY_FIT off, the judgment never runs and supposed charges are charged as before. «nominata
+  nell'addebito o nella domanda del caso» is printed only for an article the case or the user names; the frame's charge
+  reads «addebito come ricostruito dalla lettura verificata del caso», a confirmed hypothesis «ipotesi d'accusa che i
+  fatti confermano».
+
+### The stage
+
+- A first-instance judgment the case states as given (a conviction, an acquittal, a ruling on the claim: «è stato
+  condannato», «con sentenza … il Tribunale ha assolto», «il Tribunale ha rigettato la domanda») makes the stage the
+  appeal's, over the model's, the rules' or the frame's earlier stage (`intake.stage_after_judgment`, 79.19.40.14):
+  the appeal blocks and their time limits, no first-instance rite. Not a decree (decreto penale di condanna,
+  decreto ingiuntivo), a judgment asked for or feared, a hypothetical, nor a sentence that speaks of precedents,
+  recidiva, «in passato», or a judgment already final (esecuzione's own markers). A final judgment in another
+  matter written without those words would still move the stage.
+
+### Administrative cases: the challenged act
+
+- When an administrative case states the act the administration adopted (revoca, annullamento d'ufficio, diniego,
+  decadenza, esclusione, aggiudicazione, silenzio: data/administrative_acts.json, a draft for the lawyer), the intake
+  records it; the line step puts the graded rules that govern that kind of act first («atto impugnato») and fixes the
+  first as the «linea» (79.19.40.14): the reply's «linea» on another candidate becomes a subordinate. Not when the fit
+  said «no» to it, nor when the user names another article among the candidates (the user's wins), nor when none of
+  the act's rules is graded 2 or more. Logged «act_fixed» {kind, words, article, fixed, why, lead, fixed_lead}. The act
+  is read from the first sentence that names an administration and the act's words, never from a request
+  («chiede l'annullamento») nor a hypothetical; the table's articles per act are a first list, to be confirmed.
 
 ### Points to verify
 
@@ -259,6 +299,24 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   «Risposte ai quesiti» or «… ai punti della richiesta» too when the case poses no question
   (`opinion_writer.points_answers_out`, 79.19.40.12). The points to verify are matched by their own words only: a
   heading on the request's points answers the user's questions and stays when the case poses them.
+- The answers follow the request's own questions, in their order (79.19.40.14). The writer's instruction no longer
+  lists the standard questions (rimedi, contro chi, termini, oneri di prova, che cosa conviene, che cosa si può
+  ottenere); the single-call writer gets the questions numbered under the case. The instruction is the lawyer's text
+  of 28 Nov with that parenthesis replaced (docs/writer_prompt_lawyer.md shows it as of 4 Dec).
+
+### What the writer's checks remove
+
+- Every removal is one log line «writer_removal» {where, n, of, check, reason, text} under the session id
+  (`opinion_writer.removal_entries`, 79.19.40.14): an article outside the texts given, a precluded rito, a ruling not
+  given or not grounded, an invented date, a term with no table, a bare mark, the points-answers section, a repeated
+  ruling, the step-aside rule check's sentences, the follow-up's subset check. What the checks remove is unchanged.
+- A removal is clean: a stripped citation takes its clause with it («, come confermato dalla pronuncia …»); a
+  sentence that still leans on that one ruling («La Suprema Corte ha affermato che …», «tale sentenza …») goes whole;
+  a sentence on case law in general («La giurisprudenza esclude …») stays without the estremi. A list point left
+  empty goes, a removed first sentence's list marker passes to the next one, numbered lists are renumbered.
+- The line step never takes a ruling as an element of a line (its elements come from the records), so «decide the
+  rulings before the writer sees them» would withhold every ruling: the writer still gets the checked rulings under
+  their articles, and a citation the checks strip goes with its clause (79.19.40.14 flag).
 
 ## 4. Time and model limits
 

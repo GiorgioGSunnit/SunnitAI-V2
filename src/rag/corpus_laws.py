@@ -231,14 +231,37 @@ def _title_patterns() -> List[Tuple["re.Pattern", str]]:
                             pairs.append((bare, key, False))
         out = []
         # longest first; at one length the bracketed form first (its parentheses go with it). Review fix: any case
-        # («Testo unico sugli stupefacenti 2026») -- the writer reads the archive titles and may print them so
+        # («Testo unico sugli stupefacenti 2026») -- the writer reads the archive titles and may print them so.
+        # 79.19.40.14 (item 5): a name without its year that does not itself name a law (law_named) is also the name
+        # of an institute («Negoziazione Assistita», «Mediazione Civile e Commerciale») -- it is a citation of the law
+        # only as the archive writes it, its capitals included; «la negoziazione assistita obbligatoria» stays words
         for name, key, bracket in sorted(pairs, key=lambda x: (-len(x[0]), not x[2])):
+            if name != without_edition(name) or law_named(name):    # with its year: the document's own title
+                flags = re.IGNORECASE
+            elif sum(1 for w in name.split() if w[:1].isupper()) >= 2:
+                flags = 0                       # an institute's words too: the archive's capitals only
+            else:
+                continue                        # one capital: a sentence's opening -- never a citation
             words = r"\s+".join(re.escape(w) for w in name.split())
             rx = rf"\(\s*{words}\s*\)" if bracket else rf"(?<![\w]){words}(?![\w])"
-            out.append((re.compile(rx, re.IGNORECASE), key))
+            out.append((re.compile(rx, flags), key))
         _TITLES.clear()
         _TITLES[id(exp)] = out
     return _TITLES[id(exp)]
+
+
+# 79.19.40.14 (item 5): the words with which a document's name names a law (its kind of act) -- such a name is a
+# citation in any case; any other name is an institute's as well (_title_patterns)
+_LAW_WORDS_RE = re.compile(r"^(?:legge|leggi|codice|codici|testo\s+unico|t\.\s?u\.|statuto|decreto|d\.\s?lgs\.?|"
+                           r"d\.\s?l\.|d\.\s?p\.\s?r\.?|regolamento|riforma|disciplina|carta|trattato|"
+                           r"convenzione|direttiva|costituzione)\b", re.IGNORECASE)
+
+
+def law_named(name: Any) -> bool:
+    """79.19.40.14 (item 5): the document's name opens with a kind of act («Legge sul divorzio», «Codice della
+    strada», «Testo unico in materia edilizia»), or holds its own citation («Licenziamenti Individuali L. 604/1966»)."""
+    name = " ".join(str(name or "").split())
+    return bool(_LAW_WORDS_RE.match(name) or re.search(_CITATION, name, re.IGNORECASE))
 
 
 def cite_titles(text: str, log: Optional[List[Dict[str, str]]] = None, given: Sequence[str] = ()) -> str:

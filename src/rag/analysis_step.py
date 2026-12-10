@@ -1124,6 +1124,10 @@ def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
         out["user_named"] = [flow._label(k) for k in flow.user_named(state)]
     except Exception:           # noqa: BLE001 -- none read: none exempt
         out["user_named"] = []
+    # 79.19.40.14 (item 8): an administrative case's challenged act (intake.challenged_act, through posture.of) -- the
+    # line step leads with the rules that govern it when they are graded
+    act = (state.get("posture") or {}).get("challenged_act") if isinstance(state.get("posture"), dict) else None
+    out["challenged_act"] = dict(act) if isinstance(act, dict) and act.get("articles") else {}
     # 79.19.38 (B, READ_TWICE): the two first readings apart -- no settled charge, each reading's offence a candidate
     out["read_charges"] = [str(x) for x in (state.get("charge") or {}).get("readings") or []] \
         if isinstance(state.get("charge"), dict) else []

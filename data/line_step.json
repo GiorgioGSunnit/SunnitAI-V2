@@ -18,7 +18,8 @@
     "matter_floor": "mappa della materia: {name}",
     "contract_type": "tipo di contratto: {name}",
     "grade3": "grado 3",
-    "defence": "parte generale, per la difesa"
+    "defence": "parte generale, per la difesa",
+    "act": "atto impugnato: {kind}"
   },
   "labels": {
     "facts": "FATTI DEL CASO",
@@ -45,6 +46,7 @@
     "retry_fit_no_unverified": "{id} ha giudizio di applicabilità «no»: può essere al più «subordinata»; scegli un'altra «linea»",
     "retry_one_line": "La risposta precedente indicava {n} «linea»: serve esattamente una «linea»; le altre linee sostenibili sono «subordinata».",
     "charge_fixed": "{id} (art. {article}) è la «linea»: è l'addebito definito, già fissato. Agli altri candidati assegna «subordinata» o «esclusa».",
+    "act_fixed": "{id} (art. {article}) è la «linea»: disciplina l'atto impugnato ({kind}). Le norme sulla materia sottostante sono «subordinata» o «esclusa».",
     "charge_fixed_defence": "Tra gli articoli D puoi indicare una «linea difensiva».",
     "fit_words": {
       "si": "sì",
