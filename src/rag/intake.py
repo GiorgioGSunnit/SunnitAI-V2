@@ -1448,16 +1448,66 @@ def _norm_kind(value: str) -> str:
     return " ".join(re.sub(r"[_\s]+", " ", str(value or "")).lower().replace("’", "'").split())
 
 
-def _sentence_in(sentence: str, text: str) -> str:
-    """The case's sentence the model's one is (whitespace, quotes and case aside; the model may drop its stop), "" for
-    none."""
-    want = _norm_kind(_flat(sentence)).rstrip(" .;:")
+ACT_MATCH_RATIO = 0.85          # 79.19.40.16 (item 4): a close match on the same sentence (difflib's ratio, folded)
+
+
+def _fold(text: str) -> str:
+    """79.19.40.16 (item 4): lower case, no accents, no punctuation, one space -- «Il Comune ha revocato, il 4 maggio,»
+    and «il comune ha revocato il 4 maggio» are the same."""
+    import unicodedata
+    plain = "".join(c for c in unicodedata.normalize("NFKD", str(text or "")) if not unicodedata.combining(c))
+    return " ".join(re.sub(r"[^\w\s]|_", " ", plain.lower()).split())
+
+
+def sentence_match(sentence: str, text: str) -> Tuple[str, float]:
+    """79.19.40.16 (item 4): (the case's sentence the model's quote is, the match's ratio) -- after _fold (case, accents,
+    punctuation, whitespace): the quote inside a case sentence (1.0), else the case sentence closest to it by
+    difflib's ratio over the quote's length, at least ACT_MATCH_RATIO (a corrected accent, a typo, a dropped word);
+    ("", best ratio) for none."""
+    import difflib
+    want = _fold(sentence)
     if len(want) < 8:
-        return ""
+        return "", 0.0
+    best, score = "", 0.0
     for own in sentences(text or ""):
-        if want in _norm_kind(own):
-            return own
-    return ""
+        have = _fold(own)
+        if want in have:
+            return own, 1.0
+        # the quote against each part of the case sentence of its length, from a word's start (a quote may be a
+        # clause of a longer sentence), and against the whole sentence
+        starts = [0] + [i + 1 for i, c in enumerate(have) if c == " "]
+        parts = [have] + [have[i:i + len(want)] for i in starts if len(have) - i >= len(want) * 0.8]
+        ratio = max(difflib.SequenceMatcher(None, want, part, autojunk=False).ratio() for part in parts)
+        if ratio > score:
+            best, score = own, ratio
+    return (best, round(score, 3)) if score >= ACT_MATCH_RATIO else ("", round(score, 3))
+
+
+def _folded_span(words: str, sentence: str) -> Optional[Tuple[int, int]]:
+    """79.19.40.16 (item 4): (start, end) in the sentence of the part that folds (_fold) to the words', None for none."""
+    import unicodedata
+    want = _fold(words)
+    if not want:
+        return None
+    chars, where = [], []            # the sentence folded char by char, each folded char's own position
+    for i, c in enumerate(str(sentence or "")):
+        plain = "".join(x for x in unicodedata.normalize("NFKD", c) if not unicodedata.combining(x)).lower()
+        for x in plain or " ":
+            x = x if (x.isalnum()) else " "
+            if x == " " and (not chars or chars[-1] == " "):
+                continue
+            chars.append(x)
+            where.append(i)
+    folded = "".join(chars)
+    at = folded.find(want)
+    if at < 0:
+        return None
+    return where[at], where[at + len(want) - 1] + 1
+
+
+def _sentence_in(sentence: str, text: str) -> str:
+    """The case's sentence the model's one is (sentence_match), "" for none."""
+    return sentence_match(sentence, text)[0]
 
 
 def read_act(reading: Optional[Dict[str, Any]], text: str) -> Tuple[Dict[str, Any], str]:
@@ -1473,11 +1523,15 @@ def read_act(reading: Optional[Dict[str, Any]], text: str) -> Tuple[Dict[str, An
     act = next((a for a in acts_table().get("acts") or [] if _norm_kind(a.get("kind") or "") == kind), None)
     if act is None:
         return {}, ACT_WHY_NOT_LISTED
-    sentence = _sentence_in(str(reading.get("sentence") or ""), text)
+    sentence, ratio = sentence_match(str(reading.get("sentence") or ""), text)
     if not sentence:
         return {}, ACT_WHY_NO_SENTENCE
     words = _flat(str(reading.get("words") or ""))
     at = sentence.lower().find(words.lower()) if words else -1
+    if at < 0 and words:        # 79.19.40.16 (item 4): the words as the case spells them -- their folded span
+        span = _folded_span(words, sentence)
+        if span:
+            at, words = span[0], sentence[span[0]:span[1]]
     if at < 0:                  # the model's words not the sentence's: the act's own words in it, if any
         m = next((m for p in act.get("patterns") or [] for m in [re.search(p, sentence, re.IGNORECASE)] if m), None)
         at, words = (m.start(), m.group(0)) if m else (-1, "")
@@ -1488,7 +1542,8 @@ def read_act(reading: Optional[Dict[str, Any]], text: str) -> Tuple[Dict[str, An
     if hypothetical(sentence, start, end):
         return {}, ACT_WHY_HYPOTHETICAL
     return {"kind": str(act.get("kind") or ""), "words": _flat(words) if at >= 0 else "", "sentence": sentence,
-            "articles": list(act.get("articles") or []), "acts": [str(act.get("kind") or "")], "by": MODEL}, ""
+            "articles": list(act.get("articles") or []), "acts": [str(act.get("kind") or "")], "by": MODEL,
+            "quoted": _flat(str(reading.get("sentence") or "")), "match": ratio}, ""   # 79.19.40.16 (item 4)
 
 
 def act_of(answer: Dict[str, Any], asked: bool) -> Dict[str, Any]:
@@ -2398,7 +2453,8 @@ def _resolve(result: Optional[Dict[str, Any]], analysis: Dict[str, Any]) -> Opti
             out.pop("challenged_act", None)
             out["challenged_act_why"] = act_why
         vlog("intake_challenged_act", {"kind": act.get("kind") or "", "sentence": act.get("sentence") or "",
-                                       "why": act_why, "reading": out.get("act_reading") or {}})
+                                       "match": act.get("match"), "why": act_why,      # 79.19.40.16 (item 4)
+                                       "reading": out.get("act_reading") or {}})
     return out
 
 

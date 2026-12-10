@@ -324,3 +324,9 @@ def test_the_health_script_only_reads():
     queries = " ".join(v for k, v in vars(health).items() if k.endswith("_QUERY") and isinstance(v, str))
     assert queries and not re.search(r"\b(CREATE|MERGE|SET|DELETE|REMOVE|DETACH)\b", queries)
     assert "READ_ACCESS" in src and "write_transaction" not in src and "execute_write" not in src
+
+
+@pytest.fixture(autouse=True)
+def _fit_withholds(monkeypatch):
+    """79.19.40.16 (item 1): the other side's section lists what the fit's «no» withheld -- FIT_WITHHOLD true."""
+    monkeypatch.setenv("FIT_WITHHOLD", "true")

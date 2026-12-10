@@ -269,3 +269,9 @@ def test_with_the_writer_on_the_fit_moves_no_record_and_keeps_its_verdicts(monke
     flow.applicability_fit(state2, {"role": "venditore"}, rows, set())
     assert state2["applicability"].get("judge") is None
 
+
+
+@pytest.fixture(autouse=True)
+def _fit_withholds(monkeypatch):
+    """79.19.40.16 (item 1): these tests pin the fit's «no» that withholds -- FIT_WITHHOLD true, the earlier default."""
+    monkeypatch.setenv("FIT_WITHHOLD", "true")

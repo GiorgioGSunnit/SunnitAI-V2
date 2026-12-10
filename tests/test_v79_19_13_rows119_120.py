@@ -75,4 +75,6 @@ def test_the_writer_reads_the_view(monkeypatch):
 def test_the_system_text_asks_for_four_parts_and_leaves_procedure_to_section_5():
     assert "(4) i rischi" in ow.SYSTEM and "(5)" not in ow.SYSTEM
     assert "profili processuali essenziali" not in ow.SYSTEM
-    assert ow.final_text("1. ...", "blocco").count("**5. ") == 1
+    # 79.19.40.16 (item 5b): the section takes the next free number -- after «## 4.» the 5th; none numbered, no number
+    assert ow.final_text("## 4. Conclusioni\n\n1. ...", "blocco").count("**5. ") == 1
+    assert ow.final_text("1. ...", "blocco").count("**Profili processuali e termini**") == 1

@@ -462,3 +462,9 @@ def test_no_relabel_the_lines_as_before():
     m = O.material(STATE_153, verified)
     assert m["lines"] == ["646 c.p.", "640 c.p."] and O.defence_lines(verified) == ("", "")
     assert O.status_line("646 c.p.", m, verified, STATE_153) == "linea verificata (principale)"
+
+
+@pytest.fixture(autouse=True)
+def _fit_withholds(monkeypatch):
+    """79.19.40.16 (item 1): these tests pin the fit's «no» that withholds -- FIT_WITHHOLD true, the earlier default."""
+    monkeypatch.setenv("FIT_WITHHOLD", "true")

@@ -212,7 +212,8 @@ def test_flag_on_the_opinion_is_the_answer_checked_the_page_kept(monkeypatch, tm
     assert "entro 90 giorni dalla conoscenza del fatto. [da verificare]" in out["opinion_text"]
     assert "art. 646 c.p." in out["opinion_text"] and "art. 62-bis c.p." in out["opinion_text"]
     # the code-rendered procedural section as its own section, after the prose
-    assert f"**5. {ptw.SECTION_TITLES[4]}**\n\nRENDERED BLOCK" in out["opinion_text"]
+    # 79.19.40.16 (item 5b): an opinion numbering no section -- the code's section printed with no number
+    assert f"**{ptw.SECTION_TITLES[4]}**\n\nRENDERED BLOCK" in out["opinion_text"]
     assert out["opinion_text"].index("attenuanti generiche") < out["opinion_text"].index("RENDERED BLOCK")
     logged = [d for e, d, _ in run["events"] if e == "interactive_opinion_writer"]
     assert len(logged) == 1

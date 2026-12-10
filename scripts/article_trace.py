@@ -41,6 +41,8 @@ def lines(data: dict, article: str = "") -> List[str]:
         return out
     for i, a in enumerate(answers, 1):
         out += ["", f"risposta {i} ({a.get('at') or '-'}): {len(a.get('articles') or [])} articoli"]
+        for name, g in (a.get("gates") or {}).items():
+            out.append(f"  {name}: tagliati {g.get('cut')}, passati come candidati forti {g.get('passed')}")
         for e in a.get("articles") or []:
             out += [""] + article_trace.article_lines(e)
     return out

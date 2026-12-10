@@ -150,7 +150,7 @@ def test_flag_on_skips_the_method_and_write_stages_and_keeps_rendered_and_the_ru
     for kept in ("records_link_s", "analysis_step_s", "render_s", "opinion_writer_s"):
         assert kept in stages
     assert out["opinion_text"] == state["opinion_text"] and out["page_text"] == ""
-    assert f"**5. {ptw.SECTION_TITLES[4]}**\n\nRENDERED BLOCK" in answer               # rendered
+    assert f"**{ptw.SECTION_TITLES[4]}**\n\nRENDERED BLOCK" in answer       # rendered (.16 5b: no number to follow)
     checked = rulings.check_against_case(_record(), [("S1", "x")],
                                          lambda m, t: '[{"id": "R1", "riguarda": "sì", "frase": "S1"}]')[0]
     # v79.19.33: the prose cites no ruling -- the checked one under «Altre pronunce»

@@ -363,3 +363,9 @@ def test_a_chapter_s_added_articles_never_join_the_must_list():
     src = (ROOT / "src" / "rag" / "interactive_flow.py").read_text(encoding="utf-8")
     at = src.index('if row.get("_chapter_candidate"):')
     assert at < src.index("must.append(f\"{row['_article'][0]} {row['_article'][1]}\")", at)
+
+
+@pytest.fixture(autouse=True)
+def _fit_withholds(monkeypatch):
+    """79.19.40.16 (item 1): these tests pin the fit's «no» that withholds -- FIT_WITHHOLD true, the earlier default."""
+    monkeypatch.setenv("FIT_WITHHOLD", "true")

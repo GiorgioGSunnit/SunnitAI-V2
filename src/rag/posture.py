@@ -851,6 +851,30 @@ def not_offence(label: str) -> bool:
     return _code_key(code) == "c.p." and not cp_offences.is_offence(number)
 
 
+_CIRCUMSTANCE_RUBRICA_RE = re.compile(r"\bcircostanz", re.IGNORECASE)
+
+
+def circumstance(label: str, rubrica: str = "") -> bool:
+    """79.19.40.16 (item 3): the article is no offence of its own -- not_offence, or a circumstance: its rubrica names
+    circumstances («Circostanze aggravanti», «Altre circostanze aggravanti»), or its number is one of the method's
+    circumstance table (lawyer_method's «circumstances»: 577, 583, 61, 62 …). Never listed as an offence."""
+    if not_offence(label):
+        return True
+    from . import interactive_flow, lawyer_method
+    from .plan_then_write import _code_key
+    try:
+        number, code = interactive_flow._parse_label(label)
+    except Exception:           # noqa: BLE001
+        return False
+    if _code_key(code) != "c.p.":   # another code's article is not judged here (as not_offence)
+        return False
+    if rubrica and _CIRCUMSTANCE_RUBRICA_RE.search(str(rubrica)):
+        return True
+    table = {str(c.get("label") or "").split()[0] for c in lawyer_method.data().get("circumstances") or []
+             if str(c.get("label") or "").endswith("c.p.")}
+    return number in table
+
+
 def procedural_article(label: str) -> bool:
     """v79.19.2 (item 3): the article belongs to a procedural code (c.p.p., c.p.c., c.p.a.)."""
     from . import case_frame
@@ -1183,9 +1207,11 @@ def procedure_offences(records: Dict[str, Dict[str, Any]], offences: Sequence[Tu
              and not issue_records.contradicted(records[k])}                           # no contradicted element
     fitting = set(fits) & sound if fits is not None else {k for k in sound if issue_records.assertable(records[k])}
     focus = set(charged) | fitting
-    kept = [tuple(o) for o in offences if f"{o[0]} c.p." in focus]
+    kept = [tuple(o) for o in offences if f"{o[0]} c.p." in focus
+            and not circumstance(f"{o[0]} c.p.", str(o[1] or ""))]      # 79.19.40.16 (item 3): never a circumstance
     if not kept:
-        first = next((k for k in charged if rule_quote.offence(flow._parse_label(k)) or _late_offence(k)), "")
+        first = next((k for k in charged if (rule_quote.offence(flow._parse_label(k)) or _late_offence(k))
+                      and not circumstance(k, str(records[k].get("rubrica") or ""))), "")
         if first:
             kept = [(flow._parse_label(first)[0], str(records[first].get("rubrica") or ""))]
     return kept, {"focus": sorted(focus), "fits_by": "sezione" if fits is not None else "record",

@@ -243,3 +243,9 @@ def test_off_an_article_no_hypothesis_names_is_withheld_as_before(monkeypatch):
     seen, call = _seen()
     out = O.write(s, VERIFIED, _rows("640 c.p.", "646 c.p."), "Caso.", "", call=call)
     assert len(seen) == 1 and "other_side" not in out
+
+
+@__import__("pytest").fixture(autouse=True)
+def _fit_withholds(monkeypatch):
+    """79.19.40.16 (item 1): these tests pin the fit's «no» that withholds -- FIT_WITHHOLD true, the earlier default."""
+    monkeypatch.setenv("FIT_WITHHOLD", "true")

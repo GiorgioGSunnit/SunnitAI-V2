@@ -7,6 +7,10 @@ import os
 
 import pytest
 
+for _k, _v in (("NEO4J_URI", "bolt://x"), ("NEO4J_USER", "n"), ("NEO4J_PASSWORD", "x"), ("LLM_API_KEY", "k"),
+               ("OPENAI_API_KEY", "k"), ("EMBEDDING_PROVIDER", "openai"), ("EMBEDDING_API_KEY", "k")):
+    os.environ.setdefault(_k, _v)       # 79.19.40.16: the file runs alone too (no other module set them first)
+
 from src.rag import article_trace as T  # noqa: E402
 from src.rag import followup  # noqa: E402
 from src.rag import interactive_flow as flow  # noqa: E402
@@ -48,8 +52,8 @@ def test_no_charge_and_an_offence_leading_the_block_is_computed_on_the_lead(even
     monkeypatch.setattr(LM, "circumstance_candidates", lambda *a, **k: [])
     state = _state()
     got = flow.procedure_on_lead(state, _verified("640 c.p."), PENAL, [FRAUD_ROW], [("624", "Furto")])
-    assert got["lead"] == {"article": "640 c.p.", "rubrica": "Truffa"}
-    assert got["offences"] == [("640", "Truffa"), ("624", "Furto")]           # the lead first, the others after it
+    assert got["lead"] == {"article": "640 c.p.", "rubrica": "Truffa", "source": "lead"}    # .16: with its source
+    assert got["offences"] == [("640", "Truffa")]       # .16 (item 3): an offence no one confirmed is not listed
     assert got["rites"] and all(r["charge"] == "640 c.p." and r.get("hypothesis") for r in got["rites"])
     assert got["rites"][0]["pena"].startswith("reclusione da sei mesi")
     logged = [d for e, d in events if e == "procedure_exposure"]
@@ -59,15 +63,17 @@ def test_no_charge_and_an_offence_leading_the_block_is_computed_on_the_lead(even
 
 
 def test_a_charge_still_wins(events):
-    state = _state({"640 c.p.": {"rubrica": "Truffa", "charged": 1, "side": "threat"}})
+    # 79.19.40.16 (item 3): a charge the case states (named in the addebito) still wins -- source «stated»
+    from src.rag import posture as P
+    state = _state({"640 c.p.": {"rubrica": "Truffa", "charged": 1, "side": "threat", "side_why": P.NAMED_WHY}})
     assert flow.procedure_on_lead(state, _verified("624 c.p."), PENAL, [FRAUD_ROW]) is None
-    assert [d["source"] for e, d in events if e == "procedure_exposure"] == ["charge"]
+    assert [d["source"] for e, d in events if e == "procedure_exposure"] == ["stated"]
 
 
 def test_an_intake_charge_still_wins(events):
     posture = {**PENAL, "prior_decisions": [{"outcome": "contestazione", "articles": ["640 c.p."]}]}
     assert flow.procedure_on_lead(_state(posture=posture), _verified("624 c.p."), posture, [FRAUD_ROW]) is None
-    assert [d["source"] for e, d in events if e == "procedure_exposure"] == ["charge"]
+    assert [d["source"] for e, d in events if e == "procedure_exposure"] == ["stated"]
 
 
 @pytest.mark.parametrize("lead,why", [("2043 c.c.", "lead_not_offence"), ("110 c.p.", "lead_not_offence"),

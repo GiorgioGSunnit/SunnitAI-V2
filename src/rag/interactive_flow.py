@@ -1730,6 +1730,72 @@ def claim_keep(rows: Sequence[Dict[str, Any]], must: Sequence[str], out: Dict[st
     return list(dict.fromkeys(list(must) + kept))
 
 
+# 79.19.40.16 (item 2): the chapter gates (capo_gate, code_scope_gate) let a strong candidate through to the grader --
+# one brought by two or more channels (found_by's stages, a search's sub-indexes one channel: «vector·primary» and
+# «vector·shared» are «vector»), or ranked within the fused ranking's first CAPO_GATE_TOP_N. N = RANKED_TOP (10): the
+# fused top the retrieval table, the ranked trace and the nightly already read as the retrieval's own ranking; at most
+# 10 more rows before a grade cap of 80 (GRADE_CAP). No run measured offline: env CAPO_GATE_TOP_N moves it.
+CAPO_GATE_STRONG_FLAG = "CAPO_GATE_STRONG_PASS"
+CAPO_GATE_TOP_N = 10
+STRONG_CHANNELS = 2
+
+
+def capo_strong_pass() -> bool:
+    return feature_flags.enabled(CAPO_GATE_STRONG_FLAG, True)
+
+
+def capo_gate_top_n() -> int:
+    try:
+        return max(0, int(os.getenv("CAPO_GATE_TOP_N", str(CAPO_GATE_TOP_N))))
+    except ValueError:
+        return CAPO_GATE_TOP_N
+
+
+def strong_channels(row: Dict[str, Any], retrieved_by: Optional[Dict[str, List[str]]] = None) -> List[str]:
+    """The distinct channels that brought the row (found_by and retrieved_by's stages, each search once; «pool» none)."""
+    label = _label(_key(row["_article"])) if row.get("_article") else ""
+    stages = list(found_by(row)) + list((retrieved_by or {}).get(label) or [])
+    return list(dict.fromkeys(str(s).split("·")[0] for s in stages if s and str(s) != "pool"))
+
+
+def strong_pass(gate: str, before: Sequence[Dict[str, Any]], after: Sequence[Dict[str, Any]],
+                retrieved_by: Optional[Dict[str, List[str]]], out: Dict[str, Any],
+                gate_log: Optional[Dict[str, Any]] = None, log_key: str = "") -> List[Dict[str, Any]]:
+    """79.19.40.16 (item 2): the rows the gate kept, with those it cut that are strong candidates (two or more channels,
+    or within the fused ranking's first capo_gate_top_n) back in their place -- each marked «_strong_pass» (the gate)
+    and out of the gate's own log (gate_log[log_key]: its cut list). out["gate_strong_pass"][gate] {cut, passed, on,
+    top_n}: what the gate cut, what passed; logged «capo_gate_strong_pass». Switch off: nothing passes (logged too)."""
+    on = capo_strong_pass()
+    n = capo_gate_top_n()
+    kept = {id(r) for r in after}
+    cut = [r for r in before or [] if id(r) not in kept and r.get("_article")]
+    passed: List[Dict[str, Any]] = []
+    back: set = set()
+    for r in cut:
+        channels = strong_channels(r, retrieved_by)
+        rank = r.get("_fused_rank")
+        why = ([f"{len(channels)} canali"] if len(channels) >= STRONG_CHANNELS else []) + \
+            ([f"rango {rank} nei primi {n}"] if isinstance(rank, (int, float)) and 0 < rank <= n else [])
+        if why and on:
+            r["_strong_pass"] = gate
+            back.add(id(r))
+            passed.append({"article": _label(_key(r["_article"])), "channels": channels, "rank": rank,
+                           "why": "; ".join(why)})
+    labels = {p["article"] for p in passed}
+    if gate_log is not None and log_key and labels:
+        gate_log[log_key] = [x for x in gate_log.get(log_key) or [] if not (isinstance(x, dict)
+                                                                          and x.get("article") in labels)]
+        gate_log["strong_pass"] = sorted(labels)
+    entry = {"on": on, "top_n": n, "cut": [_label(_key(r["_article"])) for r in cut if id(r) not in back],
+             "passed": passed}
+    out.setdefault("gate_strong_pass", {})[gate] = entry
+    _log("capo_gate_strong_pass", {"gate": gate, "cut_n": len(entry["cut"]), "passed_n": len(passed), **entry})
+    if not back:
+        return list(after)
+    ids = kept | back
+    return [r for r in before if id(r) in ids] + [r for r in after if id(r) not in {id(b) for b in before}]
+
+
 def keep_co_cited(before: Sequence[Dict[str, Any]], after: Sequence[Dict[str, Any]], gate: str,
                   out: Dict[str, Any]) -> List[Dict[str, Any]]:
     """v79.19.20 (item 4): the co-cited anchors' rows a scope or matter gate dropped (before minus after, by identity)
@@ -2097,6 +2163,8 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             before_capo = article_rows
             article_rows = _isolated("capo_gate", lambda: topic_groups.gate_rows(article_rows, scope, gate_log),
                                      article_rows)
+            # 79.19.40.16 (item 2, CAPO_GATE_STRONG_PASS): a strong candidate passes to the grader
+            article_rows = strong_pass("capo_gate", before_capo, article_rows, retrieved_by, out, gate_log, "rows")
             article_rows = keep_co_cited(before_capo, article_rows, "capo_gate", out)          # v79.19.20 (item 4)
             track_gates("capo_gate", article_rows)
             gone = {x["article"] for x in gate_log.get("rows") or []}
@@ -2117,7 +2185,9 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                 code_log["rule_required"] = required
             if code_log is not None:
                 before_code = article_rows
-                article_rows = demote_instead("code_scope_gate", article_rows, code_log.pop("_rows"), out)   # v79.19.1
+                kept_code = strong_pass("code_scope_gate", article_rows, code_log.pop("_rows"), retrieved_by, out,
+                                        code_log, "dropped")         # 79.19.40.16 (item 2)
+                article_rows = demote_instead("code_scope_gate", article_rows, kept_code, out)   # v79.19.1
                 article_rows = keep_co_cited(before_code, article_rows, "code_scope_gate", out)   # v79.19.20 (4)
                 track_gates("code_scope_gate", article_rows)
                 gone = {x["article"] for x in code_log.get("dropped") or []}
@@ -2528,7 +2598,7 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                 out["others"] = list(out["others"]) + (_isolated("area_profiles", lambda: topic_groups.outside_profiles(
                     outside, unit_of, AREA_OUT_WHY), []) or [])
             co_kept = [_label(_key(r["_article"])) for r in article_rows                     # v79.19.20 (item 4)
-                       if r.get("_co_cited") and r.get("_article")]
+                       if (r.get("_co_cited") or r.get("_strong_pass")) and r.get("_article")]    # 79.19.40.16 (2)
             out["topics"] = _isolated("capo_gate_topics", lambda: topic_groups.gate_topics(    # v60q: the anchors the
                 out["topics"], scope, gate_log, keep=co_kept), out["topics"])                  # rules attached after
             out["others"] = _isolated("capo_gate_others", lambda: topic_groups.gate_topics(    # the rows' gate
@@ -3082,6 +3152,7 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
         "retrieved": list(found.get("retrieved") or []),                   # v79.19.13
         "gate_of": dict(found.get("gate_of") or {}),                       # v79.19.13
         "retrieved_by": _jsonable(found.get("retrieved_by") or {}),        # v79.19.17 (scripts/answer_trace.py)
+        "gate_strong_pass": _jsonable(found.get("gate_strong_pass") or {}),  # 79.19.40.16 (item 2)
         **({"grade_verdicts": _jsonable(found["grade_verdicts"])} if found.get("grade_verdicts") else {}),   # .15 (6)
         "defence_gate": _jsonable(found.get("defence_gate") or {}),         # v79 (D1, D4)
         "family_gate": _jsonable(found.get("family_gate") or {}),           # v79.9 (C1, C2)
@@ -6340,15 +6411,19 @@ def assemble_objections(text: str, titles: Sequence[str], log: List[Dict[str, An
 
 def _offences(topics: Sequence[Dict[str, Any]], rows: Sequence[Dict[str, Any]]) -> List[Tuple[str, str]]:
     """The chosen topics' matched articles that are delitti (rule_quote.offence: c.p. Libro II), each with its rubrica
-    (cleaned), for render_computed's «Procedibilità e competenza»."""
-    from . import article_text, rule_quote
+    (cleaned), for render_computed's «Procedibilità e competenza»; 79.19.40.16 (item 3): never one posture.not_offence
+    marks nor posture.circumstance (a circumstance: 625, 576, 577 c.p. …, by its rubrica or the method's table)."""
+    from . import article_text, posture as posture_mod, rule_quote
     rubrica = {_key(r["_article"]): rule_quote.clean_rubrica(article_text.heading(r.get("s"))) for r in rows
                if r.get("_article")}
     out = []
     for t in topics:
         for a in [t.get("anchor") or ""] + list(t.get("matched") or []):
             ref = _parse_label(a) if a else None
-            if ref and rule_quote.offence(ref) and (ref[0], rubrica.get(_key(ref), "")) not in out:
+            # 79.19.40.16 (item 3): a circumstance (or any c.p. article cp_offences marks as no offence) is never
+            # listed as an offence
+            if ref and rule_quote.offence(ref) and not posture_mod.circumstance(_label(ref), rubrica.get(_key(ref), "")) \
+                    and (ref[0], rubrica.get(_key(ref), "")) not in out:
                 out.append((ref[0], rubrica.get(_key(ref), "")))
     return out
 
@@ -8721,17 +8796,23 @@ def render_procedure(state: Dict[str, Any], analysis_p: Dict[str, Any], who: str
     return rendered
 
 
-# 79.19.40.15 (item 1): who set the procedural block's exposure (procedure_exposure's «source»)
-EXPOSURE_CHARGE = "charge"            # a fixed, user-named or confirmed charge (the records' «charged», the intake's)
-EXPOSURE_LEAD = "lead"                # no charge confirmed: the line step's leading offence, the opinion's hypothesis
-EXPOSURE_THREAT = "threat_record"     # no charge and no offence leading: the first threat record (as before)
+# 79.19.40.15 (item 1), 79.19.40.16 (item 3): who set the procedural block's exposure (procedure_exposure's «source»),
+# in this order: a charge the case states, an offence the user names, the line step's leading offence, a confirmed
+# hypothesis (the fit's «sì», the frame's reconstruction, a reading's charge); none of them: as before
+EXPOSURE_STATED = "stated"            # the case's charge sentences, the intake's contestazione, an offence named by rubrica
+EXPOSURE_USER = "user"                # an offence the user's text names (user_named), no charge stated
+EXPOSURE_LEAD = "lead"                # the line step's leading offence, the opinion's hypothesis
+EXPOSURE_HYPOTHESIS = "hypothesis"    # a charged record by the fit, the frame or the reading -- no stated charge
+EXPOSURE_THREAT = "threat_record"     # nothing above: the first threat record (as before)
 EXPOSURE_NONE = "none"                # nothing computed (no penal charge, no threat)
+EXPOSURE_CHARGE = EXPOSURE_STATED     # .15's name
 
 
 def lead_offence(label: str, posture: Optional[Dict[str, Any]]) -> bool:
-    """79.19.40.15 (item 1): the step's lead is an offence -- a penal posture, a c.p. delitto or contravvenzione
-    (rule_quote.offence: Libro II-III) that cp_offences does not mark as no offence (posture.not_offence). Another
-    code's or law's article is not judged (the procedural store reads the c.p.'s penalties alone): False."""
+    """79.19.40.15 (item 1): the label is an offence -- a penal posture, a c.p. delitto or contravvenzione
+    (rule_quote.offence: Libro II-III) that cp_offences does not mark as no offence (posture.not_offence: a
+    circumstance, a rule on competence or procedure). Another code's or law's article is not judged (the procedural store
+    reads the c.p.'s penalties alone): False."""
     from . import lawyer_method, posture as posture_mod, rule_quote
     if not label or lawyer_method._family_key(posture or {}) != "penale":
         return False
@@ -8742,47 +8823,85 @@ def lead_offence(label: str, posture: Optional[Dict[str, Any]]) -> bool:
     return bool(ref) and rule_quote.offence(ref) and not posture_mod.not_offence(label)
 
 
+def exposure_sources(state: Dict[str, Any], verified: Optional[Dict[str, Any]], posture: Dict[str, Any]
+                     ) -> Dict[str, List[str]]:
+    """79.19.40.16 (item 3): {source: labels} -- stated (the records charged as named in the case: posture.NAMED_WHY;
+    the intake's contestazione; the case's charge sentences), user (the offences the user's text names, user_named,
+    not stated), lead (the step's leading line, when an offence: lead_offence), hypothesis (every other charged record).
+    Each list in its order, an offence only where the source can hold another article (stated: the charge as before)."""
+    from . import lawyer_method, posture as posture_mod
+    records = state.get("records") or {}
+    charged = lawyer_method._charged(records)
+    stated = [x for x in charged if (records.get(x) or {}).get("side_why") == posture_mod.NAMED_WHY]
+    stated += [x for x in posture_mod.intake_charges(posture or {}) + posture_mod.charge_labels(case_text(state))
+               if x not in stated]
+    try:
+        named = [_label(k) for k in user_named(state)]
+    except Exception:           # noqa: BLE001 -- nothing read: no named offence
+        named = []
+    def offence(x: str) -> bool:         # an offence of its own: never a circumstance (posture.circumstance)
+        return lead_offence(x, posture) and not posture_mod.circumstance(x, str((records.get(x) or {}).get("rubrica")
+                                                                                 or ""))
+    user = [x for x in named if x not in stated and offence(x)]
+    lead = str((((verified or {}).get("analysis") or {}).get("linea_principale") or {}).get("articolo") or "")
+    hyp = [x for x in charged if x not in stated and x not in user and offence(x)]
+    return {EXPOSURE_STATED: stated, EXPOSURE_USER: user,
+            EXPOSURE_LEAD: [lead] if offence(lead) else [], EXPOSURE_HYPOTHESIS: hyp,
+            "_lead": [lead] if lead else []}
+
+
 def procedure_on_lead(state: Dict[str, Any], verified: Optional[Dict[str, Any]], posture: Dict[str, Any],
                       rows: Sequence[Dict[str, Any]], offences: Sequence[Tuple[str, str]] = ()
                       ) -> Optional[Dict[str, Any]]:
-    """79.19.40.15 (item 1): with no charge confirmed (no record charged after the positive-fit rule, no intake charge)
-    and the step's lead an offence (lead_offence), {lead, rites, offences}: the riti, the exposure and art. 131-bis c.p.
-    on the lead (lawyer_method.charge_rites, hypothesis), the lead first among the procedural block's offences (the
-    others after it, as they were). None
-    otherwise -- a fixed, user-named or confirmed charge wins, a lead that is no offence leaves the block as it was.
-    Always logged «procedure_exposure» {source, article, lead, charged, why}."""
+    """79.19.40.15 (item 1), 79.19.40.16 (item 3): the procedural block's exposure by exposure_sources' order -- a
+    charge the case states keeps the block as it was (None); otherwise the first of the user's named offence, the step's
+    leading offence, a confirmed hypothesis sets it: {lead {article, rubrica, source}, rites, offences} -- the riti, the
+    pena and art. 131-bis on it (lawyer_method.charge_rites, hypothesis), it first under procedibilità and after it
+    only the other confirmed offences (charged, or a verified «sì» of the fit: posture.positive_fit), never a
+    circumstance or another article that is no offence. None of them: None (the block as before). Always logged
+    «procedure_exposure» {source, article, lead, charged, why}."""
     from . import lawyer_method, posture as posture_mod
     records = state.get("records") or {}
     rites = state.get("rites") or []
-    lead = str((((verified or {}).get("analysis") or {}).get("linea_principale") or {}).get("articolo") or "")
-    charged = lawyer_method._charged(records) + [x for x in posture_mod.intake_charges(posture or {})
-                                                 if x not in lawyer_method._charged(records)]
-    why = ""
-    if charged:
-        source = EXPOSURE_CHARGE
-    elif not lead:
-        source, why = (EXPOSURE_THREAT if rites else EXPOSURE_NONE), "no_lead"
-    elif not lead_offence(lead, posture):
-        source, why = (EXPOSURE_THREAT if rites else EXPOSURE_NONE), "lead_not_offence"
-    else:
-        source = EXPOSURE_LEAD
+    src = exposure_sources(state, verified, posture)
+    lead = (src.get("_lead") or [""])[0]
+    source, label, why = "", "", ""
+    for name in (EXPOSURE_STATED, EXPOSURE_USER, EXPOSURE_LEAD, EXPOSURE_HYPOTHESIS):
+        if src.get(name):
+            source, label = name, src[name][0]
+            break
+    if not source:
+        source = EXPOSURE_THREAT if rites else EXPOSURE_NONE
+        why = "no_lead" if not lead else "lead_not_offence"
     out = None
-    if source == EXPOSURE_LEAD:
+    if source in (EXPOSURE_USER, EXPOSURE_LEAD, EXPOSURE_HYPOTHESIS):
         circ = lawyer_method.circumstance_records(lawyer_method.circumstance_candidates(case_text(state), records,
                                                                                         posture or {}))
-        new = lawyer_method.charge_rites(records, rows, posture, circumstances=circ, hypothesis=lead)
-        number = _parse_label(lead)[0]
+        new = lawyer_method.charge_rites(records, rows, posture, circumstances=circ, hypothesis=label)
+        number = _parse_label(label)[0]
         rubrica = next((str(o[1]) for o in offences or [] if str(o[0]) == number and o[1]), "") or \
-            str((records.get(lead) or {}).get("rubrica") or "")
+            str((records.get(label) or {}).get("rubrica") or "")
         if not rubrica:
             from . import article_text, rule_quote
             rubrica = next((rule_quote.clean_rubrica(article_text.heading(r.get("s"))) for r in rows
-                            if r.get("_article") and _key(r["_article"]) == _key(_parse_label(lead))), "")
-        offences = [(number, rubrica)] + [tuple(o) for o in offences or [] if str(o[0]) != number]
-        out = {"lead": {"article": lead, "rubrica": rubrica}, "rites": new, "offences": offences}
+                            if r.get("_article") and _key(r["_article"]) == _key(_parse_label(label))), "")
+        charged = set(lawyer_method._charged(records))
+
+        def confirmed(x: str) -> bool:
+            return x in charged or bool(posture_mod.positive_fit(state, x).get("confirmed"))
+        others = [tuple(o) for o in offences or [] if str(o[0]) != number
+                  and lead_offence(f"{o[0]} c.p.", posture) and confirmed(f"{o[0]} c.p.")
+                  and not posture_mod.circumstance(f"{o[0]} c.p.", str(o[1] or ""))]
+        listed = {str(o[0]) for o in others} | {number}
+        others += [(_parse_label(x)[0], str((records.get(x) or {}).get("rubrica") or "")) for x in charged
+                   if lead_offence(x, posture) and _parse_label(x)[0] not in listed
+                   and not posture_mod.circumstance(x, str((records.get(x) or {}).get("rubrica") or ""))]
+        out = {"lead": {"article": label, "rubrica": rubrica, "source": source}, "rites": new,
+               "offences": [(number, rubrica)] + others}
         rites = new
-    _log("procedure_exposure", {"source": source, "article": (rites[0].get("charge") if rites else "") or "",
-                                "lead": lead, "charged": charged, **({"why": why} if why else {}),
+    _log("procedure_exposure", {"source": source, "article": label or ((rites[0].get("charge") if rites else "") or ""),
+                                "lead": lead, "charged": src.get(EXPOSURE_STATED, []) + src.get(EXPOSURE_HYPOTHESIS, []),
+                                **({"why": why} if why else {}),
                                 **({"pena": rites[0].get("pena") or ""} if rites else {})})
     state.setdefault("block_counters", {})["procedure_exposure_lead"] = int(source == EXPOSURE_LEAD)
     return out

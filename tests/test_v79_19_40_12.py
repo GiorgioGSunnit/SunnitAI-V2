@@ -250,7 +250,7 @@ def test_a_matter_with_no_procedural_table_gets_no_term():
     marked, log2 = W.checks(text, [], "", None)
     assert "sessanta giorni" in marked and log2["terms_flagged"]
     printed = W.final_text("Il parere.", "", line)
-    assert printed.endswith(line) and "**5." in printed
+    assert printed.endswith(line) and "**Profili processuali e termini**" in printed   # .16 (5b): no number to follow
     assert W.final_text("Il parere.", "", "") == "Il parere."
 
 

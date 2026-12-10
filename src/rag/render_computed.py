@@ -1228,17 +1228,26 @@ HYPOTHESIS_TITLE = "Ipotesi del parere"
 HYPOTHESIS_LINE = ("Nessun addebito risulta confermato dai fatti: pena edittale, riti alternativi e particolare tenuità "
                    "del fatto (art. 131-bis c.p.) sono valutati sull'ipotesi di reato che il parere pone come linea "
                    "principale, art. {article}{rubrica}, non su un addebito contestato.")
+# 79.19.40.16 (item 3): the line whenever the exposure is not a charge the case states -- by its source
+HYPOTHESIS_LINE_USER = ("Il caso non indica un addebito: pena edittale, riti alternativi e particolare tenuità del fatto "
+                        "(art. 131-bis c.p.) sono valutati sull'articolo che la richiesta indica, art. {article}{rubrica}, "
+                        "non su un addebito contestato.")
+HYPOTHESIS_LINE_CONFIRMED = ("Il caso non indica un addebito: pena edittale, riti alternativi e particolare tenuità del "
+                             "fatto (art. 131-bis c.p.) sono valutati sull'ipotesi d'accusa che il parere ricostruisce "
+                             "dai fatti, art. {article}{rubrica}, non su un addebito contestato.")
+HYPOTHESIS_LINES = {"lead": HYPOTHESIS_LINE, "user": HYPOTHESIS_LINE_USER, "hypothesis": HYPOTHESIS_LINE_CONFIRMED}
 
 
 def hypothesis_block(analysis: Dict[str, Any]) -> Optional[Tuple[str, str]]:
-    """(HYPOTHESIS_TITLE, its line) when the block was computed on the step's lead (analysis["hypothesis_lead"]), else
-    None."""
+    """(HYPOTHESIS_TITLE, its line) when the block was computed on an exposure that is no stated charge
+    (analysis["hypothesis_lead"] {article, rubrica, source}: the step's lead, the user's article, a confirmed
+    hypothesis -- HYPOTHESIS_LINES by source), else None."""
     lead = (analysis or {}).get("hypothesis_lead") or {}
     if not lead.get("article"):
         return None
     rubrica = str(lead.get("rubrica") or "").strip().rstrip(".")
-    return HYPOTHESIS_TITLE, HYPOTHESIS_LINE.format(article=lead["article"],
-                                                    rubrica=f" ({rubrica})" if rubrica else "")
+    line = HYPOTHESIS_LINES.get(str(lead.get("source") or "lead"), HYPOTHESIS_LINE)
+    return HYPOTHESIS_TITLE, line.format(article=lead["article"], rubrica=f" ({rubrica})" if rubrica else "")
 
 
 def render(analysis: Dict[str, Any], party: str = "") -> str:
@@ -1343,7 +1352,8 @@ def gated_as_support(title: str, text: str, plan: Dict[str, Any],
 
 def _section_bounds(draft: str, title: str = SECTION_TITLE) -> Optional[Tuple[int, int]]:
     """(start of its text, end) of the section titled `title` in a planned answer ("**5. Profili ...**")."""
-    head = re.search(rf"(?m)^\*\*\d+\.\s*{re.escape(title)}\*\*[ \t]*\n", draft or "")
+    # 79.19.40.16 (item 5b): the opinion's section may print with no number (opinion_writer.next_section_number)
+    head = re.search(rf"(?m)^\*\*(?:\d+\.\s*)?{re.escape(title)}\*\*[ \t]*\n", draft or "")
     if not head:
         return None
     nxt = re.search(r"(?m)^\*\*\d+\.\s*[^*\n]+\*\*[ \t]*$", draft[head.end():])

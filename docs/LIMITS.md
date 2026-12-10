@@ -279,6 +279,16 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   c.p. offence (another code, a special law: the store holds c.p. penalties only) leaves the block as before. Logged
   «procedure_exposure» {source: charge | lead | threat_record | none, article, lead, why}. The block is computed a
   second time after the step in that case; the page path (opinion writer off or failed) keeps its plan's earlier riti.
+- The block follows the lead unless the charge is stated (79.19.40.16): the exposure is, in order, a charge the case
+  states (a record named in the addebito, the intake's contestazione, a charge sentence: the block as before), an
+  offence the user names, the line step's lead when it is a c.p. offence, a confirmed hypothesis (the frame's charge,
+  one the fit confirms). «Ipotesi del parere» prints whenever the exposure is not a stated charge, its sentence
+  naming the source (`render_computed.HYPOTHESIS_LINES`). Under procedibilità only the lead and the other confirmed
+  offences (charged, or a verified «sì»); a circumstance -- an article whose rubrica names circumstances, one of the
+  method's circumstance table, an article `cp_offences` marks as no offence -- is never listed nor a lead
+  (`posture.circumstance`). An aggravating circumstance whose rubrica is not «circostanze …» and which the table does
+  not hold would still count as an offence. Logged «procedure_exposure» source stated | user | lead | hypothesis |
+  threat_record | none.
 
 ### The client
 
@@ -344,7 +354,10 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   «Data di riferimento:», «Avvocato: [Nome e Cognome]», «Firma», a bracketed placeholder alone -- is removed
   (`opinion_writer.letterhead`, logged «letterhead_removed»); a label followed by prose («Data: il caso non dice …»)
   stays. Numbered section headings («## 2.», «**3. …**») are renumbered in order per level from the first one's own
-  number («sections_renumbered»); numbered list points are not headings.
+  number («sections_renumbered»); numbered list points are not headings. 79.19.40.16: a label then a placeholder with
+  no colon («Avvocato [Nome]», «Data [gg/mm/aaaa]») is a letterhead line too; the code-printed procedural section takes
+  the number after the opinion's highest top-level section (none numbered: printed with no number); a list point left
+  with only a bracket after its citation went («-(buona fede e correttezza).») goes whole, as an empty one.
 - The line step never takes a ruling as an element of a line (its elements come from the records), so «decide the
   rulings before the writer sees them» would withhold every ruling: the writer still gets the checked rulings under
   their articles, and a citation the checks strip goes with its clause (79.19.40.14 flag).
@@ -426,6 +439,17 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   of the older layout. `scripts/interactive_review.py` checks an `--interactive-sim` report against the interactive
   rules, with no model and no database. Neither uses `lawyer_method` or `issue_records`. So a change to the method,
   the thesis selection, the writer or the record checks does not show in a replay.
+- **The fit judges, it does not withhold (79.19.40.16, FIT_WITHHOLD default false).** On the opinion path a «no» of the
+  fit no longer keeps an article from the writer: it is handed over after the «sì» and the unjudged of its grade, and
+  the writer may cite it. The page path (`applicability.effects`) still removes on a «no», and `followup_expand` still
+  refuses an article the fit says «no» to. With the switch false `FIT_VETO_HYPOTHESES` has nothing to veto.
+- **The chapter gates let strong candidates through (79.19.40.16, CAPO_GATE_STRONG_PASS default true).** Two channels
+  or a fused rank within `CAPO_GATE_TOP_N` (10) pass the contract-type and the Capo-scope gate; N is set from the
+  ranked top the traces already read, not from a measured run: up to 10 more rows per gate reach the grade cap.
+- **The act's sentence tolerates the case's spelling (79.19.40.16).** The intake call's quote is matched after folding
+  case, accents, punctuation and whitespace (`intake.sentence_match`): inside a case sentence, or within `ACT_MATCH_RATIO`
+  (0.85, difflib) of one of its parts of the quote's length. A quote rewritten in other words is still no sentence of
+  the case. The matched sentence, the quote and the ratio are logged with the act («intake_challenged_act», act_fixed).
 - **The article trace is a record, not a judgment (79.19.40.15, ARTICLE_TRACE, default off).** It writes what the
   state holds when the opinion writer has run (or the step, on the page path): the grader's sentence is kept for the
   first grading only (round 1's `_filter_applicable_articles`; a later re-grade shows the record's grade beside it),

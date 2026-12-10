@@ -321,6 +321,22 @@ def points_answers_out(text: str, asked: bool = True) -> Tuple[str, List[str]]:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip() if removed else (text or ""), removed
 
 
+# 79.19.40.16 (item 1): FIT_WITHHOLD, default false -- the fit judges, it no longer withholds: an article its «no» would
+# have taken out of the writer's material competes for the places by grade and rank, after the «sì» and the unjudged of
+# the same grade (material «fit_no_given»); true: .15's behaviour, the «no» withholds
+FIT_WITHHOLD_FLAG = "FIT_WITHHOLD"
+
+
+def fit_withhold() -> bool:
+    return feature_flags.enabled(FIT_WITHHOLD_FLAG, False)
+
+
+def fit_no_last(labels: Sequence[str], no: Sequence[str]) -> List[str]:
+    """79.19.40.16 (item 1): the labels in their order, those the fit said «no» to after the others (stable)."""
+    gone = set(no)
+    return [x for x in labels if x not in gone] + [x for x in labels if x in gone]
+
+
 def fit_veto() -> bool:
     """79.19.40.6 (item 4): FIT_VETO_HYPOTHESES, default true -- the fit's «no» withholds a first-read hypothesis'
     article as any other's."""
@@ -596,7 +612,7 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
             or (GRADE2_ROADS["rule"] if _key(label) in ruled else "")
     # v79.19.35 (gates, Flav): no road -- only the NO_ROAD_TOP_N first by the reranker's place
     no_road = [label for label, road in final.items() if not road and label not in capped]
-    top = set(no_road_order(no_road, records)[:no_road_top_n()]) if not legacy else set()
+    top = set(fit_no_last(no_road_order(no_road, records), judge.no_given)[:no_road_top_n()]) if not legacy else set()
     for label, road in final.items():
         if road or label in top:
             out["grade2"].append(label)
@@ -606,7 +622,7 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
         else:
             out["grade2_withheld"].append(label)
     if no_road and not legacy:
-        ordered = no_road_order(no_road, records)
+        ordered = fit_no_last(no_road_order(no_road, records), judge.no_given)
         out["no_road_top"] = {"n": no_road_top_n(), "kept": [x for x in ordered if x in top],
                               "withheld": [x for x in ordered if x not in top],
                               "by": next((k for k in ("rerank", "fused_rank") if any(
@@ -617,6 +633,10 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
         out["law_road_capped"] = capped
     for label in out["lines"]:          # v79.19.15 (Part B): a line is the step's -- the fit never takes it out
         judge.confirms(label)
+    if judge.no_given:                  # 79.19.40.16 (item 1): within a group (one grade), the «no» after the others
+        for key in ("general_part", "grade3", "grade2", "general_part_possible"):
+            if out.get(key):
+                out[key] = fit_no_last(out[key], judge.no_given)
     out.update(judge.log())
     other_side(out, hyps, judge)        # 79.19.40.7 (item 4)
     return out
@@ -645,7 +665,9 @@ class SecondJudge:
     procedure_article, or the rito's road), never for a protected article
     (fit_protected: the frame's verified charge, a named article -- kept, logged «fit_protected_kept»); confirms(label,
     rec) -- a verified «sì», never a procedure article. No verdicts (the page's path, the flag off): it rejects and confirms nothing. log(): the
-    material's {"fit_rejected", "fit_confirmed", "fit_protected_kept"}, each key only when it holds one."""
+    material's {"fit_rejected", "fit_confirmed", "fit_protected_kept"}, each key only when it holds one. 79.19.40.16
+    (item 1): FIT_WITHHOLD off (the default) -- a «no» that counts rejects nothing; the article is noted in «fit_no_given»
+    and placed after the «sì» and the unjudged of its group (material)."""
 
     def __init__(self, state: Dict[str, Any]):
         fit = (state or {}).get("applicability") if isinstance((state or {}).get("applicability"), dict) else {}
@@ -654,6 +676,8 @@ class SecondJudge:
             if isinstance(v, dict):
                 self.verdicts.setdefault(_key(label), v)
         self.protected = {_key(x) for x in (fit or {}).get("protected") or [] if x}
+        self.withhold = fit_withhold()          # 79.19.40.16 (item 1): off -- a «no» is noted, never withheld
+        self.no_given: List[str] = []
         self.rejected: List[str] = []
         self.confirmed: List[str] = []
         self.protected_kept: List[str] = []
@@ -669,6 +693,10 @@ class SecondJudge:
             if label not in self.protected_kept:
                 self.protected_kept.append(label)
             return False
+        if not self.withhold:       # 79.19.40.16 (item 1): judged «no», handed over all the same, after the others
+            if label not in self.no_given:
+                self.no_given.append(label)
+            return False
         if label not in self.rejected:
             self.rejected.append(label)
         return True
@@ -683,7 +711,8 @@ class SecondJudge:
 
     def log(self) -> Dict[str, List[str]]:
         return {k: list(v) for k, v in (("fit_rejected", self.rejected), ("fit_confirmed", self.confirmed),
-                                        ("fit_protected_kept", self.protected_kept)) if v}
+                                        ("fit_protected_kept", self.protected_kept),
+                                        ("fit_no_given", self.no_given)) if v}
 
 
 def _number(key: Tuple[str, str]) -> Optional[int]:
@@ -1411,7 +1440,10 @@ def ruling_clause_out(sentence: str) -> str:
 
 
 GONE_POINT = "\x00"            # a numbered point removed whole (checks -> tidy_lists, never printed)
-_EMPTY_POINT_RE = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)])\s*(?:\*\*[^*\n]{0,120}\*\*|[^.;\n]{0,80}:)?\s*:?\s*$")
+# 79.19.40.16 (item 5c): a point left with only a bracket after its citation went («-(buona fede e correttezza).») is
+# as empty -- removed whole
+_EMPTY_POINT_RE = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)])\s*(?:\*\*[^*\n]{0,120}\*\*|[^.;()\n]{0,80}:)?\s*:?\s*"
+                             r"(?:\([^()\n]{0,200}\)\s*[.;,:]?)?\s*$")
 _NUMBERED_RE = re.compile(r"^(\s*)(\d{1,2})([.)])(\s+)")
 
 
@@ -1992,7 +2024,10 @@ _LETTERHEAD_LABELS = (r"richiedente|data(?:\s+di\s+(?:riferimento|redazione|emis
                       r"redatto\s+da|protocollo|rif\.|riferimento\s+pratica|pratica|cliente\s+richiedente")
 _LETTERHEAD_RE = re.compile(
     rf"^\s*(?:[-*•]\s+)?(?:\*\*|__)?\s*(?:{_LETTERHEAD_LABELS})\s*(?:\*\*|__)?\s*:\s*(?:\*\*|__)?[^\n]{{0,80}}$"
-    r"|^\s*(?:\*\*|__)?\s*\[[^\]\n]{1,40}\]\s*(?:\*\*|__)?\s*$", re.IGNORECASE)
+    r"|^\s*(?:\*\*|__)?\s*\[[^\]\n]{1,40}\]\s*(?:\*\*|__)?\s*$"
+    # 79.19.40.16 (item 5a): a label then a placeholder, no colon -- «Avvocato [Nome]», «**Data** [gg/mm/aaaa]»
+    rf"|^\s*(?:[-*•]\s+)?(?:\*\*|__)?\s*(?:{_LETTERHEAD_LABELS})\s*(?:\*\*|__)?\s*(?:\*\*|__)?"
+    r"\[[^\]\n]{1,40}\]\s*(?:\*\*|__)?\s*[.,;]?\s*$", re.IGNORECASE)
 _LETTERHEAD_SENTENCE_RE = re.compile(r"[.;]\s+[A-ZÀ-Ü]\w+\s+\w+")      # a value that is prose: never a letterhead
 
 
@@ -2537,5 +2572,19 @@ def final_text(opinion: str, rendered: str, unavailable: str = "") -> str:
     out = (opinion or "").strip()
     body = (rendered or "").strip() or (unavailable or "").strip()
     if body:
-        out += f"\n\n**5. {ptw.SECTION_TITLES[4]}**\n\n{body}"
+        number = next_section_number(out)
+        title = f"{number}. {ptw.SECTION_TITLES[4]}" if number else ptw.SECTION_TITLES[4]
+        out += f"\n\n**{title}**\n\n{body}"
     return out
+
+
+def next_section_number(text: str) -> int:
+    """79.19.40.16 (item 5b): the number the code-printed procedural section takes -- one past the highest of the
+    opinion's top-level numbered headings (the highest level, _section_level, among them); 0 when the opinion numbers
+    none (the section then printed with no number)."""
+    found = [(level, int(_SECTION_RE.match(line).group(4))) for line in (text or "").splitlines()
+             for level in [_section_level(line)] if level is not None]
+    if not found:
+        return 0
+    top = min(level for level, _ in found)
+    return max(n for level, n in found if level == top) + 1

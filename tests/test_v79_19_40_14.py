@@ -415,8 +415,11 @@ def test_an_act_whose_rules_are_not_graded_fixes_nothing(events):
     inp = _admin_inp(act_grade=1)
     cands, _ = L.line_candidates(inp)
     assert not any(c["road"].startswith("atto impugnato") for c in cands)
-    assert L.fixed_act(inp, cands) == {"kind": "revoca", "words": "revocato", "articles": ["21-quinquies l. 241/1990"],
-                                       "id": "", "article": "", "fixed": False, "why": "not_graded"}
+    got = L.fixed_act(inp, cands)
+    for k in ("sentence", "quoted", "match"):       # 79.19.40.16 (item 4): the matched sentence, logged with the act
+        got.pop(k, None)
+    assert got == {"kind": "revoca", "words": "revocato", "articles": ["21-quinquies l. 241/1990"],
+                   "id": "", "article": "", "fixed": False, "why": "not_graded"}
 
 
 def test_no_act_no_change():

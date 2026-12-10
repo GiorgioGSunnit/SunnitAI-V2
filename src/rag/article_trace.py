@@ -11,6 +11,7 @@ logs folder), rewritten at each answer of the session with that answer's record 
                the grader's grade and the grader's own sentence for it, as the grading call returned them (the record's
                grade when the grading left none)
   fit          every applicability judgment on it: verdict, state, its one sentence, the facts it cited
+  gates        (per answer, 79.19.40.16) how many each chapter gate cut and how many passed as strong candidates
   fate         what became of it, in the pipeline's order -- each {"stage", "what", "why"}: a gate, the grade cap, a
                topic's limit, the record dropped, the fit's removal, a line of the step, given to the writer (with its
                characters, cut at the article's cap, left out by the total), withheld (and why), the ranked trace's
@@ -188,6 +189,16 @@ def tier_of(label: str, material: Dict[str, Any]) -> Dict[str, str]:
     return {"tier": writer_tier(label, material) if material else "", "tier_why": why}
 
 
+def verdict_of(state: Dict[str, Any], label: str) -> str:
+    """The fit's verdict on the article as the writer's second judge read it («no», «si» … with its state), "" none."""
+    app = state.get("applicability") if isinstance(state.get("applicability"), dict) else {}
+    for k, v in ((app or {}).get("verdicts") or {}).items():
+        if norm(k) == label and isinstance(v, dict) and v.get("fit"):
+            return f"{v.get('fit')} ({v.get('state') or '-'})"
+    got = [j for j in (app or {}).get("judgments") or [] if isinstance(j, dict) and norm(j.get("article")) == label]
+    return f"{got[0].get('fit')} ({got[0].get('state') or '-'})" if got and got[0].get("fit") else ""
+
+
 def fate_of(label: str, state: Dict[str, Any], verified: Optional[Dict[str, Any]], lines: Dict[str, str],
             texts: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
     """What became of the article, each step {"stage", "what", "why"} in the pipeline's order."""
@@ -195,6 +206,10 @@ def fate_of(label: str, state: Dict[str, Any], verified: Optional[Dict[str, Any]
     gate = (state.get("gate_of") or {}).get(label)
     if gate:
         out.append({"stage": "cut", "what": "gate", "why": str(gate)})
+    for name, entry in (state.get("gate_strong_pass") or {}).items():     # 79.19.40.16 (item 2)
+        for p in (entry or {}).get("passed") or []:
+            if isinstance(p, dict) and norm(p.get("article")) == label:
+                out.append({"stage": "gate_pass", "what": str(name), "why": str(p.get("why") or "")})
     if label in labels_of((state.get("grade_funnel") or {}).get("capped") or []):
         out.append({"stage": "cut", "what": "grade cap", "why": "oltre il tetto degli articoli da graduare"})
     rows = {norm(x) for x in labels_of(list(state.get("rows") or []) + list(state.get("reserve") or []))}
@@ -224,8 +239,12 @@ def fate_of(label: str, state: Dict[str, Any], verified: Optional[Dict[str, Any]
             out.append({"stage": "cut", "what": "writer total", "why": f"lasciato fuori dal totale ({t['omitted']})",
                         "chars": t.get("chars")})
         elif given:
+            # 79.19.40.16 (item 1): given with its fit verdict -- a «no» handed over (FIT_WITHHOLD off) says so
+            verdict = verdict_of(state, label)
             out.append({"stage": "given", "what": t.get("tier") or "", "why": t.get("status") or "",
-                        "chars": t.get("chars"), **({"cut": t.get("cut")} if t.get("cut") else {})})
+                        "chars": t.get("chars"), **({"cut": t.get("cut")} if t.get("cut") else {}),
+                        **({"fit": verdict} if verdict else {}),
+                        **({"fit_no_given": True} if label in labels_of(material.get("fit_no_given") or []) else {})})
             if t.get("cut"):
                 out.append({"stage": "cut", "what": "article text", "why": "testo tagliato al limite dell'articolo",
                             "chars": t.get("chars")})
@@ -268,8 +287,11 @@ def record(state: Dict[str, Any], verified: Optional[Dict[str, Any]] = None) -> 
                          **({"record_grade": g["record_grade"]} if "record_grade" in g else {}),
                          "fit": fits.get(label) or [],
                          "fate": fate_of(label, state, verified, lines, texts)})
+    gates = {name: {"cut": len((e or {}).get("cut") or []), "passed": len((e or {}).get("passed") or []),
+                    "on": bool((e or {}).get("on")), "top_n": (e or {}).get("top_n")}
+             for name, e in (state.get("gate_strong_pass") or {}).items()}       # 79.19.40.16 (item 2)
     return {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "answer": len(state.get("history") or []),
-            "articles": articles}
+            **({"gates": gates} if gates else {}), "articles": articles}
 
 
 def path_of(sid: str) -> str:

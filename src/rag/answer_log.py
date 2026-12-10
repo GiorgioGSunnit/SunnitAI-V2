@@ -163,7 +163,10 @@ def at_writer(state: Dict[str, Any]) -> Tuple[List[str], List[str]]:
             for label in _labels(m.get(key)):
                 road.setdefault(label, (why.get(label) or name) if key == "grade2" else name)
         given = _labels(op.get("articles")) or list(road)
-        handed = [f"{art(x)} ({_grade(state, x)}/{road.get(x, 'given')})" for x in given]
+        # 79.19.40.16 (item 1): an article the fit said «no» to and the writer was given (FIT_WITHHOLD off) says so
+        no = set(_labels(m.get("fit_no_given")))
+        handed = [f"{art(x)} ({_grade(state, x)}/{road.get(x, 'given')}{', fit no' if x in no else ''})"
+                  for x in given]
         held: List[str] = []
         for key, reason in WITHHELD:
             held += [f"{art(x)} ({reason})" for x in _labels(m.get(key))]

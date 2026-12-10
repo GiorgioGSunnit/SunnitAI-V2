@@ -542,7 +542,7 @@ def fixed_act(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]]) -> Dict[str,
     if not act.get("kind"):
         return {}
     base = {"kind": str(act.get("kind") or ""), "words": str(act.get("words") or ""),
-            "articles": list(act.get("articles") or [])}
+            "articles": list(act.get("articles") or []), **act_match(act)}
     c = next((c for c in cands if act_road(c)), None)
     if c is None:
         return {**base, "id": "", "article": "", "fixed": False, "why": "not_graded"}
@@ -563,7 +563,17 @@ def no_act(inp: Dict[str, Any], fixed: Dict[str, Any]) -> Dict[str, Any]:
     act = inp.get("challenged_act") or {}
     why = NO_ACT_CHARGE if fixed.get("fixed") else str(inp.get("challenged_act_why") or NO_ACT)
     return {"kind": str(act.get("kind") or ""), "words": str(act.get("words") or ""),
-            "articles": list(act.get("articles") or []), "id": "", "article": "", "fixed": False, "why": why}
+            "articles": list(act.get("articles") or []), "id": "", "article": "", "fixed": False, "why": why,
+            **act_match(act)}
+
+
+def act_match(act: Dict[str, Any]) -> Dict[str, Any]:
+    """79.19.40.16 (item 4): the case sentence the act was matched on, the model's quote and the match's ratio
+    (intake.sentence_match), for act_fixed's log; {} for an act without them."""
+    if not act.get("sentence"):
+        return {}
+    return {"sentence": str(act.get("sentence") or ""), "quoted": str(act.get("quoted") or ""),
+            "match": act.get("match")}
 
 
 def defence_candidates(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]] = (),
