@@ -95,9 +95,10 @@ def case_matter(state: Dict[str, Any]) -> str:
 
 def own_sides(matter: str) -> List[str]:
     """The frame's sides of the matter's own view (followup.SIDE_VIEW): none for a matter the frame reads on another
-    view (tributario, fallimentare: the civil view's attore / convenuto)."""
+    view (fallimentare: the civil view's attore / convenuto; 79.19.40.12: tributario its ricorrente / resistente)."""
     from . import followup
-    return [role for role, view in followup.SIDE_VIEW.items() if view == matter]
+    return [role for role in followup.SIDE_VIEW if matter in followup.views_of(role)]    # 79.19.40.12 (E): the tax
+#                                                                                         view's ricorrente / resistente
 
 
 def rite_articles(matter: str) -> List[str]:

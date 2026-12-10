@@ -336,8 +336,9 @@ DATA = (
 )
 # 79.19.40.1: the keys of a data file that are printed to the user (the rest: prompts, patterns, settings)
 PRINTED_KEYS = {"opinion_note": ("note", "closing", "line_names", "line_item", "article_item", "rubrica", "party",
-                                 "party_unknown", "party_names", "sources_missing", "sources_missing_item"),
-                "followup": ("answers", "ask_side_names"),
+                                 "party_unknown", "party_names", "sources_missing", "sources_missing_item",
+                                 "party_names_by_view", "procedure_unavailable"),        # 79.19.40.12 (E, F)
+                "followup": ("answers", "ask_side_names", "ask_side_names_by_view"),     # 79.19.40.12 (E)
                 "other_side": ("title",),
                 "out_of_corpus_matters": ("matters", "limits"),
                 "sources_block": ("title", "as_of", "loaded_on", "no_date", "warning", "warning_from", "warning_by",

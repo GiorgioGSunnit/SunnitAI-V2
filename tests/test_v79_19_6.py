@@ -55,7 +55,7 @@ def _data(name):
 
 def test_the_tables_load_and_every_document_has_its_entries():
     table = {x["id"]: x for x in special_laws.laws()}         # every expression compiled, none skipped
-    assert len(table) == len(_data("special_laws.json")["laws"]) == 87       # v79.19.11 (item 1): 40 more; v79.19.14 (e): d.P.R. 600/1973
+    assert len(table) == len(_data("special_laws.json")["laws"]) == 92       # v79.19.11 (item 1): 40 more; v79.19.14 (e): d.P.R. 600/1973; 79.19.40.12 (K): 5 tax laws
     exp = _data("corpus_expected.json")["laws"]
     for name, law, law_id, family in DOCS:
         assert name in exp[law]["archive_names"], name

@@ -629,6 +629,7 @@ def choose_charge(state: Dict[str, Any], posture: Optional[Dict[str, Any]], reco
             return True
         return False
     refused: List[str] = []
+    no_offence: List[str] = []          # 79.19.40.12 (C): the supposed charges left out as no offence
     scores: Dict[str, List[int]] = {}
     article, rule, extra = "", NO_CHARGE_RULE, []
     if user or by_name:
@@ -643,6 +644,10 @@ def choose_charge(state: Dict[str, Any], posture: Optional[Dict[str, Any]], reco
                 rec = records.get(label)
                 if label in repealed or not rec or not issue_records.counted(label, str(rec.get("rubrica") or "")):
                     continue
+                if not_offence(label):              # 79.19.40.12 (C): a supposed charge is an offence
+                    if keep and label not in no_offence:
+                        no_offence.append(label)
+                    continue
                 if of_other_type(label):                 # 79.19.38 addendum: never another typed contract's
                     continue
                 if is_victim and not penal_article(label):
@@ -656,7 +661,7 @@ def choose_charge(state: Dict[str, Any], posture: Optional[Dict[str, Any]], reco
                     scores[label] = [proved, excluded, total]
                 key = (-proved, excluded, 0 if total else 1, _LINE_RANK.get(str(h.get("line") or ""), 3), label)
                 if best is None or key < best[0]:
-                    best = (key, label, [x for x in labels if x in records and x not in repealed
+                    best = (key, label, [x for x in labels if x in records and x not in repealed and not not_offence(x)
                                          and not event_refuses(x, event, h) and not of_other_type(x)
                                          and (not is_victim or penal_article(x))], h)
         return best
@@ -664,7 +669,10 @@ def choose_charge(state: Dict[str, Any], posture: Optional[Dict[str, Any]], reco
     attempt = {"case": case} if _ATTEMPT_RE.search(case or "") else None    # (review) a stated attempt
 
     def by_rubrica(hypotheses: Optional[Sequence[Dict[str, Any]]] = None, keep: bool = True) -> List[str]:
-        named = [x for x in rubricated_match(state, records, hypotheses) if x not in repealed
+        found = [x for x in rubricated_match(state, records, hypotheses) if x not in repealed]
+        if keep:
+            no_offence.extend(x for x in found if not_offence(x) and x not in no_offence)
+        named = [x for x in found if not not_offence(x)
                  and issue_records.counted(x, str(records[x].get("rubrica") or "")) and not of_other_type(x)
                  and (str((posture or {}).get("family") or "") != "penale" or penal_article(x))
                  and (not is_victim or penal_article(x))]
@@ -700,7 +708,7 @@ def choose_charge(state: Dict[str, Any], posture: Optional[Dict[str, Any]], reco
             if got is not None:         # the scoring after: the most integrato among the articles both name
                 article, rule, extra, chosen_h = got[1], "read_hypothesis", got[2], got[3]
             else:                       # no settled charge: each reading's offence a candidate of the line step
-                readings = [x for x in dict.fromkeys(charges) if x]
+                readings = [x for x in dict.fromkeys(charges) if x and not not_offence(x)]
                 rule = READ_DISAGREE_RULE if readings else NO_CHARGE_RULE
         from . import interactive_flow as _flow
         union = [x["name"] for x in _flow.read_institutions((state or {}).get("read") or {}, 99)]
@@ -715,6 +723,9 @@ def choose_charge(state: Dict[str, Any], posture: Optional[Dict[str, Any]], reco
             "client": (state.get("client_scope") or {}).get("name", "") if isinstance(state, dict) else ""})
     from . import case_frame
     framed = case_frame.bound(state, "addebito_o_domanda", posture) if isinstance(state, dict) else None
+    if framed and not_offence(framed) and framed not in user and framed not in by_name:
+        no_offence.append(framed)           # 79.19.40.12 (C): the frame's reading of a charge is an offence too
+        framed = None
     # v79.14.0 (CASE_FRAME): the frame's charge replaces a read hypothesis or a rubrica match (the rule's logged, loses);
     # v79.19.2 (item 3): never the user's own article (user_article) unless the frame's article is itself among the
     # user's or the named ones -- the text's article stands over the frame's reading of it
@@ -732,6 +743,7 @@ def choose_charge(state: Dict[str, Any], posture: Optional[Dict[str, Any]], reco
     exposure = heaviest([x for x in order if x in records
                          and issue_records.counted(x, str(records[x].get("rubrica") or ""))], rows) or article
     out = {"article": article, "rule": rule, "order": order, "scores": scores, "by_name": by_name,
+           "no_offence": list(no_offence),
            "from_read": list(dict.fromkeys([article] + extra)) if rule == "read_hypothesis" else [],
            "exposure": exposure, "event": event, "event_refused": refused, "remedies": remedies,
            "readings": readings if not article else []}
@@ -751,11 +763,28 @@ def choose_charge(state: Dict[str, Any], posture: Optional[Dict[str, Any]], reco
     interactive_flow._log("charge_rule", {"article": article, "rule": rule, "order": order, "scores": scores,
                                           "user": user, "by_name": by_name, "exposure": exposure, "event": event,
                                           "event_refused": refused, "remedies": remedies,
+                                          "no_offence": list(no_offence),
                                           **({"readings": readings} if readings and not article else {}),
                                           **({"other_contract": list(other_type)} if other_type else {}),
                                           "client": (state.get("client_scope") or {}).get("name", "")
                                           if isinstance(state, dict) else ""})
     return out
+
+
+def not_offence(label: str) -> bool:
+    """79.19.40.12 (C): a c.p. article that is no offence (cp_offences: no pena in the procedural store and no comma of
+    its own that punishes -- a rule on competence, procedure, circumstances, an amendment, a repealed article): never a
+    supposed charge. An article of another code or law is not judged here (the store holds the c.p.'s penalties only);
+    with no list read, nothing is."""
+    from . import cp_offences, interactive_flow
+    if not cp_offences.data().get("offences"):
+        return False
+    try:
+        number, code = interactive_flow._parse_label(label)
+    except Exception:           # noqa: BLE001
+        return False
+    from .plan_then_write import _code_key
+    return _code_key(code) == "c.p." and not cp_offences.is_offence(number)
 
 
 def procedural_article(label: str) -> bool:
@@ -943,6 +972,9 @@ def mark_sides(state: Dict[str, Any], posture: Dict[str, Any]) -> Dict[str, Any]
     scope = (state or {}).get("client_scope")                # v79.6 (item 2): one client's charge among several
     if scope and scope.get("others"):
         case = client_text(case, scope)
+    if str((posture or {}).get("family") or "") == "penale":
+        from . import cp_offences     # 79.19.40.12 (A): «condannato al 624» -- the user naming 624 c.p.
+        case = cp_offences.with_code(case)
     from_intake = [aliases.get(x, x) for x in (intake_charges(posture) if not scope else [])]
     from_case = [aliases.get(x, x) for x in charge_labels(case)]
     repealed = set((state or {}).get("abrogated") or [])    # v79.6 (item 3): a repealed article is never the charge

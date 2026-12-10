@@ -160,14 +160,18 @@ ROW_112_PARTS = (
     "Il parere contiene, in quest'ordine: (1) la qualificazione giuridica dei fatti e la posizione dell'assistito; (2) "
     "la linea principale, argomentata applicando le norme ai fatti del caso, e una linea subordinata se esiste; (3) la "
     "risposta a ciascuna domanda posta nella richiesta (rimedi, contro chi, termini, oneri di prova, che cosa conviene, "
-    "che cosa si può ottenere), una per una; (4) i rischi.\n")
+    "che cosa si può ottenere), una per una; (4) i rischi.\n"
+    # 79.19.40.12 (H): the points to clarify are questions for the client, never answered
+    "I punti da chiarire con il cliente non sono domande della richiesta: non rispondere a essi e non scrivere una "
+    "sezione di risposte ai punti da verificare.\n")
 # 79.19.40.6 (item 1): the frame read no question in the case («quesiti» a fallback) -- three parts, no answers section
 # and no standard question list (ROW_112_PARTS' parenthesis is that list)
 NO_QUESTIONS_PARTS = (
     "Il parere contiene, in quest'ordine: (1) la qualificazione giuridica dei fatti e la posizione dell'assistito; (2) "
     "la linea principale, argomentata applicando le norme ai fatti del caso, e una linea subordinata se esiste; (3) i "
     "rischi.\n"
-    "La richiesta non pone domande: non scrivere una sezione di risposte a domande e non formularne.\n")
+    "La richiesta non pone domande: non scrivere una sezione di risposte a domande e non formularne; i punti da "
+    "chiarire con il cliente si elencano come domande, senza rispondere.\n")
 SYSTEM_ROW_112 = (
     "Sei un avvocato italiano con lunga esperienza. Scrivi un parere legale per chi lo chiede nel caso, come lo "
     "consegneresti a un collega: in prosa, senza tabelle e senza elenchi di frammenti di norma.\n"
@@ -211,8 +215,9 @@ CASE_HEADING = "CASO"
 # «questions», still open) -- built and never shown in one-message mode (OPEN_POINTS_MAX 0); now handed to the writer.
 # v79.19.35.2 (row 145): its own name -- as QUESTIONS_LEAD, 79.19.16's «Domande poste» below replaced it at import and
 # the engine's questions reached the writer as the request's (§3 answered them, 10 of 12 answers)
-OPEN_POINTS_LEAD = ("PUNTI DA CHIARIRE CON IL CLIENTE (domande formulate sui fatti che il caso non indica: riportale nel "
-                  "parere come punti da verificare, senza presumerne la risposta)")
+OPEN_POINTS_LEAD = ("PUNTI DA CHIARIRE CON IL CLIENTE (domande formulate sui fatti che il caso non indica: elencale nel "
+                  "parere come domande da verificare, senza rispondere e senza presumerne la risposta; non scrivere "
+                  "una sezione di risposte a questi punti)")      # 79.19.40.12 (H): a question, never an answer
 QUESTIONS_MAX = 4
 ARTICLES_HEADING = "TESTI DEGLI ARTICOLI"
 STATUS_LEAD = "STATO"                       # v79.19.20: each article's status line
@@ -267,11 +272,51 @@ def writer_parts(questions: bool = True) -> str:
 def no_questions(state: Dict[str, Any]) -> bool:
     """79.19.40.6 (item 1): the frame read no question in the case -- its read result (state["case_frame"]) holds
     «quesiti» among the fields left to the fallback, and no question reached the state by another road (intake's, the
-    frame's: asked_questions; the pieces' line: questions_line). False with no frame (CASE_FRAME off): as before."""
+    frame's: asked_questions; the pieces' line: questions_line). 79.19.40.12 (H): whatever the frame -- no question
+    by any road (intake's, the frame's verified ones, the pieces) is no question; with no frame, intake's questions
+    rule decides alone; with neither read (no frame, no intake in the state): False, as before."""
     got = (state or {}).get("case_frame")
-    if not isinstance(got, dict) or "quesiti" not in (got.get("fallback") or []):
+    if not isinstance(got, dict) and not isinstance((state or {}).get("intake"), dict):
+        return False
+    if isinstance(got, dict) and got.get("frame") and "quesiti" not in (got.get("fallback") or []) and \
+            [q for q in (got["frame"].get("quesiti") or []) if str(q).strip()]:
         return False
     return not asked_questions(state) and not questions_line(state)
+
+
+# 79.19.40.12 (H): a section answering the points to verify -- the writer's own heading («Risposte ai punti da
+# verificare», «… da chiarire», «… da precisare») with its items (a) b) c) d)) up to the next heading -- removed
+# always; one answering the request's questions («Risposte ai quesiti») removed when the case poses none
+_HEADING_LINE = re.compile(r"^\s*(?:#{1,6}\s+\S.*|\*\*[^*\n]{2,120}\*\*:?\s*|\d{1,2}[.)]\s+[A-ZÀ-Ý][^.;:\n]{0,80}:?\s*)$")
+# (the points to verify by their words only: «Risposte ai punti della richiesta» answers the request's questions -- the
+# server run of 10 Dec removed two such sections in cases that pose questions)
+_POINTS_ANSWERS = re.compile(r"\brispost[ae]\s+(?:a[il]?|alle|sui|per\s+i)\s+(?:singoli\s+)?punti\s+(?:ancora\s+)?"
+                             r"(?:da\s+(?:verificare|chiarire|precisare|approfondire|accertare)|aperti|di\s+verifica|"
+                             r"incerti|in\s+sospeso)\b", re.IGNORECASE)
+_QUESTIONS_ANSWERS = re.compile(r"\brispost[ae]\s+(?:a[il]?|alle|sui)\s+(?:singol[ie]\s+)?(?:quesiti|domande|punti\s+"
+                                r"(?:della|nella|posti\s+nella)\s+richiesta|punti\s+posti|punti\s+sollevati)\b",
+                                re.IGNORECASE)
+
+
+def points_answers_out(text: str, asked: bool = True) -> Tuple[str, List[str]]:
+    """79.19.40.12 (H): (the text without a section answering the points to verify -- or the request's questions when
+    asked is False --, the headings removed)."""
+    lines = (text or "").split("\n")
+    out: List[str] = []
+    removed: List[str] = []
+    skipping = False
+    for line in lines:
+        heading = bool(_HEADING_LINE.match(line)) or (len(line.strip()) <= 90 and line.strip().endswith(":"))
+        hit = heading and (_POINTS_ANSWERS.search(line) or (not asked and _QUESTIONS_ANSWERS.search(line)))
+        if hit:
+            skipping = True
+            removed.append(" ".join(line.split())[:120])
+            continue
+        if skipping and heading and _HEADING_LINE.match(line):
+            skipping = False
+        if not skipping:
+            out.append(line)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip() if removed else (text or ""), removed
 
 
 def fit_veto() -> bool:
@@ -281,20 +326,41 @@ def fit_veto() -> bool:
 
 
 def hypothesis_articles(state: Dict[str, Any]) -> Dict[str, str]:
-    """79.19.40.6 (item 4): {record label: «controparte» | «alternativa»} -- the records the first read's hypotheses
-    (state["read"]) name themselves (posture.named_articles); «controparte» when only the counterparty's hypotheses
-    name it, else «alternativa» (a reading of the client's own)."""
-    from . import posture
-    records = (state or {}).get("records") or {}
+    """79.19.40.6 (item 4): {record label: «controparte» | «alternativa»} -- the records the first read names
+    (posture.named_articles). 79.19.40.12 (J): only an article the analysis marks -- «controparte»: a hypothesis that is
+    the other party's rule (the client's own «controparte» line, or another party's principale / subordinata: the test
+    of interactive_flow.counterparty_articles, case_read.same_party); «alternativa»: an alternative qualification of the
+    facts (the read's «alternatives», a record marked «alternative»). An article one of the client's own principale /
+    subordinata hypotheses names helps the client: never here; an unmarked article: never here."""
+    from . import case_read, posture
+    state = state or {}
+    records = state.get("records") or {}
+    read = state.get("read") or {}
+    analysis = state.get("analysis") or {}
+    client = str((state.get("client") or {}).get("name") or analysis.get("parte_assistita")
+                 or (state.get("answered") or {}).get("parte_assistita") or "").strip()
     out: Dict[str, str] = {}
-    for h in ((state or {}).get("read") or {}).get("hypotheses") or []:
+    mine: set = set()
+    for h in read.get("hypotheses") or []:
         if not isinstance(h, dict):
             continue
-        why = "controparte" if h.get("line") == "controparte" else "alternativa"
-        for label in posture.named_articles(h, records):
-            if out.get(label) != "alternativa":
-                out[label] = why
-    return out
+        party, line = str(h.get("party") or ""), str(h.get("line") or "")
+        own = case_read.same_party(party, client) if party and client else not party
+        labels = posture.named_articles(h, records)
+        if (own and line == "controparte") or (not own and line in ("principale", "subordinata")):
+            for label in labels:
+                out.setdefault(label, "controparte")
+        elif own and line in ("principale", "subordinata"):
+            mine.update(labels)
+    for a in read.get("alternatives") or []:
+        if isinstance(a, dict) and a.get("name"):
+            named = {"rubricated": [a.get("rubricated") or ""], "institutions": [a["name"]]}
+            for label in posture.named_articles(named, records):
+                out.setdefault(label, "alternativa")
+    for label, rec in records.items():
+        if isinstance(rec, dict) and rec.get("alternative"):
+            out.setdefault(label, "alternativa")
+    return {k: v for k, v in out.items() if k not in mine}
 
 
 _UNTHINKING = threading.local()          # v79.19.30: the loop guard's retry -- this thread's call without thinking
@@ -1047,7 +1113,9 @@ def writer_cited_tiers(text: str, given: Dict[str, Any]) -> Dict[str, str]:
 def article_block(t: Dict[str, Any]) -> str:
     """One article in the writer's message: its heading, its status line (v79.19.20), a line's elements, the text, the
     checked rulings' passages."""
-    out = f"ARTICOLO: {t['label']}" + (f" — {t['rubrica']}" if t.get("rubrica") else "")
+    from . import corpus_laws, rule_quote      # 79.19.40.12 (G): the law by its legal citation, never the document's
+    rubrica = rule_quote.clean_rubrica(t.get("rubrica"))      # name and loading year; the rubrica without its markers
+    out = f"ARTICOLO: {corpus_laws.cited_label(t['label'])}" + (f" — {rubrica}" if rubrica else "")
     if t.get("status"):
         out += f"\n{STATUS_LEAD}: {t['status']}"
     if t.get("elements"):
@@ -1234,7 +1302,43 @@ def writer_rendered(rendered: str, labels: Sequence[str], records: Dict[str, Any
 def empty_log() -> Dict[str, Any]:
     return {"articles_removed": [], "rulings_stripped": [], "terms_flagged": [], "terms_unmarked_by_known": [],
             "facts_contested": [], "date_removed": [], "bare_marks": [], "rulings_ungrounded": [],
-            "rito_removed": [], "pena_flagged": []}         # v79.19.37 (A, lever 2)
+            "rito_removed": [], "pena_flagged": [], "terms_removed": []}    # v79.19.37 (A, lever 2); 79.19.40.12 (F)
+
+
+# 79.19.40.12 (J): the marks an article of the other side's section carries (hypothesis_articles); none: not there
+OTHER_SIDE_WHYS = ("controparte", "alternativa")
+
+
+# 79.19.40.12 (F): a matter whose rite and time-limit tables are both empty (out_of_corpus.rite_articles,
+# time_limit_blocks) -- the writer is told to state no term and no procedural step (PROCEDURE_NONE_WRITER, under the
+# procedural heading in place of the block), the code prints data/opinion_note.json «procedure_unavailable» as the
+# procedural section, and the term check removes a sentence that states a term anyway (checks: no_terms, logged
+# «terms_removed»; a sentence with no term is left to the instruction)
+PROCEDURE_NONE_WRITER = ("Per questa materia il corpus non contiene termini né adempimenti processuali: non indicare "
+                         "alcun termine, alcuna scadenza e alcun passo processuale (ricorso, reclamo, appello, istanza, "
+                         "opposizione) e non descrivere il rito.")
+
+
+def procedure_unavailable(state: Optional[Dict[str, Any]]) -> str:
+    """79.19.40.12 (F): the case's matter (out_of_corpus.case_matter) when neither its rite table nor its time-limit
+    table holds anything; "" otherwise, and with no listed matter."""
+    from . import out_of_corpus
+    try:
+        matter = out_of_corpus.case_matter(state or {})
+        if matter and not out_of_corpus.rite_articles(matter) and not out_of_corpus.time_limit_blocks(matter):
+            return matter
+    except Exception as exc:            # noqa: BLE001 -- no tables read: the procedural block as before
+        logger.warning("opinion_writer: the matter's procedural tables could not be read: %s", exc)
+    return ""
+
+
+def procedure_unavailable_line(matter: str) -> str:
+    """The line the code prints as the procedural section of such a matter (data «procedure_unavailable»)."""
+    if not matter:
+        return ""
+    from . import opinion_note, out_of_corpus
+    name = str((out_of_corpus.data().get("matters") or {}).get(matter) or matter)
+    return str(opinion_note.data().get("procedure_unavailable") or "").format(matter=name).strip()
 
 
 # --- v79.19.37 (A, lever 2): the rite table and the pena the code read, against the prose ---------------------------------
@@ -1481,8 +1585,8 @@ def reference_date(state: Dict[str, Any]) -> str:
 
 def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Dict[str, Any]], known: str = "",
            dated: str = "", rulings: Sequence[str] = (), passages: Optional[Dict[str, str]] = None,
-           rites: Sequence[Dict[str, Any]] = (), offences: Optional[Dict[str, Dict[str, Any]]] = None
-           ) -> Tuple[str, Dict[str, Any]]:
+           rites: Sequence[Dict[str, Any]] = (), offences: Optional[Dict[str, Dict[str, Any]]] = None,
+           no_terms: bool = False) -> Tuple[str, Dict[str, Any]]:
     """The four code checks on the prose: (the text as printed, {"articles_removed": [...], "rulings_stripped": [...],
     "terms_flagged": [...], "terms_unmarked_by_known": [...], "facts_contested": [...]}). v79.19.10 (item 1):
     terms_unmarked_by_known {terms, sentence} -- the terms absent from the rendered section that the known text (the
@@ -1496,7 +1600,8 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
     a given ruling whose sentence shares no content with its passage (rulings.grounded) is stripped too, logged in
     "rulings_ungrounded" {estremi, sentence}. v79.19.37 (A): rites (the charge's table) -- a sentence proposing a rito it
     marks precluded removed («rito_removed»); offences (state["offence_procedure"]) -- a pena or a prescription its
-    offence's text does not give marked («pena_flagged»)."""
+    offence's text does not give marked («pena_flagged»). 79.19.40.12 (F): no_terms -- the matter has no procedural
+    table: a sentence stating a term the rendered section does not hold is removed («terms_removed»), not marked."""
     from . import citations
     from .rulings import cites_ruling, content_stems, grounded
     # 28 Nov review (row 115): the articles the rendered procedural section names are citable too; a term the case
@@ -1575,6 +1680,9 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
             if let_through:
                 log["terms_unmarked_by_known"].append({"terms": list(dict.fromkeys(let_through)),
                                                        "sentence": stripped[:200]})
+            if missing and no_terms:   # 79.19.40.12 (F): no table to take a term from -- the sentence goes
+                log["terms_removed"].append({"terms": list(dict.fromkeys(missing)), "sentence": stripped[:200]})
+                continue
             if missing and not stripped.endswith(VERIFY_MARK):
                 log["terms_flagged"].append({"terms": list(dict.fromkeys(missing)), "sentence": stripped[:200]})
                 stripped = f"{stripped} {VERIFY_MARK}"
@@ -1746,6 +1854,9 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     reference = reference_date(state)                         # v79.19.30
     asked = engine_questions(state)                       # v79.19.35 (row 128)
     human = human_message(case, texts, rendered, questions_line(state), reference, asked)   # v79.19.16: «Domande poste»
+    no_procedure = procedure_unavailable(state) if not (rendered or "").strip() else ""     # 79.19.40.12 (F)
+    if no_procedure:
+        human += f"\n\n{PROCEDURE_HEADING}:\n{PROCEDURE_NONE_WRITER}"
     sources = given_rulings(texts)                 # v79.19.33: the checked rulings given as sources
     parts = civil_parts(verified)                  # v79.19.34: a civil matter beside the penal one
     unasked = no_questions(state)                  # 79.19.40.6 (item 1): no question in the case
@@ -1788,7 +1899,13 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         dated += "\n" + "\n".join(sources)
     text, log = checks(raw, given, rendered, verified, known=known, dated=dated, rulings=sources,
                        passages=source_passages(texts), rites=state.get("rites") or (),        # v79.19.37 (A)
-                       offences=state.get("offence_procedure")) if raw.strip() else ("", empty_log())
+                       offences=state.get("offence_procedure"), no_terms=bool(no_procedure)) \
+        if raw.strip() else ("", empty_log())
+    # 79.19.40.12 (H): no section answering the points to verify (nor the request's questions when it poses none)
+    text, log["points_answers_removed"] = points_answers_out(text, asked=not unasked)
+    if log["points_answers_removed"]:
+        from .verbose_logger import vlog
+        vlog("points_answers_removed", {"headings": log["points_answers_removed"], "no_questions": unasked})
     # v79.19.30: an offence the block makes d'ufficio by a proved condition is never «a querela» in the prose
     log["procedibilita_fixed"] = []
     if text and state.get("offence_procedure"):
@@ -1815,6 +1932,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
            "max_tokens": MAX_TOKENS, "material_chars": material_chars, "omitted": omitted, "call_s": call_s}
     out["reference_date"] = reference
     out["no_questions"] = unasked               # 79.19.40.6 (item 1)
+    if no_procedure:                            # 79.19.40.12 (F): the matter with no procedural table, its line
+        out["procedure_unavailable"] = {"matter": no_procedure, "line": procedure_unavailable_line(no_procedure)}
     other = other_job.result() if other_job is not None else None      # 79.19.40.7 (item 4)
     if other_pool is not None:
         other_pool.shutdown(wait=False)
@@ -1862,11 +1981,12 @@ def other_side_message(case: str, texts: Sequence[Dict[str, Any]], why: Dict[str
     with its text, then the task. Nothing of the writer's material."""
     d = other_side_data()
     parts = [f"{CASE_HEADING}:\n{(case or '').strip()}" + (f"\n\n{REFERENCE_LEAD}: {reference}" if reference else "")]
+    from . import corpus_laws, rule_quote      # 79.19.40.12 (G): the legal citation, the rubrica without markers
     for t in texts:
-        if t.get("text"):
-            head = d["item"].format(label=t["label"], why=d.get(f"why_{why.get(t['label']) or 'alternativa'}")
-                                    or d["why_alternativa"])
-            parts.append(head + (f" ({t['rubrica']})" if t.get("rubrica") else "") + f"\n{t['text']}")
+        if t.get("text") and why.get(t["label"]) in OTHER_SIDE_WHYS:    # 79.19.40.12 (J): only a marked article
+            head = d["item"].format(label=corpus_laws.cited_label(t["label"]), why=d.get(f"why_{why[t['label']]}") or "")
+            rubrica = rule_quote.clean_rubrica(t.get("rubrica"))
+            parts.append(head + (f" ({rubrica})" if rubrica else "") + f"\n{t['text']}")
     parts.append(d["task"])
     return "\n\n".join(parts)
 
@@ -2062,11 +2182,13 @@ def _log_claims(claims: Dict[str, Any]) -> None:
                             "verdicts": claims.get("verdicts") or []})       # v79.19.31: each claim's (a), (b), (c)
 
 
-def final_text(opinion: str, rendered: str) -> str:
+def final_text(opinion: str, rendered: str, unavailable: str = "") -> str:
     """The opinion as printed: the prose, then the code-rendered procedural section as its own titled section (the
-    page's title, plan_then_write.SECTION_TITLES[4], which step_aside_answer leaves unchecked)."""
+    page's title, plan_then_write.SECTION_TITLES[4], which step_aside_answer leaves unchecked). 79.19.40.12 (F): with
+    no rendered section, unavailable (procedure_unavailable_line) stands as the section."""
     from . import plan_then_write as ptw
     out = (opinion or "").strip()
-    if (rendered or "").strip():
-        out += f"\n\n**5. {ptw.SECTION_TITLES[4]}**\n\n{rendered.strip()}"
+    body = (rendered or "").strip() or (unavailable or "").strip()
+    if body:
+        out += f"\n\n**5. {ptw.SECTION_TITLES[4]}**\n\n{body}"
     return out

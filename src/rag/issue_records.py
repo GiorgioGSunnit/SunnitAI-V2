@@ -480,13 +480,18 @@ def graded_later(rec: Dict[str, Any], grade: int) -> bool:
     return True
 
 
+STATED_KEPT = "addebito indicato"       # 79.19.40.12 (B): why a stated charge's record is kept
+
+
 def build(topics: Sequence[Dict[str, Any]], rows: Sequence[Dict[str, Any]], analysis: Dict[str, Any],
           questions: Sequence[Dict[str, Any]] = (), others: Sequence[Dict[str, Any]] = (),
-          grading: Optional[Dict[str, Any]] = None, rubriche: Optional[Dict[str, str]] = None
-          ) -> Dict[str, Dict[str, Any]]:
+          grading: Optional[Dict[str, Any]] = None, rubriche: Optional[Dict[str, str]] = None,
+          stated: Sequence[str] = ()) -> Dict[str, Dict[str, Any]]:
     """{label: record} for every article of the listed topics (kept: why), the altri profili (dropped: grado 1 / beyond
     the topics' number) and the prefilter's drops (dropped: prefiltro). v79.12.1: each record's rubrica is its own
-    (own_rubrica; rubriche: the store's headings by label), never its topic's."""
+    (own_rubrica; rubriche: the store's headings by label), never its topic's. 79.19.40.12 (B): an article of
+    «stated» (interactive_flow.stated_charges: the charge or claim the user named or the frame read) is writable
+    whatever its grade -- kept «addebito indicato»."""
     from .interactive_flow import _key, _parse_label, _topic_refs
     by_key = {_key(r["_article"]): r for r in rows or [] if r.get("_article")}
     places: Dict[Tuple[str, str], Dict[str, Any]] = {}      # v79.19.35 (Flav): the reranker's place, the fused rank
@@ -498,6 +503,12 @@ def build(topics: Sequence[Dict[str, Any]], rows: Sequence[Dict[str, Any]], anal
     out: Dict[str, Dict[str, Any]] = {}
     from . import comma_material
     by_grade: List[str] = []            # v79.19.9 (A, row 107): the records writable by their grade alone
+    stated_keys = set()
+    for x in stated or ():
+        try:
+            stated_keys.add(_key(_parse_label(x)))
+        except Exception:           # noqa: BLE001 -- a label the parser cannot read
+            pass
     for t in topics or []:
         grades = t.get("grades") or {}
         matched = set(t.get("matched") or [])
@@ -529,7 +540,10 @@ def build(topics: Sequence[Dict[str, Any]], rows: Sequence[Dict[str, Any]], anal
             # list (79.8's «non scrivibile» kept 21 key articles out); the writer's refs already rank every graded
             # article (capped_refs), the link, the plan issues and the fallback plan read them too (_topic_refs all_)
             planned = ref in _topic_refs(t)
-            writable = planned or (isinstance(grade, int) and grade >= 2)
+            charged = _key(ref) in stated_keys          # 79.19.40.12 (B): the stated charge is never dropped
+            if charged:
+                kept.append(STATED_KEPT)
+            writable = planned or charged or (isinstance(grade, int) and grade >= 2)
             if writable and not planned:
                 by_grade.append(label)
             rubrica = own_rubrica(label, row, t, rubriche)          # v79.12.1: never the topic's heading

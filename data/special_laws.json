@@ -1222,6 +1222,93 @@
     "LOCAZIONE ABITATIVA DI NATURA TRANSITORIA",
     "LOCAZIONE ABITATIVA PER STUDENTI UNIVERSITARI"
    ]
+  },
+  {
+   "id": "riscossione_imposte_602_1973",
+   "name": "D.P.R. 602/1973 (riscossione delle imposte sul reddito)",
+   "family": "tributario",
+   "number": "602",
+   "year": "1973",
+   "aliases": [
+    "602/1973",
+    "602/73",
+    "riscossione delle imposte sul reddito"
+   ],
+   "signal": "\\bcartell\\w*\\s+(?:esattorial|di\\s+pagamento)|\\briscossion\\w*\\s+(?:coattiv|delle\\s+impost)|\\bagente\\s+della\\s+riscossione|\\bagenzia\\s+(?:delle\\s+)?entrate[-\\s]+riscossione|\\biscrizion\\w*\\s+a\\s+ruolo|\\bfermo\\s+amministrativ|\\bipoteca\\s+(?:esattorial|dell['’]\\s*agente)|\\brateizzazion\\w*\\s+(?:del(?:le)?\\s+)?(?:cartell|debit)",
+   "_about": "79.19.40.12 (K): a tax law loaded in the graph with no entry before -- it now counts for the tax matter (out_of_corpus.laws_of) and is admitted at the gates by its signal",
+   "archive_names": [
+    "Riscossione delle imposte sul reddito (D.P.R. 602/1973)"
+   ]
+  },
+  {
+   "id": "sanzioni_tributarie_471_1997",
+   "name": "D.Lgs. 471/1997 (sanzioni tributarie non penali)",
+   "family": "tributario",
+   "number": "471",
+   "year": "1997",
+   "aliases": [
+    "471/1997",
+    "471/97",
+    "sanzioni tributarie non penali"
+   ],
+   "signal": "\\bsanzion\\w*\\s+(?:amministrativ\\w*\\s+)?tributari|\\bomess\\w*\\s+versament|\\bdichiarazion\\w*\\s+infedel|\\binfedel\\w*\\s+dichiarazion|\\bomess\\w*\\s+dichiarazion|\\btardiv\\w*\\s+versament",
+   "_about": "79.19.40.12 (K): a tax law loaded in the graph with no entry before -- it now counts for the tax matter (out_of_corpus.laws_of) and is admitted at the gates by its signal",
+   "archive_names": [
+    "Sanzioni tributarie non penali (D.Lgs. 471/1997)"
+   ]
+  },
+  {
+   "id": "sanzioni_tributarie_472_1997",
+   "name": "D.Lgs. 472/1997 (disposizioni generali in materia di sanzioni amministrative tributarie)",
+   "family": "tributario",
+   "number": "472",
+   "year": "1997",
+   "aliases": [
+    "472/1997",
+    "472/97",
+    "sanzioni amministrative tributarie"
+   ],
+   "signal": "\\bsanzion\\w*\\s+(?:amministrativ\\w*\\s+)?tributari|\\bravvediment\\w*\\s+operos|\\bcumulo\\s+giuridico\\s+(?:delle\\s+)?sanzion|\\batto\\s+di\\s+contestazione\\s+(?:delle\\s+)?sanzion|\\birrogazion\\w*\\s+(?:delle\\s+)?sanzion",
+   "_about": "79.19.40.12 (K): a tax law loaded in the graph with no entry before -- it now counts for the tax matter (out_of_corpus.laws_of) and is admitted at the gates by its signal",
+   "archive_names": [
+    "Sanzioni amministrative tributarie, disposizioni generali (D.Lgs. 472/1997)"
+   ]
+  },
+  {
+   "id": "imposta_registro_131_1986",
+   "name": "D.P.R. 131/1986 (testo unico dell'imposta di registro)",
+   "family": "tributario",
+   "number": "131",
+   "year": "1986",
+   "aliases": [
+    "131/1986",
+    "131/86",
+    "testo unico dell'imposta di registro",
+    "imposta di registro"
+   ],
+   "signal": "\\bimposta\\s+di\\s+registro|\\bregistrazion\\w*\\s+(?:del(?:l['’]\\s*)?\\s*(?:contratt|att|sentenz)|tardiv)|\\bavvis\\w*\\s+di\\s+liquidazion",
+   "_about": "79.19.40.12 (K): a tax law loaded in the graph with no entry before -- it now counts for the tax matter (out_of_corpus.laws_of) and is admitted at the gates by its signal",
+   "archive_names": [
+    "D.P.R. 131/1986 - Testo unico dell'imposta di registro"
+   ]
+  },
+  {
+   "id": "imposta_successioni_346_1990",
+   "name": "D.Lgs. 346/1990 (testo unico dell'imposta sulle successioni e donazioni)",
+   "family": "tributario",
+   "number": "346",
+   "year": "1990",
+   "aliases": [
+    "346/1990",
+    "346/90",
+    "testo unico dell'imposta sulle successioni e donazioni",
+    "imposta di successione"
+   ],
+   "signal": "\\bimpost\\w*\\s+(?:sulle\\s+|di\\s+)?(?:successioni|successione|donazion)|\\bdichiarazion\\w*\\s+di\\s+successione",
+   "_about": "79.19.40.12 (K): a tax law loaded in the graph with no entry before -- it now counts for the tax matter (out_of_corpus.laws_of) and is admitted at the gates by its signal",
+   "archive_names": [
+    "D.Lgs. 346/1990 - Testo unico dell'imposta sulle successioni e donazioni"
+   ]
   }
  ],
  "families": {

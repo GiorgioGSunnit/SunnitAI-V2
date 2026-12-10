@@ -33,7 +33,10 @@
         "Testo Unico IVA 2026": 0,
         "Testo unico delle imposte sui redditi 2026": 0
       },
-      "sides": [],
+      "sides": [
+        "ricorrente",
+        "resistente"
+      ],
       "rite": [],
       "time_limits": 0,
       "map_rows": [
@@ -43,7 +46,6 @@
       "rulings": 0,
       "date": "2026-12-10",
       "missing": [
-        "sides",
         "rite",
         "time_limits",
         "rulings"

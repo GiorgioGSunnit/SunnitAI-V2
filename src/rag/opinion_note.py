@@ -10,6 +10,7 @@ text is not touched.
 when the side is unknown.
 
 79.19.40.6: (item 2) the administrative rite's sides, «ricorrente» and «resistente», named as the others (party_names).
+79.19.40.12 (E): the tax rite's, by view (party_names_by_view «tributario»: the taxpayer, the tax office).
 (item 3) one line under the opinion, printed by code: the articles the case analysis names that the fetch did not find
 in the primary corpus (state["sources_missing"], interactive_flow.sources_missing at round 1), as sources indicated and
 not available (missing_line; data «sources_missing»); none when there is none.
@@ -50,9 +51,11 @@ def party(state: Dict[str, Any]) -> Tuple[str, str]:
     """79.19.40.5 (item 4): (the side, the sentence naming it) -- the conversation's side (followup.settle_side, read
     once and kept in the state); «party_unknown»'s sentence for an unknown side."""
     from . import followup
-    role = str(followup.settle_side(state).get("role") or "")
+    cs = followup.settle_side(state)
+    role = str(cs.get("role") or "")
     d = data()
-    name = str((d.get("party_names") or {}).get(role) or "")
+    name = followup.by_view(d.get("party_names_by_view"), role, cs.get("views") or []) or \
+        str((d.get("party_names") or {}).get(role) or "")      # 79.19.40.12 (E): the tax rite's own names
     return role, (str(d.get("party") or "").format(party=name) if name else str(d.get("party_unknown") or "")).strip()
 
 
@@ -98,7 +101,8 @@ def names(state: Dict[str, Any], labels: Sequence[str]) -> Dict[str, str]:
         if not rubrica:
             row = rows.get(flow._key(flow._parse_label(label))) or {}
             rubrica = str((row.get("s") or {}).get("titolo_articolo") or "").strip()
-        out[label] = rubrica.rstrip(".")
+        from . import rule_quote        # 79.19.40.12 (G): never a footnote marker («[153]») in the closing line
+        out[label] = rule_quote.clean_rubrica(rubrica).rstrip(".")
     return out
 
 
@@ -122,11 +126,12 @@ def closing(lines: Sequence[Tuple[str, str]], articles: Sequence[str], rubriche:
     def rub(label: str) -> str:
         return str(d.get("rubrica") or "").format(rubrica=rubriche[label]) if rubriche.get(label) else ""
     line_names = d.get("line_names") or {}
-    items = [str(d.get("line_item") or "").format(name=line_names.get(kind) or kind.replace("_", " "), article=a,
-                                                  rubrica=rub(a)) for kind, a in lines]
+    from .corpus_laws import cited_label        # 79.19.40.12 (G): the law by its legal citation, no loading year
+    items = [str(d.get("line_item") or "").format(name=line_names.get(kind) or kind.replace("_", " "),
+                                                  article=cited_label(a), rubrica=rub(a)) for kind, a in lines]
     taken = {a for _, a in lines}
     rest = [a for a in articles if a not in taken][:int(d.get("max_articles") or 0) or None]
-    items += [str(d.get("article_item") or "").format(article=a, rubrica=rub(a)) for a in rest]
+    items += [str(d.get("article_item") or "").format(article=cited_label(a), rubrica=rub(a)) for a in rest]
     return str(d.get("closing") or "").format(items="; ".join(items)) if items else ""
 
 

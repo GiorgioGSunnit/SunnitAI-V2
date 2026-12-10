@@ -220,10 +220,15 @@ def test_off_a_hypothesis_article_judged_no_is_listed_for_the_other_side(monkeyp
     assert "646 c.p." not in O.article_labels(_hyp_state(), VERIFIED)
 
 
-def test_off_the_client_own_reading_is_an_alternative_qualification(monkeypatch):
+def test_off_the_client_own_reading_is_never_the_other_sides(monkeypatch):
+    # 79.19.40.12 (J): the client's own subordinate line helps the client -- no mark of the other side's: left out
+    # (it was «alternativa» by default until .40.12); an alternative qualification is the read's «alternatives»
     monkeypatch.setenv("FIT_VETO_HYPOTHESES", "false")
     s = _hyp_state()
     s["read"]["hypotheses"].append({"line": "subordinata", "institutions": ["appropriazione indebita"]})
+    assert "other_side" not in O.material(s, VERIFIED)
+    s["read"]["alternatives"] = [{"name": "appropriazione indebita", "why": "la cosa era stata prestata"}]
+    s["read"]["hypotheses"] = []
     assert O.material(s, VERIFIED)["other_side_why"] == {"646 c.p.": "alternativa"}
 
 

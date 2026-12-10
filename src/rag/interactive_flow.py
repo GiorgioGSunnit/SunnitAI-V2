@@ -4806,7 +4806,8 @@ def build_records(state: Dict[str, Any], rows: Sequence[Dict[str, Any]]) -> None
     analysis = _restored_analysis(state["analysis"])
     records = issue_records.build(state.get("topics") or [], rows, analysis, state.get("questions") or [],
                                   state.get("others") or [], state.get("grading") or {},
-                                  rubriche=_isolated("record_rubriche", lambda: _pool_rubriche_labels(state), {}) or {})
+                                  rubriche=_isolated("record_rubriche", lambda: _pool_rubriche_labels(state), {}) or {},
+                                  stated=_isolated("stated_charges", lambda: stated_charges(state), []) or [])
     state["sentences"] = case_sentences(state)
     issue_records.refresh(records, analysis, state.get("questions") or [], state["sentences"])   # v60g: round 1's links
     state["records"] = issue_records.jsonable(records)
@@ -9592,9 +9593,11 @@ def opinion_answer(state: Dict[str, Any], page: str, rows: Sequence[Dict[str, An
     last (law_currency.block_for on the lines and the articles the text cites), logged «sources_block»."""
     from . import corpus_laws, opinion_writer
     op = dict(state.get("opinion_writer") or {})
-    text = step_aside_answer(state, opinion_writer.final_text(op.get("text") or "", rendered), rows, case, rendered)
+    unavailable = str((op.get("procedure_unavailable") or {}).get("line") or "")     # 79.19.40.12 (F)
+    text = step_aside_answer(state, opinion_writer.final_text(op.get("text") or "", rendered, unavailable), rows, case,
+                             rendered)
     titles: List[Dict[str, str]] = []
-    text = corpus_laws.cite_titles(text, titles)
+    text = corpus_laws.cite_titles(text, titles, op.get("articles") or [])     # 79.19.40.12 (G): the given labels
     from . import followup, opinion_note    # 79.19.40 (OPINION_NOTE): the note above, the closing line under -- by code
     if opinion_note.enabled() or followup.enabled():
         # 79.19.40.5 (item 1): the conversation's side, read from the frame at the first turn and kept with the session
@@ -9916,9 +9919,11 @@ def step_aside_at(state: Dict[str, Any], reason: str, label: str, source: Dict[s
 
 
 # v79.19.4 (rule 3): only the settled charge may stop the method -- a decisive candidate that fails the decomposition
-# makes it step aside only when it came by choose_charge's own rules (the user's article, the rubrica match); one read
-# from the facts (a first-read hypothesis, the frame's reading) is dropped (case_frame.drop_hypothesis) and the method
-# runs on the remaining verified lines -- none left: it steps aside after the analysis step (step_aside_if_no_line)
+# makes it step aside only when it came by choose_charge's own rules (the user's article, the rubrica match; 79.19.40.12
+# (B): the frame's charge when the text itself states it -- stated_charges(state, frame=False)); one read from the
+# facts (a first-read hypothesis, the frame's charge the text does not state) is dropped (case_frame.drop_hypothesis)
+# and the method runs on the remaining verified lines -- none left: it steps aside after the analysis step
+# (step_aside_if_no_line)
 CHARGE_STOPS_METHOD = ("user_article", "rubrica_match")
 
 
@@ -9927,7 +9932,8 @@ def decisive_failed(state: Dict[str, Any], reason: str, label: str, source: Dict
     (step_aside_at, as 79.19.3); a hypothesis: dropped, recorded in state["method_dropped"] for step_aside_if_no_line."""
     from . import case_frame
     rule = str((source or {}).get("rule") or "")
-    if rule in CHARGE_STOPS_METHOD:
+    if rule in CHARGE_STOPS_METHOD or (rule == "case_frame" and _key(_parse_label(label)) in
+                                       {_key(_parse_label(x)) for x in stated_charges(state, frame=False)}):
         step_aside_at(state, reason, label, source)
         return
     case_frame.drop_hypothesis(state, label, reason, rule)
@@ -10891,15 +10897,35 @@ def general_rows(state: Dict[str, Any], posture: Dict[str, Any], grounds: Dict[s
 
 
 def user_named(state: Dict[str, Any]) -> List[Tuple[str, str]]:
-    """v65: the articles the user names -- intake's named_articles, and those the case's text cites -- each once."""
+    """v65: the articles the user names -- intake's named_articles, and those the case's text cites -- each once.
+    79.19.40.12 (A): in a criminal case the text is read with its bare charge numbers as c.p. articles
+    (intake._articles_text)."""
     from . import defensive_generation as dg
     out: List[Tuple[str, str]] = []
     for a in (state.get("intake") or {}).get("named_articles") or []:
         if isinstance(a, dict) and a.get("article"):
             out.append(_key(_parse_label(a["article"])))
-    from . import citations
-    out += [_key(r) for r in citations.article_refs(case_text(state)) if len(r) == 2]     # v72: the shared parser
+    from . import citations, intake as _intake
+    text = _intake._articles_text(case_text(state), str((state.get("intake") or {}).get("rito") or ""))
+    out += [_key(r) for r in citations.article_refs(text) if len(r) == 2]     # v72: the shared parser
     return list(dict.fromkeys(out))
+
+
+def stated_charges(state: Dict[str, Any], frame: bool = True) -> List[str]:
+    """79.19.40.12 (B): the charge or claim as stated -- the articles the user names (user_named), the intake's and the
+    case's charge sentences (posture.intake_charges, posture.charge_labels) and the frame's verified charge
+    (case_frame.bound; frame=False: the text's own only) -- as labels, each once. Never dropped from the first
+    hypotheses (issue_records.build: writable whatever its grade; decisive_failed: a frame's charge the text states
+    stops the method as the user's does)."""
+    from . import case_frame, intake as _intake, posture
+    out = [_label(k) for k in user_named(state)]
+    out += posture.intake_charges(state.get("intake") or {})
+    text = _intake._articles_text(case_text(state), str((state.get("intake") or {}).get("rito") or ""))
+    out += posture.charge_labels(text)
+    framed = case_frame.bound(state, "addebito_o_domanda") if frame else None
+    if framed:
+        out.append(str(framed))
+    return list(dict.fromkeys(x for x in out if x))
 
 
 def general_applications(state: Dict[str, Any], roads: Dict[str, List[Dict[str, Any]]],
@@ -11864,7 +11890,9 @@ def _stamped(sections, analysis, rows, documents, case) -> List[Tuple[str, str]]
 
 # v60 (journal 19:12:19): what the user's own words already answer -- the client («Sei l'avvocato di Tizio») and the
 # question they ask (the angle)
-_NAME = r"([A-ZÀ-Ü][\w'’-]+(?:\s+[A-ZÀ-Ü][\w'’-]+)?)"
+# 79.19.40.12 (D): a company's form after its name belongs to it («Alfa S.r.l.», never «Alfa S»)
+_FORM = r"(?i:s\.\s?r\.\s?l\.?|s\.\s?p\.\s?a\.?|s\.\s?n\.\s?c\.?|s\.\s?a\.\s?s\.?|srl\b|spa\b|snc\b|sas\b)"
+_NAME = r"([A-ZÀ-Ü][\w'’-]+(?:\s+(?!" + _FORM + r")[A-ZÀ-Ü][\w'’-]+)?(?:\s+" + _FORM + r")?)"
 # v60d: a courtesy title or a «la società» before the name is not the name
 _TITLE = r"(?i:(?:il\s+|la\s+|lo\s+|l['’]\s*)?(?:sig\.(?:ra)?\s*|signor[ae]?\s+|sig\.na\s*|dott\.(?:ssa)?\s*|" \
          r"dottor(?:essa)?\s+|ing\.\s*|avv\.\s*|prof\.(?:ssa)?\s*|societ[àa]\s+|ditta\s+|impresa\s+|(?:il|la)\s+))?"
@@ -11876,7 +11904,11 @@ _CLIENT_STATED_RE = re.compile(
     + r"|\b(?i:assisto|assistiamo|difendo|difendiamo|rappresento|rappresentiamo|tutelo|seguo|patrocino|agisco per(?: conto di)?)"
       r"\s+" + _TITLE + _NAME
     + r"|\b(?i:(?:il|la)\s+mi[oa]\s+(?:cliente|assistit[oa])|(?:il|la)\s+nostr[oa]\s+(?:cliente|assistit[oa]))"
-      r"\s*(?i:è|e'|si chiama|:)?\s*" + _TITLE + _NAME)
+      r"\s*(?i:è|e'|si chiama|:)?\s*" + _TITLE + _NAME
+    # 79.19.40.12 (D): the defence asked for -- «Redigi la difesa della società Alfa S.r.l.», «difendere la società X»
+    + r"|\b(?i:redig\w*|scriv\w*|prepar\w*|predispo\w*|impost\w*|cur[ao]|curare|elabor\w*|assum\w*)\s+"
+      r"(?i:la\s+|una\s+)?(?i:difesa)\s+(?:(?i:di|del|della|dello|dei|delle)\s+|(?i:dell['’])\s*)" + _TITLE + _NAME
+    + r"|\b(?i:difendere)\s+" + _TITLE + _NAME)
 # v60d: the client by the role the case gives it («difendo l'imputato», «assisto la persona offesa», «il mio cliente è
 # il convenuto»): the party whose role holds the word
 _ROLE_WORDS = (r"imputat[oa]|indagat[oa]|persona offesa|vittima|querelante|denunciante|attore|attrice|convenut[oa]|"
@@ -13381,7 +13413,9 @@ def followup_turn(message: str, state: Dict[str, Any], t0: float) -> Dict[str, A
     # opinion's (corpus_laws.cite_titles); the replacements logged «titles_cited»
     from . import corpus_laws
     titles: List[Dict[str, str]] = []
-    answer = _isolated("followup_titles", lambda: corpus_laws.cite_titles(answer, titles), answer) or answer
+    given = [str(i.get("label") or "") for i in ((followup.held(state) or {}).get("items") or [])     # 79.19.40.12
+             if isinstance(i, dict)] + list((state.get("opinion_writer") or {}).get("articles") or [])    # (G)
+    answer = _isolated("followup_titles", lambda: corpus_laws.cite_titles(answer, titles, given), answer) or answer
     if titles:
         _log("titles_cited", {"where": "followup", "titles": titles})
     touch(state, "follow-up")

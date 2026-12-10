@@ -38,15 +38,21 @@ The intake reads every request once and picks one route (`src/rag/intake.py:ROUT
   - The refusal fires only when the *rules* or the verified case frame found the rito (confidence `rule` or `frame`).
     If the model found it, the request is not refused (`src/rag/intake.py:route_of`). When the graph's names could
     not be read, only a forced matter is refused.
-  - Tax laws with no entry in `data/special_laws.json` do not count for the matter: D.P.R. 602/1973, d.lgs.
-    471/1997 and 472/1997, D.P.R. 131/1986, d.lgs. 346/1990. The reati tributari law is in the penal family.
+  - Since 79.19.40.12 the tax laws D.P.R. 602/1973, d.lgs. 471/1997 and 472/1997, D.P.R. 131/1986 and d.lgs.
+    346/1990 have their `data/special_laws.json` entries and count for the tax matter. The reati tributari law is in
+    the penal family.
   - Each matter has a readiness record (data «readiness», filled by `scripts/corpus_health.py --readiness`): the
     laws loaded, their completeness, the frame's own sides, the rite's articles, the time-limit blocks, the map rows,
-    the rulings linked to its statutes. It never refuses. On 10 Dec 2026, tributario lacks its own sides, rite
-    articles, time limits and linked rulings; fallimentare lacks its own sides, time limits, map rows and linked
-    rulings. An opinion on either carries the «Limiti delle fonti» block, printed by code (data «limits», a draft
-    for the lawyer), listing these gaps and, for the case, no map row its words name or no ruling linked to its
-    lines.
+    the rulings linked to its statutes. It never refuses. On 10 Dec 2026, tributario lacks its rite articles, time
+    limits and linked rulings (its sides are the ricorrente, the taxpayer, and the resistente, the tax office, since
+    79.19.40.12); fallimentare lacks its own sides, time limits, map rows and linked rulings. An opinion on either
+    carries the «Limiti delle fonti» block, printed by code (data «limits», a draft for the lawyer), listing these
+    gaps and, for the case, no map row its words name or no ruling linked to its lines.
+  - A matter with neither rite articles nor time-limit blocks (tributario today) gets no term and no procedural step
+    from the writer: the writer is told to state none, the procedural section prints «Termini e adempimenti
+    processuali della materia … non sono disponibili nel corpus» (data/opinion_note.json «procedure_unavailable», a
+    draft), and the term check removes a sentence that states a term anyway (`opinion_writer.checks`, «terms_removed»).
+    A procedural step written with no term in it is left to the instruction (79.19.40.12).
   - A request to draft an act (`atto`) on either matter is never refused: it takes the generation route.
   - A *question* or a *calculation* on a tax matter is not refused. It gets the plain answer, whose calculation gate
     reaches the tax calculators (`src/rag/intake.py:route_of` docstring).
@@ -57,7 +63,8 @@ The intake reads every request once and picks one route (`src/rag/intake.py:ROUT
   (`scripts/law_currency.py`, offline; rerun after any load). A law with no supporting passage has the field empty:
   on 10 Dec 2026, 25 statutes have no date and 81 no status. The graph stores no load day; it comes from the BE
   ingest log (`scripts/ingest_load_days.py`, run on be2) and is printed as the loading day, never as the date the
-  text is current to. With `SOURCES_CURRENCY` on, an opinion and a follow-up end with the «Fonti normative e
+  text is current to. Since 79.19.40.12, 70 of the 102 laws have a load day; 11 have neither a date nor a load day
+  (the log starts on 21 Jul 2026; among them the Codice Civile, c.p.c., c.p.p., the Costituzione). With `SOURCES_CURRENCY` on, an opinion and a follow-up end with the «Fonti normative e
   aggiornamento dei testi» block (data/sources_block.json, a draft for the lawyer).
 - **Short questions get a plain answer, not a parere.** A single question of at most
   `src/rag/intake.py:QUESTION_MAX_WORDS` = 35 words with no facts is a `quesito`. A message naming an article in at
@@ -203,6 +210,31 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
 - If no party can be picked, the parere examines the parties' positions without taking one
   (`CLIENT_UNKNOWN`).
 - Always check that first line. A wrong client turns the whole strategy around.
+- The client's role must fit the rite (79.19.40.12, data/case_frame.json «ruoli_per_rito»): a «convenuto» in a penal
+  case is read as the accused, an «imputato» in a civil case as the convenuto, and in the administrative and tax
+  rites a private client is the ricorrente. A role with no side to read leaves the party «non indicata».
+- «Redigi la difesa della società X», «difendere la società X» name X as the client (79.19.40.12).
+
+### The charge
+
+- In a criminal case a charge or a conviction stated by a bare number («condannato al 624», «imputato per il 624»,
+  «contestato il 624», «ex 624») is the user naming that c.p. article when the number is an offence there
+  (data/cp_offences.json, built read-only by `scripts/cp_offences.py`: a penalty in the procedural store or a comma
+  that punishes, Libro II onwards). «contestato» and «ex» are read so only once the rite is penal.
+- The charge the user states, or the frame reads from the text, is never dropped for its grade
+  (`issue_records.build`, «addebito indicato»). A repealed article is still excluded, and a verified fit «no» still
+  keeps it at the subordinate line at most.
+- A supposed charge (a reading's hypothesis, a rubrica match, the frame's own) must be an offence: a c.p. article
+  with no penalty (competence, procedure, circumstances, an extension, a repealed article) never takes the charge's
+  slot. Articles of other codes and laws are not judged by this list (the procedural store holds c.p. penalties only).
+
+### Points to verify
+
+- The engine's open points are questions for the client. The writer lists them and never answers them in a section
+  of its own; a section headed «Risposte ai punti da verificare / da chiarire» is removed by code, and one headed
+  «Risposte ai quesiti» or «… ai punti della richiesta» too when the case poses no question
+  (`opinion_writer.points_answers_out`, 79.19.40.12). The points to verify are matched by their own words only: a
+  heading on the request's points answers the user's questions and stays when the case poses them.
 
 ## 4. Time and model limits
 

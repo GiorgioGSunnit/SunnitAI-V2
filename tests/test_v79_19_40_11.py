@@ -141,9 +141,10 @@ def test_the_map_matters_are_rows_of_the_taxonomy():
 def test_a_record_names_its_empty_fields():
     rec = O.readiness("tributario", ["Legge Inventata 2026"], {"Legge Inventata 2026": 0, "Altra": 3}, 0, "2026-12-10")
     assert rec["laws"] == ["Legge Inventata 2026"] and rec["completeness"] == {"Legge Inventata 2026": 0}
-    assert rec["sides"] == [] and rec["rite"] == [] and rec["time_limits"] == 0          # no view, rite, stages of its own
+    # 79.19.40.12 (E): the tax view's own sides (ricorrente, resistente); no rite, no stages of its own
+    assert rec["sides"] == ["ricorrente", "resistente"] and rec["rite"] == [] and rec["time_limits"] == 0
     assert rec["map_rows"] == O.map_rows_used("tributario") and rec["map_rows"]
-    assert rec["missing"] == ["sides", "rite", "time_limits", "rulings"] and rec["ready"] is False
+    assert rec["missing"] == ["rite", "time_limits", "rulings"] and rec["ready"] is False
     empty = O.readiness("fallimentare", [], {}, None)
     assert {"laws", "completeness", "rulings"} <= set(empty["missing"]) and "rite" not in empty["missing"]
 
@@ -617,7 +618,7 @@ def test_the_matters_their_laws_and_the_refused_ones():
     text = H.matters_text(H.currency_gaps([TAX_LAW, CIRCULAR], {}), got,
                           {"tributario": O.readiness("tributario", [TAX_LAW], {TAX_LAW: 0}, 0)})
     assert "refused now: fallimentare" in text and "- fallimentare: 0 primary laws loaded -- refused" in text
-    assert f"- {CIRCULAR} (circular)" in text and "readiness tributario: missing sides, rite, time_limits, rulings" in text
+    assert f"- {CIRCULAR} (circular)" in text and "readiness tributario: missing rite, time_limits, rulings" in text
 
 
 def test_a_completeness_result_is_matched_by_its_file_name():

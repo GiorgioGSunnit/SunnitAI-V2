@@ -428,8 +428,11 @@ def _stated_landlocked(out: Dict[str, Any], case_text: str) -> None:
 
 _NAME = r"((?:[A-Z][\w'’.-]*)(?:\s+(?:[A-Z][\w'’.-]*|s\.?r\.?l\.?|s\.?p\.?a\.?|srl|spa))*)"
 _THE = r"(?:(?:il|la|lo|l'|i|gli|le) )?(?:(?:sig\.?(?:ra)?|signor[ae]?|dott\.?(?:ssa)?|società|ditta) )?"
-_CLIENT_RES = [re.compile(r"(?i:assum\w*|prend\w*)\s+(?i:la\s+|le\s+)?(?i:difesa|patrocinio|vesti del (?:legale|"
+_CLIENT_RES = [re.compile(r"(?i:assum\w*|prend\w*|redig\w*|scriv\w*|prepar\w*|predispo\w*|impost\w*|cur[ao]|curare|"
+                          r"elabor\w*)\s+(?i:la\s+|le\s+|una\s+)?(?i:difesa|patrocinio|vesti del (?:legale|"
                           r"difensore|avvocato))\s+(?i:di|del|della|dello|dell')\s*" + _THE + _NAME),
+               # 79.19.40.12 (D): «difendere la società Alfa S.r.l.»
+               re.compile(r"\b(?i:difendere)\s+" + _THE + _NAME),
                re.compile(r"(?i:legale|difensore|avvocato|patrocinatore)\s+(?i:di|del|della|dello|dell')\s*" + _THE + _NAME),
                re.compile(r"(?i:per conto|nell'interesse)\s+(?i:di|del|della|dello|dell')\s*" + _THE + _NAME)]
 _LAWYER_RE = r"\bavvocat|\blegale\b|difensor|candidat|studio legale|\bscrivente\b|\bconsulente\b|\bio\b"

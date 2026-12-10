@@ -127,8 +127,10 @@ COUNTERS = ("frame_fields_verified",) + tuple(f"frame_unverified.{f}" for f in F
     ("frame_corrections_applied", "frame_pretese_count", "frame_article_disputed", "frame_role_deduced") + \
     ("frame_hypothesis_confirmed", "frame_hypothesis_dropped", "frame_article_uncited") + \
     ("frame_retried", "frame_timeout") + \
-    ("frame_quesiti_from_pieces", "frame_quesiti_from_rules")  # v79.19.0; .1 (1); .2 (2); v79.19.15 (release): the
-#   read's one retry; v79.19.16 (item 1): a quesito verified as the whole question its pieces are, the rules' quesiti
+    ("frame_quesiti_from_pieces", "frame_quesiti_from_rules") + \
+    ("frame_role_from_side",)  # v79.19.0; .1 (1); .2 (2); v79.19.15 (release): the read's one retry; v79.19.16 (item
+#   1): a quesito verified as the whole question its pieces are, the rules' quesiti; 79.19.40.12 (D): a role that did
+#   not fit the rite, read as the rite's role of its side (fit_role)
 OK, FAILED, MALFORMED, TIMEOUT, NO_TEXT = "ok", "failed", "malformed", "timeout", "no_text"
 # v79.19.0 (item 3): the frame may read several charges / claims (addebito_o_domanda a list of 1..MAX_PRETESE); the
 # first is the charge the principale line is built on (frame «addebito_o_domanda»), every verified one is in frame
@@ -824,8 +826,14 @@ def _verify_one_addebito(rep: _Report, raw: Any, rito: str) -> Optional[Dict[str
     art = _parse_charge_article(rep, article_raw, rito, "articolo", raw) if not _blank(article_raw) else None
     hypothesis = None           # v79.19.2 (item 2): the reply's article the text never cites -- a hypothesis
     if art:
-        named = _frase_articles(" ".join(quoted))
-        if not named and not cited_anywhere(rep.text, art):
+        # 79.19.40.12 (A): in a criminal case a bare offence number stated as the charge («imputato per il 624») cites
+        # the c.p. article -- the copies read with cp_offences.with_code
+        said, whole = " ".join(quoted), rep.text
+        if rito in PENAL_RITI:
+            from . import cp_offences
+            said, whole = cp_offences.with_code(said), cp_offences.with_code(whole)
+        named = _frase_articles(said)
+        if not named and not cited_anywhere(whole, art):
             # the charge sentence cites no article and the case text cites this number nowhere: the model's article is
             # read from memory -- the hypothesis path (a fit candidate, the charge only on a verified «si» / «dipende»)
             hypothesis, art = art, None
@@ -1056,11 +1064,49 @@ def verify(raw: Any, text: str, rito_hint: str = "") -> Dict[str, Any]:
     unknown = config().get("unknown") or "sconosciuto"
     rito = (rep.frame["rito"] or {}).get("intake") or ""
     rito = rito if rito and rito != unknown else str(rito_hint or "")     # «sconosciuto»: the fallback's rito
+    fit_role(rep, rito)
     _verify_addebito(rep, get("addebito_o_domanda") if get("addebito_o_domanda") is not None else
                      _get(raw, "addebito", "domanda"), rito)
     _verify_istituto(rep, get("istituto"))
     _verify_quesiti(rep, get("quesiti"))
     return _finish(rep)
+
+
+def role_for_rito(value: str, rito: str) -> Tuple[str, str]:
+    """79.19.40.12 (D): (the frame role that fits the rite, the side it was read from) -- the value itself when the rite
+    admits it (data «ruoli_per_rito» «ammessi») or no table holds the rite; else the rite's role of the value's side
+    (data «lato_del_ruolo»: accused | victim), with that side; ("", "") when the side gives none."""
+    table = (config().get("ruoli_per_rito") or {}).get(str(rito or ""))
+    if not isinstance(table, dict) or not value or value in (table.get("ammessi") or []):
+        return value, ""
+    side = str((config().get("lato_del_ruolo") or {}).get(value) or "")
+    role = str(table.get(side) or "") if side else ""
+    return (role, side) if role else ("", "")
+
+
+def fit_role(rep: _Report, rito: str) -> None:
+    """79.19.40.12 (D): a verified role that does not fit the rite («convenuto» in a penal case, «imputato» in a civil
+    one) is the rite's role of its side (role_for_rito: kept with «dal_ruolo» / «lato», counted frame_role_from_side,
+    logged); one whose side gives none is dropped (frame_unverified.ruolo) and the rules fill it. «sconosciuto» and a
+    rite with no table: unchanged."""
+    got = rep.frame.get("ruolo")
+    unknown = config().get("unknown") or "sconosciuto"
+    if not got or not rito or rito == unknown or got.get("valore") == unknown:
+        return
+    value = str(got.get("valore") or "")
+    role, side = role_for_rito(value, rito)
+    if role == value:
+        return
+    if not role:
+        rep.frame["ruolo"] = None
+        rep.fail("ruolo", f"il ruolo «{value}» non è del rito {rito} e il suo lato non dà un ruolo", value)
+        return
+    rep.frame["ruolo"] = {**got, "valore": role, "intake": (config().get("ruoli") or {}).get(role, role),
+                          "dal_ruolo": value, "lato": side}
+    rep.counters["frame_role_from_side"] = 1
+    rep.log.append({"field": "ruolo", "reason": f"il ruolo «{value}» non è del rito {rito}: dal lato ({side}) «{role}»",
+                    "value": value})
+    logger.info("case_frame: role %s does not fit the rite %s: %s from the side %s", value, rito, role, side)
 
 
 def _finish(rep: _Report, failed: bool = False) -> Dict[str, Any]:

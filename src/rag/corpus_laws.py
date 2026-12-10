@@ -241,7 +241,7 @@ def _title_patterns() -> List[Tuple["re.Pattern", str]]:
     return _TITLES[id(exp)]
 
 
-def cite_titles(text: str, log: Optional[List[Dict[str, str]]] = None) -> str:
+def cite_titles(text: str, log: Optional[List[Dict[str, str]]] = None, given: Sequence[str] = ()) -> str:
     """v79.12.5 (item 8): the text with every mapped document title in its legal citation (_title_patterns: the
     archive name exactly, whitespace aside, or the bracketed name without its year) -- never a document title in the
     printed text; each replacement into log ({"title", "citation"})."""
@@ -261,7 +261,7 @@ def cite_titles(text: str, log: Optional[List[Dict[str, str]]] = None) -> str:
         # review: a title the text gave beside its own citation («d.lgs. 206/2005 (Codice del Consumo)») -- once
         k = r"\s+".join(re.escape(w) for w in key.split())
         out = re.sub(rf"(?<![\w.]){k}(?:\s*,)?\s+(?:\(\s*{k}(?![\w/])\s*\)|{k}(?![\w/]))", key, out)
-    return loading_years_out(out, log)
+    return loading_years_out(out, log, given)
 
 
 # 79.19.40.8 (B1): the year of loading never reaches a citation. A document's name ends with the year it was loaded or
@@ -298,7 +298,7 @@ def loading_years() -> set:
     return {m.group(1) for n in names for m in [_EDITION_RE.search(n)] if m and without_edition(n) != n}
 
 
-def loading_years_out(text: str, log: Optional[List[Dict[str, str]]] = None) -> str:
+def loading_years_out(text: str, log: Optional[List[Dict[str, str]]] = None, given: Sequence[str] = ()) -> str:
     """79.19.40.8 (B1): «<act> <year> (<citation>)» / «<act> <year> <citation>» -> the citation; «<citation> <loading
     year>» -> the citation; «<act> <year> (<a title>)» -> «(<a title>)». The year is a loading year (loading_years); a
     year with a number («d.lgs. 241/1990») is never touched. Each removal logged ({"title": what went, "citation": what
@@ -322,7 +322,49 @@ def loading_years_out(text: str, log: Optional[List[Dict[str, str]]] = None) -> 
         return ""
     out = re.sub(rf"(?<![\w.]){_ACT}\s*(?:n\.\s*)?(?:del\s+)?{year}(?![\d/])\s*(?=\(\s*[A-ZÀ-Ý])", drop, out,
                  flags=re.IGNORECASE)
-    return out
+    return bare_acts_out(out, year, log, given)
+
+
+# 79.19.40.12 (G): an act with a loading year and nothing after it («art. 69 del D.Lgs. 2026», «art. 60 D.Lgs. 2026»):
+# the writer, shown «69 Locazioni di Immobili Urbani 2026», made the law an act of the loading year. The article
+# numbers just before it name the law when exactly one given article's law has them (given: the labels the writer had,
+# by their citation -- cited_label); then the act and its «del» become that citation, else they go. Logged either way
+# ({"title", "citation", "kind": "bare_act"}).
+_ARTS_BEFORE = re.compile(r"\bartt?\.\s*(\d+(?:[-\s]?[a-z]{3,9})?(?:\s*(?:,|e)\s*\d+(?:[-\s]?[a-z]{3,9})?)*)"
+                          r"(?:\s*,?\s*(?:comm[ai]|co\.)\s*\d+)?\s*,?\s*(?:del(?:la|lo|l['’])?\s*|d\.\s*)?$", re.IGNORECASE)
+
+
+def bare_acts_out(text: str, year: str, log: Optional[List[Dict[str, str]]] = None, given: Sequence[str] = ()) -> str:
+    laws: Dict[str, set] = {}
+    for label in given or ():
+        number, _, code = cited_label(label).partition(" ")
+        if code and re.search(r"\d/(?:19|20)\d{2}", code):
+            laws.setdefault(number.lower(), set()).add(code.strip())
+    rx = re.compile(rf"(?<![\w.])(?P<del>(?:del(?:la|lo|l['’])?\s+)?){_ACT}\s*(?:n\.\s*)?(?:del\s+)?{year}(?![\d/])",
+                    re.IGNORECASE)
+    out: List[str] = []
+    last = 0
+    for m in rx.finditer(text or ""):
+        before = text[max(0, m.start() - 80):m.start()]
+        arts = _ARTS_BEFORE.search(before)
+        numbers = [re.sub(r"[\s]+", "-", n.strip().lower()) for n in re.split(r"\s*(?:,|\be\b)\s*", arts.group(1))
+                   if n.strip()] if arts else []
+        codes = set().union(*[laws.get(n, set()) for n in numbers]) if numbers else set()
+        if numbers and all(laws.get(n) for n in numbers) and len(codes) == 1:
+            cit = next(iter(codes))
+            new = cit           # «l'art. 69 L. 392/1978»: the citation in place of «del D.Lgs. 2026», no «del»
+        else:
+            cit, new = "", ""
+        if log is not None:
+            log.append({"title": " ".join(m.group(0).split()), "citation": cit, "kind": "bare_act"})
+        out.append(text[last:m.start()].rstrip(" ,") if not new else text[last:m.start()])
+        if new:
+            out.append(new)
+        last = m.end()
+    if not out:
+        return text or ""
+    out.append(text[last:])
+    return "".join(out)
 
 
 class _Cit:

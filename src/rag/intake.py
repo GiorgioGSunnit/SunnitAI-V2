@@ -1328,6 +1328,21 @@ _DATE_RE = re.compile(r"\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b|\b\d{1,2}\s+(?:genna
 _CHARGE_SENTENCE_RE = re.compile(r"\bcontest\w*|\bimput\w*|\bchied\w*\s+(?:la\s+)?condanna\b", re.IGNORECASE)
 
 
+PENAL_RITI = ("penale", "penale_gdp")
+
+
+def _articles_text(message: str, rito: str) -> str:
+    """79.19.40.12 (A): the copy of the message the article readers parse -- in a criminal case each bare number stated
+    as the charge or the conviction that is a c.p. offence written «art. N c.p.» (cp_offences.with_code); unchanged
+    otherwise. With the rite not yet known, only after a criminal lead (a conviction, a charge, an investigation, a
+    trial: cp_offences.CRIMINAL_LEAD); in any other rite the text as given."""
+    rito = str(rito or "")
+    if rito not in PENAL_RITI and rito not in ("", UNKNOWN):
+        return message
+    from . import cp_offences
+    return cp_offences.with_code(message, criminal_only=rito not in PENAL_RITI)
+
+
 def prior_decisions(text: str) -> List[Dict[str, Any]]:
     """[{court, outcome, date}] the decisions the text states as given («il Tribunale di Alfa con sentenza del 3 marzo
     2021 ha condannato …», «vengono condannati»), one per sentence; a decision asked for or feared is not one. v71: a
@@ -1922,7 +1937,9 @@ def detect(message: str, upload: str = "", history: Sequence[Dict[str, Any]] = (
     result = {
         "deliverable": values["deliverable"],
         "requested_blocks": requested_blocks(message),
-        "named_articles": named_articles(message, client["name"]),        # v65: with their verb and use
+        # 79.19.40.12 (A): in a criminal case a bare number stated as the charge or the conviction («condannato al
+        # 624») is the user naming the c.p. article -- read as «art. 624 c.p.» when the number is an offence there
+        "named_articles": named_articles(_articles_text(message, values["rito"]), client["name"]),
         "questions": (list(view["questions"]) if view and view.get("questions") else
                       questions(message)),                                # v79.6 (item 1): every explicit question
         # v79.19.16 (item 1): a frame quesito the model gave in pieces -- {question: [pieces]}, the answers section's
@@ -1930,7 +1947,7 @@ def detect(message: str, upload: str = "", history: Sequence[Dict[str, Any]] = (
         "role_reading": "",                                               # v79.6 (item 5): resolve's reading
         "resisting": (client.get("resisting") or "") if view is None or values["role"] == "convenuto" else "",
         "rito": values["rito"], "role": values["role"], "stage": values["stage"],
-        "prior_decisions": prior_decisions(f"{message}\n{upload}"),
+        "prior_decisions": prior_decisions(f"{_articles_text(message, values['rito'])}\n{upload}"),
         "client": {"name": client["name"], "side": side_of(values["role"]),
                    "parties": [p for p, kind in kinds.items() if kind != "role" and p != "io"][:8]},
         "facts": facts,
@@ -2195,4 +2212,23 @@ def _resolve(result: Optional[Dict[str, Any]], analysis: Dict[str, Any]) -> Opti
                 out["role"], out["resisting"] = "convenuto", resist
                 out["client"] = {**(out.get("client") or {}), "side": "accused"}
                 out["role_why"] = RESIST_WHY.format(words=resist)
+    _penal_side(out, family)
     return out
+
+
+# 79.19.40.12 (D): a civil side's role on a penal case is the penal role of the same side -- the defendant the accused,
+# the claimant the persona offesa (the rules read «imputato» as one who resists: derive_role on a rito not yet known,
+# _resolve's side on a first civil family); the frame's own role is fitted to the rite at its read (case_frame.fit_role)
+PENAL_OF_SIDE = {"convenuto": "imputato", "attore": "persona_offesa"}
+
+
+def _penal_side(out: Dict[str, Any], family: str = "") -> None:
+    rito = str(out.get("rito") or "")
+    penal = rito.startswith("penale") or (rito in ("", UNKNOWN) and family == "penale")
+    role = str(out.get("role") or "")
+    if not penal or role not in PENAL_OF_SIDE or out["confidence"].get("role") == FRAME:
+        return
+    out["role_from_side"] = role
+    out["role"] = PENAL_OF_SIDE[role]
+    out["client"] = {**(out.get("client") or {}), "side": side_of(out["role"])}
+    vlog("intake_role_from_side", {"was": role, "role": out["role"], "rito": rito, "family": family})

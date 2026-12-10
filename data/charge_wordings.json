@@ -72,6 +72,14 @@
   {
    "pattern": "\\bimputat\\w*\\b[^.;]{0,80}?\\b(?:del|dei|per\\s+il|per\\s+i)\\s+(?:reat[oi]|delitt[oi])\\s+di\\b",
    "since": "v79.6"
+  },
+  {
+   "pattern": "\\bcondannat\\w*\\s+(?:in\\s+\\w+\\s+grado\\s+|definitivamente\\s+)?(?:al(?:l['’])?|ex|ai\\s+sensi\\s+del(?:l['’])?)\\s*art",
+   "since": "79.19.40.12"
+  },
+  {
+   "pattern": "\\b(?:a\\s+processo|processat\\w*|imputat\\w*|indagat\\w*|giudicat\\w*|condannat\\w*|contestat\\w*)\\b[^.;]{0,40}?\\bex\\s+art",
+   "since": "79.19.40.12"
   }
  ]
 }

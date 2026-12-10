@@ -42,6 +42,10 @@ asked on. A line with no text and a penal side's «contestato» elements reach t
 «amministrativo», from the matters, else the posture's family); the same side in the other view's words is carried
 over (in_view: an attore on an administrative view is the ricorrente, a ricorrente on a civil one the attore).
 
+79.19.40.12 (E): the tax rite's sides -- «ricorrente» (the taxpayer) and «resistente» (the tax office) on the view
+«tributario» (views_of; in_view as on the administrative view); their names and burden by view (data
+«ask_side_names_by_view», «burden_of_by_view»; the note's «party_names_by_view»).
+
 The texts the code prints, the prompts and the patterns: data/followup.json (drafts for the lawyer's approval).
 """
 import json
@@ -407,14 +411,32 @@ SIDE_KEY = "conversation_side"      # state[SIDE_KEY]: the client's side, read o
 # convenuto only on a civil one; a side that does not fit the opinion's view is unknown
 SIDE_VIEW = {"imputato": "penale", "persona_offesa": "penale", "attore": "civile", "convenuto": "civile",
              "ricorrente": "amministrativo", "resistente": "amministrativo"}       # 79.19.40.6 (item 2)
-VIEWS = ("penale", "civile", "amministrativo")
+VIEWS = ("penale", "civile", "amministrativo", "tributario")
 ADMIN_VIEW = "amministrativo"
+# 79.19.40.12 (E): the tax rite's sides are the administrative rite's words -- the ricorrente (the taxpayer) and the
+# resistente (the tax office), on the view «tributario» too (views_of); its names and burden by view (data «*_by_view»)
+TAX_VIEW = "tributario"
+ADMIN_VIEWS = (ADMIN_VIEW, TAX_VIEW)
+MORE_VIEWS = {"ricorrente": (TAX_VIEW,), "resistente": (TAX_VIEW,)}
 # 79.19.40.6 (item 2): the administrative rite's side and the civil side it is -- one side, each view's words
 SAME_SIDE = {"ricorrente": "attore", "resistente": "convenuto"}
 
 
 def _view_of(matter: str) -> str:
-    return "penale" if matter == "penale" else ADMIN_VIEW if matter == ADMIN_VIEW else "civile"
+    return "penale" if matter == "penale" else matter if matter in ADMIN_VIEWS else "civile"
+
+
+def views_of(role: str) -> Tuple[str, ...]:
+    """79.19.40.12 (E): the views a side stands on -- SIDE_VIEW's, and the tax view for the ricorrente / resistente."""
+    return ((SIDE_VIEW[role],) if role in SIDE_VIEW else ()) + MORE_VIEWS.get(role, ())
+
+
+def by_view(table: Any, role: str, on: Sequence[str]) -> str:
+    """79.19.40.12 (E): a role's entry in a {view: {role: text}} table for the one view of «on» that holds it ("" for
+    none or several)."""
+    hits = [str(((table or {}).get(v) or {}).get(role) or "") for v in on or ()]
+    hits = [h for h in hits if h]
+    return hits[0] if len(set(hits)) == 1 else ""
 
 
 def views(state: Dict[str, Any]) -> List[str]:
@@ -442,7 +464,7 @@ def views(state: Dict[str, Any]) -> List[str]:
 
 def fits(role: str, on: Sequence[str]) -> bool:
     """A side fits the views: one of SIDE_VIEW's, on a view it stands on (no view known: nothing contradicts it)."""
-    return role in SIDE_VIEW and (not on or SIDE_VIEW[role] in on)
+    return role in SIDE_VIEW and (not on or any(v in on for v in views_of(role)))
 
 
 def in_view(role: str, on: Sequence[str]) -> str:
@@ -450,9 +472,10 @@ def in_view(role: str, on: Sequence[str]) -> str:
     view (and no civil one) is the ricorrente / resistente; a ricorrente / resistente on a civil view (and no
     administrative one: the labour rite's ricorrente) the attore / convenuto. Any other role as given."""
     back = {v: k for k, v in SAME_SIDE.items()}
-    if role in SAME_SIDE and "civile" in on and ADMIN_VIEW not in on:
+    admin = any(v in on for v in ADMIN_VIEWS)       # 79.19.40.12 (E): the tax view's words are the administrative's
+    if role in SAME_SIDE and "civile" in on and not admin:
         return SAME_SIDE[role]
-    if role in back and ADMIN_VIEW in on and "civile" not in on:
+    if role in back and admin and "civile" not in on:
         return back[role]
     return role
 
@@ -509,7 +532,8 @@ def ask_side(on: Sequence[str], proof: bool) -> str:
     proof turn, «ask_side» on any other; {sides}: the sides that fit the views, in data «ask_side_names»' words.
     79.19.40.6 (item 2): the administrative sides only on an administrative view (no view known: the four others)."""
     names = config().get("ask_side_names") or {}
-    sides = [str(names.get(r) or r) for r in SIDE_VIEW if fits(r, on) and (on or SIDE_VIEW[r] != ADMIN_VIEW)]
+    sides = [str(by_view(config().get("ask_side_names_by_view"), r, on) or names.get(r) or r) for r in SIDE_VIEW
+             if fits(r, on) and (on or SIDE_VIEW[r] != ADMIN_VIEW)]
     joined = (", ".join(sides[:-1]) + str(config().get("ask_side_or") or " o ") + sides[-1]) if len(sides) > 1 \
         else "".join(sides)
     return str(_answers().get("proof_ask_side" if proof else "ask_side") or "").format(sides=joined)
@@ -520,7 +544,8 @@ def burden(role: str, on: Sequence[str] = ()) -> Tuple[str, str]:
     {role: key} and answers «burden_<key>»: «accusa» for an accused (the proof of the charge is the prosecution's),
     «civile» for a civil party (each side proves the facts of its own claim or exception); ("", "") for no role.
     79.19.40.5: an unknown side on known views -- «ignota», the line of each view (answers «burden_view_<view>»)."""
-    key = str((config().get("burden_of") or {}).get(str(role or "")) or "")
+    key = str(by_view(config().get("burden_of_by_view"), str(role or ""), on) or
+              (config().get("burden_of") or {}).get(str(role or "")) or "")
     if key:
         return key, str(_answers().get(f"burden_{key}") or "")
     lines = [str(_answers().get(f"burden_view_{v}") or "") for v in on or ()]
@@ -700,8 +725,12 @@ def write_subset(state: Dict[str, Any], ws: Dict[str, Any], items: Sequence[Dict
         if side_role is not None:       # 79.19.40.5 (item 1): every kind -- a line, a question, the proof
             labels = cfg.get("labels") or {}
             side = "\n\n" + str(labels.get("side") or "").format(
-                side=(cfg.get("side_names") or {}).get(side_role) or labels.get("side_unknown") or "")
-        human = W.human_message(case, texts, rendered, "", reference) + f"{side}\n\n{question}"
+                side=by_view(cfg.get("side_names_by_view"), side_role, (state.get(SIDE_KEY) or {}).get("views") or [])
+                or (cfg.get("side_names") or {}).get(side_role) or labels.get("side_unknown") or "")
+        human = W.human_message(case, texts, rendered, "", reference)
+        if not (rendered or "").strip() and W.procedure_unavailable(state):     # 79.19.40.12 (F)
+            human += f"\n\n{W.PROCEDURE_HEADING}:\n{W.PROCEDURE_NONE_WRITER}"
+        human += f"{side}\n\n{question}"
     messages = [SystemMessage(content=system), HumanMessage(content=human)]
     raw, error = "", ""
     t0 = time.time()
@@ -717,7 +746,8 @@ def write_subset(state: Dict[str, Any], ws: Dict[str, Any], items: Sequence[Dict
         dated = f"{case}\n{rendered}\n{reference}\n{message or ''}" + ("\n" + "\n".join(sources) if sources else "")
         text, log = W.checks(raw, given, rendered, None if bare else step_view(state), known=known, dated=dated, rulings=sources,
                              passages=W.source_passages(texts), rites=() if bare else (state.get("rites") or ()),
-                             offences=None if bare else state.get("offence_procedure"))
+                             offences=None if bare else state.get("offence_procedure"),
+                             no_terms=not (rendered or "").strip() and bool(W.procedure_unavailable(state)))
         if text and state.get("offence_procedure") and not bare:
             from . import procedural_facts
             log["procedibilita_fixed"] = []
