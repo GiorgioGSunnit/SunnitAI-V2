@@ -325,12 +325,18 @@ DATA = (
     # 79.19.40.7 (item 4): the other side's section's title (FIT_VETO_HYPOTHESES false; its prompts are not printed)
     ("other_side.json", "Parere, dopo il testo (FIT_VETO_HYPOTHESES false): il titolo della sezione sulle norme della "
                         "controparte e le qualificazioni alternative — bozza da approvare dall'avvocato"),
+    # 79.19.40.10 (items 1, 3): the out-of-corpus matters' names (the copy OUT_OF_CORPUS_MATTER's {materia}), and the
+    # line under the opinion of a lifted matter's case resting on the statutes alone (a draft for the lawyer)
+    ("out_of_corpus_matters.json", "Intake, richiesta fuori corpus: il nome della materia; parere su una materia "
+                                   "sbloccata (OUT_OF_CORPUS_LIFT): la riga «solo norme» — bozza da approvare "
+                                   "dall'avvocato"),
 )
 # 79.19.40.1: the keys of a data file that are printed to the user (the rest: prompts, patterns, settings)
 PRINTED_KEYS = {"opinion_note": ("note", "closing", "line_names", "line_item", "article_item", "rubrica", "party",
                                  "party_unknown", "party_names", "sources_missing", "sources_missing_item"),
                 "followup": ("answers", "ask_side_names"),
-                "other_side": ("title",)}
+                "other_side": ("title",),
+                "out_of_corpus_matters": ("matters", "statutes_only", "statutes_only_why")}
 
 
 def _comments(source: str):

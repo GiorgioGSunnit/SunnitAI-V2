@@ -1,0 +1,27 @@
+{
+  "_doc": "79.19.40.10 (item 1): the matters outside the corpus, moved here from src/rag/intake.py OUT_OF_CORPUS and src/rag/interaction_copy.py OUT_OF_CORPUS_MATTERS, contents unchanged; read by src/rag/out_of_corpus.py. «matters»: per intake rito, the matter's name in the copy interaction_copy.OUT_OF_CORPUS_MATTER ({materia}). A parere on one of them whose rito a rule or the verified frame read gets that copy (intake.route_of, route out_of_scope). The process setting OUT_OF_CORPUS_LIFT (the environment, read on every call) names one matter of this list: for that process it is treated as any other rito -- a parere on it takes the case-first route -- so it can be tried on the test copy alone; unset, empty or a name not listed lifts nothing (a name not listed is logged). «map_matters»: per matter, its rows of the matter map (data/matter_taxonomy.json ids: the area «tributario»'s; for fallimentare the row «crisi d'impresa e fallimento» of the area «commerciale»). «statutes_only»: 79.19.40.10 (item 3) -- the one line the code prints under the opinion of a case on a lifted matter when the matter has no row in the matter map (data/matter_floor.json, the pipeline's reading of the reviewed map) the case's words name, or no ruling linked to the articles of its lines (no ruling the linker stamped whose sections CITES one of them: out_of_corpus.LINKED_QUERY, one read-only query; the linker links the codes only, never a special law): the opinion rests on the statutes alone. «statutes_only_why» fills {why}: no map row, no ruling, or both. A draft for the lawyer: «statutes_only_status» says so until he approves it -- change it to «approvato» with his name and the date, never the text without him.",
+  "matters": {
+    "tributario": "tributaria",
+    "fallimentare": "fallimentare (crisi d'impresa e insolvenza)"
+  },
+  "lift_setting": "OUT_OF_CORPUS_LIFT",
+  "map_matters": {
+    "tributario": [
+      "accertamento_tributario",
+      "contenzioso_tributario",
+      "riscossione",
+      "iva_imposte_redditi",
+      "sanzioni_tributarie"
+    ],
+    "fallimentare": [
+      "crisi_impresa_fallimento"
+    ]
+  },
+  "statutes_only_status": "bozza — da approvare dall'avvocato",
+  "statutes_only": "Per la materia {materia} il parere si fonda sul solo testo delle norme: {why}. Le pronunce e gli orientamenti applicativi vanno verificati a parte.",
+  "statutes_only_why": {
+    "no_map_row": "la mappa delle materie consultata non ha voci per questo caso",
+    "no_ruling": "nessuna pronuncia del corpus è collegata agli articoli delle linee del parere",
+    "both": "la mappa delle materie consultata non ha voci per questo caso e nessuna pronuncia del corpus è collegata agli articoli delle linee del parere"
+  }
+}

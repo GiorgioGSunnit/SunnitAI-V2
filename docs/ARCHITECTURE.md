@@ -62,7 +62,7 @@ still empty gets a default. The output fields are:
 | `generation` | `atto`. If the upload is the document to fill, the route is `document` instead. |
 | `document` | `revisione_documento` with an upload. Without an upload, the route is `rag`. |
 | `rag` | `cenni`, `quesito`, `calcolo`, `altro` |
-| `out_of_scope` | `ricerca_giurisprudenza`, or a `parere` whose rito is `tributario` or `fallimentare` (`OUT_OF_CORPUS`) and was set by a rule |
+| `out_of_scope` | `ricerca_giurisprudenza`, or a `parere` whose rito is `tributario` or `fallimentare` and was set by a rule or the verified frame. The list is `data/out_of_corpus_matters.json` (`src/rag/out_of_corpus.py`); the setting `OUT_OF_CORPUS_LIFT` lifts one matter for a process, whose parere then takes `case_first` |
 
 `intake.doc_intent` turns the intake into the document branch's own intent: `analyse`, `generate`, `defensive_draft`
 or `rag`. If `detect` raises, `safe_detect` falls back to defaults: the old narrative check decides between `parere`

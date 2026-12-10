@@ -9586,7 +9586,9 @@ def opinion_answer(state: Dict[str, Any], page: str, rows: Sequence[Dict[str, An
     today. The page stays in state["page_text"], the opinion in state["opinion_text"]; logged «opinion_writer»
     {opinion_text, opinion_checks, articles, lines, texts, seconds, error, page_chars, opinion_chars}. v79.19.10 (item
     3): after step_aside_answer, every mapped document title in its legal citation (corpus_laws.cite_titles, as the
-    page's law_titles step does), the replacements logged «titles_cited»."""
+    page's law_titles step does), the replacements logged «titles_cited». 79.19.40.10 (item 3): a case on the matter
+    OUT_OF_CORPUS_LIFT lifts with no map row or no ruling linked to its lines carries out_of_corpus.statutes_only's
+    line under the text (logged «statutes_only»)."""
     from . import corpus_laws, opinion_writer
     op = dict(state.get("opinion_writer") or {})
     text = step_aside_answer(state, opinion_writer.final_text(op.get("text") or "", rendered), rows, case, rendered)
@@ -9596,6 +9598,17 @@ def opinion_answer(state: Dict[str, Any], page: str, rows: Sequence[Dict[str, An
     if opinion_note.enabled() or followup.enabled():
         # 79.19.40.5 (item 1): the conversation's side, read from the frame at the first turn and kept with the session
         _isolated("conversation_side", lambda: followup.settle_side(state, followup_side))
+    from . import out_of_corpus     # 79.19.40.10 (item 3): a lifted matter's case on the statutes alone -- by code
+    state.pop("statutes_only", None)
+    if out_of_corpus.case_matter(state):
+        only_log: Dict[str, Any] = {}
+        only = _isolated("statutes_only", lambda: out_of_corpus.statutes_only(state, case, only_log,
+                                                                               answer_rows=rows), "") or ""
+        _log("statutes_only", {**only_log, "line": only})
+        if only:
+            state["statutes_only"] = only           # OPINION_NOTE: printed by opinion_note.apply, before the closing
+            if not opinion_note.enabled():
+                text = "\n\n".join(x for x in ((text or "").strip(), only) if x)
     if opinion_note.enabled():
         note_log: Dict[str, Any] = {}
         text = _isolated("opinion_note", lambda: opinion_note.apply(text, state, note_log), text) or text

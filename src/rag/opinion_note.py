@@ -135,7 +135,8 @@ def apply(text: str, state: Dict[str, Any], log: Optional[Dict[str, Any]] = None
     state_lines; the articles: those the writer was given (state["opinion_writer"]["articles"]) that the text cites.
     79.19.40.5: the note ends with the sentence naming the party (party); logged «party» (the side, "" unknown).
     79.19.40.6 (item 3): the missing sources' line (missing_line) between the text and the closing line; logged
-    «sources_missing»."""
+    «sources_missing». 79.19.40.10 (item 3): state["statutes_only"] (a lifted matter's case on the statutes alone,
+    out_of_corpus.statutes_only) after it, before the closing line."""
     if not (text or "").strip():
         return text
     lines = state_lines(state)
@@ -146,8 +147,9 @@ def apply(text: str, state: Dict[str, Any], log: Optional[Dict[str, Any]] = None
     side, named = party(state)
     top = " ".join(x for x in (note(), named) if x)
     missing, gap = missing_line(state)              # 79.19.40.6 (item 3)
+    only = str(state.get("statutes_only") or "").strip()   # 79.19.40.10 (item 3): out_of_corpus.statutes_only's line
     if log is not None:
         log.update({"note": bool(note()), "lines": [a for _, a in lines],
                     "articles": [a for a in articles if a not in {x for _, x in lines}],
                     "status": str(data().get("status") or ""), "party": side, "sources_missing": missing})
-    return "\n\n".join(x for x in (top, text.strip(), gap, end) if x)
+    return "\n\n".join(x for x in (top, text.strip(), gap, only, end) if x)

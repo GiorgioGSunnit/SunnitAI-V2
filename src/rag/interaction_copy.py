@@ -383,8 +383,10 @@ CASE_LAW_OUT_OF_SCOPE = ("La ricerca di giurisprudenza (sentenze, massime, orien
 OUT_OF_CORPUS_MATTER = ("La materia {materia} non rientra nelle fonti che consulto, quindi non posso darti una risposta "
                         "affidabile. Se il caso ha anche profili civili, penali o amministrativi, indicameli e li "
                         "esamino.")
-# v61 (my draft): the matter's name in OUT_OF_CORPUS_MATTER, by intake rito
-OUT_OF_CORPUS_MATTERS = {"tributario": "tributaria", "fallimentare": "fallimentare (crisi d'impresa e insolvenza)"}
+# v61 (my draft): the matter's name in OUT_OF_CORPUS_MATTER, by intake rito -- 79.19.40.10: read from
+# data/out_of_corpus_matters.json «matters» (out_of_corpus.matters), contents unchanged
+from .out_of_corpus import matters as _out_of_corpus_matters  # noqa: E402
+OUT_OF_CORPUS_MATTERS = _out_of_corpus_matters()
 
 # --- v62: the requested blocks, sections in the asked order ----------------------------------------------------------
 # v62 (my draft): a «cenni» block's section title; subject as the user wrote it

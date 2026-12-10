@@ -9,7 +9,8 @@ detect(message, upload, history) -> one dict, logged as [VERBOSE:intake] and att
                     Passed to the plan, not consumed yet (v61).
   rito              civile | lavoro | famiglia | esecuzione | penale | penale_gdp | amministrativo | tributario |
                     fallimentare | sconosciuto. Tributario and fallimentare are out of the corpus: a parere on them
-                    gets the copy that says so (route out_of_scope, interaction_copy.OUT_OF_CORPUS_MATTER).
+                    gets the copy that says so (route out_of_scope, interaction_copy.OUT_OF_CORPUS_MATTER). 79.19.40.10:
+                    the list is data (data/out_of_corpus_matters.json); OUT_OF_CORPUS_LIFT lifts one for a process.
   role              the client's position: attore | convenuto | imputato | persona_offesa | parte_civile | terzo |
                     sconosciuto
   stage             pre_filing | indagini | primo_grado | impugnazione | esecuzione | sconosciuto
@@ -51,7 +52,10 @@ ROLES = ("attore", "convenuto", "imputato", "persona_offesa", "parte_civile", "t
 STAGES = ("pre_filing", "indagini", "primo_grado", "impugnazione", "esecuzione", "sconosciuto")
 BLOCK_KINDS = ("cenni", "parere", "alternative", "atto", "quesito")
 UNKNOWN = "sconosciuto"
-OUT_OF_CORPUS = ("tributario", "fallimentare")
+# 79.19.40.10 (item 1): the matters out of the corpus are data (data/out_of_corpus_matters.json, out_of_corpus.py),
+# contents unchanged; route_of reads out_of_corpus.excluded() -- the list minus the matter OUT_OF_CORPUS_LIFT lifts
+from . import out_of_corpus as _out_of_corpus
+OUT_OF_CORPUS = tuple(_out_of_corpus.matters())
 CASE_DELIVERABLES = ("parere", "atto")
 RULE, MODEL, DEFAULT = "rule", "model", "default"
 CIVIL_REREAD_ROLES = ("imputato", "indagato")     # v79.19.35 (row 123): no client's role on a civil rito
@@ -1426,9 +1430,10 @@ def route_of(result: Dict[str, Any], has_upload: bool = False) -> str:
     """What the API runs for the intake: the deliverable's route (ROUTES); an upload to fill is the document route, a
     review without an upload the plain answer; a parere on an out-of-corpus matter the rules found, the out-of-scope
     copy -- a question or a calculation on it keeps the plain answer, whose calculation gate reaches the tax
-    calculators. v79.14.0: the rito the verified case frame read (FRAME) is the text's as much as a rule's."""
+    calculators. v79.14.0: the rito the verified case frame read (FRAME) is the text's as much as a rule's. 79.19.40.10:
+    the matter OUT_OF_CORPUS_LIFT lifts is any other rito's (out_of_corpus.excluded)."""
     deliverable = result.get("deliverable") or "altro"
-    if result.get("rito") in OUT_OF_CORPUS and (result.get("confidence") or {}).get("rito") in (RULE, FRAME) \
+    if result.get("rito") in _out_of_corpus.excluded() and (result.get("confidence") or {}).get("rito") in (RULE, FRAME) \
             and deliverable == "parere":
         return OUT_OF_SCOPE
     if deliverable == "atto" and has_upload and (result.get("why") or {}).get("deliverable", "").startswith(

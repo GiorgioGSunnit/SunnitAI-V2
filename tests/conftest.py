@@ -33,6 +33,8 @@ os.environ.setdefault("HELDOUT_DIR", tempfile.mkdtemp(prefix="sunnit_heldout_"))
 def _flags_unset(monkeypatch):
     for name in FLAGS:
         monkeypatch.delenv(name, raising=False)
+    # 79.19.40.10: the out-of-corpus lift names a matter, not true/false -- not a flag (FLAGS keeps its count), unset too
+    monkeypatch.delenv("OUT_OF_CORPUS_LIFT", raising=False)
 
 
 @pytest.fixture(autouse=True)

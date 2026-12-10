@@ -28,13 +28,19 @@ The intake reads every request once and picks one route (`src/rag/intake.py:ROUT
   «La ricerca di giurisprudenza (sentenze, massime, orientamenti) non rientra tra le richieste che gestisco…». The
   rule does not fire when the same message also asks for a parere or a defence
   (`src/rag/intake.py:deliverable_rule`).
-- **Tax and insolvency matters are outside the corpus.** `src/rag/intake.py:OUT_OF_CORPUS` = `("tributario",
-  "fallimentare")`. A parere on one of them gets `src/rag/interaction_copy.py:OUT_OF_CORPUS_MATTER`: «La materia
-  {materia} non rientra nelle fonti che consulto…». The matter's name comes from `OUT_OF_CORPUS_MATTERS`, either
-  «tributaria» or «fallimentare (crisi d'impresa e insolvenza)». The reply is built in
-  `src/chatbot/api.py:_out_of_scope_reply`.
-  - The refusal fires only when the *rules* found the rito (confidence `rule`). If the model found it, the request is
-    not refused and follows the normal route (`src/rag/intake.py:route_of`).
+- **Tax and insolvency matters are outside the corpus.** The list is data: `data/out_of_corpus_matters.json`
+  «matters» = `tributario`, `fallimentare` (read by `src/rag/out_of_corpus.py`). A parere on one of them gets
+  `src/rag/interaction_copy.py:OUT_OF_CORPUS_MATTER`: «La materia {materia} non rientra nelle fonti che consulto…».
+  The matter's name comes from the same file, either «tributaria» or «fallimentare (crisi d'impresa e insolvenza)».
+  The reply is built in `src/chatbot/api.py:_out_of_scope_reply`.
+  - The refusal fires only when the *rules* or the verified case frame found the rito (confidence `rule` or `frame`).
+    If the model found it, the request is not refused and follows the normal route (`src/rag/intake.py:route_of`).
+  - The process setting `OUT_OF_CORPUS_LIFT=<matter>` lifts one matter of the list, so it can be tried on the test
+    copy alone: its parere takes the case-first route. An opinion on it with no map row the case's words name, or no
+    ruling linked to its lines' articles, carries one line printed by code saying it rests on the statutes alone
+    (data «statutes_only», a draft for the lawyer).
+  - A request to draft an act (`atto`) on either matter is never refused, lifted or not: it takes the generation
+    route.
   - A *question* or a *calculation* on a tax matter is not refused. It gets the plain answer, whose calculation gate
     reaches the tax calculators (`src/rag/intake.py:route_of` docstring). Read such an answer knowing that the
     matter is outside the corpus for a parere.
