@@ -67,7 +67,11 @@ def test_fetch_article_tries_the_canonical_spelling_then_legacy_ones():
     ("69-novenvicies", "69-novenvicies", 29), ("69-undetricies", "69-novenvicies", 29),
     ("69-tricies", "69-tricies", 30), ("69-triciessemel", "69-triciessemel", 31),
     ("69-tricies semel", "69-triciessemel", 31), ("69 TRICIESSEMEL", "69-triciessemel", 31),
-    ("69-untricies", "69-triciessemel", 31)])
+    ("69-untricies", "69-triciessemel", 31),
+    # the same prints write 28, 29, 32 and 33 as one word too (69-viciesocties … 69-triciester)
+    ("69-viciesocties", "69-octovicies", 28), ("69-viciesnovies", "69-novenvicies", 29),
+    ("69-triciesbis", "69-triciesbis", 32), ("69-tricies bis", "69-triciesbis", 32),
+    ("69-triciester", "69-triciester", 33), ("69-tricies ter", "69-triciester", 33)])
 def test_tricies_and_triciessemel_are_two_numbers(raw, canonical, ordinal):
     assert article_suffix.normalize_number(raw) == canonical
     assert article_suffix.ORDINAL[canonical.split("-")[1]] == ordinal

@@ -99,7 +99,8 @@ The intake reads every request once and picks one route (`src/rag/intake.py:ROUT
   is replaced in any case, as before.
 - **Article numbers to 31 (79.19.40.14).** The shared suffix table (V2 `src/rag/article_suffix.py`, BE
   `parsing_utils/article_suffix.py`, identical) reads «triciessemel» («tricies semel», «untricies»): 69-tricies and
-  69-triciessemel are two articles. Numbers past 31 («triciesbis» …) are not in the table.
+  69-triciessemel are two articles; the same prints' one-word 28, 29, 32 and 33 («viciesocties», «viciesnovies»,
+  «triciesbis», «triciester») are read too. Numbers past 33 are not in the table.
 - **Short questions get a plain answer, not a parere.** A single question of at most
   `src/rag/intake.py:QUESTION_MAX_WORDS` = 35 words with no facts is a `quesito`. A message naming an article in at
   most `ARTICLE_ONLY_MAX_WORDS` = 15 words is read as a request to explain it. Both get the RAG answer, which does
