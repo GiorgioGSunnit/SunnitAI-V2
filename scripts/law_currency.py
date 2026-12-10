@@ -6,6 +6,8 @@ data/corpus_expected.json «currency» and «not_statutes» (a local file, no gr
     venv/bin/python scripts/law_currency.py --env .env --pdf-dir DIR [--pdf-dir DIR] [--load-days days.json] \
         --out /root/r791910/out/currency.json [--law NAME] [--no-model]
     venv/bin/python scripts/law_currency.py --apply currency.json        # into data/corpus_expected.json
+    venv/bin/python scripts/law_currency.py --own-application PDF [PDF ...] --out own.json    # offline: no graph
+    venv/bin/python scripts/law_currency.py --add own.json               # those records only, the rest kept
 
 Per primary Document (its name, properties and sections, read-only; its PDF when a --pdf-dir holds the file the
 Document's «file_name» names, matched whitespace/punctuation-blind):
@@ -24,6 +26,13 @@ Document's «file_name» names, matched whitespace/punctuation-blind):
                     else empty. Nothing from the model's own knowledge.
   loaded_on         --load-days (scripts/ingest_load_days.py, run on be2): the day the BE ingest log names the
                     Document's hash -- stored as the loading day, never as the date the text is current to.
+
+79.19.40.13 (item 1): --own-application reads, by code and with no graph and no model, a law's own application clause
+from its PDF («Le disposizioni del presente testo unico si applicano a decorrere dal 1° gennaio 2027»): status «non
+ancora in vigore» from that date, the sentence as its quote and passage (the same checks: the date among the quote's
+dates outside a citation). The record's name is the PDF's .name sidecar, exactly. For a law not loaded yet, so that it
+is never a line before its date from the moment it is loaded. --add merges such a file into «currency», every other
+record kept; --apply keeps a code-read status («from»: «code») when the derivation it applies has none for the law.
 """
 import argparse
 import json
@@ -441,6 +450,80 @@ def run(args) -> int:
 
 STORED = ("text_as_of", "status", "status_from", "replaced_by", "replaced_by_document", "loaded_on")
 
+# 79.19.40.13 (item 1): a law's own application clause -- the whole law, from a date
+OWN_APPLICATION = re.compile(
+    r"(?:Le\s+disposizioni\s+del\s+presente\s+(?:testo\s+unico|decreto(?:\s+legislativo)?|codice)|Il\s+presente\s+"
+    r"(?:testo\s+unico|decreto(?:\s+legislativo)?|codice))\s+(?:si\s+applica(?:no)?|ha(?:nno)?\s+effetto|"
+    r"acquista(?:no)?\s+efficacia)\s*,?\s*(?:a\s+decorrere\s+)?dal(?:l['’])?\s*\(*\s*(\d{1,2}\s*°?\s*[a-z]+\s+\d{4})\s*\)*\s*\.",
+    re.IGNORECASE)
+
+
+def own_application(text: str) -> Dict[str, Any]:
+    """The law's own application clause in its text: {status «non ancora in vigore», status_from, status_source} with
+    the sentence as quote and passage -- kept only when the date is one the quote writes outside a citation; {} for
+    none or for clauses giving different dates."""
+    flat = " ".join(str(text or "").split())
+    found = [(m.group(0), L.dates_in(m.group(1))) for m in OWN_APPLICATION.finditer(flat)]
+    days = sorted({d[0] for _, d in found if d})
+    if len(days) != 1:
+        return {}
+    quote = next(q for q, d in found if d and d[0] == days[0])
+    if not L.verify_effective_date(days[0], quote):
+        return {}
+    return {"status": L.NOT_YET, "status_from": days[0],
+            "status_source": {"from": "code", "where": "document: its own application clause", "passage": quote,
+                              "quote": quote}}
+
+
+def pdf_text(path: str) -> str:
+    try:
+        return subprocess.run(["pdftotext", path, "-"], capture_output=True, text=True, timeout=300).stdout
+    except Exception:           # noqa: BLE001
+        return ""
+
+
+def sidecar_name(path: str) -> str:
+    side = Path(path).with_suffix(".name")
+    return side.read_text(encoding="utf-8-sig").strip() if side.exists() else Path(path).stem
+
+
+def own_applications(paths: Sequence[str]) -> Dict[str, Any]:
+    """{"date", "laws": {sidecar name: record}} for the PDFs with an application clause; the others listed «none»."""
+    laws: Dict[str, Any] = {}
+    none: List[str] = []
+    for p in paths:
+        rec = own_application(pdf_text(p))
+        if rec:
+            laws[sidecar_name(p)] = rec
+        else:
+            none.append(sidecar_name(p))
+    return {"date": time.strftime("%Y-%m-%d"), "by": "scripts/law_currency.py --own-application", "laws": laws,
+            "none": none}
+
+
+def _entry(rec: Dict[str, Any]) -> Dict[str, Any]:
+    entry = {k: rec.get(k, "") for k in STORED}
+    source = {}
+    if rec.get("text_as_of_source") and rec.get("text_as_of"):
+        source["text_as_of"] = rec["text_as_of_source"]
+    if rec.get("status_source") and rec.get("status"):
+        source["status"] = rec["status_source"]
+    entry["source"] = source
+    return entry
+
+
+def add(path: str, target: Path = ROOT / "data" / "corpus_expected.json") -> int:
+    """The records of `path` into «currency», each replacing that law's record; every other record kept."""
+    got = json.loads(Path(path).read_text(encoding="utf-8"))
+    data = json.loads(target.read_text(encoding="utf-8"))
+    currency = dict(data.get("currency") or {})
+    for name, rec in (got.get("laws") or {}).items():
+        currency[name] = _entry(rec)
+    data["currency"] = dict(sorted(currency.items()))
+    target.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"{len(got.get('laws') or {})} records added or replaced, {len(currency)} in all -> {target}")
+    return 0
+
 
 def apply(path: str, target: Path = ROOT / "data" / "corpus_expected.json") -> int:
     """The derived file into data/corpus_expected.json: «currency» per law (the stored fields and «source»: each
@@ -448,15 +531,18 @@ def apply(path: str, target: Path = ROOT / "data" / "corpus_expected.json") -> i
     got = json.loads(Path(path).read_text(encoding="utf-8"))
     data = json.loads(target.read_text(encoding="utf-8"))
     currency: Dict[str, Any] = {}
+    before = data.get("currency") or {}
     for name, rec in sorted((got.get("laws") or {}).items()):
-        entry = {k: rec.get(k, "") for k in STORED}
-        source = {}
-        if rec.get("text_as_of_source") and rec.get("text_as_of"):
-            source["text_as_of"] = rec["text_as_of_source"]
-        if rec.get("status_source") and rec.get("status"):
-            source["status"] = rec["status_source"]
-        entry["source"] = source
+        entry = _entry(rec)
+        old = before.get(name) or {}
+        if not entry["status"] and ((old.get("source") or {}).get("status") or {}).get("from") == "code":
+            for k in ("status", "status_from"):          # 79.19.40.13 (item 1): a code-read status the derivation lacks
+                entry[k] = old.get(k, "")
+            entry["source"]["status"] = old["source"]["status"]
         currency[name] = entry
+    for name, old in before.items():                     # 79.19.40.13: a code-read record of a law not loaded yet
+        if name not in currency and ((old.get("source") or {}).get("status") or {}).get("from") == "code":
+            currency[name] = old
     data["currency"] = currency
     data["currency_derived"] = {"date": got.get("date"), "by": "scripts/law_currency.py"}
     data["not_statutes"] = dict(sorted((got.get("not_statutes") or {}).items()))
@@ -474,9 +560,23 @@ def main(argv=None) -> int:
     ap.add_argument("--law")
     ap.add_argument("--no-model", action="store_true")
     ap.add_argument("--apply")
+    ap.add_argument("--own-application", nargs="+")
+    ap.add_argument("--add")
     args = ap.parse_args(argv)
     if args.apply:
         return apply(args.apply)
+    if args.add:
+        return add(args.add)
+    if args.own_application:
+        if not args.out:
+            ap.error("--own-application needs --out")
+        got = own_applications(args.own_application)
+        Path(args.out).write_text(json.dumps(got, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        for name, rec in got["laws"].items():
+            print(f"{name}: {rec['status']} dal {rec['status_from']} -- «{rec['status_source']['quote']}»")
+        for name in got["none"]:
+            print(f"{name}: no application clause read")
+        return 0
     if not args.out:
         ap.error("--out is required (or --apply FILE)")
     return run(args)

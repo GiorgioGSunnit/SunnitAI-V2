@@ -485,12 +485,13 @@ def test_each_law_s_date_line(currency):
 
 def test_a_replaced_law_gets_one_warning_naming_the_loaded_replacement(currency):
     t = L.texts()
-    date, warning = L.law_lines("Legge Inventata C 2026", ["Legge Inventata D 2026"])
+    import datetime as dt       # 79.19.40.13 (item 1): from the date on -- before it, the warning says what is coming
+    date, warning = L.law_lines("Legge Inventata C 2026", ["Legge Inventata D 2026"], dt.date(2028, 6, 1))
     assert warning == (t["warning"].format(law="Legge Inventata C 2026", status="sostituita")
                        + t["warning_from"].format(date="01/01/2028")
                        + t["warning_by"].format(law="D.Lgs. 3 marzo 2026, n. 9")
                        + t["warning_loaded"].format(document="Legge Inventata D") + t["end"])
-    _, not_loaded = L.law_lines("Legge Inventata C 2026", ["Legge Inventata A 2026"])
+    _, not_loaded = L.law_lines("Legge Inventata C 2026", ["Legge Inventata A 2026"], dt.date(2028, 6, 1))
     assert "«Legge Inventata D»" not in not_loaded and "D.Lgs. 3 marzo 2026, n. 9" in not_loaded
     _, bare = L.law_lines("Legge Inventata E 2026")
     assert bare == t["warning"].format(law="Legge Inventata E 2026", status="abrogata") + t["end"]

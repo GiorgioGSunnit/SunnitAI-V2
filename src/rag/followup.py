@@ -916,6 +916,7 @@ def turn(message: str, state: Dict[str, Any], select_call: Optional[Callable] = 
             head.append(str(a.get("beyond")).format(articles=("l'" if len(added) == 1 else "gli ") + "; ".join(names),
                                                     verb=verb))
         for key_, labels_ in (("lacking", got.get("lacking")), ("abrogated", got.get("abrogated")),
+                              ("not_in_force", got.get("not_in_force")),        # 79.19.40.13 (item 1)
                               ("not_passed", got.get("not_passed")), ("untied", [i["label"] for i in untied])):
             head += [str(a.get(key_)).format(article=x) for x in labels_ or []]
         if sel["fuori"] and not added and not (got.get("in_set") or []):
@@ -966,7 +967,8 @@ def turn(message: str, state: Dict[str, Any], select_call: Optional[Callable] = 
         from . import law_currency
         labels = [i["label"] for i in kept if i.get("label")] + [i["label"] for i in untied if i.get("label")]
         try:
-            sources = law_currency.block_for(labels, (), src_log)
+            from .interactive_flow import case_text        # 79.19.40.13 (item 1): the case's facts
+            sources = law_currency.block_for(labels, (), src_log, case=case_text(state))
         except Exception as exc:        # noqa: BLE001 -- the answer stands without the block
             src_log["error"] = f"{type(exc).__name__}: {exc}"[:200]
         if sources:

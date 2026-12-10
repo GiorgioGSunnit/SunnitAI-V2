@@ -342,7 +342,8 @@ PRINTED_KEYS = {"opinion_note": ("note", "closing", "line_names", "line_item", "
                 "other_side": ("title",),
                 "out_of_corpus_matters": ("matters", "limits"),
                 "sources_block": ("title", "as_of", "loaded_on", "no_date", "warning", "warning_from", "warning_by",
-                                  "warning_loaded", "end")}
+                                  "warning_loaded", "end",
+                                  "warning_future", "warning_not_yet", "facts_before")}     # 79.19.40.13 (item 1)
 
 
 def _comments(source: str):

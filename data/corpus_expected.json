@@ -498,6 +498,108 @@
         "D.M. 129/2005 - Concorsi per l'accesso ai ruoli della Polizia di Stato"
       ],
       "_added": "79.19.40.8 (B1): to load under exactly this name"
+    },
+    "d.lgs. 10/2026": {
+      "number": "10",
+      "year": "2026",
+      "aliases": [
+        "10/2026",
+        "10/26",
+        "testo unico dell'imposta sul valore aggiunto"
+      ],
+      "archive_names": [
+        "D.Lgs. 10/2026 - Testo unico dell'imposta sul valore aggiunto"
+      ],
+      "_added": "79.19.40.13 (item 2): the tax testo unico loaded under exactly this name (its .name sidecar); its text applies from 1 Jan 2027 (data «currency», read from its own clause) -- before that never a line nor a source"
+    },
+    "d.lgs. 117/2026": {
+      "number": "117",
+      "year": "2026",
+      "aliases": [
+        "117/2026",
+        "117/26"
+      ],
+      "archive_names": [
+        "D.Lgs. 117/2026 - Testo unico delle imposte sui redditi"
+      ],
+      "_added": "79.19.40.13 (item 2): the tax testo unico loaded under exactly this name (its .name sidecar); its text applies from 1 Jan 2027 (data «currency», read from its own clause) -- before that never a line nor a source"
+    },
+    "d.lgs. 123/2025": {
+      "number": "123",
+      "year": "2025",
+      "aliases": [
+        "123/2025",
+        "123/25"
+      ],
+      "archive_names": [
+        "D.Lgs. 123/2025 - Testo unico dell'imposta di registro e di altri tributi indiretti"
+      ],
+      "_added": "79.19.40.13 (item 2): the tax testo unico loaded under exactly this name (its .name sidecar); its text applies from 1 Jan 2027 (data «currency», read from its own clause) -- before that never a line nor a source"
+    },
+    "d.lgs. 141/2026": {
+      "number": "141",
+      "year": "2026",
+      "aliases": [
+        "141/2026",
+        "141/26",
+        "testo unico in materia di adempimenti e accertamento"
+      ],
+      "archive_names": [
+        "D.Lgs. 141/2026 - Testo unico in materia di adempimenti e accertamento"
+      ],
+      "_added": "79.19.40.13 (item 2): the tax testo unico loaded under exactly this name (its .name sidecar); its text applies from 1 Jan 2027 (data «currency», read from its own clause) -- before that never a line nor a source"
+    },
+    "d.lgs. 173/2024": {
+      "number": "173",
+      "year": "2024",
+      "aliases": [
+        "173/2024",
+        "173/24",
+        "testo unico delle sanzioni tributarie amministrative e penali"
+      ],
+      "archive_names": [
+        "D.Lgs. 173/2024 - Testo unico delle sanzioni tributarie amministrative e penali"
+      ],
+      "_added": "79.19.40.13 (item 2): the tax testo unico loaded under exactly this name (its .name sidecar); its text applies from 1 Jan 2027 (data «currency», read from its own clause) -- before that never a line nor a source"
+    },
+    "d.lgs. 174/2024": {
+      "number": "174",
+      "year": "2024",
+      "aliases": [
+        "174/2024",
+        "174/24",
+        "testo unico dei tributi erariali minori"
+      ],
+      "archive_names": [
+        "D.Lgs. 174/2024 - Testo unico dei tributi erariali minori"
+      ],
+      "_added": "79.19.40.13 (item 2): the tax testo unico loaded under exactly this name (its .name sidecar); its text applies from 1 Jan 2027 (data «currency», read from its own clause) -- before that never a line nor a source"
+    },
+    "d.lgs. 175/2024": {
+      "number": "175",
+      "year": "2024",
+      "aliases": [
+        "175/2024",
+        "175/24",
+        "testo unico della giustizia tributaria"
+      ],
+      "archive_names": [
+        "D.Lgs. 175/2024 - Testo unico della giustizia tributaria"
+      ],
+      "_added": "79.19.40.13 (item 2): the tax testo unico loaded under exactly this name (its .name sidecar); its text applies from 1 Jan 2027 (data «currency», read from its own clause) -- before that never a line nor a source"
+    },
+    "d.lgs. 33/2025": {
+      "number": "33",
+      "year": "2025",
+      "aliases": [
+        "33/2025",
+        "33/25",
+        "testo unico in materia di versamenti e di riscossione"
+      ],
+      "archive_names": [
+        "D.Lgs. 33/2025 - Testo unico in materia di versamenti e di riscossione"
+      ],
+      "_added": "79.19.40.13 (item 2): the tax testo unico loaded under exactly this name (its .name sidecar); its text applies from 1 Jan 2027 (data «currency», read from its own clause) -- before that never a line nor a source"
     }
   },
   "codes": {
@@ -506,6 +608,40 @@
       "archive_names": [
         "Codice del processo amministrativo 2025"
       ]
+    },
+    "TUE": {
+      "name": "Trattato sull'Unione europea",
+      "aliases": [
+        "trattato sull'unione europea",
+        "tue"
+      ],
+      "archive_names": [
+        "Trattato sull'Unione europea (TUE)"
+      ],
+      "_added": "79.19.40.13 (item 3): one of the three documents the EU treaties' combined print is split into (scripts/eu_treaties_split.py), loaded under exactly this name; it replaces «UNIONE EUROPEA TRATTATI CARTA DEI DIRITTI FONDAMENTALI» once that Document is deleted (the dry run's commands)"
+    },
+    "TFUE": {
+      "name": "Trattato sul funzionamento dell'Unione europea",
+      "aliases": [
+        "trattato sul funzionamento dell'unione europea",
+        "tfue"
+      ],
+      "archive_names": [
+        "Trattato sul funzionamento dell'Unione europea (TFUE)"
+      ],
+      "_added": "79.19.40.13 (item 3): one of the three documents the EU treaties' combined print is split into (scripts/eu_treaties_split.py), loaded under exactly this name; it replaces «UNIONE EUROPEA TRATTATI CARTA DEI DIRITTI FONDAMENTALI» once that Document is deleted (the dry run's commands)"
+    },
+    "CDFUE": {
+      "name": "Carta dei diritti fondamentali dell'Unione europea",
+      "aliases": [
+        "carta dei diritti fondamentali dell'unione europea",
+        "carta di nizza",
+        "cdfue"
+      ],
+      "archive_names": [
+        "Carta dei diritti fondamentali dell'Unione europea"
+      ],
+      "_added": "79.19.40.13 (item 3): one of the three documents the EU treaties' combined print is split into (scripts/eu_treaties_split.py), loaded under exactly this name; it replaces «UNIONE EUROPEA TRATTATI CARTA DEI DIRITTI FONDAMENTALI» once that Document is deleted (the dry run's commands)"
     }
   },
   "modules": {
@@ -948,6 +1084,102 @@
       "loaded_on": "",
       "source": {}
     },
+    "D.Lgs. 10/2026 - Testo unico dell'imposta sul valore aggiunto": {
+      "text_as_of": "",
+      "status": "non ancora in vigore",
+      "status_from": "2027-01-01",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "status": {
+          "from": "code",
+          "where": "document: its own application clause",
+          "passage": "Le disposizioni del presente testo unico si applicano a decorrere dal 1° gennaio 2027.",
+          "quote": "Le disposizioni del presente testo unico si applicano a decorrere dal 1° gennaio 2027."
+        }
+      }
+    },
+    "D.Lgs. 117/2026 - Testo unico delle imposte sui redditi": {
+      "text_as_of": "",
+      "status": "non ancora in vigore",
+      "status_from": "2027-01-01",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "status": {
+          "from": "code",
+          "where": "document: its own application clause",
+          "passage": "Le disposizioni del presente testo unico si applicano a decorrere dal 1° gennaio 2027.",
+          "quote": "Le disposizioni del presente testo unico si applicano a decorrere dal 1° gennaio 2027."
+        }
+      }
+    },
+    "D.Lgs. 123/2025 - Testo unico dell'imposta di registro e di altri tributi indiretti": {
+      "text_as_of": "",
+      "status": "non ancora in vigore",
+      "status_from": "2027-01-01",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "status": {
+          "from": "code",
+          "where": "document: its own application clause",
+          "passage": "Le disposizioni del presente testo unico si applicano a decorrere dal ((1° gennaio 2027)).",
+          "quote": "Le disposizioni del presente testo unico si applicano a decorrere dal ((1° gennaio 2027))."
+        }
+      }
+    },
+    "D.Lgs. 141/2026 - Testo unico in materia di adempimenti e accertamento": {
+      "text_as_of": "",
+      "status": "non ancora in vigore",
+      "status_from": "2027-01-01",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "status": {
+          "from": "code",
+          "where": "document: its own application clause",
+          "passage": "Le disposizioni del presente testo unico si applicano a decorrere dal 1° gennaio 2027.",
+          "quote": "Le disposizioni del presente testo unico si applicano a decorrere dal 1° gennaio 2027."
+        }
+      }
+    },
+    "D.Lgs. 173/2024 - Testo unico delle sanzioni tributarie amministrative e penali": {
+      "text_as_of": "",
+      "status": "non ancora in vigore",
+      "status_from": "2027-01-01",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "status": {
+          "from": "code",
+          "where": "document: its own application clause",
+          "passage": "Le disposizioni del presente testo unico si applicano a decorrere dal ((1° gennaio 2027)).",
+          "quote": "Le disposizioni del presente testo unico si applicano a decorrere dal ((1° gennaio 2027))."
+        }
+      }
+    },
+    "D.Lgs. 175/2024 - Testo unico della giustizia tributaria": {
+      "text_as_of": "",
+      "status": "non ancora in vigore",
+      "status_from": "2027-01-01",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "status": {
+          "from": "code",
+          "where": "document: its own application clause",
+          "passage": "Le disposizioni del presente testo unico si applicano dal ((1° gennaio 2027)).",
+          "quote": "Le disposizioni del presente testo unico si applicano dal ((1° gennaio 2027))."
+        }
+      }
+    },
     "D.Lgs. 33/2013 - Accesso civico, pubblicità e trasparenza": {
       "text_as_of": "2026-12-09",
       "status": "",
@@ -960,6 +1192,22 @@
           "from": "document",
           "where": "document: header",
           "passage": "((Riordino della disciplina riguardante il diritto di accesso civico e gli obblighi di pubblicità, trasparenza e diffusione di informazioni da parte delle pubbliche amministrazioni.)) (13G00076) Vigente al : 9-12-2026 Capo I"
+        }
+      }
+    },
+    "D.Lgs. 33/2025 - Testo unico in materia di versamenti e di riscossione": {
+      "text_as_of": "",
+      "status": "non ancora in vigore",
+      "status_from": "2027-01-01",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "status": {
+          "from": "code",
+          "where": "document: its own application clause",
+          "passage": "Le disposizioni del presente testo unico si applicano a decorrere dal ((1° gennaio 2027)).",
+          "quote": "Le disposizioni del presente testo unico si applicano a decorrere dal ((1° gennaio 2027))."
         }
       }
     },

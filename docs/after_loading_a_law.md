@@ -127,3 +127,16 @@ Per law, check four things:
 - every article named in `data/matter_map.json` and `data/matter_floor.json` is found.
 
 To check the PDF before loading it, use SunnitAI-BE `scripts/check_article_completeness.py`. It reports every heading in the text that would have no section of its own.
+
+## 5. A law whose text applies from a later date (79.19.40.13)
+
+A law that is in force but applies only from a date (the tax testi unici: «si applicano a decorrere dal 1° gennaio
+2027») must never be a line before that date. Read its own clause from the PDF before loading it, by code, offline,
+and add the record to `data/corpus_expected.json` (a V2 commit and deploy):
+
+```bash
+venv/bin/python scripts/law_currency.py --own-application ~/check/10_2026.pdf --out /tmp/own.json    # the .name beside it
+venv/bin/python scripts/law_currency.py --add /tmp/own.json
+```
+
+A later full derivation (`--apply`) keeps such a status when it finds none of its own.

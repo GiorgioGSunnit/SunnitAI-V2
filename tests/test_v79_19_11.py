@@ -91,7 +91,7 @@ def test_every_primary_document_of_the_archive_list_resolves(monkeypatch, known)
 def test_the_new_entries_carry_family_archive_names_and_aliases_and_compile():
     raw = json.loads((ROOT / "data" / "special_laws.json").read_text(encoding="utf-8"))
     table = {x["id"]: x for x in special_laws.laws()}
-    assert len(table) == len(raw["laws"]) == 92                    # v79.19.14 (e): the d.P.R. 600/1973; 79.19.40.12 (K): 5 tax laws
+    assert len(table) == len(raw["laws"]) == 100                   # v79.19.14 (e): the d.P.R. 600/1973; 79.19.40.12 (K): 5 tax laws; 79.19.40.13 (2): 8 tax testi unici
     names = [n for x in raw["laws"] for n in x.get("archive_names") or []]
     assert len(names) == len(set(names))                          # no archive name in two entries
     for x in raw["laws"]:

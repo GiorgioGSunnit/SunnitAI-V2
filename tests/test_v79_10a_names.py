@@ -66,6 +66,22 @@ MAPPED.update({
     "d.lgs. 95/2017": ["D.Lgs. 95/2017 - Revisione dei ruoli delle Forze di polizia"],
     "d.m. 198/2003": ["D.M. 198/2003 - Requisiti di idoneità per la Polizia di Stato"],
     "d.m. 129/2005": ["D.M. 129/2005 - Concorsi per l'accesso ai ruoli della Polizia di Stato"]})
+# 79.19.40.13 (item 2, Flav 10 Dec): the eight tax testi unici, each under exactly the name Flav wrote
+MAPPED.update({f"d.lgs. {k}": [v] for k, v in {
+    "10/2026": "D.Lgs. 10/2026 - Testo unico dell'imposta sul valore aggiunto",
+    "117/2026": "D.Lgs. 117/2026 - Testo unico delle imposte sui redditi",
+    "123/2025": "D.Lgs. 123/2025 - Testo unico dell'imposta di registro e di altri tributi indiretti",
+    "141/2026": "D.Lgs. 141/2026 - Testo unico in materia di adempimenti e accertamento",
+    "173/2024": "D.Lgs. 173/2024 - Testo unico delle sanzioni tributarie amministrative e penali",
+    "174/2024": "D.Lgs. 174/2024 - Testo unico dei tributi erariali minori",
+    "175/2024": "D.Lgs. 175/2024 - Testo unico della giustizia tributaria",
+    "33/2025": "D.Lgs. 33/2025 - Testo unico in materia di versamenti e di riscossione"}.items()})
+# 79.19.40.13 (item 3): the EU treaties' print split into three acts, each a code cited by its sigla
+EU_CODES = {"TUE": ("Trattato sull'Unione europea", "Trattato sull'Unione europea (TUE)"),
+            "TFUE": ("Trattato sul funzionamento dell'Unione europea",
+                     "Trattato sul funzionamento dell'Unione europea (TFUE)"),
+            "CDFUE": ("Carta dei diritti fondamentali dell'Unione europea",
+                      "Carta dei diritti fondamentali dell'Unione europea")}
 UNMAPPED: list = []
 LICENZIAMENTO = ["L. 604/1966", "L. 300/1970", "d.lgs. 23/2015", "d.lgs. 81/2015", "L. 92/2012", "L. 108/1990",
                  "L. 223/1991", "d.lgs. 165/2001"]
@@ -97,7 +113,9 @@ def test_the_mappings_are_the_users_and_every_other_law_is_unmapped():
     assert {k: v["archive_names"] for k, v in exp["laws"].items() if v["archive_names"]} == MAPPED
     assert sorted(k for k, v in exp["laws"].items() if v["archive_names"] == []) == sorted(UNMAPPED)
     assert all(isinstance(v["archive_names"], list) for v in exp["laws"].values())
-    assert exp["codes"] == {"c.p.a.": {"name": "Codice del processo amministrativo", "archive_names": [CPA_DOC]}}
+    assert exp["codes"]["c.p.a."] == {"name": "Codice del processo amministrativo", "archive_names": [CPA_DOC]}
+    assert sorted(exp["codes"]) == sorted(["c.p.a."] + list(EU_CODES))
+    assert all((exp["codes"][k]["name"], exp["codes"][k]["archive_names"]) == (n, [a]) for k, (n, a) in EU_CODES.items())
     assert exp["modules"]["licenziamento"] == LICENZIAMENTO
     table = {x["id"]: x for x in json.loads((ROOT / "data" / "special_laws.json").read_text(encoding="utf-8"))["laws"]}
     assert table["testo_unico_sicurezza_lavoro"]["archive_names"] == ["Testo Unico sulla Sicurezza del Lavoro 2026"]

@@ -11,7 +11,8 @@ offline, once per law and again after any load; --apply merges it):
   replaced_by_document  that law's loaded document, when it is loaded
   loaded_on             the day the document was loaded (the BE ingest log, scripts/ingest_load_days.py) -- printed as
                         such, never as the date the text is current to
-  source                {field: {"from": document | properties | notes | later_law, "where", "passage"}}
+  source                {field: {"from": document | properties | notes | later_law | code, "where", "passage"}}
+                        («code»: 79.19.40.13, the law's own application clause read by code from its PDF)
 
 Every value comes with the passage it was read from; the code checks the passage is in the loaded text and the value in
 the passage (verify_*); a value with no supporting passage stays empty. Nothing comes from the model's own knowledge.
@@ -21,7 +22,18 @@ by name -- no currency record.
 Printing (item 3, flag SOURCES_CURRENCY, default off): sources_block -- one line per law the reply cites, «testo
 aggiornato al …» or «testo caricato il …», and when the status is not «vigente» one warning line naming the replacing
 law (loaded or not). Texts: data/sources_block.json, drafts for the lawyer.
+
+79.19.40.13 (item 1): a law not yet in force. A law is «non ancora in vigore» when its own record says so (status_from
+its date; no date: never usable), or when the record of the law it replaces names it as the replacing law with a date
+still to come (replaced_by_document, else the loaded document whose data/corpus_expected.json citation is the number
+and year replaced_by cites) -- the gap between a load and the next derivation. usable(name, today, facts): not before
+its date; from its date, not for a case whose facts predate it (the law in force at the time of the facts is used).
+Such a law's rows are no line and no source (gate_rows: the retrieval, the follow-up's search; the sources block skips
+it). The law it replaces: before the date, its warning says it will be replaced and names the new law, loaded but not
+yet in force; from the date, the «sostituita» warning as before; for facts before the date, a line saying the law in
+force at the time of the facts is applied.
 """
+import datetime as dt
 import json
 import os
 import re
@@ -32,6 +44,8 @@ from .feature_flags import enabled as _enabled
 
 FLAG = "SOURCES_CURRENCY"
 STATUSES = ("vigente", "sostituita", "abrogata", "non ancora in vigore")
+NOT_YET = "non ancora in vigore"             # 79.19.40.13 (item 1)
+ENDED = ("sostituita", "abrogata")
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EXPECTED_FILE = os.path.join(ROOT, "data", "corpus_expected.json")
 TEXTS_FILE = os.path.join(ROOT, "data", "sources_block.json")
@@ -237,10 +251,135 @@ def _label(name: str) -> str:
     return f"{cite} ({plain})" if cite and cite != plain else plain
 
 
-def law_lines(name: str, loaded: Optional[Sequence[str]] = None) -> List[str]:
+# --- 79.19.40.13 (item 1): a law not yet in force ------------------------------------------------------------------------
+
+def _iso_day(value: Any) -> Optional[dt.date]:
+    try:
+        return dt.date.fromisoformat(str(value or "")[:10])
+    except ValueError:
+        return None
+
+
+def today() -> dt.date:
+    """The day of the request (fact_signals.reply_today: FACT_SIGNALS_TODAY in tests and simulations)."""
+    from . import fact_signals
+    return fact_signals.reply_today()
+
+
+_TAX_YEAR = re.compile(r"\b(?:anno|periodo)\s+d['’]\s*imposta\s+((?:19|20)\d{2})\b", re.I)
+
+
+def facts_of(case: Any) -> Optional[Tuple[dt.date, str]]:
+    """(the earliest date the case states, its words) -- lawyer_method.fact_date, and a tax year («anno d'imposta
+    2022»: its first day); None when the case states none."""
+    from . import lawyer_method
+    found = [x for x in (lawyer_method.fact_date(str(case or "")),) if x]
+    found += [(dt.date(int(m.group(1)), 1, 1), m.group(0)) for m in _TAX_YEAR.finditer(str(case or ""))]
+    return min(found, key=lambda x: x[0]) if found else None
+
+
+def _citation_key(name: str) -> Optional[Tuple[str, str]]:
+    """The (number, year) data/corpus_expected.json gives the document's law (its archive names hold the name)."""
+    try:
+        from . import corpus_laws
+        spec = corpus_laws._spec(corpus_laws.citation_of(name))
+    except Exception:           # noqa: BLE001
+        return None
+    number, year = str(spec.get("number") or ""), str(spec.get("year") or "")
+    return (str(int(number)), year) if number.isdigit() and year else None
+
+
+def successor(name: str, loaded: Optional[Sequence[str]] = None) -> str:
+    """The loaded document that replaces the law: the record's replaced_by_document, else the one loaded document whose
+    citation is the number and year the record's replaced_by cites; "" for none."""
+    rec = record(name)
+    doc = str(rec.get("replaced_by_document") or "")
+    if doc:
+        return doc
+    cites = citations_in(rec.get("replaced_by") or "")
+    if not cites or not loaded:
+        return ""
+    hits = [n for n in loaded if n != name and _citation_key(n) in cites]
+    return hits[0] if len(hits) == 1 else ""
+
+
+def _all_names(loaded: Optional[Sequence[str]]) -> List[str]:
+    return list(loaded) if loaded is not None else list((expected().get("currency") or {}).keys())
+
+
+def replaced_laws(name: str, loaded: Optional[Sequence[str]] = None) -> List[str]:
+    """The laws whose record names this document as the one replacing them (successor)."""
+    names = list(dict.fromkeys(list((expected().get("currency") or {}).keys()) + list(loaded or [])))
+    return [n for n in names if n != name and str(record(n).get("status") or "") in ENDED
+            and successor(n, _all_names(loaded)) == name]
+
+
+def in_force_from(name: str, loaded: Optional[Sequence[str]] = None) -> Tuple[bool, str]:
+    """(not yet in force by the records, the date it applies from -- "" when none is known): its own record's «non
+    ancora in vigore», else a replaced law's record naming it with a date (the earliest)."""
+    rec = record(name)
+    if str(rec.get("status") or "") == NOT_YET:
+        return True, str(rec.get("status_from") or "")
+    dates = sorted(str(record(o).get("status_from") or "") for o in replaced_laws(name, loaded)
+                   if record(o).get("status_from"))
+    return (True, dates[0]) if dates else (False, "")
+
+
+def usable(name: str, on: Optional[dt.date] = None, facts: Optional[Tuple[dt.date, str]] = None,
+           loaded: Optional[Sequence[str]] = None) -> Tuple[bool, str]:
+    """(the law can be a line or a source, why not: «not_yet» before its date, «no_date» when its records give none,
+    «facts_before» from its date for a case whose facts predate it)."""
+    pending, start = in_force_from(name, loaded)
+    if not pending:
+        return True, ""
+    day = _iso_day(start)
+    if day is None:
+        return False, "no_date"
+    if (on or today()) < day:
+        return False, "not_yet"
+    if facts and facts[0] < day:
+        return False, "facts_before"
+    return True, ""
+
+
+def gate_rows(rows: Sequence[Dict[str, Any]], case: Any = "", on: Optional[dt.date] = None,
+              loaded: Optional[Sequence[str]] = None, log: Optional[Dict[str, Any]] = None,
+              label: Any = None) -> List[Dict[str, Any]]:
+    """The rows whose document is usable (usable: the day of the request, the case's facts); a dropped row's label
+    (label(row), else «number code») and why in log["dropped"], the documents in log["laws"]. A row with no document
+    name is kept."""
+    facts = None
+    seen: Dict[str, Tuple[bool, str]] = {}
+    kept: List[Dict[str, Any]] = []
+    for r in rows or []:
+        doc = " ".join(str(((r or {}).get("d") or {}).get("name") or "").split())
+        if not doc:
+            kept.append(r)
+            continue
+        if doc not in seen:
+            pending, _ = in_force_from(doc, loaded)
+            if pending and facts is None:
+                facts = facts_of(case) or ()
+            seen[doc] = usable(doc, on, facts or None, loaded) if pending else (True, "")
+        ok, why = seen[doc]
+        if ok:
+            kept.append(r)
+        elif log is not None:
+            ref = r.get("_article") or ()
+            name = (label(r) if label else f"{ref[0]} {ref[1]}") if len(ref) == 2 else doc
+            log.setdefault("dropped", []).append({"article": name, "law": doc, "why": why})
+            log.setdefault("laws", {})[doc] = why
+    return kept
+
+
+def law_lines(name: str, loaded: Optional[Sequence[str]] = None, on: Optional[dt.date] = None,
+              facts: Optional[Tuple[dt.date, str]] = None) -> List[str]:
     """The lines of one law: its date line («testo aggiornato al …» / «testo caricato il …» / «data del testo non
     indicata»), and when its status is not «vigente» the warning (naming the replacing law; the loaded one can be asked
-    about). loaded: the loaded primary documents' names (None: not known -- the record's replaced_by_document taken)."""
+    about). loaded: the loaded primary documents' names (None: not known -- the record's replaced_by_document taken).
+    79.19.40.13 (item 1): a status whose date is still to come -- the warning says the law is in force and will be
+    replaced, naming the new law (loaded: not yet in force, not used); the date passed and the case's facts before it --
+    the line saying the law in force at the time of the facts is applied."""
     rec = record(name)
     t = texts()
     label = _label(name)
@@ -253,29 +392,51 @@ def law_lines(name: str, loaded: Optional[Sequence[str]] = None) -> List[str]:
     out = [first]
     status = str(rec.get("status") or "")
     if status and status != "vigente":
-        parts = [t["warning"].format(law=label, status=status)]
-        if rec.get("status_from"):
-            parts.append(t["warning_from"].format(date=printed_date(rec["status_from"])))
-        if rec.get("replaced_by"):
-            parts.append(t["warning_by"].format(law=rec["replaced_by"]))
-        doc = str(rec.get("replaced_by_document") or "")
-        if doc and (loaded is None or doc in loaded):
-            parts.append(t["warning_loaded"].format(document=_plain(doc)))
+        day = _iso_day(rec.get("status_from"))
+        coming = day is not None and (on or today()) < day and status in ENDED
+        doc = successor(name, loaded) or str(rec.get("replaced_by_document") or "")
+        doc_loaded = bool(doc) and (loaded is None or doc in loaded)
+        if coming:
+            parts = [t["warning_future"].format(law=label, status=status, date=printed_date(rec["status_from"]))]
+            if rec.get("replaced_by"):
+                parts.append(t["warning_by"].format(law=rec["replaced_by"]))
+            if doc_loaded:
+                parts.append(t["warning_not_yet"].format(document=_plain(doc)))
+        else:
+            parts = [t["warning"].format(law=label, status=status)]
+            if rec.get("status_from"):
+                parts.append(t["warning_from"].format(date=printed_date(rec["status_from"])))
+            if rec.get("replaced_by"):
+                parts.append(t["warning_by"].format(law=rec["replaced_by"]))
+            if doc_loaded:
+                parts.append(t["warning_loaded"].format(document=_plain(doc)))
         out.append("".join(parts).strip() + str(t.get("end") or ""))
+        if not coming and day is not None and facts and facts[0] < day and status in ENDED:
+            out.append(t["facts_before"].format(facts=facts[1], date=printed_date(rec["status_from"]), law=label))
     return out
 
 
 def sources_block(documents: Sequence[str], loaded: Optional[Sequence[str]] = None,
-                  log: Optional[Dict[str, Any]] = None) -> str:
-    """The sources block: its title, then each cited law's lines in the reply's order ("" with no law)."""
+                  log: Optional[Dict[str, Any]] = None, on: Optional[dt.date] = None, case: Any = "") -> str:
+    """The sources block: its title, then each cited law's lines in the reply's order ("" with no law). 79.19.40.13
+    (item 1): a law not usable on the day for the case's facts (usable) is left out, logged «not_in_force»."""
     seen: List[str] = []
     for d in documents:
         d = " ".join(str(d or "").split())
         if d and d not in seen:
             seen.append(d)
+    facts = facts_of(case) if case else None
+    gone: Dict[str, str] = {}
+    for d in list(seen):
+        ok, why = usable(d, on, facts, loaded)
+        if not ok:
+            gone[d] = why
+            seen.remove(d)
+    if log is not None and gone:
+        log["not_in_force"] = gone
     if not seen:
         return ""
-    lines = [x for d in seen for x in law_lines(d, loaded)]
+    lines = [x for d in seen for x in law_lines(d, loaded, on, facts)]
     if log is not None:
         log.update({"laws": seen, "records": {d: bool(record(d)) for d in seen},
                     "warnings": [d for d in seen if str(record(d).get("status") or "vigente") != "vigente"],
@@ -318,7 +479,8 @@ def documents_of(labels: Sequence[str], rows: Sequence[Dict[str, Any]] = (),
     return out
 
 
-def block_for(labels: Sequence[str], rows: Sequence[Dict[str, Any]] = (), log: Optional[Dict[str, Any]] = None) -> str:
+def block_for(labels: Sequence[str], rows: Sequence[Dict[str, Any]] = (), log: Optional[Dict[str, Any]] = None,
+              case: Any = "") -> str:
     """The sources block of a reply citing these article labels ("" with the flag off or no document read): the loaded
     names from corpus_laws.names() (the graph's, cached; None -- not known -- reads the documents from the rows only and
     names the replacing document as the record has it)."""
@@ -329,4 +491,4 @@ def block_for(labels: Sequence[str], rows: Sequence[Dict[str, Any]] = (), log: O
     docs = documents_of(labels, rows, loaded)
     if log is not None:
         log["labels"] = list(labels or [])
-    return sources_block(docs, loaded, log)
+    return sources_block(docs, loaded, log, case=case)          # 79.19.40.13 (item 1): the case's facts

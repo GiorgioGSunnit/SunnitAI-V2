@@ -66,6 +66,30 @@ The intake reads every request once and picks one route (`src/rag/intake.py:ROUT
   text is current to. Since 79.19.40.12, 70 of the 102 laws have a load day; 11 have neither a date nor a load day
   (the log starts on 21 Jul 2026; among them the Codice Civile, c.p.c., c.p.p., the Costituzione). With `SOURCES_CURRENCY` on, an opinion and a follow-up end with the «Fonti normative e
   aggiornamento dei testi» block (data/sources_block.json, a draft for the lawyer).
+- **A law not yet in force is never a line or a source (79.19.40.13).** A law is not yet in force when its own record
+  says «non ancora in vigore» (from its date; with no date, never), or when the record of the law it replaces names it
+  with a date still to come (the replacing law found by its citation among the loaded names). Its rows leave the
+  retrieval and the follow-up's search (`law_currency.gate_rows`, logged «not_in_force»; a named article is answered
+  «non ancora in vigore per questo caso»), and the sources block leaves it out. From its date it is used. The law it
+  replaces warns before the date that it is in force and will be replaced, naming the new law; from the date it gets
+  the «sostituita» warning. The day is the request's (`FACT_SIGNALS_TODAY` in tests).
+  - **Facts before the change.** For a case whose facts predate the date, the law in force at the time of the facts
+    is used and the sources block says so. The facts' date is the earliest date the case states, or a tax year
+    («anno d'imposta 2022»: its 1 Jan), as `lawyer_method.fact_date` reads it. A case that states no date is taken as
+    current. Limit: a procedural law follows the date of the act (tempus regit actum), not of the facts; the rule
+    does not tell them apart, and the lawyer must check it.
+  - Only the rows the retrieval, the follow-up's search and the sources block see are filtered. An article fetched
+    by another path (the code's rite and calculation rows) is a code's: no tax testo unico comes that way.
+  - The eight tax testi unici (D.Lgs. 10/2026, 117/2026, 123/2025, 141/2026, 173/2024, 174/2024, 175/2024,
+    33/2025) have citation entries under the exact names Flav wrote. Seven of them (no PDF for 174/2024) are stored
+    «non ancora in vigore» from 1 Jan 2027, read by code from each PDF's own clause («Le disposizioni del presente
+    testo unico si applicano (a decorrere) dal 1° gennaio 2027»: `scripts/law_currency.py --own-application`), so
+    they are no line from the moment they are loaded. They are not loaded yet on 10 Dec 2026.
+- **The EU treaties (79.19.40.13).** The loaded «UNIONE EUROPEA TRATTATI CARTA DEI DIRITTI FONDAMENTALI» is one
+  document for three acts whose article numbers overlap (TUE 1-55, TFUE 1-358, Charter 1-54): «art. 47» cannot say
+  which. `scripts/eu_treaties_split.py` cuts the EUR-Lex consolidated print into the TUE, the TFUE and the Charter
+  (protocols, annexes, declarations and tables in a fourth file, not loaded); the three are cited «TUE», «TFUE»,
+  «CDFUE». Until Flav replaces the combined Document (the script's dry run prints the commands), it stays mapped.
 - **Short questions get a plain answer, not a parere.** A single question of at most
   `src/rag/intake.py:QUESTION_MAX_WORDS` = 35 words with no facts is a `quesito`. A message naming an article in at
   most `ARTICLE_ONLY_MAX_WORDS` = 15 words is read as a request to explain it. Both get the RAG answer, which does

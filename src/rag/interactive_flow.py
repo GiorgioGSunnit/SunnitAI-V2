@@ -1770,6 +1770,24 @@ def sources_missing(session, documents: Sequence[Dict[str, Any]], analysis: Dict
 ROUND1_MEASURE_KEYS = ("rerank_positions", "gates_removed", "gates_shadow", "gates_shadow_distinctive_s", "chapter_pulls")
 
 
+def in_force_rows(rows: Sequence[Dict[str, Any]], case: str, out: Optional[Dict[str, Any]] = None
+                  ) -> List[Dict[str, Any]]:
+    """79.19.40.13 (item 1): the rows whose law is in force for this request and these facts (law_currency.gate_rows:
+    the day of the request, the case's facts); the dropped ones in out["not_in_force"], logged «not_in_force»."""
+    from . import corpus_laws, law_currency
+    log: Dict[str, Any] = {}
+    kept = _isolated("not_in_force", lambda: law_currency.gate_rows(
+        rows, case, loaded=corpus_laws.names(), log=log, label=lambda r: _label(_key(r["_article"]))), None)
+    if kept is None:
+        return list(rows or [])
+    if log.get("dropped") and out is not None:
+        have = out.setdefault("not_in_force", {"dropped": [], "laws": {}})
+        have["dropped"] += [x for x in log["dropped"] if x not in have["dropped"]]
+        have["laws"].update(log.get("laws") or {})
+        _log("not_in_force", log)
+    return kept
+
+
 def shadow_gate(name: str, before: Sequence[Dict[str, Any]], kept: Sequence[Dict[str, Any]], out: Dict[str, Any]
                 ) -> None:
     """v79.19.35 (the measure, GATES_SHADOW): a removed gate's would-be removals (before minus kept, by identity; the
@@ -1953,6 +1971,9 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                                     set(picked.get("named") or []) | set(picked.get("keep") or []),
                                     picked.get("fact_resolved") or [], picked.get("heading_exact") or [])
         article_rows = picked["article_rows"]
+        # 79.19.40.13 (item 1): a law not yet in force (or not for these facts) is no line, no source -- its rows out
+        article_rows = in_force_rows(article_rows, case, out)
+        regime_rows = in_force_rows(regime_rows, case, out)
         top = retrieval_top(article_rows)       # v79.7 (item 3): the retrieval's top-ranked, each gate that drops one
         gates: Dict[str, str] = {}
         every = retrieval_top(article_rows, 10 ** 6)    # v79.19.13: every retrieved article, the gate that drops it
@@ -2450,6 +2471,8 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             if addebito_log and (addebito_log.get("raised") or addebito_log.get("held")):
                 out["addebito_floor"] = addebito_log
                 _log("addebito_floor", addebito_log)
+        article_rows = in_force_rows(article_rows, case, out)        # 79.19.40.13 (item 1): the rows added since
+        regime_rows = in_force_rows(regime_rows, case, out)
         out.update(article_rows=article_rows, regime_rows=regime_rows)
         if case_first:          # v60e: a rubrica not its text's, confirmed by a neighbour, is never a topic's
             stage_meter.mark("misaligned")
@@ -9624,8 +9647,8 @@ def opinion_answer(state: Dict[str, Any], page: str, rows: Sequence[Dict[str, An
         given = [str(a) for a in (op.get("articles") or [])]
         labels = [a for _, a in opinion_note.state_lines(state)] + opinion_note.cited(text, given)
         block = _isolated("sources_block", lambda: law_currency.block_for(labels, list(rows or []) +
-                                                                          list(state.get("rows") or []), src_log),
-                          "") or ""
+                                                                          list(state.get("rows") or []), src_log,
+                                                                          case=case), "") or ""
         _log("sources_block", {**src_log, "block": block})
         if block:
             state["sources_block"] = block
@@ -13281,6 +13304,10 @@ def followup_expand(state: Dict[str, Any], message: str, named: Sequence[str], f
                 got_keys.add(k)
                 rows.append(r)
     named_keys = {_key(w) for w in wanted}
+    # 79.19.40.13 (item 1): a law not yet in force (or not for the case's facts) -- never read here; a named article said
+    not_log: Dict[str, Any] = {}
+    rows = in_force_rows(rows, case_text(state), not_log)
+    not_in_force = [x["article"] for x in (not_log.get("not_in_force") or {}).get("dropped") or []]
     abrogated = [_label(_key(r["_article"])) for r in rows if row_abrogated(r) or row_misaligned(r)]
     rows = [r for r in rows if _label(_key(r["_article"])) not in abrogated
             and str((r.get("s") or {}).get("plain_text") or "").strip()]
@@ -13330,8 +13357,10 @@ def followup_expand(state: Dict[str, Any], message: str, named: Sequence[str], f
     if passed:
         state["rows"] = list(state.get("rows") or []) + [_compact_row(p["_row"]) for p in passed]
     out = {"rows": [{k: v for k, v in p.items() if k != "_row"} for p in passed],
-           "untied": [{k: v for k, v in u.items() if k != "_row"} for u in untied], "lacking": lacking,
+           "untied": [{k: v for k, v in u.items() if k != "_row"} for u in untied],
+           "lacking": [x for x in lacking if x not in not_in_force],
            "abrogated": [x for x in abrogated if _key(_parse_label(x)) in named_keys], "not_passed": not_passed,
+           "not_in_force": [x for x in not_in_force if _key(_parse_label(x)) in named_keys],   # 79.19.40.13 (item 1)
            "in_set": found_in_set, "searched": searched, "graded": grades,
            "fit": {k: (v or {}).get("fit") for k, v in verdicts.items()}}
     _log("followup_expand", {**{k: v for k, v in out.items() if k not in ("rows", "untied")},

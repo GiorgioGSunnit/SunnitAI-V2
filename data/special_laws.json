@@ -730,14 +730,14 @@
    "year": "1992",
    "aliases": [
     "546/1992",
-    "175/2024",
     "codice del processo tributario",
     "processo tributario"
    ],
    "signal": "\\bgiustizia\\s+tributari|\\bcort\\w*\\s+di\\s+giustizia\\s+tributari|\\bcommission\\w*\\s+tributari|\\bcontenzioso\\s+tributario|\\bricors\\w*\\s+tributari|\\bavvis\\w*\\s+di\\s+accertamento|\\bcartell\\w*\\s+(?:esattorial|di\\s+pagamento)",
    "archive_names": [
     "Codice del Processo Tributario 2026"
-   ]
+   ],
+   "_about": "79.19.40.13 (item 2): «175/2024» is the new testo unico's own entry (giustizia_tributaria_175_2024), no longer an alias here."
   },
   {
    "id": "reati_tributari",
@@ -1186,12 +1186,17 @@
     "tfue",
     "trattato sul funzionamento dell'unione europea",
     "carta dei diritti fondamentali dell'unione europea",
-    "carta di nizza"
+    "carta di nizza",
+    "trattato sull'unione europea"
    ],
    "signal": "\\bTFUE\\b|\\btrattat\\w*\\s+(?:sull['’]\\s*unione|sul\\s+funzionamento)|\\bcarta\\s+dei\\s+diritti\\s+fondamentali|\\bcorte\\s+di\\s+giustizia\\s+(?:dell['’]\\s*unione|UE|europea)|\\brinvio\\s+pregiudizial|\\bdiritto\\s+dell['’]\\s*unione|\\baiuti\\s+di\\s+stato|\\blibera\\s+circolazione",
    "archive_names": [
-    "UNIONE EUROPEA TRATTATI CARTA DEI DIRITTI FONDAMENTALI"
-   ]
+    "UNIONE EUROPEA TRATTATI CARTA DEI DIRITTI FONDAMENTALI",
+    "Trattato sull'Unione europea (TUE)",
+    "Trattato sul funzionamento dell'Unione europea (TFUE)",
+    "Carta dei diritti fondamentali dell'Unione europea"
+   ],
+   "_about": "79.19.40.13 (item 3): the three documents of the split print beside the combined one, which stays until its Document is deleted."
   },
   {
    "id": "ade_modello_rli",
@@ -1309,6 +1314,140 @@
    "archive_names": [
     "D.Lgs. 346/1990 - Testo unico dell'imposta sulle successioni e donazioni"
    ]
+  },
+  {
+   "id": "testo_unico_iva_10_2026",
+   "name": "D.Lgs. 10/2026 - Testo unico dell'imposta sul valore aggiunto",
+   "family": "tributario",
+   "number": "10",
+   "year": "2026",
+   "aliases": [
+    "10/2026",
+    "10/26",
+    "testo unico dell'imposta sul valore aggiunto"
+   ],
+   "signal": "\\bimposta\\s+sul\\s+valore\\s+aggiunto|\\baliquot\\w*\\s+iva|\\bdetrazion\\w*\\s+(?:dell['’]\\s*)?iva|\\b(?:rimborso|credito|dichiarazione|liquidazione)\\s+(?:dell['’]\\s*)?iva\\b|\\bfatturazion\\w*\\s+elettronic|\\breverse\\s+charge",
+   "archive_names": [
+    "D.Lgs. 10/2026 - Testo unico dell'imposta sul valore aggiunto"
+   ],
+   "_about": "79.19.40.13 (item 2): the tax testo unico loaded under exactly this name (its .name sidecar); its text applies from 1 Jan 2027 (data «currency», read from its own clause) -- before that never a line nor a source; its signal is its predecessor's (Code's draft)."
+  },
+  {
+   "id": "testo_unico_imposte_redditi_117_2026",
+   "name": "D.Lgs. 117/2026 - Testo unico delle imposte sui redditi",
+   "family": "tributario",
+   "number": "117",
+   "year": "2026",
+   "aliases": [
+    "117/2026",
+    "117/26"
+   ],
+   "signal": "\\btribut|\\bimpost[ae]\\b|\\breddit|\\bfiscal|\\birpef|\\bdichiarazione\\s+dei\\s+redditi|\\bagenzia\\s+delle\\s+entrate",
+   "archive_names": [
+    "D.Lgs. 117/2026 - Testo unico delle imposte sui redditi"
+   ],
+   "_about": "79.19.40.13 (item 2): the tax testo unico loaded under exactly this name (its .name sidecar); its text applies from 1 Jan 2027 (data «currency», read from its own clause) -- before that never a line nor a source; its signal is its predecessor's (Code's draft)."
+  },
+  {
+   "id": "testo_unico_registro_123_2025",
+   "name": "D.Lgs. 123/2025 - Testo unico dell'imposta di registro e di altri tributi indiretti",
+   "family": "tributario",
+   "number": "123",
+   "year": "2025",
+   "aliases": [
+    "123/2025",
+    "123/25"
+   ],
+   "signal": "\\bimposta\\s+di\\s+registro|\\bregistrazion\\w*\\s+(?:del(?:l['’]\\s*)?\\s*(?:contratt|att|sentenz)|tardiv)|\\bavvis\\w*\\s+di\\s+liquidazion|\\bimpost\\w*\\s+(?:sulle\\s+|di\\s+)?(?:successioni|successione|donazion)|\\bdichiarazion\\w*\\s+di\\s+successione",
+   "archive_names": [
+    "D.Lgs. 123/2025 - Testo unico dell'imposta di registro e di altri tributi indiretti"
+   ],
+   "_about": "79.19.40.13 (item 2): the tax testo unico loaded under exactly this name (its .name sidecar); its text applies from 1 Jan 2027 (data «currency», read from its own clause) -- before that never a line nor a source; its signal is its predecessor's (Code's draft)."
+  },
+  {
+   "id": "testo_unico_adempimenti_accertamento_141_2026",
+   "name": "D.Lgs. 141/2026 - Testo unico in materia di adempimenti e accertamento",
+   "family": "tributario",
+   "number": "141",
+   "year": "2026",
+   "aliases": [
+    "141/2026",
+    "141/26",
+    "testo unico in materia di adempimenti e accertamento"
+   ],
+   "signal": "\\bavvis\\w*\\s+di\\s+accertamento|\\baccertament\\w*\\s+(?:fiscal|tributari|sintetic|induttiv|analitic|d['’]\\s*ufficio|parzial|integrativ)|\\bredditometr|\\bverific\\w*\\s+fiscal|\\bprocesso\\s+verbale\\s+di\\s+constatazione|\\bindagin\\w*\\s+finanziari|\\bsostitut\\w*\\s+d['’]\\s*imposta|\\britenut\\w*\\s+(?:alla\\s+fonte|d['’]\\s*acconto)|\\bdichiarazion\\w*\\s+dei\\s+redditi",
+   "archive_names": [
+    "D.Lgs. 141/2026 - Testo unico in materia di adempimenti e accertamento"
+   ],
+   "_about": "79.19.40.13 (item 2): the tax testo unico loaded under exactly this name (its .name sidecar); its text applies from 1 Jan 2027 (data «currency», read from its own clause) -- before that never a line nor a source; its signal is its predecessor's (Code's draft)."
+  },
+  {
+   "id": "testo_unico_sanzioni_tributarie_173_2024",
+   "name": "D.Lgs. 173/2024 - Testo unico delle sanzioni tributarie amministrative e penali",
+   "family": "tributario",
+   "number": "173",
+   "year": "2024",
+   "aliases": [
+    "173/2024",
+    "173/24",
+    "testo unico delle sanzioni tributarie amministrative e penali"
+   ],
+   "signal": "\\bsanzion\\w*\\s+(?:amministrativ\\w*\\s+)?tributari|\\bomess\\w*\\s+versament|\\bdichiarazion\\w*\\s+infedel|\\binfedel\\w*\\s+dichiarazion|\\bomess\\w*\\s+dichiarazion|\\btardiv\\w*\\s+versament|\\bsanzion\\w*\\s+(?:amministrativ\\w*\\s+)?tributari|\\bravvediment\\w*\\s+operos|\\bcumulo\\s+giuridico\\s+(?:delle\\s+)?sanzion|\\batto\\s+di\\s+contestazione\\s+(?:delle\\s+)?sanzion|\\birrogazion\\w*\\s+(?:delle\\s+)?sanzion",
+   "archive_names": [
+    "D.Lgs. 173/2024 - Testo unico delle sanzioni tributarie amministrative e penali"
+   ],
+   "_about": "79.19.40.13 (item 2): the tax testo unico loaded under exactly this name (its .name sidecar); its text applies from 1 Jan 2027 (data «currency», read from its own clause) -- before that never a line nor a source; its signal is its predecessor's (Code's draft)."
+  },
+  {
+   "id": "testo_unico_tributi_erariali_minori_174_2024",
+   "name": "D.Lgs. 174/2024 - Testo unico dei tributi erariali minori",
+   "family": "tributario",
+   "number": "174",
+   "year": "2024",
+   "aliases": [
+    "174/2024",
+    "174/24",
+    "testo unico dei tributi erariali minori"
+   ],
+   "signal": "\\bimpost\\w*\\s+di\\s+bollo|\\bimpost\\w*\\s+(?:ipotecari|catastal)|\\btribut\\w*\\s+erariali\\s+minori|\\btass\\w*\\s+(?:sulle\\s+)?concession\\w*\\s+governativ",
+   "archive_names": [
+    "D.Lgs. 174/2024 - Testo unico dei tributi erariali minori"
+   ],
+   "_about": "79.19.40.13 (item 2): the tax testo unico loaded under exactly this name (its .name sidecar); its text applies from 1 Jan 2027 (data «currency», read from its own clause) -- before that never a line nor a source; its signal is its predecessor's (Code's draft)."
+  },
+  {
+   "id": "giustizia_tributaria_175_2024",
+   "name": "D.Lgs. 175/2024 - Testo unico della giustizia tributaria",
+   "family": "tributario",
+   "number": "175",
+   "year": "2024",
+   "aliases": [
+    "175/2024",
+    "175/24",
+    "testo unico della giustizia tributaria"
+   ],
+   "signal": "\\bgiustizia\\s+tributari|\\bcort\\w*\\s+di\\s+giustizia\\s+tributari|\\bcommission\\w*\\s+tributari|\\bcontenzioso\\s+tributario|\\bricors\\w*\\s+tributari|\\bavvis\\w*\\s+di\\s+accertamento|\\bcartell\\w*\\s+(?:esattorial|di\\s+pagamento)",
+   "archive_names": [
+    "D.Lgs. 175/2024 - Testo unico della giustizia tributaria"
+   ],
+   "_about": "79.19.40.13 (item 2): the tax testo unico loaded under exactly this name (its .name sidecar); its text applies from 1 Jan 2027 (data «currency», read from its own clause) -- before that never a line nor a source; its signal is its predecessor's (Code's draft)."
+  },
+  {
+   "id": "testo_unico_versamenti_riscossione_33_2025",
+   "name": "D.Lgs. 33/2025 - Testo unico in materia di versamenti e di riscossione",
+   "family": "tributario",
+   "number": "33",
+   "year": "2025",
+   "aliases": [
+    "33/2025",
+    "33/25",
+    "testo unico in materia di versamenti e di riscossione"
+   ],
+   "signal": "\\bcartell\\w*\\s+(?:esattorial|di\\s+pagamento)|\\briscossion\\w*\\s+(?:coattiv|delle\\s+impost)|\\bagente\\s+della\\s+riscossione|\\bagenzia\\s+(?:delle\\s+)?entrate[-\\s]+riscossione|\\biscrizion\\w*\\s+a\\s+ruolo|\\bfermo\\s+amministrativ|\\bipoteca\\s+(?:esattorial|dell['’]\\s*agente)|\\brateizzazion\\w*\\s+(?:del(?:le)?\\s+)?(?:cartell|debit)",
+   "archive_names": [
+    "D.Lgs. 33/2025 - Testo unico in materia di versamenti e di riscossione"
+   ],
+   "_about": "79.19.40.13 (item 2): the tax testo unico loaded under exactly this name (its .name sidecar); its text applies from 1 Jan 2027 (data «currency», read from its own clause) -- before that never a line nor a source; its signal is its predecessor's (Code's draft)."
   }
  ],
  "families": {
