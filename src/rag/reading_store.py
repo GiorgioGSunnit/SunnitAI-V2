@@ -6,8 +6,8 @@ own frame), the first read and its top-up, the fact signals, the fact issues and
 a first turn, under STATE_DIR/reading_store/<key>.json. The key: a hash of the build version (src/version.py) and the
 case text normalised (normalise: line ends, trailing tabs and every run of white space as one space, the quote and
 apostrophe forms as one). A later first turn with the same key reuses them: through() returns the stored reply and
-makes no call. Inside an entry each call is found by its step and a hash of its own input, so a call whose input
-changed is made (and logged: reading_store miss, its step).
+makes no call. Inside an entry each call is found by its step and a hash of its own input, normalised the same way
+(79.19.40.19), so a call whose input changed in its words is made (and logged: reading_store miss, its step).
 
   open(text, first_turn)   at the request's intake: a first turn binds the entry (loaded: a hit; none: a miss); a
                            follow-up binds none (nothing read, nothing written). Logged: reading_store {result, key}.
@@ -119,8 +119,11 @@ def inputs_of(messages: Sequence[Any]) -> str:
 
 
 def call_key(step: str, inputs: Any) -> str:
+    """The step and a hash of its input normalised as the entry's key reads the case (normalise) -- 79.19.40.19 (item
+    1): one notion of «same case», a paste that differs only in white space, line ends or quote forms finds every step
+    (on .18 the input was hashed raw: 7 of 8 steps remade)."""
     text = inputs if isinstance(inputs, str) else json.dumps(inputs, ensure_ascii=False, sort_keys=True, default=str)
-    return f"{step}:{hashlib.sha256(text.encode('utf-8')).hexdigest()[:16]}"
+    return f"{step}:{hashlib.sha256(normalise(text).encode('utf-8')).hexdigest()[:16]}"
 
 
 def _sid() -> str:

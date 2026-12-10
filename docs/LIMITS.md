@@ -485,7 +485,9 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   measurable. Not measured on the server.
 - **The same case gets the same reading (79.19.40.18, part 2, READING_STORE, default on).** A first turn's reading
   calls are stored per build and per normalised case text; a later first turn of the same case for the same build
-  reuses them (no calls). What it does not cover: a case written differently beyond white space and quote forms (a
+  reuses them (no calls) -- each step matched on its input normalised the same way (79.19.40.19).
+  `scripts/repeat_run.py CASE_FILE [--n 2]` sends one case N times to the test server (serve_test.sh's port only) and
+  compares the runs (repeat_check, the Query lines, the seconds). What it does not cover: a case written differently beyond white space and quote forms (a
   word changed: a new key), a call whose input differs (its step made again: logged), every call after retrieval
   (grading, fit, writer: made each time), follow-up turns (never stored). The store keeps the first reading made: a
   wrong reading is reused until the build changes or the entry is cleared (`scripts/reading_store.py clear`). Entries
@@ -494,7 +496,11 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
 - **A bare article request answers only that article of that law (79.19.40.18, part 3).** The numbers are read from
   the user's own message with every Latin suffix (`article_suffix`: «21-nonies», «452-quaterdecies»); the law the
   router resolved must match the law the request names -- its number and year when given, else its citation, title
-  (without the edition year) or a corpus alias written in the request. Otherwise one line says which article of which
+  (without the edition year) or a corpus alias written in the request. 79.19.40.19: the law the request names is
+  resolved first among the loaded documents (`article_answer.named_document`: number and year through the name or the
+  corpus table's entry, whatever the archive name; a short name through the corpus or the document's aliases; an
+  abbreviation through the citation) and taken over the classifier's pick; a law named by number and year that neither
+  its archive name nor the corpus table carries is not found. Otherwise one line says which article of which
   law was not found and nothing else is printed (no model call); a request naming no law at all is not guessed (it asks
   for the law: `NO_LAW`) -- before, the router's law was used. A law whose name carries neither the number and year
   nor a corpus entry is matched by its words only. In the explanation, a citation of an article not in the material is

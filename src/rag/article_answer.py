@@ -129,13 +129,17 @@ def law_asked(message: Any) -> Dict[str, Any]:
     return {"text": words, "pairs": [list(p) for p in pairs]}
 
 
-def law_matches(asked: Dict[str, Any], law_name: str) -> bool:
-    """The resolved law is the one the request names: its number and year when the request gives them (the name's,
-    its citation's, the corpus table's), else one of its names -- its citation («c.p.»), its title without the edition
-    year, the corpus table's citation and aliases -- written in the request as a run of its words."""
+_GENERIC = frozenset("codice legge decreto testo unico regolamento disposizioni norme legislativo".split())
+
+
+def law_score(asked: Dict[str, Any], law_name: str, aliases: Sequence[str] = ()) -> int:
+    """How the law is the one the request names: 100 for its number and year (the request gives them: the name's, its
+    citation's, the corpus table's); else the words of its longest name written in the request as a run -- its citation
+    («c.p.»), its title without the edition year, the corpus table's citation and aliases, the document's own aliases
+    (a lone generic word -- «codice», «legge» -- never a name); 0 for none."""
     from . import article_codes, corpus_laws
     if not law_name:
-        return False
+        return 0
     wanted = {tuple(p) for p in asked.get("pairs") or []}
     label = article_codes._label(law_name) or ""
     key = corpus_laws.citation_of(law_name)
@@ -144,14 +148,39 @@ def law_matches(asked: Dict[str, Any], law_name: str) -> bool:
         have = pairs_of(law_name) | pairs_of(label) | pairs_of(key)
         if spec.get("number") and spec.get("year"):
             have.add((str(spec["number"]).lstrip("0"), str(spec["year"])))
-        return bool(wanted & have)
+        return 100 if wanted & have else 0
     said = tokens(asked.get("text") or "")
-    forms = [label.strip("()"), corpus_laws.without_edition(law_name), key] + [str(a) for a in spec.get("aliases") or []]
+    forms = [label.strip("()"), corpus_laws.without_edition(law_name), key] \
+        + [str(a) for a in spec.get("aliases") or []] + [str(a) for a in aliases or []]
+    best = 0
     for form in forms:
         want = tokens(form)
-        if want and any(said[i:i + len(want)] == want for i in range(len(said) - len(want) + 1)):
-            return True
-    return False
+        if not want or (len(want) == 1 and want[0] in _GENERIC):
+            continue
+        if any(said[i:i + len(want)] == want for i in range(len(said) - len(want) + 1)):
+            best = max(best, len(want))
+    return best
+
+
+def law_matches(asked: Dict[str, Any], law_name: str, aliases: Sequence[str] = ()) -> bool:
+    """The resolved law is the one the request names (law_score above 0)."""
+    return law_score(asked, law_name, aliases) > 0
+
+
+def named_document(message: Any, docs: Sequence[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """79.19.40.19 (item 3): the loaded document the request's law is, whatever its archive name -- «legge 241/1990»
+    by its number and year (the corpus table's entry for an archive name that carries none), a short name by the
+    corpus table's or the document's aliases, an abbreviation by its citation («c.p.p.»). The best score
+    (law_score); a tie between documents: the first by name. None when the request names no law or none matches."""
+    asked = law_asked(message)
+    if not asked.get("text") and not asked.get("pairs"):
+        return None
+    scored = [(law_score(asked, str(d.get("name") or ""), d.get("aliases") or []), str(d.get("name") or ""), d)
+              for d in docs or [] if d.get("id") and d.get("name")]
+    scored = [x for x in scored if x[0] > 0]
+    if not scored:
+        return None
+    return min(scored, key=lambda x: (-x[0], x[1]))[2]
 
 
 def applies(state: Dict[str, Any]) -> bool:
@@ -347,7 +376,7 @@ def answer(state: Dict[str, Any], call: Callable[..., str], max_tokens: int = 90
         if not wanted.get("text") and not wanted.get("pairs"):
             stop = "\n\n".join(NO_LAW.format(number=n) for n in numbers)
             log["refused"] = "no law named"
-        elif not law_matches(wanted, law_name):
+        elif not law_matches(wanted, law_name, req.get("law_aliases") or []):
             said = wanted.get("text") or " ".join("/".join(p) for p in wanted.get("pairs") or [])
             stop = "\n\n".join(LAW_NOT_FOUND.format(number=n, law=said) for n in numbers)
             log["refused"] = f"law resolved «{law_name}» is not «{said}»"

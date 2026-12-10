@@ -519,7 +519,32 @@ def article_request(state: Dict[str, Any], article_refs: List[tuple], law_hint: 
     # it names -- the answer is given only for that article of that law (article_answer.law_matches)
     return {"numbers": [str(n) for n, _ in article_refs], "law_id": str(law_hint),
             "asked": article_answer.asked_numbers(message) or [str(n) for n, _ in article_refs],
-            "law_asked": article_answer.law_asked(message)}
+            "law_asked": article_answer.law_asked(message),
+            "law_aliases": list(state.get("_named_law_aliases") or [])}
+
+
+def _named_law(state: Dict[str, Any], query: str, driver, database: str) -> str:
+    """79.19.40.19 (item 3): the id of the loaded document a bare article request names as its law
+    (article_answer.named_document over the document names doc_lookup caches), "" when the turn is no bare article
+    request, names no law, or no loaded document is it. Logged article_router_named_law."""
+    from .. import article_answer, intake
+    message = str(state.get("raw_query") or query or "")
+    if not intake.direct_article_question(message):
+        return ""
+    asked = article_answer.law_asked(message)
+    if not asked.get("text") and not asked.get("pairs"):
+        return ""
+    try:
+        docs = _fetch_doc_names(driver, database, state.get("user_id") or "", state.get("tenant_id") or "")
+    except Exception as exc:        # noqa: BLE001 -- the classifier's pick stands
+        logger.warning("[article_router] document names not read: %s", exc)
+        return ""
+    doc = article_answer.named_document(message, docs)
+    vlog("article_router_named_law", {"asked": asked, "doc": (doc or {}).get("name") or "",
+                                      "classifier": state.get("law_hint_doc_id") or ""})
+    if doc:
+        state["_named_law_aliases"] = list(doc.get("aliases") or [])
+    return str(doc["id"]) if doc else ""
 
 
 def request_named(request: Dict[str, Any], rows: List[Dict[str, Any]], driver, database: str) -> Dict[str, Any]:
@@ -561,6 +586,12 @@ def article_router(state: Dict[str, Any], driver, database: str) -> Dict[str, An
     # the classifier didn't identify a document — avoids wrong-codice matches
     # e.g. "articolo 90 del codice penale" matching "Codice di procedura penale"
     law_hint = state.get("law_hint_doc_id") or _law_hint_fallback(query, driver, database)
+    # 79.19.40.19 (item 3): a bare article request's law as the user names it («legge 241/1990», a short name, an
+    # abbreviation) -- the loaded document it is, whatever its archive name, before the classifier's pick
+    named_id = _named_law(state, query, driver, database)
+    if named_id:
+        law_hint = named_id
+    hint_out = law_hint if named_id else (state.get("law_hint_doc_id") or law_hint)
 
     # Dedicated, single-purpose article lookup — deterministic fallback when
     # neither the raw query nor the shared keyword-extraction step surfaced
@@ -706,7 +737,7 @@ def article_router(state: Dict[str, Any], driver, database: str) -> Dict[str, An
         return {
             "article_router_fired": False,
             "article_refs_found": [],
-            "law_hint_doc_id": state.get("law_hint_doc_id") or law_hint,
+            "law_hint_doc_id": hint_out,
         }
 
     all_refs = [ref for _, ref in article_refs]
@@ -890,7 +921,7 @@ def article_router(state: Dict[str, Any], driver, database: str) -> Dict[str, An
             "cypher_attempt": "article_router",
             "bm25_from_article_lookup": True,
             "abrogated_articles": abrogated,
-            "law_hint_doc_id": state.get("law_hint_doc_id") or law_hint,
+            "law_hint_doc_id": hint_out,
             **({"article_request": request_named(request, all_data, driver, database)} if request else {}),
         }
 
@@ -901,7 +932,7 @@ def article_router(state: Dict[str, Any], driver, database: str) -> Dict[str, An
     return {
         "article_router_fired": False,
         "article_refs_found": all_refs,
-        "law_hint_doc_id": state.get("law_hint_doc_id") or law_hint,
+        "law_hint_doc_id": hint_out,
         **({"article_request": request_named(request, [], driver, database)} if request else {}),
     }
 
