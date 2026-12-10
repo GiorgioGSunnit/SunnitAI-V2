@@ -17,7 +17,7 @@ Use `c.p.`, `c.p.p.`, `c.p.c.` or `c.p.a.`, whichever is being re-loaded. Skip t
 
 ## 1. Labelling
 
-There are two labels to get right.
+There are three labels to get right.
 
 **a. The name and its citation (V2 data).** Every primary law needs an entry in `data/corpus_expected.json` under «laws»: its number, year, aliases, and `archive_names` holding the Document's name exactly. That entry is how the name is printed as a citation («L. 241/1990»), and how a citation or an alias finds the law. Load the law under exactly that name, through the `.name` sidecar. The name never ends with the loading year. A new entry reaches the app only with a V2 deploy.
 
@@ -38,6 +38,29 @@ cd /opt/sunnitai-be
 venv/bin/python scripts/backfill_embeddings_v2.py --dry-run --doc "D.Lgs. 152/2006 - Norme in materia ambientale"
 venv/bin/python scripts/backfill_embeddings_v2.py --doc "D.Lgs. 152/2006 - Norme in materia ambientale"
 ```
+
+**c. The primary index's label `PrimarySection` (V2 script, graph write).** The primary vector index
+(`primary_section_embeddings_v2`, on `PrimarySection.embedding_v2`) holds only the sections labelled `PrimarySection`.
+The ingest never sets that label: it was put on by hand before 79.19.14, so every law loaded since has it on no
+section (51 primary laws on 9 Dec). Such a law is invisible to:
+
+- the frame's own queries and the follow-up's question search, which ask the primary index alone;
+- the fusion's article searches, which ask it first; the shared index then rarely brings the law's articles back,
+  because the rulings crowd them out.
+
+Label every Section of every primary law that lacks it, after step b (the post-process must have made them `Section`
+and embedded them). Dry run first, then write with an undo file. Neo4j indexes each node as soon as it has the label;
+nothing else to run, no restart needed for this.
+
+```bash
+cd /opt/chatbot
+venv/bin/python scripts/label_primary_sections.py --env .env                                   # dry run: per law, sections without the label
+venv/bin/python scripts/label_primary_sections.py --env .env --write --undo-file /root/primary_label_$(date +%Y%m%d_%H%M).jsonl
+venv/bin/python scripts/label_primary_sections.py --env .env                                   # must now list nothing to label
+```
+
+`--law "<exact Document name>"` limits it to one law. To take the labels back off: `--undo <that file>` (dry run),
+then `--undo <that file> --write`. Step 4 counts the label per law and fails while any primary law's section lacks it.
 
 **Restart the chatbot after a load.** The app reads the names of the primary documents once, at boot (`corpus_laws.warm`), so it does not know a new name until it restarts. The boot's warm-up also counts the rulings' citations again; since 79.19.40.8 the first request waits for that count.
 
@@ -86,7 +109,9 @@ venv/bin/python scripts/fill_procedural_store.py --pronunce docs/lawyer/pronunce
 
 ## 4. Corpus health check
 
-Read-only. The command exits 1 when a law has an unlabelled or an unembedded section.
+Read-only. The command exits 1 when a law has an unlabelled, an unembedded or a non-`PrimarySection` section.
+It also says whether the two primary indexes (`primary_section_embeddings_v2`, `primary_section_embeddings`) exist and
+are ONLINE.
 
 ```bash
 cd /opt/chatbot
@@ -95,7 +120,8 @@ venv/bin/python scripts/corpus_health.py --env .env --json /root/corpus_health_a
 
 Per law, check four things:
 
-- its sections are all labelled `Section` and embedded;
+- its sections are all labelled `Section` and `PrimarySection`, and embedded (the PrimarySection column equals the
+  sections column; the summary line counts the laws with it on no section);
 - its articles have a section of their own (`no_plain` 0, few `N_k` fragments);
 - the rulings with no CITES did not grow;
 - every article named in `data/matter_map.json` and `data/matter_floor.json` is found.

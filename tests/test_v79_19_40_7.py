@@ -286,7 +286,8 @@ def test_article_stats_from_section_names():
 
 
 def test_a_law_row_counts_unlabelled_unembedded_and_the_exit_code():
-    good = health.law_row({"name": "Legge A", "id": "a"}, [{"name": "1", "labelled": True, "embedded": True}])
+    good = health.law_row({"name": "Legge A", "id": "a"}, [{"name": "1", "labelled": True, "embedded": True,
+                                                           "primary": True}])     # 79.19.40.9: PrimarySection too
     bad = health.law_row({"name": "Legge B", "id": "b"}, [{"name": "1", "labelled": True, "embedded": False},
                                                           {"name": "2", "labelled": False, "embedded": True}], orphans=1)
     assert (good["unlabelled"], good["unembedded"]) == (0, 0) and health.exit_code([good]) == 0

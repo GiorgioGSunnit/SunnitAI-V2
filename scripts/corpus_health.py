@@ -3,7 +3,10 @@
 
   1. per primary law (Document or LEGAL_DOC, document_type 'primary'): its sections (CONTAINS, and the never-relabelled
      DOCUMENT_SECTION nodes of its hash no CONTAINS reaches), how many are labelled Section, how many carry the
-     embedding (embedding_config.VECTOR_PROPERTY);
+     embedding (embedding_config.VECTOR_PROPERTY), how many are labelled PrimarySection (79.19.40.9: the label of the
+     primary index, primary_section_embeddings_v2, that the fusion's article searches ask first and the frame's and
+     the follow-up's queries ask alone -- a section without it is invisible to that index); and the two primary
+     vector indexes (PRIMARY_INDEXES): present, ONLINE, on which label and property;
   2. per primary law, from its section names (article_stats): the articles under a plain number («97»), the fragment
      sections («97_3», «114_9»), the article numbers with no plain section (only «N.0.0», «N.k.0» or «N_k»);
   3. the rulings (document_type 'interpretation'): with no CITES to any article, and linked before the linker fix
@@ -12,7 +15,8 @@
      data/matter_floor.json (each matter's articles) name that the article lookup (article_text.article_rows, with
      79.19.40.7's fallback: «N.0.0», then the «N_k» pieces joined) cannot find.
 
-Exit code: 1 when a law has an unlabelled or an unembedded section, else 0 (2: the graph could not be read).
+Exit code: 1 when a law has an unlabelled, an unembedded or a non-PrimarySection section, else 0 (2: the graph could
+not be read). scripts/label_primary_sections.py puts the label on (dry run by default).
 
 Usage, from /root/v38 (the test copy; its .env.v45 read in this process only, never printed):
     venv/bin/python scripts/corpus_health.py --env .env.v45
@@ -64,13 +68,21 @@ def _number_key(name: str) -> list:
 
 def law_row(doc: Dict[str, Any], sections: Sequence[Dict[str, Any]], orphans: int = 0) -> Dict[str, Any]:
     """One law's row: its sections (CONTAINS, plus `orphans` never-relabelled DOCUMENT_SECTION nodes of its hash,
-    neither labelled nor embedded), labelled, embedded, unlabelled, unembedded, and article_stats."""
+    neither labelled nor embedded), labelled, embedded, unlabelled, unembedded, primary (labelled PrimarySection) and
+    not_primary, and article_stats."""
     total = len(sections) + orphans
     labelled = sum(1 for s in sections if s.get("labelled"))
     embedded = sum(1 for s in sections if s.get("embedded"))
+    primary = sum(1 for s in sections if s.get("primary"))
     return {"name": doc.get("name") or doc.get("id"), "id": doc.get("id"), "label": doc.get("label") or "Document",
             "sections": total, "labelled": labelled, "embedded": embedded, "unlabelled": total - labelled,
-            "unembedded": total - embedded, "orphans": orphans, **article_stats(s.get("name") for s in sections)}
+            "unembedded": total - embedded, "primary": primary, "not_primary": total - primary, "orphans": orphans,
+            **article_stats(s.get("name") for s in sections)}
+
+
+def faulty(x: Dict[str, Any]) -> bool:
+    """A law the exit code counts: an unlabelled, an unembedded or a non-PrimarySection section."""
+    return bool(x["unlabelled"] or x["unembedded"] or x.get("not_primary"))
 
 
 def matter_labels(matter_map: Dict[str, Any], matter_floor: Dict[str, Any]) -> List[Dict[str, str]]:
@@ -106,17 +118,22 @@ def matter_labels(matter_map: Dict[str, Any], matter_floor: Dict[str, Any]) -> L
 
 
 def report_text(laws: Sequence[Dict[str, Any]], rulings: Dict[str, Any], missing: Sequence[Dict[str, str]],
-                checked: int, show: str = "issues") -> str:
+                checked: int, show: str = "issues", indexes: Optional[Sequence[Dict[str, Any]]] = None) -> str:
     lines = [f"# Corpus health — {time.strftime('%Y-%m-%d %H:%M')}", ""]
-    bad = [x for x in laws if x["unlabelled"] or x["unembedded"]]
-    lines.append(f"Primary laws: {len(laws)}; with unlabelled or unembedded sections: {len(bad)}.")
-    lines += ["", "| law | sections | labelled | embedded | plain articles | fragments (N_k) | numbers with no plain "
-                  "section | first with no plain |", "|---|---|---|---|---|---|---|---|"]
-    shown = laws if show == "all" else [x for x in laws if x["unlabelled"] or x["unembedded"] or x["fragments"]
-                                        or x["no_plain"]]
-    for x in sorted(shown, key=lambda r: (-(r["unlabelled"] + r["unembedded"]), -r["no_plain"], str(r["name"]))):
-        lines.append(f"| {x['name']} | {x['sections']} | {x['labelled']} | {x['embedded']} | {x['plain']} | "
-                     f"{x['fragments']} | {x['no_plain']} | {', '.join(x['no_plain_first'])} |")
+    bad = [x for x in laws if faulty(x)]
+    none_primary = [x for x in laws if x["sections"] and not x.get("primary")]
+    lines.append(f"Primary laws: {len(laws)}; with unlabelled, unembedded or non-PrimarySection sections: {len(bad)}; "
+                 f"with PrimarySection on no section: {len(none_primary)}.")
+    for ix in indexes or ():
+        lines.append(f"Index {ix['name']}: " + (f"{ix['state']}, label {ix['labels']}, property {ix['properties']}"
+                                                if ix.get("present") else "NOT PRESENT"))
+    lines += ["", "| law | sections | labelled | embedded | PrimarySection | plain articles | fragments (N_k) | numbers "
+                  "with no plain section | first with no plain |", "|---|---|---|---|---|---|---|---|---|"]
+    shown = laws if show == "all" else [x for x in laws if faulty(x) or x["fragments"] or x["no_plain"]]
+    for x in sorted(shown, key=lambda r: (-(r["unlabelled"] + r["unembedded"] + r.get("not_primary", 0)),
+                                          -r["no_plain"], str(r["name"]))):
+        lines.append(f"| {x['name']} | {x['sections']} | {x['labelled']} | {x['embedded']} | {x.get('primary', 0)} | "
+                     f"{x['plain']} | {x['fragments']} | {x['no_plain']} | {', '.join(x['no_plain_first'])} |")
     lines += ["", f"Rulings: {rulings.get('total', 0)}; with no link to any article: {rulings.get('no_link', 0)}; "
                   f"links last written before the linker fix ({rulings.get('fixed_at')}): "
                   f"{rulings.get('before_fix', 0)}; never linked (no cites_linked_at): {rulings.get('never', 0)}.", ""]
@@ -129,7 +146,7 @@ def report_text(laws: Sequence[Dict[str, Any]], rulings: Dict[str, Any], missing
 
 
 def exit_code(laws: Sequence[Dict[str, Any]]) -> int:
-    return 1 if any(x["unlabelled"] or x["unembedded"] for x in laws) else 0
+    return 1 if any(faulty(x) for x in laws) else 0
 
 
 # --- the reads ---------------------------------------------------------------------------------------------------------
@@ -138,7 +155,12 @@ LAWS_QUERY = ("MATCH (d) WHERE (d:Document OR d:LEGAL_DOC) AND d.document_type =
               "RETURN elementId(d) AS eid, d.id AS id, d.name AS name, d.hash AS hash, "
               "CASE WHEN d:Document THEN 'Document' ELSE 'LEGAL_DOC' END AS label ORDER BY name")
 SECTIONS_QUERY = ("MATCH (d) WHERE elementId(d) = $eid MATCH (d)-[:CONTAINS]->(s) "
-                  "RETURN s.name AS name, 'Section' IN labels(s) AS labelled, s[$prop] IS NOT NULL AS embedded")
+                  "RETURN s.name AS name, 'Section' IN labels(s) AS labelled, s[$prop] IS NOT NULL AS embedded, "
+                  "'PrimarySection' IN labels(s) AS primary")
+# 79.19.40.9: the primary Sections' vector indexes (defensive_generation._CASE_POOL_PRIMARY_INDEX is the first)
+PRIMARY_INDEXES = ("primary_section_embeddings_v2", "primary_section_embeddings")
+INDEXES_QUERY = ("SHOW INDEXES YIELD name, type, state, labelsOrTypes, properties WHERE name IN $names "
+                 "RETURN name, type, state, labelsOrTypes, properties")
 ORPHANS_QUERY = ("MATCH (x:DOCUMENT_SECTION) WHERE x.id STARTS WITH $prefix AND NOT x:Section "
                  "AND NOT ()-[:CONTAINS]->(x) RETURN count(x) AS n")
 RULINGS_QUERY = ("MATCH (d:Document {document_type: 'interpretation'}) "
@@ -157,6 +179,14 @@ def read_laws(session, prop: str) -> List[Dict[str, Any]]:
             if doc.get("hash") else 0
         out.append(law_row(doc, sections, orphans))
     return out
+
+
+def read_indexes(session, names: Sequence[str] = PRIMARY_INDEXES) -> List[Dict[str, Any]]:
+    """Each of `names`: {"name", "present", "state", "labels", "properties"} (SHOW INDEXES, read-only)."""
+    found = {r["name"]: r for r in session.run(INDEXES_QUERY, names=list(names)).data()}
+    return [{"name": n, "present": n in found, "state": (found.get(n) or {}).get("state"),
+             "labels": (found.get(n) or {}).get("labelsOrTypes"), "properties": (found.get(n) or {}).get("properties")}
+            for n in names]
 
 
 def read_rulings(session, fixed_at: str) -> Dict[str, Any]:
@@ -227,6 +257,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         with driver.session(database=NEO4J_DATABASE, default_access_mode=neo4j.READ_ACCESS) as session:
             laws = read_laws(session, embedding_config.VECTOR_PROPERTY)
+            indexes = read_indexes(session)
             rulings = read_rulings(session, args.fixed_at)
             documents = session.run(DOCUMENTS_QUERY).data()
             labels = matter_labels(json.loads(MATTER_MAP.read_text(encoding="utf-8")),
@@ -235,10 +266,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except Exception as exc:        # noqa: BLE001 -- the report could not be read
         print(f"corpus_health: the graph could not be read: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
-    print(report_text(laws, rulings, missing, len(labels), args.laws))
+    print(report_text(laws, rulings, missing, len(labels), args.laws, indexes))
     print(f"\n({time.time() - t0:.0f} s; embedding property {embedding_config.VECTOR_PROPERTY})")
     if args.json:
-        Path(args.json).write_text(json.dumps({"laws": laws, "rulings": rulings, "matter_articles": len(labels),
+        Path(args.json).write_text(json.dumps({"laws": laws, "indexes": indexes, "rulings": rulings,
+                                               "matter_articles": len(labels),
                                                "missing": missing}, ensure_ascii=False, indent=1), encoding="utf-8")
     return exit_code(laws)
 
