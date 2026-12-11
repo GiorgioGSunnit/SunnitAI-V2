@@ -4831,17 +4831,26 @@ def _filter_applicable_articles(facts: str, request: str, article_rows: List[Dic
     by_label = {f"{a[0]} {a[1]}": a for a in to_check}
     prefilter_out: List[str] = []
     limits["candidates_n"] = len(texts)
+    if limits.get("cap_labels") is not None and texts:
+        # 79.19.40.20 (item 1b, GRADE_CAP_BY_RANK): the grade cap's set and the caller's keep list are graded, no other
+        # candidate -- one past the cap (GATES_DEMOTE's demoted rows) stays ungraded, as past the prefilter
+        allowed = set(limits.get("cap_labels") or ()) | set(limits.get("prefilter_keep") or ())
+        prefilter_out = [label for label in texts if label not in allowed]
+        texts = {k: v for k, v in texts.items() if k in allowed}
+        limits["cap_ungraded"] = list(prefilter_out)
+        vlog("grade_cap_only", {"graded_set": len(texts), "past_cap": prefilter_out})
     if limits.get("prefilter") and texts:
         t_pre = time.time()
         # v60d: the first read's own finds (prefilter_keep: labels) are graded outside the prefilter's cap
         must = {label for label in limits.get("prefilter_keep") or () if label in texts}
-        kept, prefilter_out = _prefiltered({k: v for k, v in texts.items() if k not in must}, _case_text(facts, request),
-                                           int(limits["prefilter"]), limits.get("embed_query"), limits.get("embed_documents"))
+        kept, pre_out = _prefiltered({k: v for k, v in texts.items() if k not in must}, _case_text(facts, request),
+                                     int(limits["prefilter"]), limits.get("embed_query"), limits.get("embed_documents"))
         texts = {**kept, **{k: v for k, v in texts.items() if k in must}}
-        limits["prefilter_dropped"], limits["prefilter_ms"] = list(prefilter_out), round((time.time() - t_pre) * 1000)
+        prefilter_out = list(prefilter_out) + list(pre_out)
+        limits["prefilter_dropped"], limits["prefilter_ms"] = list(pre_out), round((time.time() - t_pre) * 1000)
         limits["prefilter_kept"] = list(kept)
-        vlog("grade_prefilter", {"candidates": len(texts) + len(prefilter_out), "kept": len(texts),
-                                 "dropped": prefilter_out}, duration_ms=(time.time() - t_pre) * 1000)
+        vlog("grade_prefilter", {"candidates": len(texts) + len(pre_out), "kept": len(texts),
+                                 "dropped": pre_out}, duration_ms=(time.time() - t_pre) * 1000)
 
     def grade_these(chosen: Dict[str, str], groups: Optional[Sequence[Sequence[str]]] = None) -> tuple:
         if feature_flags.enabled(GRADER_EVIDENCE_FLAG):

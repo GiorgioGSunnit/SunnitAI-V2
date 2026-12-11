@@ -21,6 +21,12 @@ from src.rag import interactive_flow as IF  # noqa: E402
 from src.rag import reranker  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _cap_order_of_79_19_40_19(monkeypatch):
+    """79.19.40.20: these tests read the cap's order before GRADE_CAP_BY_RANK (tier, then the reranker or the rank)."""
+    monkeypatch.setenv("GRADE_CAP_BY_RANK", "false")
+
+
 def _row(n, rank, tier=None, text=None, rubrica=""):
     r = {"_article": (str(n), "c.c."), "_fused_rank": rank,
          "s": {"name": f"{n}.0.0", "plain_text": text if text is not None else f"Testo inventato dell'articolo {n}.",

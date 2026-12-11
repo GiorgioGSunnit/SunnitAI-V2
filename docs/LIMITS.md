@@ -512,6 +512,20 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   the ranked trace exists only on the page path's method, and a session's file grows with each answer
   (`<STATE_DIR>/logs/article_trace/<sid>.json`, never pruned). On the server STATE_DIR is /opt/chatbot/state when
   /opt/chatbot exists, so the test copy writes there too.
+  79.19.40.20: each article the grade cap cut carries its fused rank and the last article the free slots took; each
+  answer carries the line step's given list (C candidates, D, R records, in the message's order: rubrica, grade, road,
+  fit note, the text as sent; an R record its rubrica and grade only) and every attempt's raw reply
+  (`scripts/article_trace.py SID --line`). The grader's reason is not in the line step's message, so it is not in the
+  list either; the order's key (reranker place, fused rank) is recorded beside each entry but was not sent.
+- **The grade cap goes by fused rank (79.19.40.20, GRADE_CAP_BY_RANK, default on).** The free slots follow the fused
+  ranking only: a T1/T2 article ranked past the cap is no longer graded ahead of a better-ranked T3 one, the reranker
+  no longer brings a low-ranked article in (a chapter's other articles, `_chapter_candidate`, carry no fused rank:
+  they now come after every ranked row), and a row a gate demoted competes by its rank. The reserved slots are not
+  bounded: when they fill the cap, nothing enters by rank (`last_in` none). The frame's charge article itself and the
+  general part are reserved only through those roads (the first read, the rulings map, the co-cited anchors, the claim
+  articles), as before; no slot was added. With GATES_DEMOTE on, the rows past the cap are no longer graded through
+  the embedding prefilter: an article ranked past the cap but close to the case's words is now ungraded. Not measured
+  on a run.
 
 ## 6. Operational limits
 

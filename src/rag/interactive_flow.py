@@ -1290,8 +1290,46 @@ def round1_prefilter_n() -> int:
     return max(n, GRADE_CAP) if n > 0 else n
 
 
+# 79.19.40.20 (item 1, GRADE_CAP_BY_RANK, default true): the grade cap's free slots filled in the fused ranking's order
+# (_fused_rank, ties by the article id; a row no search ranked after every ranked one, in its place) -- the evidence
+# tier, the reranker's place and a gate's demotion no longer reorder them. The reserved slots unchanged (grading_keep:
+# the articles the case names, the rules' and tables' anchors, the first read's hits, the rito's procedure, the
+# charge's co-cited anchors, the claim articles; cap_anchors: the similar rulings' and the rule topics'). The grader
+# then grades the cap's set and no other (cap_labels): GATES_DEMOTE's demoted rows past the cap stay ungraded, as the
+# embedding prefilter's cut leaves them -- it no longer picks the graded ones among them. Off: 79.19.40.19's order.
+GRADE_CAP_BY_RANK_FLAG = "GRADE_CAP_BY_RANK"
+
+
+def grade_cap_by_rank() -> bool:
+    return feature_flags.enabled(GRADE_CAP_BY_RANK_FLAG, True)
+
+
+def _fused_order(row: Dict[str, Any], position: int) -> tuple:
+    """79.19.40.20: (fused rank, article id, position) -- no demotion, no tier, no reranker."""
+    from . import evidence_tiers
+    fused = row.get("_fused_rank")
+    if isinstance(fused, (int, float)):
+        return (fused, evidence_tiers.ref_key(_key(row["_article"])), position)
+    return (10 ** 6, ("", 0, ""), position)
+
+
+def _cap_rank(rows: Sequence[Dict[str, Any]]) -> Dict[Tuple[str, str], Any]:
+    """{article key: its best fused rank over its rows} (None: no search ranked it)."""
+    out: Dict[Tuple[str, str], Any] = {}
+    for r in rows or []:
+        if not r.get("_article"):
+            continue
+        k, fused = _key(r["_article"]), r.get("_fused_rank")
+        if isinstance(fused, (int, float)) and (out.get(k) is None or fused < out[k]):
+            out[k] = fused
+        else:
+            out.setdefault(k, None)
+    return out
+
+
 def grade_cap(rows: Sequence[Dict[str, Any]], keep: Sequence[str], cap: int = GRADE_CAP, anchors: Sequence[str] = (),
-              reranked: Optional[Dict[Tuple[str, str], int]] = None) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+              reranked: Optional[Dict[Tuple[str, str], int]] = None, by_rank: Optional[bool] = None
+              ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """v79.8 (A2): the rows the applicability grading reads -- every row of a kept label (grading_keep: the articles
     the user names, the rules' and tables' anchors, the first read's institution articles: always inside the cap),
     then the others by the retrieval's rank until cap articles. (rows, {"kept": n, "dropped": [labels]}). v79.10.4
@@ -1303,8 +1341,12 @@ def grade_cap(rows: Sequence[Dict[str, Any]], keep: Sequence[str], cap: int = GR
     (target none). Rows without a tier: by rank, as before. v79.19.25 (RERANK_CANDIDATES): reranked ({label key:
     position}, rerank_candidates) takes the retrieval rank's place within each tier -- a demoted row still after every
     undemoted one, a row the reranker did not score after every scored one, the rank breaking ties; the kept labels
-    and the anchors as before."""
+    and the anchors as before. 79.19.40.20 (GRADE_CAP_BY_RANK; by_rank None: the switch): the others in the fused
+    ranking's order (_fused_order), tier and reranker aside. The log, either way: «by_rank», «reserved» (the kept
+    labels and anchors among the rows), «cut» {label: {rank, tier, demoted, rerank}} of each article past the cap and
+    «last_in» {article, rank} -- the last article the free slots took (None: the reserved filled the cap)."""
     from . import evidence_tiers
+    fused_first = grade_cap_by_rank() if by_rank is None else bool(by_rank)
 
     def chosen_by(want: set, order: Sequence[Tuple[tuple, Dict[str, Any]]]) -> List[Tuple[str, str]]:
         picked = [k for k in dict.fromkeys(_key(r["_article"]) for _, r in order) if k in want]
@@ -1319,7 +1361,9 @@ def grade_cap(rows: Sequence[Dict[str, Any]], keep: Sequence[str], cap: int = GR
     held = {_key(_parse_label(x)) for x in anchors or ()}
     ranked = [(_rank_of(r, i), r) for i, r in enumerate(rows or []) if r.get("_article")]
     by_rank_order = sorted(ranked, key=lambda x: x[0])
-    if reranked:
+    if fused_first:
+        order = sorted(ranked, key=lambda x: _fused_order(x[1], x[0][2]))
+    elif reranked:
         last = len(reranked)
         order = sorted(ranked, key=lambda x: (evidence_tiers.tier(x[1]) or evidence_tiers.T3,
                                               1 if x[1].get("_demoted") else 0,
@@ -1336,6 +1380,24 @@ def grade_cap(rows: Sequence[Dict[str, Any]], keep: Sequence[str], cap: int = GR
                                  if r.get("_article") and _key(r["_article"]) not in kept))
     saved = [_label(k) for k in chosen if k in held and k not in want and k not in by_rank]
     log = {"kept": len(kept), "dropped": dropped, "anchors_kept": saved}
+    # 79.19.40.20 (item 1c): each article past the cap with its fused rank, and the last one the free slots took
+    present = {_key(r["_article"]) for _, r in ranked}
+    reserved = [k for k in dict.fromkeys(_key(r["_article"]) for _, r in order) if k in (want | held)]
+    fused = _cap_rank(rows)
+    best: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for _, r in ranked:
+        k = _key(r["_article"])
+        entry = best.setdefault(k, {"tier": evidence_tiers.tier(r), "demoted": [], "rerank": (reranked or {}).get(k)})
+        if evidence_tiers.tier(r) and (entry["tier"] is None or evidence_tiers.tier(r) < entry["tier"]):
+            entry["tier"] = evidence_tiers.tier(r)
+        marks = r.get("_demoted") or []
+        entry["demoted"] = list(dict.fromkeys(entry["demoted"] + ([marks] if isinstance(marks, str) else list(marks))))
+    free = [k for k in chosen if k not in set(reserved)]
+    log.update(by_rank=fused_first, reserved=len([k for k in reserved if k in present]),
+               cut={_label(k): {"rank": fused.get(k), **best.get(k, {})}
+                    for k in dict.fromkeys(_key(r["_article"]) for r in rows or [] if r.get("_article"))
+                    if k not in kept},
+               last_in={"article": _label(free[-1]), "rank": fused.get(free[-1])} if free else None)
     if evidenced:
         log["evidenced_kept"] = [_label(k) for k in chosen if k in evidenced and k not in rank_alone]
         log["evidenced_dropped"] = [x for x in dropped if _key(_parse_label(x)) in evidenced]
@@ -2443,7 +2505,12 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                                    "anchors_kept": cap_log["anchors_kept"],            # v79.10.4 (D2)
                                    **{k: cap_log[k] for k in ("evidenced_kept", "evidenced_dropped")
                                       if k in cap_log},                                # v79.19.13
+                                   # 79.19.40.20 (item 1): the order used, the reserved, each cut's rank, the last in
+                                   **{k: cap_log[k] for k in ("by_rank", "reserved", "cut", "last_in")},
                                    "cap": GRADE_CAP}                                   # v79.19.9 (C)
+            # 79.19.40.20 (item 1b): by rank, the cap's set is what the grader grades -- no row past it, demoted or not
+            cap_labels = list(dict.fromkeys(f"{r['_article'][0]} {r['_article'][1]}" for r in capped_rows
+                                            if r.get("_article"))) if cap_log.get("by_rank") else None
             _log("grade_funnel", out["grade_funnel"])
             progress.emit("search", f"{out['grade_funnel']['retrieved']} trovati")    # v79.19.22: display only
         stage_meter.mark("grading")
@@ -2454,6 +2521,8 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                       "prefilter": round1_prefilter_n(),                            # v79.19.14 (b)
                       "prefilter_keep": list(dict.fromkeys(grading_keep(article_rows, case, anchor_keep, must)
                                                            + list(held)))}     # v79.10.4 (D2): past the prefilter too
+            if cap_labels is not None:
+                limits["cap_labels"] = cap_labels
             t_grade = time.time()
             with dg.grading_limits(limits):
                 graded = _isolated("grading", lambda: dg._filter_applicable_articles(text, request, article_rows, analysis),
@@ -2468,7 +2537,8 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                 ungraded = []
             out["grading"] = {"s": round(time.time() - t_grade, 1), "rounds": limits.get("rounds_run"),
                               "graded": limits.get("graded_n"), "prefilter_ms": limits.get("prefilter_ms"),
-                              "prefilter_dropped": limits.get("prefilter_dropped") or []}
+                              "prefilter_dropped": limits.get("prefilter_dropped") or [],
+                              **({"cap_ungraded": limits["cap_ungraded"]} if "cap_ungraded" in limits else {})}
             if out.get("grade_funnel"):     # v79.19.14 (b): the cap's cost beside it -- the grading's seconds and calls
                 out["grade_funnel"].update(grading_s=out["grading"]["s"], graded_n=limits.get("graded_n"),
                                            calls=(limits.get("calls") or {}).get("calls"))

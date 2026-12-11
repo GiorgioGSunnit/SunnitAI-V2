@@ -25,6 +25,12 @@ import pytest  # noqa: E402
 from src.rag import fact_resolver as fr  # noqa: E402
 from src.rag import interactive_flow as flow  # noqa: E402
 
+
+@pytest.fixture(autouse=True)
+def _cap_order_of_79_19_40_19(monkeypatch):
+    """79.19.40.20: these tests read the cap's order before GRADE_CAP_BY_RANK (tier, then the reranker or the rank)."""
+    monkeypatch.setenv("GRADE_CAP_BY_RANK", "false")
+
 DOCS = [{"id": "cc", "name": "Codice Civile 2026"}]
 RUBRICHE = {"901": "Fonti della delega di fiducia", "902": "Atto compiuto dal delegato", "903": "Forma della delega",
             "904": "Ratifica", "905": "Delega senza potere"}

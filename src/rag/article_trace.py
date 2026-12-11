@@ -15,7 +15,10 @@ logs folder), rewritten at each answer of the session with that answer's record 
   reading_store, channel_missing
                (per answer, 79.19.40.18) whether the case's reading was a stored one (reading_store.status: hit, partial,
                miss, follow_up, off) and the steps that failed twice (channel_guard)
-  fate         what became of it, in the pipeline's order -- each {"stage", "what", "why"}: a gate, the grade cap, a
+  line_step    (per answer, 79.19.40.20) each line step's given list, in its message's order, and every attempt's raw
+               reply, with the lead and the subordinates made of it (line_steps; scripts/article_trace.py SID --line)
+  fate         what became of it, in the pipeline's order -- each {"stage", "what", "why"}: a gate, the grade cap (79.19.40.20:
+               with its fused rank and the last article the cap's free slots took), a
                topic's limit, the record dropped, the fit's removal, a line of the step, given to the writer (with its
                characters, cut at the article's cap, left out by the total), withheld (and why), the ranked trace's
                status, a citation of it the writer's checks removed
@@ -213,8 +216,19 @@ def fate_of(label: str, state: Dict[str, Any], verified: Optional[Dict[str, Any]
         for p in (entry or {}).get("passed") or []:
             if isinstance(p, dict) and norm(p.get("article")) == label:
                 out.append({"stage": "gate_pass", "what": str(name), "why": str(p.get("why") or "")})
-    if label in labels_of((state.get("grade_funnel") or {}).get("capped") or []):
-        out.append({"stage": "cut", "what": "grade cap", "why": "oltre il tetto degli articoli da graduare"})
+    funnel = state.get("grade_funnel") or {}
+    if label in labels_of(funnel.get("capped") or []):
+        # 79.19.40.20 (item 1c): its fused rank, and the last article the cap's free slots took (with its rank)
+        cut = next((v for k, v in (funnel.get("cut") or {}).items() if norm(k) == label), None)
+        extra = {}
+        if isinstance(cut, dict):
+            extra = {"rank": cut.get("rank"), **({"tier": cut["tier"]} if cut.get("tier") else {}),
+                     **({"demoted": cut["demoted"]} if cut.get("demoted") else {}),
+                     **({"rerank": cut["rerank"]} if cut.get("rerank") is not None else {})}
+        if "cut" in funnel:
+            extra["last_in"] = funnel.get("last_in")
+            extra["by_rank"] = bool(funnel.get("by_rank"))
+        out.append({"stage": "cut", "what": "grade cap", "why": "oltre il tetto degli articoli da graduare", **extra})
     rows = {norm(x) for x in labels_of(list(state.get("rows") or []) + list(state.get("reserve") or []))}
     for t in list(state.get("topics") or []) + list(state.get("others") or []):
         g = _int(((t or {}).get("grades") or {}).get(label))
@@ -296,9 +310,59 @@ def record(state: Dict[str, Any], verified: Optional[Dict[str, Any]] = None) -> 
     from . import channel_guard, reading_store
     reading = reading_store.status()        # 79.19.40.18 (part 2e): hit / partial / miss / follow_up / off ({}: none)
     missing = channel_guard.seen()          # 79.19.40.18 (part 1b): the steps that failed twice
+    steps = line_steps(state)               # 79.19.40.20 (item 2b): what the line step was given, and its reply
     return {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "answer": len(state.get("history") or []),
             **({"gates": gates} if gates else {}), "reading_store": reading,
-            **({"channel_missing": missing} if missing else {}), "articles": articles}
+            **({"channel_missing": missing} if missing else {}),
+            **({"line_step": steps} if steps else {}), "articles": articles}
+
+
+def line_steps(state: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """79.19.40.20 (item 2b): per line step of the answer (the main one, a civil part's), the list it was given in its
+    message's order (line_step.given_list) and every attempt's raw reply, with the lead and the subordinates it made of
+    them -- [] when no line step ran (or ran with ARTICLE_TRACE off)."""
+    step = state.get("analysis_step") if isinstance(state.get("analysis_step"), dict) else {}
+    out: List[Dict[str, Any]] = []
+    for part, trace in (("principale", (step or {}).get("line_step")),
+                        ("civile", ((step or {}).get("civil") or {}).get("line_step"))):
+        if not isinstance(trace, dict) or "given" not in trace:
+            continue
+        out.append({"part": part, "given": list(trace.get("given") or []), "replies": list(trace.get("replies") or []),
+                    "lead": trace.get("lead") or "", "subordinates": list(trace.get("subordinates") or []),
+                    "roles": [{k: r.get(k) for k in ("id", "article", "ruolo", "perche")}
+                              for r in trace.get("roles") or [] if isinstance(r, dict)],
+                    "fallback": bool(trace.get("fallback")), "retry_note": trace.get("retry_note") or ""})
+    return out
+
+
+def line_step_lines(answer: Dict[str, Any]) -> List[str]:
+    """79.19.40.20 (item 2b): one answer's line steps in plain lines (scripts/article_trace.py --line)."""
+    out: List[str] = []
+    steps = answer.get("line_step") or []
+    if not steps:
+        return ["  passo delle linee: non registrato (passo non eseguito, o ARTICLE_TRACE spento)"]
+    for s in steps:
+        out.append(f"  passo delle linee ({s.get('part')}): {len(s.get('given') or [])} voci date, in ordine")
+        for g in s.get("given") or []:
+            place = g.get("place") or {}
+            out.append(f"    [{g.get('id')}] art. {g.get('article')}" + (f" — {g['rubrica']}" if g.get("rubrica") else "")
+                       + f" ({g.get('grade_shown')}" + (f"; strada: {g['road']}" if g.get("road") else "") + ")"
+                       + f"  [ordine: reranker {place.get('rerank')}, rango fuso {place.get('fused_rank')}]")
+            if g.get("fit_note"):
+                out.append(f"      {g['fit_note']}")
+            if g.get("kind") == "R":
+                out.append("      testo: non dato (solo id, rubrica e grado)")
+            else:
+                out.append(f"      testo: {len(g.get('text') or '')} di {g.get('text_chars')} caratteri dati")
+        for r in s.get("replies") or []:
+            out.append(f"    risposta grezza, tentativo {r.get('attempt')} ({r.get('status')}"
+                       + (f": {r['error']}" if r.get("error") else "") + "):")
+            out += [f"      {x}" for x in (str(r.get("reply") or r.get("partial_reply") or "(vuota)").splitlines() or [""])]
+        if s.get("retry_note"):
+            out.append(f"    nota del secondo tentativo: {s['retry_note']}")
+        out.append(f"    linea: {s.get('lead') or '-'}" + (" (ripiego)" if s.get("fallback") else "")
+                   + f"; subordinate: {', '.join(s.get('subordinates') or []) or '-'}")
+    return out
 
 
 def path_of(sid: str) -> str:
@@ -367,6 +431,16 @@ def article_lines(entry: Dict[str, Any]) -> List[str]:
         extra = "".join(f", {k} {step[k]}" for k in ("chars", "rank") if step.get(k) is not None)
         out.append(f"  esito: {step.get('stage')} -- {step.get('what') or '-'}"
                    + (f": {step['why']}" if step.get("why") else "") + extra)
+        if step.get("what") == "grade cap" and "last_in" in step:     # 79.19.40.20 (item 1c)
+            last = step.get("last_in") or {}
+            out.append(f"    rango fuso: {step.get('rank') if step.get('rank') is not None else 'nessuno'}; "
+                       + (f"ultimo ammesso: art. {last.get('article')} (rango "
+                          f"{last.get('rank') if last.get('rank') is not None else 'nessuno'})" if last
+                          else "ultimo ammesso: nessuno (il tetto pieno dei riservati)")
+                       + f"; ordine: {'rango fuso' if step.get('by_rank') else 'fascia, poi rango o reranker'}"
+                       + (f"; fascia T{step['tier']}" if step.get("tier") else "")
+                       + (f"; retrocesso da {', '.join(step['demoted'])}" if step.get("demoted") else "")
+                       + (f"; posto del reranker {step['rerank']}" if step.get("rerank") is not None else ""))
         if step.get("sentence"):
             out.append(f"    frase: {step['sentence']}")
     if not entry.get("fate"):

@@ -4,6 +4,8 @@
     scripts/article_trace.py SID                 every article of every answer of the session, one block each
     scripts/article_trace.py SID ARTICLE         one article's path («640 c.p.», «art. 21-quinquies l. 241/1990»)
     scripts/article_trace.py FILE.json [ARTICLE] a trace file given by its path
+    scripts/article_trace.py SID --line          79.19.40.20: per answer, the list the line step was given (in its
+                                                 order: C candidates, D, R records) and its raw reply
 
 SID is read from <logs>/article_trace/<SID>.json (state_paths.logs_dir(): STATE_DIR/logs). Nothing truncated. No model
 call, no graph: JSON in, lines out. Synthetic or the user's own runs only."""
@@ -26,10 +28,14 @@ def trace_path(sid_or_file: str) -> str:
     return article_trace.path_of(sid_or_file)
 
 
-def lines(data: dict, article: str = "") -> List[str]:
+def lines(data: dict, article: str = "", line: bool = False) -> List[str]:
     from src.rag import article_trace
     out: List[str] = [f"sessione {data.get('sid') or '-'}"]
     answers = list(data.get("answers") or [])
+    if line:                # 79.19.40.20 (item 2b)
+        for i, a in enumerate(answers, 1):
+            out += ["", f"risposta {i} ({a.get('at') or '-'})"] + article_trace.line_step_lines(a)
+        return out
     if article:
         found = False
         for i, a in enumerate(answers, 1):
@@ -60,7 +66,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except (OSError, ValueError) as exc:
         print(f"article_trace: cannot read {path}: {exc}", file=sys.stderr)
         return 1
-    print("\n".join(lines(data, " ".join(args[1:]).strip())))
+    rest = [a for a in args[1:] if a != "--line"]
+    print("\n".join(lines(data, " ".join(rest).strip(), line="--line" in args[1:])))
     return 0
 
 

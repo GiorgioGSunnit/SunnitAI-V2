@@ -24,6 +24,12 @@ sys.path.insert(0, str(HERE.parent))
 from src.rag import corpus_laws, evidence_tiers, interactive_flow as flow, opinion_writer as O  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _cap_order_of_79_19_40_19(monkeypatch):
+    """79.19.40.20: these tests read the cap's order before GRADE_CAP_BY_RANK (tier, then the reranker or the rank)."""
+    monkeypatch.setenv("GRADE_CAP_BY_RANK", "false")
+
+
 def _row(n, code, rank, tier=None):
     row = {"_article": (n, code), "s": {"titolo_articolo": ""}, "_fused_rank": rank}
     if tier:
@@ -65,7 +71,7 @@ def test_rows_without_a_tier_are_capped_by_rank_as_before():
     rows = [_row(str(100 + i), "c.c.", rank=i) for i in range(1, 8)]
     out, log = flow.grade_cap(rows, ["107 c.c."], cap=3)
     assert _labels(out) == ["101 c.c.", "102 c.c.", "107 c.c."]
-    assert set(log) == {"kept", "dropped", "anchors_kept"}              # no tier: the log as before
+    assert set(log) - {"by_rank", "reserved", "cut", "last_in"} == {"kept", "dropped", "anchors_kept"}  # no tier
 
 
 # --- 2. the first read searches the area's codes ---------------------------------------------------------------------

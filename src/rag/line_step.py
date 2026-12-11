@@ -84,6 +84,9 @@ F. 79.19.37.1 (Flav, 4 Dec; rows 172-173 of the 4 Dec review). Row 172: on a pen
    aggravanti, the recidiva, the concorso di persone, the querela and the sentencing rules are not in it) -- a
    general-part record graded 2+ that is not listed is no D candidate (logged «line_defence_unlisted», counted
    line_step_defence_unlisted); analysis_step.in_defence_set (the grading) and the general-part section unchanged.
+G. 79.19.40.20 (item 2b, no behaviour change): with ARTICLE_TRACE on, the trace keeps «given» (given_list: the entries
+   the message lists, in its order -- C, D, R -- each as shown, with the order's key not sent) and «replies» (every
+   attempt's raw reply, its status and error); article_trace.line_steps carries them into the answer's record.
 """
 from __future__ import annotations
 
@@ -1052,6 +1055,38 @@ def _entry(attempt: int, got: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def _reply_entry(attempt: int, got: Dict[str, Any]) -> Dict[str, Any]:
+    """79.19.40.20 (item 2b): one attempt's reply as the model returned it, whatever its status."""
+    return {"attempt": attempt, "status": got.get("status"), "reply": str(got.get("reply") or ""),
+            **({"partial_reply": got["partial_reply"]} if got.get("partial_reply") else {}),
+            **({"error": got["error"]} if got.get("error") else {})}
+
+
+def given_list(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others: Sequence[Dict[str, Any]],
+               defences: Sequence[Dict[str, Any]] = ()) -> List[Dict[str, Any]]:
+    """79.19.40.20 (item 2b): the entries the step's message lists, in its order (the C candidates, the D ones, the R
+    records) -- each as the message shows it: «id», «article», «rubrica», «grade» (the word sent), «road» and
+    «fit_note» (C and D), «text» (the record's text as sent, "" for an R record: rubrica and grade only); «text_chars»
+    the record's whole text; «place» {rerank, fused_rank} -- the order's key, not sent. The grader's reason is never
+    sent."""
+    places = inp.get("places") or {}
+    out: List[Dict[str, Any]] = []
+    for kind, entries in (("C", cands), ("D", defences), ("R", others)):
+        for e in entries:
+            p = places.get(e.get("article")) or {}
+            item = {"kind": kind, "id": e.get("id"), "article": e.get("article"), "rubrica": e.get("rubrica") or "",
+                    "grade": e.get("grade"), "grade_shown": _grade_word(e.get("grade")),
+                    "place": {k: p.get(k) for k in ("rerank", "fused_rank")}}
+            if kind != "R":
+                item.update(road=e.get("road") or "", fit=e.get("fit") or "", fit_note=e.get("fit_note") or "",
+                            text=e.get("text") or "",
+                            text_chars=e.get("text_chars"))
+            else:
+                item.update(text="", text_chars=None)
+            out.append(item)
+    return out
+
+
 def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, Any]], str]] = None,
             started: Optional[float] = None) -> Dict[str, Any]:
     """B: the step on a ready input (analysis_step.inputs / civil_input) -- analysis_step.analyse's result keys and
@@ -1079,6 +1114,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
                              "defences": [{k: d.get(k) for k in keys} for d in defences],
                              "side": str(inp.get("side") or ""), "accused": accused(inp)})
     calls: List[Dict[str, Any]] = []
+    replies: List[Dict[str, Any]] = []          # 79.19.40.20 (item 2b): every attempt's raw reply, for ARTICLE_TRACE
     status, error, analysis, got = A.NO_INPUT, "", None, None
     retry_note = ""
     if cands:
@@ -1099,6 +1135,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
         first = A.call_once(messages, call, deadline - (time.time() - t0), attempt=1, kwargs=kwargs,
                             parse=parse_for(True))
         calls.append(_entry(1, first))
+        replies.append(_reply_entry(1, first))
         if first["status"] != A.OK:             # one retry, the same input, the reserve's time left
             remaining = deadline - (time.time() - t0)
             if remaining > 0:
@@ -1108,6 +1145,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
                 again_messages, retry_note = retry_messages(messages, over, first["error"])
                 again = A.call_once(again_messages, call, remaining, attempt=2, kwargs=kwargs, parse=parse_for(False))
                 calls.append(_entry(2, again))
+                replies.append(_reply_entry(2, again))
                 first = again
         status, error = first["status"], first["error"]
         if first["status"] == A.OK:
@@ -1172,6 +1210,10 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
              "act_fixed": act,                                                                # 79.19.40.14
              "fallback": bool(counters["line_step_fallback"]), "tokens_out": counters["line_step_tokens_out"],
              "reserve_s": deadline, "prompt_hash": prompt_hash(), **candidate_order(inp)}     # v79.19.36.2
+    from . import article_trace
+    if article_trace.enabled():     # 79.19.40.20 (item 2b): what the step was given, in order, and its raw replies
+        trace["given"] = given_list(inp, cands, others, defences)
+        trace["replies"] = replies
     result = {"status": status, "error": error, "analysis": analysis, "counters": counters,
               "prompt_hash": prompt_hash(), "seconds": seconds, "calls": calls, "reasons": [], "rejected": [],
               "deadline_s": deadline, "line_step": trace}
