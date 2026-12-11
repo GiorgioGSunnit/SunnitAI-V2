@@ -10275,7 +10275,8 @@ DECOMPOSE_WHY = {"charge": "addebito", "alternative": "qualificazione alternativ
                  "hypothesis": "addebito (ipotesi di reato della prima lettura)",      # v79 (C4)
                  "remedy": "rimedio civile della persona offesa",                     # v79.12.4 (item 1)
                  "frame_alternative": "altro addebito o articolo letto dal quadro",    # v79.19.0 (items 3, 5)
-                 "posture_demoted": "ipotesi della lettura respinta dall'evento, retrocessa"}  # v79.19.1 (item 6a)
+                 "posture_demoted": "ipotesi della lettura respinta dall'evento, retrocessa",  # v79.19.1 (item 6a)
+                 "distinction": "articolo di una nota di distinzione"}                     # 79.19.40.23
 
 
 def read_source(records: Dict[str, Any], labels: Sequence[str], hypothesis: Optional[Dict[str, Any]] = None
@@ -10487,7 +10488,11 @@ def analysis_step_run(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     _log("frame_matters", {"matters": matters})
     if inp is not None:         # v79.19.36.1 (row 166): the line step's map places only for these matters
         inp["frame_matters"] = matters
+    from . import distinction_notes     # 79.19.40.23 (DISTINCTION_NOTES): the notes that apply, before the line step
+    _isolated("distinction_notes", lambda: distinction_notes.apply(state, inp))
     civ_inp = _isolated("civil_input", lambda: analysis_step.civil_input(inp or {}, matters), None) if inp else None
+    if civ_inp is not None and (inp or {}).get("distinction"):      # 79.19.40.23: the civil part's step shown it too
+        civ_inp["distinction"] = dict(inp["distinction"])
     civil = None
     if civ_inp is not None:
         import contextvars
@@ -10874,6 +10879,9 @@ def decompose_records(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequ
     for x in state.get("ranked") or []:     # v79 (D2): a top-ranked article not in the record -- a candidate to grade
         if x not in records or (records[x] or {}).get("dropped"):      # v79.7: a dropped one's stub is no record
             wanted.setdefault(x, DECOMPOSE_WHY["ranked"])
+    from . import distinction_notes      # 79.19.40.23 (DISTINCTION_NOTES): the matching notes' «fetch» articles, read
+    for x in _isolated("distinction_prefetch", lambda: distinction_notes.prefetch(state, list(wanted)), []) or []:
+        wanted.setdefault(x, DECOMPOSE_WHY["distinction"])     # exactly, judged by the fit, decomposed
     have = {_key(r["_article"]): r for r in rows if r.get("_article")}
     keys = {label: _key(_parse_label(label)) for label in wanted}
     missing = [k for k in dict.fromkeys(keys.values()) if k not in have and k not in dead]

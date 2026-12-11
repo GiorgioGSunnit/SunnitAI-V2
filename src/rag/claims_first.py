@@ -410,7 +410,7 @@ def _case_head(case: str, questions: str, asked: Sequence[str], reference: str) 
 
 
 def claims_messages(case: str, questions: str, srcs: Sequence[Dict[str, str]], asked: Sequence[str] = (),
-                    reference: str = "", answers: bool = True) -> List[Any]:
+                    reference: str = "", answers: bool = True, note: str = "") -> List[Any]:
     """Call 1: the system text and the material, each source by its id. v79.19.30: the numbered questions (asked) a
     «risposta» names by number, the case's reference date. 79.19.40.6 (item 1): answers False -- the case holds no
     question: CLAIMS_SYSTEM_NO_QUESTIONS."""
@@ -419,6 +419,8 @@ def claims_messages(case: str, questions: str, srcs: Sequence[Dict[str, str]], a
     parts = [_case_head(case, questions, asked, reference)]
     if by_kind("S"):
         parts.append(f"{FACTS_HEADING}:\n" + "\n".join(_block(s) for s in by_kind("S")))
+    if (note or "").strip():        # 79.19.40.23 (DISTINCTION_NOTES): before the material -- no source, no id
+        parts.append(note.strip())
     if by_kind("A"):
         parts.append("TESTI DEGLI ARTICOLI:\n\n" + "\n\n".join(_block(s) for s in by_kind("A")))
     if by_kind("R"):

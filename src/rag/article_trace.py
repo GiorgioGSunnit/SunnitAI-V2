@@ -315,10 +315,46 @@ def record(state: Dict[str, Any], verified: Optional[Dict[str, Any]] = None) -> 
     reading = reading_store.status()        # 79.19.40.18 (part 2e): hit / partial / miss / follow_up / off ({}: none)
     missing = channel_guard.seen()          # 79.19.40.18 (part 1b): the steps that failed twice
     steps = line_steps(state)               # 79.19.40.20 (item 2b): what the line step was given, and its reply
+    notes = distinction_of(state)           # 79.19.40.23 (DISTINCTION_NOTES): the notes applied, skipped and why
     return {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "answer": len(state.get("history") or []),
             **({"gates": gates} if gates else {}), "reading_store": reading,
             **({"channel_missing": missing} if missing else {}),
-            **({"line_step": steps} if steps else {}), "articles": articles}
+            **({"line_step": steps} if steps else {}), **({"distinction_notes": notes} if notes else {}),
+            "articles": articles}
+
+
+def distinction_of(state: Dict[str, Any]) -> Dict[str, Any]:
+    """79.19.40.23 (DISTINCTION_NOTES): state «distinction_notes» without its block (the notes' text) and the writer's
+    {given, not_loaded}; {} when no note stage ran."""
+    got = state.get("distinction_notes")
+    if not isinstance(got, dict):
+        return {}
+    out = {k: v for k, v in got.items() if k != "block"}
+    material = ((state.get("opinion_writer") or {}).get("distinction_notes")
+                if isinstance(state.get("opinion_writer"), dict) else None)
+    if isinstance(material, dict):
+        out["material"] = {k: material.get(k) for k in ("given", "not_loaded", "shown")}
+    return out
+
+
+def distinction_lines(notes: Dict[str, Any]) -> List[str]:
+    """79.19.40.23: the notes in plain lines (scripts/article_trace.py --line)."""
+    if not notes:
+        return []
+    out = [f"  note di distinzione (rito {notes.get('rito') or '-'}): applicate "
+           f"{', '.join(notes.get('applied') or []) or 'nessuna'}"]
+    for nid in notes.get("skipped") or []:
+        out.append(f"    non applicata: {nid} -- {(notes.get('why') or {}).get(nid, '')}")
+    if notes.get("candidates"):
+        out.append(f"    candidati dalla nota: {', '.join(notes['candidates'])}")
+    for art, why in (notes.get("not_candidates") or {}).items():
+        out.append(f"    non candidato: art. {art} -- {why}")
+    material = notes.get("material") or {}
+    if material.get("given"):
+        out.append(f"    al redattore: {', '.join(material['given'])}")
+    for art in material.get("not_loaded") or []:
+        out.append(f"    non caricato, saltato: art. {art}")
+    return out
 
 
 def line_steps(state: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -342,10 +378,10 @@ def line_steps(state: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 def line_step_lines(answer: Dict[str, Any]) -> List[str]:
     """79.19.40.20 (item 2b): one answer's line steps in plain lines (scripts/article_trace.py --line)."""
-    out: List[str] = []
+    out: List[str] = distinction_lines(answer.get("distinction_notes") or {})       # 79.19.40.23
     steps = answer.get("line_step") or []
     if not steps:
-        return ["  passo delle linee: non registrato (passo non eseguito, o ARTICLE_TRACE spento)"]
+        return out + ["  passo delle linee: non registrato (passo non eseguito, o ARTICLE_TRACE spento)"]
     for s in steps:
         out.append(f"  passo delle linee ({s.get('part')}): {len(s.get('given') or [])} voci date, in ordine")
         for g in s.get("given") or []:

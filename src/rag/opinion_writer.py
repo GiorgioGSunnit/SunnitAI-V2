@@ -200,6 +200,7 @@ RESOLUTION_RULE = ("Nella risoluzione di un contratto parzialmente eseguito, la 
                    "prestazioni ricevute; distingui danno emergente e lucro cessante.")
 # v79.19.30: the dates -- deadlines only from the computed block, the year from the reference date given
 DATES_RULE = claims_first.DATES_RULE
+DISTINCTION_STATUS = "per distinguere gli istituti"      # 79.19.40.23: a distinction note's «fetch» article
 TIERS_RULE = ("Gli articoli sono in tre gruppi: «Linee», «Confermati», «Possibili». Un articolo dei «Possibili» si cita "
               "solo se il parere lo lega a un fatto indicato nel caso, e mai come linea.")       # v79.19.35.1
 SYSTEM = (SYSTEM_ROW_112 + "\n" + SYSTEM_RAILS + "\n" + DATES_RULE + "\n" + VERDICTS_RULE + "\n" + QUALIFICATION_RULE
@@ -637,6 +638,21 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
         for key in ("general_part", "grade3", "grade2", "general_part_possible"):
             if out.get(key):
                 out[key] = fit_no_last(out[key], judge.no_given)
+    # 79.19.40.23 (DISTINCTION_NOTES): an applied note's «fetch» articles not handed over by another road -- a record's
+    # label when one holds it, else the note's (its row read from the graph by write); the fit's second judge as for
+    # any other article
+    from . import distinction_notes
+    by_norm = {distinction_notes.norm(x): x for x in records}
+    held = {distinction_notes.norm(x) for x in given}
+    for x in distinction_notes.writer_labels(state):
+        label = by_norm.get(distinction_notes.norm(x), x)
+        rec = records.get(label) if isinstance(records.get(label), dict) else None
+        if distinction_notes.norm(label) in held or (rec or {}).get("dropped"):
+            continue
+        held.add(distinction_notes.norm(label))
+        given.append(label)
+        if not judge.rejects(label, (rec or {}).get("grade"), "", rec):
+            out.setdefault("distinction_note", []).append(label)
     out.update(judge.log())
     other_side(out, hyps, judge)        # 79.19.40.7 (item 4)
     return out
@@ -901,7 +917,8 @@ def tier_of(label: str, given: Dict[str, Any]) -> str:
             or label in (given.get("grade3") or []) or label in (given.get("grade2_why") or {}) \
             or label in (given.get("limiting") or []):                      # 79.19.37.1 (addendum)
         return TIER_CONFIRMED
-    if label in (given.get("grade2") or []) or label in (given.get("general_part_possible") or []):
+    if label in (given.get("grade2") or []) or label in (given.get("general_part_possible") or []) \
+            or label in (given.get("distinction_note") or []):              # 79.19.40.23
         return TIER_POSSIBLE
     return ""
 
@@ -1034,6 +1051,8 @@ def status_line(label: str, given: Dict[str, Any], verified: Optional[Dict[str, 
             label) or []))
     if label in (given.get("general_part") or []):
         return "parte generale"
+    if label in (given.get("distinction_note") or []):         # 79.19.40.23 (DISTINCTION_NOTES)
+        return DISTINCTION_STATUS
     if label in (given.get("grade3") or []):
         return "grado 3"
     if label in (given.get("general_part_possible") or []):        # v79.19.35.1: below grade 3
@@ -1169,7 +1188,7 @@ def article_block(t: Dict[str, Any]) -> str:
 
 
 def human_message(case: str, texts: Sequence[Dict[str, Any]], rendered: str, questions: str = "",
-                  reference: str = "", open_questions: Sequence[str] = ()) -> str:
+                  reference: str = "", open_questions: Sequence[str] = (), note: str = "") -> str:
     """The writer's message: the case (v79.19.16: with questions_line's line under it, when given; v79.19.30: the
     case's reference date, REFERENCE_LEAD), the article texts (v79.19.20: each with its status line, a line's elements,
     the checked passages -- article_block), the procedural profiles. v79.19.35 (row 128): open_questions -- the
@@ -1178,6 +1197,8 @@ def human_message(case: str, texts: Sequence[Dict[str, Any]], rendered: str, que
              + (f"\n\n{REFERENCE_LEAD}: {reference}" if reference else "")]
     if open_questions:
         parts.append(f"{OPEN_POINTS_LEAD}:\n" + "\n".join(f"- {q}" for q in open_questions))
+    if (note or "").strip():        # 79.19.40.23 (DISTINCTION_NOTES): an orientation before the material, no source
+        parts.append(note.strip())
     given = [t for t in texts if t.get("text")]
     if given:
         if any(t.get("tier") for t in given):           # v79.19.35.1: the three labelled groups, in their order
@@ -2094,6 +2115,25 @@ def _clause_diff(before: str, after: str) -> str:
 
 # --- the call ---------------------------------------------------------------------------------------------------------------
 
+def distinction_notes_block(state: Dict[str, Any]) -> str:
+    """79.19.40.23 (DISTINCTION_NOTES): the applied notes' block (distinction_notes.given_note; "" none or off)."""
+    from . import distinction_notes
+    return distinction_notes.given_note(state)
+
+
+def distinction_material(given: Dict[str, Any], texts: Sequence[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """79.19.40.23: {"given": the note's articles handed over with their text, "not_loaded": those the graph does not
+    hold (skipped)} -- logged distinction_notes_material; None when the material holds none."""
+    labels = list(given.get("distinction_note") or [])
+    if not labels:
+        return None
+    have = {t["label"] for t in texts if t.get("text")}
+    out = {"given": [x for x in labels if x in have], "not_loaded": [x for x in labels if x not in have]}
+    from . import distinction_notes
+    distinction_notes._log(distinction_notes.MATERIAL_EVENT, out)
+    return out
+
+
 def graph_rows(labels: Sequence[str], fetch: Optional[Callable[[List[Tuple[str, str]]], List[Dict[str, Any]]]] = None
                ) -> List[Dict[str, Any]]:
     """v79.19.13: the rows of labels read from the graph (fetch: cenni.graph_tools' by default); [] when it fails."""
@@ -2212,10 +2252,12 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     labels = (given_material["lines"] + given_material.get("contract_type", []) + given_material["general_part"]
               + given_material["grade3"] + given_material.get("limiting", [])       # 79.19.37.1 (addendum)
               + given_material["grade2"]                                            # v79.19.28: the contract type's
-              + given_material.get("general_part_possible", []))            # v79.19.35.1: the «Possibili»'s
+              + given_material.get("general_part_possible", [])             # v79.19.35.1: the «Possibili»'s
+              + given_material.get("distinction_note", []))                 # 79.19.40.23
     # v79.19.10 (item 2): a general-part article's row may be in the reserve only (general_part_grading reads both);
     # v79.19.13: a grade-2 record's too
-    road_rows = given_material["grade2"] + given_material.get("contract_type", [])     # v79.19.28: and the type's
+    road_rows = given_material["grade2"] + given_material.get("contract_type", []) \
+        + given_material.get("distinction_note", [])       # v79.19.28: and the type's; 79.19.40.23: a note's
     wanted = {_key(x) for x in general_part_labels(verified)} | {_key(x) for x in road_rows}
     have = {_row_key(r) for r in rows or [] if r.get("_article")}
     extra = [r for r in reserve_rows(state) if r.get("_article") and _row_key(r) in wanted - have]
@@ -2228,12 +2270,15 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     extra += limiting_rows
     texts = article_texts(labels, list(rows or []) + extra, records)
     texts = annotate(texts, given_material, verified, state)      # v79.19.20: status, elements, checked passages
+    note_log = distinction_material(given_material, texts)        # 79.19.40.23: a note's article the graph lacks
+    note = distinction_notes_block(state)
     given = [t["label"] for t in texts if t.get("text")]
     rendered = writer_rendered(rendered, labels, records)      # 29 Nov review (row 119)
     reference = reference_date(state)                         # v79.19.30
     asked = engine_questions(state)                       # v79.19.35 (row 128)
     human = human_message(case, texts, rendered, questions_line(state) or asked_line(state), reference,   # v79.19.16:
-                          asked)        # «Domande poste»; 79.19.40.14 (item 3): the questions numbered, in their order
+                          asked,        # «Domande poste»; 79.19.40.14 (item 3): the questions numbered, in their order
+                          note=note)    # 79.19.40.23 (DISTINCTION_NOTES): before the material, never a source
     no_procedure = procedure_unavailable(state) if not (rendered or "").strip() else ""     # 79.19.40.12 (F)
     if no_procedure:
         human += f"\n\n{PROCEDURE_HEADING}:\n{PROCEDURE_NONE_WRITER}"
@@ -2258,7 +2303,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                                       given_material, list(rows or []) + extra, case, rendered, reference, call, fetch)
     t_call = time.time()
     fell_back: Dict[str, Any] = {}
-    claims = (claims_path(state, case, texts, rendered, call, fell_back=fell_back, reference=reference)  # v79.19.30
+    claims = (claims_path(state, case, texts, rendered, call, fell_back=fell_back, reference=reference,  # v79.19.30
+                          note=note)
               if claims_first.enabled() else None)
     if claims is not None:
         raw, error = claims.pop("raw"), claims.pop("error")
@@ -2314,6 +2360,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
            "max_tokens": MAX_TOKENS, "material_chars": material_chars, "omitted": omitted, "call_s": call_s}
     out["reference_date"] = reference
     out["no_questions"] = unasked               # 79.19.40.6 (item 1)
+    if note_log is not None:                    # 79.19.40.23 (DISTINCTION_NOTES)
+        out["distinction_notes"] = {**note_log, "shown": bool(note)}
     if no_procedure:                            # 79.19.40.12 (F): the matter with no procedural table, its line
         out["procedure_unavailable"] = {"matter": no_procedure, "line": procedure_unavailable_line(no_procedure)}
     other = other_job.result() if other_job is not None else None      # 79.19.40.7 (item 4)
@@ -2440,7 +2488,8 @@ def asked_questions(state: Dict[str, Any]) -> List[str]:
 
 def claims_path(state: Dict[str, Any], case: str, texts: Sequence[Dict[str, Any]], rendered: str,
                 call: Optional[Callable[[List[Any], int], str]] = None,
-                fell_back: Optional[Dict[str, Any]] = None, reference: str = "") -> Optional[Dict[str, Any]]:
+                fell_back: Optional[Dict[str, Any]] = None, reference: str = "", note: str = ""
+                ) -> Optional[Dict[str, Any]]:
     """v79.19.30 (CLAIMS_FIRST): call 1 -- the claims on the writer's material, each source by its id
     (claims_first.sources: the article texts, the checked passages, the procedural block's lines, the case's
     sentences) --, the code check, call 2 -- the prose from the kept claims and the case only (the writer's four parts,
@@ -2464,7 +2513,7 @@ def claims_path(state: Dict[str, Any], case: str, texts: Sequence[Dict[str, Any]
     limit = claims_first.CLAIMS_TOKENS
     try:
         raw1 = str((call or _claims_call)(claims_first.claims_messages(case, questions, srcs, asked, reference,
-                                                                       answers=answers), limit) or "")
+                                                                       answers=answers, note=note), limit) or "")
     except Exception as exc:            # noqa: BLE001 -- the writer's single call instead
         logger.warning("opinion_writer: the claims call failed: %s", exc)
         why = {"fallback": f"{type(exc).__name__}: {exc}"[:200], "reply_chars": 0, "max_tokens": limit}

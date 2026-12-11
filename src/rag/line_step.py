@@ -97,6 +97,8 @@ I. 79.19.40.22 (LINE_LIST_ORDER): every record graded 3 with the fit's verified 
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import hashlib
 import json
 import os
@@ -269,7 +271,23 @@ def _A():
     return analysis_step
 
 
+_QUIET: "contextvars.ContextVar[bool]" = contextvars.ContextVar("line_step_quiet", default=False)
+
+
+@contextlib.contextmanager
+def quiet():
+    """79.19.40.23: line_candidates read without its log lines (distinction_notes.apply reads the candidates once more
+    before the step)."""
+    token = _QUIET.set(True)
+    try:
+        yield
+    finally:
+        _QUIET.reset(token)
+
+
 def _log(event: str, data: Dict[str, Any]) -> None:
+    if _QUIET.get():
+        return
     _A()._log(event, data)
 
 
@@ -571,6 +589,9 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
     grade3 = sorted((label for label in labels if grades.get(label) == 3), key=lambda x: _place(x, places, order))
     for label in grade3:
         add(by_label[label], str(roads.get("grade3") or "grado 3"))
+    # 79.19.40.23 (DISTINCTION_NOTES): an applied note's «fetch» records the fit did not refuse (distinction_notes.apply)
+    for art in (inp.get("distinction") or {}).get("articles") or []:
+        add(find(art), str(roads.get("distinction") or "nota di distinzione"))
     if ordered:
         # 79.19.40.22 (item 1b): every road's candidate and every grade-3 record in one pool, in the list's order
         # (grade, fit, reranker place); the first six slots taken -- (1c) one Capo's articles one slot; a road's
@@ -839,6 +860,9 @@ def human_text(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others: Seq
     parts += [f"{s['id']}. {s['text']}" for s in inp.get("sentences") or [] if isinstance(s, dict) and s.get("id")]
     if inp.get("questions"):
         parts += ["", labels.get("questions") or "DOMANDE"] + [f"- {q}" for q in inp["questions"]]
+    note = str((inp.get("distinction") or {}).get("block") or "")
+    if note:                    # 79.19.40.23 (DISTINCTION_NOTES): before the candidates
+        parts += ["", note]
     parts += ["", labels.get("candidates") or "ARTICOLI CANDIDATI (in ordine)"]
     for c in cands:
         ids = c.get("capo_ids") or []
@@ -1432,6 +1456,8 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
              "fallback": bool(counters["line_step_fallback"]), "tokens_out": counters["line_step_tokens_out"],
              "record_lead_refused": list(records_led) if cands else [],                       # 79.19.40.21 (2c)
              "left_out": left_out(inp, cands, others),                                        # 79.19.40.22 (1a)
+             **({"distinction_notes": list((inp.get("distinction") or {}).get("ids") or [])}  # 79.19.40.23
+                if (inp.get("distinction") or {}).get("ids") else {}),
              "reserve_s": deadline, "prompt_hash": prompt_hash(), **candidate_order(inp)}     # v79.19.36.2
     from . import article_trace
     if article_trace.enabled():     # 79.19.40.20 (item 2b): what the step was given, in order, and its raw replies

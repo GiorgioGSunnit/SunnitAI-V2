@@ -560,6 +560,19 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   setting on (an entry keyed with its build is not found). Nothing stops the setting on live but the docs; it is not
   in `.env.v45`.
 
+- **Distinction notes (79.19.40.23, DISTINCTION_NOTES, default off).** The notes are the lawyer's: the code only
+  matches them. Every note in the file is a draft, so `approved` applies none until one is approved. The match reads
+  article numbers only: a note applies whenever one of its groups' articles is a candidate or graded 2 or more, whatever
+  the facts. The «fetch» articles are read before the fit only for the notes that the live records and the
+  decomposition's own articles match (without the two-note limit) -- a note that applies only through a road's
+  low-grade candidate the decomposition did not hold has its articles handed to the writer (read from the graph there),
+  never offered as candidates; with the lawyer method's decomposition off (method mode) no article is read before the
+  fit. A «fetch» article the decomposition's gate refuses (c.p. Libro I, a procedural code's article) gets no record:
+  it reaches the writer only, never the line step. Records made for a note that finally does not apply stay ungraded
+  records (no road hands them over; their decomposition cost calls). The writer's and the line step's prompts hold the
+  note's text: nothing but the instruction keeps the model from repeating its reasoning; the checks remove an article
+  only the note names, not a sentence that paraphrases it. Not measured on a run.
+
 ## 6. Operational limits
 
 - **Two copies on the server.**
