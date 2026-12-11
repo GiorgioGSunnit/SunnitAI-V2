@@ -26,6 +26,12 @@ given articles, no «known» text, no claims' source.
                            indicated, guidance given, «nota di distinzione»), with a note shown (opinion_writer.write);
                            RULE asks for each rule as the writer's own reasoning on the given articles.
 
+79.19.40.25: articles compared by identity (number + the law resolved through the corpus table: citation, archive name
+with or without its year, alias, a code's sigla or name -- identity, law_key); a «fetch» article read by its record's
+label, else by fetch_form (a special law's archive name); unresolved / startup_check: a note's laws the table cannot
+resolve, logged once at the API's startup and in match's log; match's order: groups, then the note naming the line
+step's best-graded candidate, then the file.
+
 With the switch off nothing is read, nothing changes.
 """
 from __future__ import annotations
@@ -92,6 +98,119 @@ def norm(label: Any) -> str:
     return re.sub(r"^art(?:icolo)?\.?\s*", "", re.sub(r"[\s.\-_]", "", text))
 
 
+# 79.19.40.25 (part 1): an article's identity -- its number and its law resolved through the corpus table
+# (data/corpus_expected.json, corpus_laws): the citation («L. 241/1990», «l. 241/1990»), the archive name with or without
+# its year («Legge sul Procedimento Amministrativo 2026»), an alias, a code's sigla or name all one law
+_LATIN = ("bis|ter|quater|quinquies|sexies|septies|octies|novies|nonies|decies|undecies|duodecies|terdecies|"
+          "quaterdecies|quinquiesdecies|sexiesdecies|septiesdecies|octiesdecies|noviesdecies")
+_LABEL_RE = re.compile(rf"^\s*(?:art(?:icolo)?\.?\s*)?(\d+(?:\s*-?\s*(?:{_LATIN})\b)?)\s*(.*)$", re.IGNORECASE)
+MAIN_CODES = ("cc", "cp", "cpc", "cpp", "cost")      # the codes the corpus table does not list: by their sigla
+_LAW_KEYS: Dict[str, str] = {}
+
+
+def split_label(label: Any) -> Tuple[str, str]:
+    """(the article's number -- «21-nonies» --, its law's text) of a label; ("", text) with no number."""
+    m = _LABEL_RE.match(str(label or ""))
+    if not m:
+        return "", str(label or "").strip()
+    parts = re.match(r"(\d+)\s*-?\s*([a-z]*)", m.group(1).strip(), re.IGNORECASE)
+    number = parts.group(1) + (f"-{parts.group(2).lower()}" if parts.group(2) else "")
+    return number, m.group(2).strip()
+
+
+def law_key(text: Any) -> str:
+    """The law's key in the corpus table («L. 241/1990», «c.p.a.»), «code:cc» for a main code, "" when the table
+    cannot resolve it -- the key itself, an archive name (with or without its year), an alias, a code's name, then
+    corpus_laws.law_for (a sigla, an abbreviated citation). Cached per text."""
+    from . import corpus_laws
+    t = corpus_laws.norm(text)
+    if not t:
+        return ""
+    if t in _LAW_KEYS:
+        return _LAW_KEYS[t]
+    low = t.lower()
+    bare = corpus_laws.without_edition(t).lower()
+    exp = corpus_laws.expected()
+    found = ""
+    for table in (exp.get("laws") or {}, exp.get("codes") or {}):
+        for key, spec in table.items():
+            names = corpus_laws.archive_names(key)
+            if low == str(key).lower() or t in names or bare in {corpus_laws.without_edition(n).lower() for n in names} \
+                    or low in {str(a).lower() for a in spec.get("aliases") or []} \
+                    or (spec.get("name") and low == str(spec["name"]).lower()):
+                found = str(key)
+                break
+        if found:
+            break
+    if not found:
+        found = corpus_laws.law_for(t)
+    if not found:
+        from .analysis_step import art_parts
+        code = art_parts(f"1 {t}")[1]
+        found = f"code:{code}" if code in MAIN_CODES else ""
+    if len(_LAW_KEYS) > 4096:
+        _LAW_KEYS.clear()
+    _LAW_KEYS[t] = found
+    return found
+
+
+def identity(label: Any) -> str:
+    """An article as the notes compare it: «<number>|<law_key>»; a law the table cannot resolve: «<number>|raw:» and its
+    text normalised (norm) -- the same spelling still matches itself."""
+    number, rest = split_label(label)
+    key = law_key(rest)
+    return f"{norm(number)}|{key}" if key else f"{norm(number)}|raw:{norm(rest)}"
+
+
+def resolved(label: Any) -> bool:
+    """The label's law resolves through the corpus table (or is a main code)."""
+    return bool(law_key(split_label(label)[1]))
+
+
+def fetch_form(label: Any) -> str:
+    """The label a «fetch» article is read from the graph by (part 1b): a special law the table resolves -- its number
+    and the law's first archive name (the document the graph holds); a code, an unresolved law: the label as written."""
+    from . import corpus_laws
+    from .defensive_generation import _CODE_PREFIXES
+    number, rest = split_label(label)
+    key = law_key(rest)
+    names = corpus_laws.archive_names(key) if key and not key.startswith("code:") and key not in _CODE_PREFIXES else []
+    return f"{number} {names[0]}" if number and names else str(label)
+
+
+def unresolved(notes_: Optional[Sequence[Dict[str, Any]]] = None) -> Dict[str, List[str]]:
+    """{note id: the articles of its groups and «fetch» whose law the corpus table cannot resolve} -- a note whose every
+    group is so can never apply."""
+    out: Dict[str, List[str]] = {}
+    for note in notes() if notes_ is None else notes_:
+        labels = [x for g in note.get("groups") or [] for x in g or []] + list(note.get("fetch") or [])
+        bad = [str(x) for x in dict.fromkeys(labels) if not resolved(x)]
+        if bad:
+            out[str(note.get("id"))] = bad
+    return out
+
+
+_STARTUP: Dict[str, Any] = {}
+
+
+def startup_check() -> Dict[str, List[str]]:
+    """At the API's startup (switch on): every note's unresolved laws logged once (a warning per note)."""
+    if not enabled() or "done" in _STARTUP:
+        return dict(_STARTUP.get("done") or {})
+    try:
+        got = unresolved()
+    except Exception as exc:        # noqa: BLE001 -- the check never stops the startup
+        logger.warning("distinction_notes: the notes' laws not checked: %s", exc)
+        got = {}
+    _STARTUP["done"] = got
+    for nid, labels in got.items():
+        logger.warning("distinction_notes: note %s names laws the corpus table cannot resolve: %s", nid,
+                       ", ".join(labels))
+    if got:
+        _log("distinction_notes_unresolved", {"notes": got})
+    return got
+
+
 def family(rito: Any) -> str:
     """The case's rito as the notes read it: «penale_gdp» -> «penale»."""
     return str(rito or "").strip().lower().split("_")[0]
@@ -108,20 +227,30 @@ def case_rito(state: Dict[str, Any]) -> str:
 
 def groups_hit(note: Dict[str, Any], have: Iterable[str]) -> int:
     """How many of the note's groups hold an article of «have» (labels, compared normalised)."""
-    keys = {norm(x) for x in have}
-    return sum(1 for g in note.get("groups") or [] if any(norm(x) in keys for x in g or []))
+    keys = {identity(x) for x in have}          # 79.19.40.25 (part 1a): by number and the law's identity
+    return sum(1 for g in note.get("groups") or [] if any(identity(x) in keys for x in g or []))
+
+
+def note_articles(note: Dict[str, Any]) -> set:
+    """79.19.40.25 (part 3): the identities of every article a note names (its groups and its «fetch»)."""
+    return {identity(x) for g in note.get("groups") or [] for x in g or []} | \
+        {identity(x) for x in note.get("fetch") or []}
 
 
 def match(labels: Iterable[str], rito: str, limit: Optional[int] = MAX_APPLIED,
-          which: Optional[str] = None) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
-    """(the notes that apply, best first -- at most «limit», None: all; the log {applied, skipped, why, groups, rito}).
-    which: the switch's value (mode() when None)."""
+          which: Optional[str] = None, best: str = "") -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """(the notes that apply, best first -- at most «limit», None: all; the log {applied, skipped, why, groups, rito,
+    unresolved}). which: the switch's value (mode() when None). 79.19.40.25 (part 3): best first -- more groups matched,
+    then a note naming «best» (the line step's best-graded candidate), then the file's order; (part 1c) a note left out
+    with laws the corpus table cannot resolve says so in its «why»."""
     which = mode() if which is None else which
     have = list(labels)
     fam = family(rito)
-    fits: List[Tuple[int, int, Dict[str, Any]]] = []
+    fits: List[Tuple[int, int, int, Dict[str, Any]]] = []
     why: Dict[str, str] = {}
     hits: Dict[str, int] = {}
+    lost: Dict[str, List[str]] = {}
+    best_id = identity(best) if best else ""
     for i, note in enumerate(notes()):
         nid = str(note["id"])
         if which != ALL and str(note.get("status") or "") != APPROVED:
@@ -134,16 +263,20 @@ def match(labels: Iterable[str], rito: str, limit: Optional[int] = MAX_APPLIED,
         n = groups_hit(note, have)
         hits[nid] = n
         need = int(note.get("min_groups") or 1)
+        bad = unresolved([note]).get(nid) or []
+        if bad:
+            lost[nid] = bad
         if n < need:
-            why[nid] = f"{n} gruppi di {need}"
+            why[nid] = f"{n} gruppi di {need}" + (f" (leggi non risolte dalla tabella del corpus: {', '.join(bad)})"
+                                                    if bad else "")
             continue
-        fits.append((n, i, note))
-    fits.sort(key=lambda x: (-x[0], x[1]))
-    applied = [note for _, _, note in fits] if limit is None else [note for _, _, note in fits[:limit]]
-    for _, _, note in fits[len(applied):]:
-        why[str(note["id"])] = f"oltre le {limit} note per risposta"
+        fits.append((n, 0 if best_id and best_id in note_articles(note) else 1, i, note))
+    fits.sort(key=lambda x: (-x[0], x[1], x[2]))
+    applied = [f[3] for f in fits] if limit is None else [f[3] for f in fits[:limit]]
+    for f in fits[len(applied):]:
+        why[str(f[3]["id"])] = f"oltre le {limit} note per risposta"
     log = {"applied": [str(n["id"]) for n in applied], "skipped": [x for x in why], "why": why, "groups": hits,
-           "rito": fam}
+           "rito": fam, **({"best": best} if best else {}), **({"unresolved": lost} if lost else {})}
     return applied, log
 
 
@@ -209,8 +342,8 @@ def fetch_labels(applied: Sequence[Dict[str, Any]]) -> List[str]:
     seen = set()
     for note in applied:
         for x in note.get("fetch") or []:
-            if norm(x) and norm(x) not in seen:
-                seen.add(norm(x))
+            if norm(x) and identity(x) not in seen:
+                seen.add(identity(x))
                 out.append(str(x))
     return out
 
@@ -251,8 +384,12 @@ def prefetch(state: Dict[str, Any], wanted: Sequence[str]) -> List[str]:
     if not enabled():
         return []
     rito = case_rito(state)
-    found, _ = match(live_records(state) + [str(x) for x in wanted], rito, limit=None)
-    labels = fetch_labels(found)
+    have = live_records(state) + [str(x) for x in wanted]
+    found, _ = match(have, rito, limit=None)
+    # 79.19.40.25 (part 1b): a «fetch» article a record or a wanted label already is (by identity) under that label,
+    # else under the label the graph reads it by (fetch_form: a special law's archive name)
+    by_id = {identity(x): x for x in have}
+    labels = list(dict.fromkeys(by_id.get(identity(x)) or fetch_form(x) for x in fetch_labels(found)))
     state["distinction_prefetch"] = {"notes": [str(n["id"]) for n in found], "articles": labels, "rito": rito}
     if found:
         _log(PREFETCH_EVENT, state["distinction_prefetch"])
@@ -273,13 +410,17 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
                                               if isinstance(g, dict) and isinstance(g.get("grade"), int)
                                               and g["grade"] >= 2]
     rito = case_rito(state)
-    applied, log = match(labels, rito)
+    graded = [c for c in cands if isinstance(c.get("grade"), int)]
+    best = str(min(graded, key=lambda c: (-c["grade"], cands.index(c)))["article"]) if graded else ""   # .25 (3)
+    applied, log = match(labels, rito, best=best)
     wanted = fetch_labels(applied)
-    by_norm = {norm(n.get("article")): n for n in inp.get("norms") or [] if isinstance(n, dict)}
+    by_norm = {identity(n.get("article")): n for n in inp.get("norms") or [] if isinstance(n, dict)}   # .25 (1b)
     candidates: List[str] = []
     refused: Dict[str, str] = {}
+    writer: List[str] = []
     for x in wanted:
-        n = by_norm.get(norm(x))
+        n = by_norm.get(identity(x))
+        writer.append(str(n["article"]) if n is not None else fetch_form(x))      # 79.19.40.25 (part 1b)
         if n is None:
             refused[x] = "non è un record (gate della scomposizione, o non letto): solo al redattore"
         elif n.get("fit_no_verified"):
@@ -288,7 +429,7 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
             refused[x] = "giudizio «no» non verificato"
         else:
             candidates.append(str(n["article"]))
-    out = {**log, "candidates": candidates, "not_candidates": refused, "writer": wanted,
+    out = {**log, "candidates": candidates, "not_candidates": refused, "writer": writer,
            "prefetched": list((state.get("distinction_prefetch") or {}).get("articles") or []),
            "block": block(applied)}
     state["distinction_notes"] = out

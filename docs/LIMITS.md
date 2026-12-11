@@ -573,6 +573,16 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   note's text: nothing but the instruction keeps the model from repeating its reasoning; the checks remove an article
   only the note names, not a sentence that paraphrases it. Not measured on a run.
 
+- **Distinction notes: the law's identity (79.19.40.25).** A note's article and a candidate are one article when the
+  number and the law match through the corpus table (`data/corpus_expected.json`): the citation, the archive name, the
+  archive name without its year, an alias -- the last two compared exactly, case aside (no partial name, no other
+  word order). A special law the table does not list compares by its spelling alone: `L. 212/2000` (the note
+  `schema_di_atto_tributario`, both its groups and its `fetch`) is not in the table, so that note applies only when a
+  candidate is written «6-bis L. 212/2000» (a candidate from the graph carries its document's name, which the table
+  cannot tie to that citation); logged at startup and in its `why`. The rito match is exact (`penale_gdp` reads `penale`, nothing else): a note for `civile` never applies to a
+  `lavoro`, `famiglia`, `esecuzione` or `fallimentare` case. The third tie rule (the best-graded candidate) reads the
+  line step's candidates' grades only: a note naming a grade-2 record that is not a candidate does not win it.
+
 - **A penal rito's lead is an offence (79.19.40.24, LINE_LIST_ORDER).** «Offence» is cp_offences' list for the c.p.
   (an article with a penalty of its own, Libro II onwards: a circumstance with its own penalty, 625 c.p. for one,
   counts) and the penal-provision table for other laws; a penal law the table does not hold is no offence. With no

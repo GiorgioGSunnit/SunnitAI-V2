@@ -642,14 +642,14 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
     # label when one holds it, else the note's (its row read from the graph by write); the fit's second judge as for
     # any other article
     from . import distinction_notes
-    by_norm = {distinction_notes.norm(x): x for x in records}
-    held = {distinction_notes.norm(x) for x in given}
+    by_norm = {distinction_notes.identity(x): x for x in records}         # 79.19.40.25 (part 1b): by identity
+    held = {distinction_notes.identity(x) for x in given}
     for x in distinction_notes.writer_labels(state):
-        label = by_norm.get(distinction_notes.norm(x), x)
+        label = by_norm.get(distinction_notes.identity(x), x)
         rec = records.get(label) if isinstance(records.get(label), dict) else None
-        if distinction_notes.norm(label) in held or (rec or {}).get("dropped"):
+        if distinction_notes.identity(label) in held or (rec or {}).get("dropped"):
             continue
-        held.add(distinction_notes.norm(label))
+        held.add(distinction_notes.identity(label))
         given.append(label)
         if not judge.rejects(label, (rec or {}).get("grade"), "", rec):
             out.setdefault("distinction_note", []).append(label)

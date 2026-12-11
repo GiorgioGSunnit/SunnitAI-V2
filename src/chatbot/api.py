@@ -137,6 +137,8 @@ async def _lifespan(app: FastAPI):
     # scripts/backfill_embeddings_v2.py fills any gaps. V2 writes none.
     from ..rag import corpus_laws       # v79.9 (B2): the primary documents' names, cached for the missing-laws line
     asyncio.get_running_loop().run_in_executor(None, corpus_laws.warm)
+    from ..rag import distinction_notes     # 79.19.40.25 (part 1c): a note's laws the corpus table cannot resolve, once
+    asyncio.get_running_loop().run_in_executor(None, distinction_notes.startup_check)
     from ..rag import warm_up           # v79.19.36 (E): the IDF count and the rule-anchor queries, once, on boot
     asyncio.get_running_loop().run_in_executor(None, warm_up.run)
     expiry_task = asyncio.create_task(_background_doc_expiry_job())

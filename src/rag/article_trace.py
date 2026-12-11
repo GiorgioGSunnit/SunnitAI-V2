@@ -345,6 +345,8 @@ def distinction_lines(notes: Dict[str, Any]) -> List[str]:
            f"{', '.join(notes.get('applied') or []) or 'nessuna'}"]
     for nid in notes.get("skipped") or []:
         out.append(f"    non applicata: {nid} -- {(notes.get('why') or {}).get(nid, '')}")
+    for nid, labels in (notes.get("unresolved") or {}).items():         # 79.19.40.25 (part 1c)
+        out.append(f"    leggi non risolte: {nid} -- {', '.join(labels)}")
     if notes.get("candidates"):
         out.append(f"    candidati dalla nota: {', '.join(notes['candidates'])}")
     for art, why in (notes.get("not_candidates") or {}).items():
