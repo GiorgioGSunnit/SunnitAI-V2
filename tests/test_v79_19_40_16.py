@@ -36,10 +36,10 @@ def events(monkeypatch):
 def test_the_two_switches_are_registered_and_documented():
     import conftest
     assert {"FIT_WITHHOLD", "CAPO_GATE_STRONG_PASS"} <= set(conftest.FLAGS)
-    # 79.19.40.17 (part C): CAPO_GATE_STRONG_PASS off by default
-    assert not W.fit_withhold() and not flow.capo_strong_pass() and flow.capo_gate_top_n() == flow.CAPO_GATE_TOP_N == 10
+    # 79.19.40.17 (part C): CAPO_GATE_STRONG_PASS off by default; 79.19.40.21 (item 3): on by default again
+    assert not W.fit_withhold() and flow.capo_strong_pass() and flow.capo_gate_top_n() == flow.CAPO_GATE_TOP_N == 10
     docs = (ROOT / "docs" / "FLAGS.md").read_text(encoding="utf-8")
-    assert "| `FIT_WITHHOLD` | **false** |" in docs and "| `CAPO_GATE_STRONG_PASS` | **false** |" in docs
+    assert "| `FIT_WITHHOLD` | **false** |" in docs and "| `CAPO_GATE_STRONG_PASS` | **true** |" in docs
 
 
 # --- 1. the fit judges, it does not withhold --------------------------------------------------------------------------

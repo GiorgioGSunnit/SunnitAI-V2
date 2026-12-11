@@ -35,6 +35,14 @@ import test_v79_19_36_1 as T361  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
+def _line_list_of_79_19_40_20(monkeypatch):
+    """79.19.40.21: these tests read the line step's list before LINE_LIST_ORDER (the roads' order, an R record may
+    lead, the rito's articles and a «no» listed as before)."""
+    monkeypatch.setenv("LINE_LIST_ORDER", "false")
+
+
+
+@pytest.fixture(autouse=True)
 def _defences_on(monkeypatch):
     """4 Dec review (row 177): the «difesa» candidates ship off (max_defences 0); these tests are of the mechanism."""
     monkeypatch.setitem(L.config(), "max_defences", 3)

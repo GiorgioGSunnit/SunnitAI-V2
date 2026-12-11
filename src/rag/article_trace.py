@@ -18,7 +18,8 @@ logs folder), rewritten at each answer of the session with that answer's record 
   line_step    (per answer, 79.19.40.20) each line step's given list, in its message's order, and every attempt's raw
                reply, with the lead and the subordinates made of it (line_steps; scripts/article_trace.py SID --line)
   fate         what became of it, in the pipeline's order -- each {"stage", "what", "why"}: a gate, the grade cap (79.19.40.20:
-               with its fused rank and the last article the cap's free slots took), a
+               with its fused rank and the last article the cap's free slots took; 79.19.40.21: graded_by_rank, one of
+               the fused ranking's top GRADE_TOP_RANK_N graded beside the cap), a
                topic's limit, the record dropped, the fit's removal, a line of the step, given to the writer (with its
                characters, cut at the article's cap, left out by the total), withheld (and why), the ranked trace's
                status, a citation of it the writer's checks removed
@@ -229,6 +230,9 @@ def fate_of(label: str, state: Dict[str, Any], verified: Optional[Dict[str, Any]
             extra["last_in"] = funnel.get("last_in")
             extra["by_rank"] = bool(funnel.get("by_rank"))
         out.append({"stage": "cut", "what": "grade cap", "why": "oltre il tetto degli articoli da graduare", **extra})
+    if label in labels_of(funnel.get("top_rank_added") or []):     # 79.19.40.21 (item 1): graded by its rank
+        out.append({"stage": "graded_by_rank", "what": "top rank",
+                    "why": f"tra i primi {funnel.get('top_rank_n')} del rango fuso: graduato oltre il tetto"})
     rows = {norm(x) for x in labels_of(list(state.get("rows") or []) + list(state.get("reserve") or []))}
     for t in list(state.get("topics") or []) + list(state.get("others") or []):
         g = _int(((t or {}).get("grades") or {}).get(label))

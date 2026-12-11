@@ -1426,6 +1426,36 @@ ACT_WHY_REQUESTED = "requested"             # the act is what the client asks fo
 ACT_WHY_HYPOTHETICAL = "hypothetical"       # a future or hypothetical mention («potrebbe revocare»)
 
 
+# 79.19.40.21 (item 2d, LINE_LIST_ORDER): the challenged act is the act adopted against the client, not its object --
+# when one act removes another (an award annulled, a permit revoked), the removing act is the one recorded
+ACT_REMOVING_HELP = ("; l'atto adottato contro il cliente, non il suo oggetto: se un atto ne rimuove un altro "
+                     "(un'aggiudicazione annullata, un permesso revocato) indica quello che lo rimuove")
+
+
+def _list_order() -> bool:
+    from . import line_step
+    return line_step.list_order()
+
+
+def removing_act(sentence: str) -> Optional[Tuple[Dict[str, Any], "re.Match[str]"]]:
+    """79.19.40.21 (item 2d): (the removing act -- data/administrative_acts.json «removes» -- whose words the sentence
+    states as adopted, its match), the first in the sentence; never one asked for (the table's «request» before its
+    words) or hypothetical. None when the sentence states none."""
+    request = re.compile(str(acts_table().get("request") or r"(?!x)x"), re.IGNORECASE)
+    found = []
+    for a in acts_table().get("acts") or []:
+        if not a.get("removes"):
+            continue
+        for p in a.get("patterns") or []:
+            for m in re.finditer(p, sentence, re.IGNORECASE):
+                if not request.search(sentence[:m.start()]) and not hypothetical(sentence, m.start(), m.end()):
+                    found.append((m.start(), a, m))
+    if not found:
+        return None
+    _, a, m = min(found, key=lambda x: x[0])
+    return a, m
+
+
 def act_kinds() -> List[str]:
     """The kinds of data/administrative_acts.json, in its order."""
     return [str(a.get("kind") or "") for a in acts_table().get("acts") or [] if a.get("kind")]
@@ -1437,7 +1467,8 @@ def act_help() -> Dict[str, str]:
     return {
         ACT_FIELD: f"{ACT_FIELD}: solo per un caso amministrativo, l'atto che la pubblica amministrazione HA GIÀ "
                    f"adottato nei confronti del cliente -- uno tra: {kinds}; «{ACT_NONE}» se il testo non ne riferisce "
-                   f"uno adottato (un atto chiesto dal cliente, temuto o ipotetico non conta)",
+                   f"uno adottato (un atto chiesto dal cliente, temuto o ipotetico non conta)" + (ACT_REMOVING_HELP
+                                                                                              if _list_order() else ""),
         ACT_SENTENCE: f"{ACT_SENTENCE}: la frase del testo, copiata alla lettera, che riferisce l'atto adottato "
                       f"(\"\" se {ACT_FIELD} è «{ACT_NONE}»)",
         ACT_WORDS: f"{ACT_WORDS}: le parole di quella frase che nominano l'atto, copiate alla lettera",
@@ -1541,7 +1572,16 @@ def read_act(reading: Optional[Dict[str, Any]], text: str) -> Tuple[Dict[str, An
         return {}, ACT_WHY_REQUESTED
     if hypothetical(sentence, start, end):
         return {}, ACT_WHY_HYPOTHETICAL
+    removed = ""
+    if not act.get("removes") and _list_order():   # 79.19.40.21 (item 2d): the act that removes it, recorded
+        got = removing_act(sentence)
+        if got is not None:
+            removed = str(act.get("kind") or "")
+            act, m = got
+            at, words = m.start(), m.group(0)
+            vlog("intake_act_removing", {"object": removed, "kind": act.get("kind"), "words": words})
     return {"kind": str(act.get("kind") or ""), "words": _flat(words) if at >= 0 else "", "sentence": sentence,
+            **({"object": removed} if removed else {}),
             "articles": list(act.get("articles") or []), "acts": [str(act.get("kind") or "")], "by": MODEL,
             "quoted": _flat(str(reading.get("sentence") or "")), "match": ratio}, ""   # 79.19.40.16 (item 4)
 

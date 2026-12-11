@@ -18,6 +18,14 @@ import pytest  # noqa: E402
 from src.rag import line_step as L  # noqa: E402
 import test_v79_19_36 as T36  # noqa: E402
 
+
+@pytest.fixture(autouse=True)
+def _line_list_of_79_19_40_20(monkeypatch):
+    """79.19.40.21: these tests read the line step's list before LINE_LIST_ORDER (the roads' order, an R record may
+    lead, the rito's articles and a «no» listed as before)."""
+    monkeypatch.setenv("LINE_LIST_ORDER", "false")
+
+
 CIVIL = {"rito": {"valore": "civile"}}
 SENTENCES = [{"id": "S1", "text": "La fornitura è stata consegnata il 3 marzo con tre macchine su cinque."}]
 REASON = "Il venditore non ha promesso alcun risultato"

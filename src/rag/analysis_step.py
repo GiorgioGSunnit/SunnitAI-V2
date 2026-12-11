@@ -1033,7 +1033,8 @@ def make_input(frame: Optional[Dict[str, Any]], norms: Sequence[Dict[str, Any]],
                           and not claims_entry_article(label, entry),
                           **({DEFENCE_GENERAL: True} if accused and in_defence_set(label) else {}),
                           **({"fit_no_verified": True} if n.get("fit_no_verified") else {}),      # v79.19.35 (125)
-                          **({"fit_check": dict(n["fit_check"])} if n.get("fit_check") else {})})     # v79.19.36.1
+                          **({"fit_check": dict(n["fit_check"])} if n.get("fit_check") else {}),     # v79.19.36.1
+                          **({"rito_procedure": True} if n.get("rito_procedure") else {})})          # 79.19.40.21
     sents = [{"id": str(s.get("id")), "text": _flat(s.get("text")), "certainty": s.get("certainty"),
               "source": s.get("source"), "alleged_by": str(s.get("alleged_by") or "")}
              for s in sentences or [] if isinstance(s, dict) and s.get("id") and _flat(s.get("text"))
@@ -1080,6 +1081,8 @@ def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
             continue
         n = ap.norm_input(label, have.get(key), rec, rows)
         n["fit"] = verdicts.get(key, "")
+        if any(str(k).startswith("procedura del rito") for k in rec.get("kept") or []):
+            n["rito_procedure"] = True      # 79.19.40.21 (item 2b): entered by the rito's road (issue_records' kept)
         n["fit_no_verified"] = key in refused           # v79.19.35 (row 125)
         if checks.get(key):
             n["fit_check"] = checks[key]
@@ -1134,6 +1137,9 @@ def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
         posture_.get("challenged_act_why") or ("not_administrative" if posture_.get("family") != "amministrativo"
                                                else "not_asked"))
     # 79.19.38 (B, READ_TWICE): the two first readings apart -- no settled charge, each reading's offence a candidate
+    # 79.19.40.21 (item 2b): the rito's procedure articles (interactive_flow.rito_procedure_rows) -- never a line
+    out["rito_procedure"] = [str(x) for x in (state.get("rito_procedure") or {}).get("articles") or []] \
+        if isinstance(state.get("rito_procedure"), dict) else []
     out["read_charges"] = [str(x) for x in (state.get("charge") or {}).get("readings") or []] \
         if isinstance(state.get("charge"), dict) else []
     # v79.19.36 (line_step): each live record's grade and reranker place, and the frame's contract type -- the line

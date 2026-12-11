@@ -201,8 +201,8 @@ def test_the_given_list_is_the_message_s_order_with_what_each_entry_showed(monke
     at = [message.index(f"[{g['id']}] art. {g['article']}") for g in given]
     assert at == sorted(at)                                     # the list's order is the message's
     c1 = given[0]
-    assert c1["text"] and c1["text"] in message and c1["fit_note"] in message and c1["grade_shown"] == "grado 2"
-    assert c1["road"] == "pretesa o istituto del caso" and "place" in c1
+    assert c1["text"] and c1["text"] in message and c1["fit_note"] in message
+    assert c1["grade_shown"] == f"grado {c1['grade']}" and c1["road"] == cands[0]["road"] and "place" in c1
     r = given[-1]
     assert r["kind"] == "R" and r["text"] == "" and "road" not in r and "fit_note" not in r
 

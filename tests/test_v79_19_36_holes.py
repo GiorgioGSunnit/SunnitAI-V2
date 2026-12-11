@@ -36,6 +36,14 @@ from src.rag import line_step as L  # noqa: E402
 import test_v79_19_36 as T36  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _line_list_of_79_19_40_20(monkeypatch):
+    """79.19.40.21: these tests read the line step's list before LINE_LIST_ORDER (the roads' order, an R record may
+    lead, the rito's articles and a «no» listed as before)."""
+    monkeypatch.setenv("LINE_LIST_ORDER", "false")
+
+
+
 # --- hole 1: «altro» among every record graded 2 or more ----------------------------------------------------------------
 
 def test_every_record_graded_2_or_3_the_fit_did_not_refuse_is_listed_grade_3_first():

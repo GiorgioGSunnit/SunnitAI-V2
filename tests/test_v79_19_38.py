@@ -40,6 +40,14 @@ import test_v79_19_33 as T33  # noqa: E402
 import test_v79_19_37_1 as T371  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _line_list_of_79_19_40_20(monkeypatch):
+    """79.19.40.21: these tests read the line step's list before LINE_LIST_ORDER (the roads' order, an R record may
+    lead, the rito's articles and a «no» listed as before)."""
+    monkeypatch.setenv("LINE_LIST_ORDER", "false")
+
+
+
 @pytest.fixture
 def events(monkeypatch):
     got = []

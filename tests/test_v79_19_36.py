@@ -28,6 +28,14 @@ from src.rag import line_step as L  # noqa: E402
 from src.rag import stage_meter  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _line_list_of_79_19_40_20(monkeypatch):
+    """79.19.40.21: these tests read the line step's list before LINE_LIST_ORDER (the roads' order, an R record may
+    lead, the rito's articles and a «no» listed as before)."""
+    monkeypatch.setenv("LINE_LIST_ORDER", "false")
+
+
+
 def _norm(article, rubrica="", text="", remedy=False, fit="", fit_no=False, elements=()):
     return {"article": article, "rubrica": rubrica or f"Rubrica {article}", "text": text or f"Testo dell'art. {article}.",
             "elements": [{"id": f"r{i}", "testo": t, "eid": f"A{L._A()._id_token(article)}:E{i + 1}"}

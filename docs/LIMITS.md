@@ -526,6 +526,19 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   articles), as before; no slot was added. With GATES_DEMOTE on, the rows past the cap are no longer graded through
   the embedding prefilter: an article ranked past the cap but close to the case's words is now ungraded. Not measured
   on a run.
+  79.19.40.21: the fused ranking's top GRADE_TOP_RANK_N (15) that passed the gates are graded beside the cap whatever
+  the reserved slots hold -- up to 15 more articles graded a case (one grading batch or two more); a top article a gate
+  demoted is not among them, nor one no search ranked.
+- **The line step's list (79.19.40.21, LINE_LIST_ORDER, default on).** The candidates are still chosen by the roads (at
+  most six) and only then ordered by grade, fit and reranker place: a road no longer puts its article first, but a
+  grade-3 record past the six is still not a candidate. «dipende» is placed between «sì» and not verified (the brief
+  names three classes). A «no» is left out only when three others are listed; a settled charge or a user-named article
+  with a «no» not verified is not one (row 200's exemption). An R record can no longer lead: when the retry names one
+  again, the first C candidate leads with the fallback's thesis and no subordinate. The removing act is read from the
+  sentence the intake quotes: an annulment the court pronounced («il TAR ha annullato l'aggiudicazione») reads as an
+  «annullamento d'ufficio» too; only revoca, annullamento d'ufficio and decadenza remove. The rito's procedure articles
+  leave the line candidates only; the grader, the records and the procedural block see them as before. Not measured
+  on a run.
 
 ## 6. Operational limits
 

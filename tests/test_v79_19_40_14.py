@@ -25,6 +25,14 @@ from src.rag import interactive_flow as flow  # noqa: E402
 from src.rag import issue_records  # noqa: E402
 from src.rag import posture  # noqa: E402
 
+
+@pytest.fixture(autouse=True)
+def _line_list_of_79_19_40_20(monkeypatch):
+    """79.19.40.21: these tests read the line step's list before LINE_LIST_ORDER (the roads' order, an R record may
+    lead, the rito's articles and a «no» listed as before)."""
+    monkeypatch.setenv("LINE_LIST_ORDER", "false")
+
+
 PROVATO, DA_PROVARE = flow.PROVATO, flow.DA_PROVARE
 
 
