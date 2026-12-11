@@ -573,6 +573,20 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   note's text: nothing but the instruction keeps the model from repeating its reasoning; the checks remove an article
   only the note names, not a sentence that paraphrases it. Not measured on a run.
 
+- **A penal rito's lead is an offence (79.19.40.24, LINE_LIST_ORDER).** «Offence» is cp_offences' list for the c.p.
+  (an article with a penalty of its own, Libro II onwards: a circumstance with its own penalty, 625 c.p. for one,
+  counts) and the penal-provision table for other laws; a penal law the table does not hold is no offence. With no
+  offence among the candidates the step has no C candidate and leads with nothing («da determinare»): a non-offence is
+  never promoted. The Titolo test reads the c.p.'s and the c.c.'s structure table (topic_groups.CODE_UNITS); a
+  special law counts as one unit, so a map's article of the same law always stays; with no graded offence the map's
+  candidates are not tested. The block's list drops an offence neither led nor confirmed, but the block's exposure
+  (pena, riti) is still computed as before on the charge it reads: when no charge is stated and the step's lead is no
+  offence, it may rest on an offence the list no longer shows. Not measured on a run.
+- **The note's references (79.19.40.24).** The check reads words: a reference worded otherwise («come anticipato»,
+  «la distinzione proposta») stays; a sentence that names «l'orientamento indicato» as its subject is removed whole,
+  with whatever else it said. It runs only on the writer's prose when a note was shown (not on the other side's
+  section, which is never shown one). Not measured on a run.
+
 ## 6. Operational limits
 
 - **Two copies on the server.**

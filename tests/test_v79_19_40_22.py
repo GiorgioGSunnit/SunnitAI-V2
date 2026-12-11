@@ -98,7 +98,7 @@ def test_seven_grade_3_si_records_take_six_slots_the_seventh_is_listed():
 
 
 def test_the_settled_charge_joins_past_the_six():
-    arts = [f"{n} c.p." for n in range(601, 607)]
+    arts = [f"{n} c.p." for n in range(607, 613)]       # 79.19.40.24: offences all (a penal rito's C candidates)
     norms = [_norm(a, fit="si") for a in arts] + [_norm("640 c.p.")]
     inp = _inp(norms, {**{a: 3 for a in arts}, "640 c.p.": 2}, {a: {"rerank": i} for i, a in enumerate(arts, 1)},
                settled_charge="640 c.p.", side="persona offesa")

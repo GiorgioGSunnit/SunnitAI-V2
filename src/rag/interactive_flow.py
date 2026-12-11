@@ -8321,6 +8321,17 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
         analysis_p = {**analysis_p, "rites": rites, "offences": offences, "offence_facts": offence_facts,
                       "procedure_focus": [], "hypothesis_lead": on_lead["lead"]}
         rendered = render_procedure(state, analysis_p, who, single)
+    # 79.19.40.24 (item 1d): a penal rito's block lists the step's lead and the confirmed offences only
+    listed = _isolated("procedure_offences_listed", lambda: block_offences(state, verified, posture, offences), None)
+    if listed is not None:
+        offences = listed
+        offence_facts = procedure_facts_for(state, offences, rows, all_rows)
+        state["offence_procedure"] = {n: {"rubrica": r, "facts": offence_facts[n]} for n, r in offences
+                                      if n in offence_facts}
+        kept = {str(n) for n, _ in offences}
+        analysis_p = {**analysis_p, "offences": offences, "offence_facts": offence_facts,
+                      "procedure_focus": [x for x in analysis_p.get("procedure_focus") or [] if str(x) in kept]}
+        rendered = render_procedure(state, analysis_p, who, single)
     # v79.19.9 (Part 2, OPINION_WRITER): one call on the case, the live records' article texts (the step's lines first)
     # and the rendered procedural section -- the opinion, checked (opinion_writer.checks), is what the user gets
     # (opinion_answer). v79.19.10 (item 4): the page is no longer built beside it. Off: nothing called, nothing changes.
@@ -8980,6 +8991,32 @@ def exposure_sources(state: Dict[str, Any], verified: Optional[Dict[str, Any]], 
     return {EXPOSURE_STATED: stated, EXPOSURE_USER: user,
             EXPOSURE_LEAD: [lead] if offence(lead) else [], EXPOSURE_HYPOTHESIS: hyp,
             "_lead": [lead] if lead else []}
+
+
+def block_offences(state: Dict[str, Any], verified: Optional[Dict[str, Any]], posture: Dict[str, Any],
+                   offences: Sequence[Tuple[str, str]]) -> Optional[List[Tuple[str, str]]]:
+    """79.19.40.24 (item 1d, LINE_LIST_ORDER on, a penal posture): the procedural block's offences -- only the step's
+    lead (exposure_sources' «_lead», when it is an offence: lead_offence) and the confirmed offences (charged, or a
+    verified «sì» of the fit: posture.positive_fit); an offence that is neither is not listed. None when nothing
+    changes (the switch off, another family, every one listed); logged «procedure_offences_listed» {lead, kept,
+    dropped}."""
+    from . import lawyer_method, line_step, posture as posture_mod
+    if not line_step.list_order() or lawyer_method._family_key(posture or {}) != "penale" or not offences:
+        return None
+    records = state.get("records") or {}
+    lead = next(iter(exposure_sources(state, verified, posture).get("_lead") or []), "")
+    lead_n = _parse_label(lead)[0] if lead and lead_offence(lead, posture) else ""
+    charged = {_parse_label(x)[0] for x in lawyer_method._charged(records) if lead_offence(x, posture)}
+
+    def keep(number: str) -> bool:
+        return number == lead_n or number in charged or \
+            bool(posture_mod.positive_fit(state, f"{number} c.p.").get("confirmed"))
+    kept = [tuple(o) for o in offences if keep(str(o[0]))]
+    if len(kept) == len(offences):
+        return None
+    _log("procedure_offences_listed", {"lead": lead, "kept": [str(o[0]) for o in kept],
+                                       "dropped": [str(o[0]) for o in offences if not keep(str(o[0]))]})
+    return kept
 
 
 def procedure_on_lead(state: Dict[str, Any], verified: Optional[Dict[str, Any]], posture: Dict[str, Any],

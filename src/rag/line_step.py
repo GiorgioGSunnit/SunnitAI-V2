@@ -94,6 +94,9 @@ I. 79.19.40.22 (LINE_LIST_ORDER): every record graded 3 with the fit's verified 
    brought it -- one pool of every road's article and every grade-3 record, the list's order, the first six slots
    (a settled charge or challenged act past them joins); two of one Capo (the input's «capi») one slot, shown together
    (grouped, label «same_capo»); the trace's «left_out» (left_out) the rule that kept each graded record out.
+J. 79.19.40.24 (LINE_LIST_ORDER, a penal rito: penal_view): only an offence (offence) a C candidate; a matter map's
+   candidate of a Titolo no graded offence is in (titolo_of) out; a «linea» on a non-offence refused (NonOffenceLine),
+   retried once (label «retry_non_offence»), then the best-placed offence candidate leads.
 """
 from __future__ import annotations
 
@@ -132,7 +135,8 @@ COUNTERS = ("line_step_candidates", "line_step_others", "line_step_bad_id", "lin
             "line_step_charge_fixed",        # 79.19.37.1 (row 172): the «addebito definito» candidate fixed as «linea»
             "line_step_demoted",             # its reply's «linea» on another C / R id, read as «subordinata»
             "line_step_defence_unlisted",    # (row 173): a general-part record graded 2+ not in defence_articles.json
-            "line_step_record_lead")         # 79.19.40.21 (item 2c): the retry named an R record the lead: C1 led
+            "line_step_record_lead",         # 79.19.40.21 (item 2c): the retry named an R record the lead: C1 led
+            "line_step_non_offence_lead")    # 79.19.40.24 (item 1c): the retry named a non-offence: an offence led
 DEFENCE_FILE = os.path.join(os.path.dirname(DATA_FILE), "defence_articles.json")
 # 4 Dec review (row 176): the charge's rules that are a supposition of the first reading or of the frame, not a charge
 # someone made (interactive_flow.CHARGE_STOPS_METHOD's other side, 79.19.4 rule 3) -- never fixed as the «linea»
@@ -494,6 +498,44 @@ def civil_code(label: Any) -> bool:
     return _A().art_parts(label)[1] in CIVIL_CODES
 
 
+NON_OFFENCE_CODES = ("cpp", "cpc", "cpa", "cost")       # 79.19.40.24 (item 1a): never an offence, whatever follows
+
+
+def offence(label: Any) -> bool:
+    """79.19.40.24 (item 1a): the article is an offence -- a c.p. article cp_offences lists as one (Libro II onwards
+    with a penalty: never the general part, a rule on procedibility, competence or a circumstance with no penalty of
+    its own; with no list read, rule_quote.offence's Libro II-III), else a penal provision of another code or law
+    (analysis_step.penal_article: the c.c.'s reati societari, a penal law's penal articles); the c.p.p., the c.p.c.,
+    the c.p.a. and the Constitution never."""
+    A = _A()
+    number, code = A.art_parts(label)
+    if not number:
+        return False
+    if code == "cp":
+        from . import cp_offences
+        if cp_offences.data().get("offences"):
+            return cp_offences.is_offence(number)
+        from . import interactive_flow as flow, rule_quote
+        return rule_quote.offence(flow._parse_label(str(label)))
+    if code in NON_OFFENCE_CODES:
+        return False
+    return A.penal_article(label)
+
+
+def titolo_of(label: Any) -> str:
+    """79.19.40.24 (item 1b): the code's Titolo the article is in -- «c.p. Libro II, Titolo XIII» (topic_groups.code_unit,
+    its Capo and name left out); another code's or law's article: its code or law as a whole."""
+    from . import interactive_flow as flow, topic_groups
+    unit = topic_groups.code_unit(flow._parse_label(str(label))) or ""
+    m = re.match(r"(.*?Titolo\s+[IVXLC]+(?:-[a-z]+)?)", unit)
+    return m.group(1) if m else "code:" + _A().art_parts(label)[1]
+
+
+def penal_view(inp: Dict[str, Any]) -> bool:
+    """79.19.40.24 (item 1): the step reads a penal rito (candidate_order's frame) with LINE_LIST_ORDER on."""
+    return list_order() and candidate_order(inp)["frame"] == "penale"
+
+
 def candidate_order(inp: Dict[str, Any]) -> Dict[str, Any]:
     """v79.19.36.2: {"frame": «penale» | «civile» (any frame that is not penal: analysis_step.penal_frame on the frame
     and the settled charge), "order": the roads line_candidates takes, in order} -- PENAL_ORDER (the settled charge
@@ -597,6 +639,22 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
         # (grade, fit, reranker place); the first six slots taken -- (1c) one Capo's articles one slot; a road's
         # article that may be fixed as the «linea» (the settled charge, the challenged act) joins when left out
         settled_road = str(roads.get("settled_charge") or "addebito definito")
+        if took["frame"] == "penale":
+            # 79.19.40.24 (item 1a, b): a penal rito -- only an offence is a C candidate (a c.p.p., general-part or
+            # procedibility article may be a listed record, a «subordinata» at most); a matter map's candidate whose
+            # Titolo is no graded offence's goes
+            units = {titolo_of(x) for x in labels if grades.get(x) in (2, 3) and offence(x)}
+            if inp.get("settled_charge") and offence(inp["settled_charge"]):
+                units.add(titolo_of(inp["settled_charge"]))
+            map_lead = str(roads.get("matter_floor") or "mappa della materia: {name}").split("{")[0]
+            other_titolo = [c["article"] for c in out if c["road"].startswith(map_lead) and units
+                            and titolo_of(c["article"]) not in units]
+            not_offence = [c["article"] for c in out + held_no if not offence(c["article"])]
+            if other_titolo or not_offence:
+                _log("line_penal_candidates", {"not_offence": not_offence, "other_titolo": other_titolo,
+                                               "titoli": sorted(units)})
+            out = [c for c in out if c["article"] not in set(other_titolo) | set(not_offence)]
+            held_no = [c for c in held_no if c["article"] not in set(not_offence)]
         pool = sorted(out, key=lambda c: list_key(c, places, order))
         chosen: List[List[Dict[str, Any]]] = []
         for g in grouped(pool, inp):
@@ -694,6 +752,8 @@ def left_out(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others: Seque
             why = "al passo civile (vista penale)"
         elif ordered and rito_article(n, inp):
             why = "procedura del rito"
+        elif ordered and took["frame"] == "penale" and not offence(label):        # 79.19.40.24 (item 1a)
+            why = "non è un reato: mai la «linea» in un rito penale"
         elif g == 3:
             why = "oltre i posti dei candidati"
         else:
@@ -887,6 +947,10 @@ def human_text(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others: Seq
             note += " " + str(labels.get("charge_fixed_defence") or
                               "Tra gli articoli D puoi indicare una «linea difensiva».")
         parts += ["", note]
+    elif penal_view(inp):           # 79.19.40.24 (item 1a): in a penal rito the «linea» is an offence
+        parts += ["", str(labels.get("penal_lead") or
+                          "Rito penale: la «linea» è uno dei reati candidati C; un altro articolo può sostenere al più "
+                          "una «subordinata».")]
     elif (act := fixed_act(inp, cands)).get("fixed"):     # 79.19.40.14 (item 8): the challenged act's rule leads
         parts += ["", str(labels.get("act_fixed") or
                           "{id} (art. {article}) è la «linea»: disciplina l'atto impugnato ({kind}). Le norme sulla "
@@ -905,7 +969,8 @@ _LINES_ERROR_RE = re.compile(r"^(\d+) linee valide")
 
 
 def retry_messages(messages: Sequence[Any], over: Sequence[Dict[str, Any]], error: str = "",
-                   record: Optional[Dict[str, Any]] = None) -> Tuple[List[Any], str]:
+                   record: Optional[Dict[str, Any]] = None,
+                   non_offence: Optional[Dict[str, Any]] = None) -> Tuple[List[Any], str]:
     """v79.19.36.2 (addendum): (the retry's messages, the line added) -- after a «linea» refused on a verified «no»
     (over: the attempts' «line_over_fit_no», its outcome «refused»), the human message ends with one line naming it
     (label «retry_fit_no»). 4 Dec review (row 169): after a reply with no single «linea» (error: check_roles' «N linee
@@ -914,10 +979,14 @@ def retry_messages(messages: Sequence[Any], over: Sequence[Dict[str, Any]], erro
     labels = config().get("labels") or {}
     refused = next((r for r in reversed(list(over)) if r.get("outcome") == "refused"), None)
     count = _LINES_ERROR_RE.match(str(error or ""))
-    if not messages or (refused is None and count is None and not record):
+    if not messages or (refused is None and count is None and not record and not non_offence):
         return list(messages), ""
     from langchain_core.messages import HumanMessage
-    if record:                          # 79.19.40.21 (item 2c): an R record named the «linea»
+    if non_offence:                     # 79.19.40.24 (item 1c): a non-offence named the «linea» in a penal rito
+        note = str(labels.get("retry_non_offence") or
+                   "{id} (art. {article}) non è un reato: può essere al più «subordinata»; scegli la «linea» tra i "
+                   "reati candidati C").format(id=non_offence["id"], article=non_offence["article"])
+    elif record:                        # 79.19.40.21 (item 2c): an R record named the «linea»
         note = str(labels.get("retry_record_line") or
                    "{id} è elencato senza testo: può essere al più «subordinata»; scegli la «linea» tra i candidati "
                    "C").format(id=record["id"])
@@ -1018,6 +1087,10 @@ class RecordLine(ValueError):
     """79.19.40.21 (item 2c): a «linea» on an R record (shown without its text) -- refused on both attempts."""
 
 
+class NonOffenceLine(ValueError):
+    """79.19.40.24 (item 1c): a «linea» on an article that is no offence in a penal rito -- refused on both attempts."""
+
+
 class FitNoLine(ValueError):
     """v79.19.36.2 (addendum): a «linea» on a candidate the fit verifiably said «no» to -- refused (the reply is
     malformed, retried once)."""
@@ -1027,7 +1100,8 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
                 defences: Sequence[Dict[str, Any]] = (), refuse_fit_no: bool = True,
                 over_log: Optional[List[Dict[str, Any]]] = None, charge_id: str = "",
                 fixed_id: str = "", refuse_record_line: bool = False,
-                record_log: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+                record_log: Optional[List[Dict[str, Any]]] = None, refuse_non_offence: bool = False,
+                non_offence_log: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """B: {"roles" [{id, article, ruolo, perche, altro, difesa}], "bad_ids", "altro", "read_ids", "ignored", "defence",
     "defence_ignored"} -- an id neither a candidate's nor a listed record's dropped (v79.19.36, row 152: unless it is
     written as one of their articles -- read_id, «read_ids» {written: id}), an id once (its first item); a listed
@@ -1103,6 +1177,14 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
                 continue
             if ruolo == LINEA:
                 ruolo = ESCLUSA
+        if refuse_non_offence and kind in ("C", "R") and ruolo == LINEA and not offence(entry["article"]):
+            # 79.19.40.24 (item 1c): in a penal rito the «linea» is an offence -- refused, retried once, then the
+            # best-placed offence candidate leads
+            rec = {"id": rid, "article": entry["article"], "perche": it["perche"]}
+            if non_offence_log is not None:
+                non_offence_log.append(rec)
+            _log("line_non_offence_lead_refused", rec)
+            raise NonOffenceLine(f"{rid} (art. {entry['article']}): non è un reato, al più «subordinata»")
         if refuse_record_line and kind == "R" and ruolo == LINEA:
             # 79.19.40.21 (item 2c): an R record was shown without its text -- a subordinate at most, never the lead
             rec = {"id": rid, "article": entry["article"], "perche": it["perche"]}
@@ -1360,20 +1442,24 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
         fixed_id = fixed_id or (act["id"] if act.get("fixed") else "")      # 79.19.40.14 (item 8): the act's rule
 
         records_led: List[Dict[str, Any]] = []      # 79.19.40.21 (item 2c): the R records named the «linea»
+        non_offence_led: List[Dict[str, Any]] = []  # 79.19.40.24 (item 1c): the non-offences named the «linea»
         ordered = list_order()
+        penal = penal_view(inp)
 
         def parse_for(refuse: bool) -> Callable[[Any], Dict[str, Any]]:
             def parse(raw: Any) -> Dict[str, Any]:
                 items, cut = parse_reply(raw)
                 return {**check_roles(items, cands, others, defences, refuse_fit_no=refuse, over_log=over,
                                       charge_id=charge_id, fixed_id=fixed_id, refuse_record_line=ordered,
-                                      record_log=records_led), "truncated": cut}
+                                      record_log=records_led, refuse_non_offence=penal,
+                                      non_offence_log=non_offence_led), "truncated": cut}
             return parse
         first = A.call_once(messages, call, deadline - (time.time() - t0), attempt=1, kwargs=kwargs,
                             parse=parse_for(True))
         calls.append(_entry(1, first))
         replies.append(_reply_entry(1, first))
         led_first = len(records_led)
+        non_first = len(non_offence_led)
         if first["status"] != A.OK:             # one retry, the same input, the reserve's time left
             remaining = deadline - (time.time() - t0)
             if remaining > 0:
@@ -1381,7 +1467,8 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
                 # v79.19.36.2 (addendum): the retry reads a «linea» on a verified «no» as «esclusa»; after such a
                 # refusal its message says so in one line (retry_messages)
                 again_messages, retry_note = retry_messages(messages, over, first["error"],
-                                                            records_led[-1] if led_first else None)
+                                                            records_led[-1] if led_first else None,
+                                                            non_offence_led[-1] if non_first else None)
                 again = A.call_once(again_messages, call, remaining, attempt=2, kwargs=kwargs, parse=parse_for(False))
                 calls.append(_entry(2, again))
                 replies.append(_reply_entry(2, again))
@@ -1410,6 +1497,12 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
                 pool = [c for c in cands if not c.get("fit_no")]
                 lead_c = next(iter([c for c in pool if not c.get("fit_said_no")] or pool), None)
                 counters["line_step_record_lead"] = 1
+            if penal and len(non_offence_led) > non_first:
+                # 79.19.40.24 (item 1c): the retry named a non-offence the «linea» again -- the best-placed offence
+                # candidate leads (never a verified «no»; a «no» not verified last)
+                pool = [c for c in cands if offence(c["article"]) and not c.get("fit_no")]
+                lead_c = next(iter([c for c in pool if not c.get("fit_said_no")] or pool), None)
+                counters["line_step_non_offence_lead"] = 1
             analysis = fallback_analysis(inp, lead_c) if lead_c else None
         counters["line_step_over_fit_no"] = len(over)
         counters[A.SKIPPED_REASON] = analysis["fallback_skipped_reason"] if analysis else A.SKIP_STEP_FAILED
@@ -1455,6 +1548,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
              "act_fixed": act,                                                                # 79.19.40.14
              "fallback": bool(counters["line_step_fallback"]), "tokens_out": counters["line_step_tokens_out"],
              "record_lead_refused": list(records_led) if cands else [],                       # 79.19.40.21 (2c)
+             "non_offence_lead_refused": list(non_offence_led) if cands else [],              # 79.19.40.24 (1c)
              "left_out": left_out(inp, cands, others),                                        # 79.19.40.22 (1a)
              **({"distinction_notes": list((inp.get("distinction") or {}).get("ids") or [])}  # 79.19.40.23
                 if (inp.get("distinction") or {}).get("ids") else {}),

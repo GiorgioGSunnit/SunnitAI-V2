@@ -22,6 +22,10 @@ given articles, no «known» text, no claims' source.
                            «distinction_notes»; logged distinction_notes {applied, skipped, why, rito, candidates,
                            writer}.
 
+  references_out(text)     79.19.40.24 (item 2): the writer's prose without a phrase pointing at the note (an orientation
+                           indicated, guidance given, «nota di distinzione»), with a note shown (opinion_writer.write);
+                           RULE asks for each rule as the writer's own reasoning on the given articles.
+
 With the switch off nothing is read, nothing changes.
 """
 from __future__ import annotations
@@ -40,8 +44,11 @@ FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.absp
                     "distinction_notes.json")
 MAX_APPLIED = 2
 HEADING = "Nota di distinzione (orientamento, non è una fonte)"
-RULE = ("Usala solo per decidere quale istituto corrisponde ai fatti. Non citarla, non riportarne le parole e non dire "
-        "che esiste: ogni regola affermata deve poggiare su uno degli articoli forniti.")
+# 79.19.40.24 (item 2): the rule stated as the writer's own reasoning on the given articles; the note never named
+RULE = ("Usala solo per decidere quale istituto corrisponde ai fatti. Esponi ogni regola come tuo ragionamento sugli "
+        "articoli forniti, citando quegli articoli. Non citare la nota, non riportarne le parole e non farvi alcun "
+        "riferimento: niente «orientamento indicato», «indicazioni fornite», «nota», «guida» o simili. Chi legge il "
+        "parere non sa che esiste.")
 ROAD = "nota di distinzione"
 EVENT = "distinction_notes"
 PREFETCH_EVENT = "distinction_notes_prefetch"
@@ -138,6 +145,62 @@ def match(labels: Iterable[str], rito: str, limit: Optional[int] = MAX_APPLIED,
     log = {"applied": [str(n["id"]) for n in applied], "skipped": [x for x in why], "why": why, "groups": hits,
            "rito": fam}
     return applied, log
+
+
+# 79.19.40.24 (item 2): a reference to the note in the prose -- an orientation, a note, guidance, indications «given»
+# (indicato, fornito, ricevuto, dato, suggerito, segnalato, in premessa, sopra), or «nota di distinzione»; never one a
+# court, a party or the client gave («... indicato dalla Cassazione», «fornite dal cliente»)
+_ART = r"(?:l['’]\s*|la\s+|le\s+|il\s+|lo\s+|gli\s+|i\s+|quest[oaie]\s+|tal[ei]\s+)?"
+_NOUN = r"(?:orientament[oi]|indicazion[ei]|not[ae]|guida|linee\s+guida|suggeriment[oi]|istruzion[ei])"
+_GIVEN = (r"(?:(?:sopra\s+|qui\s+)?(?:indicat|fornit|ricevut|dat|suggerit|segnalat|propost)[oaie]|in\s+premessa"
+          r"|di\s+distinzione)(?!\s+(?:da|dal|dallo|dalla|dalle|dai|dagli|dall['’]))\b")
+_REF = rf"{_ART}{_NOUN}\s+{_GIVEN}|\bnot[ae]\s+di\s+distinzione\b"
+_LEAD = (r"(?:secondo|come\s+da|conformemente\s+a(?:ll['’]\s*|lla\s+|lle\s+|l\s+|gli\s+|i\s+)?|in\s+linea\s+con|"
+         r"coerentemente\s+con|alla\s+luce\s+de(?:ll['’]\s*|lla\s+|lle\s+|l\s+|gli\s+|i\s+)|"
+         r"sulla\s+base\s+de(?:ll['’]\s*|lla\s+|lle\s+|l\s+|gli\s+|i\s+)|"
+         r"in\s+base\s+a(?:ll['’]\s*|lla\s+|lle\s+|l\s+|gli\s+|i\s+)|seguendo|come\s+(?:indicat|suggerit)[oaie]\s+"
+         r"(?:ne(?:ll['’]\s*|lla\s+|lle\s+|l\s+|i\s+|gli\s+)|da(?:ll['’]\s*|lla\s+|lle\s+|l\s+|i\s+|gli\s+)))\s*")
+_PHRASE = rf"\b{_LEAD}(?:{_REF})"
+_REF_RE = re.compile(_REF, re.IGNORECASE)
+_PAREN_RE = re.compile(rf"\s*\((?:[^()]*?)(?:{_REF})(?:[^()]*?)\)", re.IGNORECASE)
+_OPENING_RE = re.compile(rf"(^|(?<=[.!?:;]\s)|(?<=\n))(?P<ref>{_PHRASE})\s*,\s*(\w)", re.IGNORECASE)
+_BETWEEN_RE = re.compile(rf"\s*,\s*(?P<ref>{_PHRASE})\s*,", re.IGNORECASE)
+_INSIDE_RE = re.compile(rf"\s*,\s*(?P<ref>{_PHRASE})\s*(?=\.|;|:|$)", re.IGNORECASE | re.MULTILINE)
+_TAIL_RE = re.compile(rf"\s+(?P<ref>{_PHRASE})\s*(?=[.;:]|$)", re.IGNORECASE | re.MULTILINE)
+_SENTENCE_RE = re.compile(r"[^.!?\n]*[.!?]?")
+
+
+def references_out(text: str) -> Tuple[str, List[Dict[str, str]]]:
+    """79.19.40.24 (item 2): (the prose without its references to the note, what was removed [{kind, text}]) -- a
+    reference in brackets taken out; an opening «Secondo l'orientamento indicato,» taken out and the next word
+    capitalised; one between commas or closing a clause taken out; a sentence that still names one taken out whole."""
+    removed: List[Dict[str, str]] = []
+    if not text or not _REF_RE.search(text):
+        return text or "", removed
+
+    def took(kind: str):
+        def sub(m: "re.Match") -> str:
+            ref = m.groupdict().get("ref") or m.group(0)
+            removed.append({"kind": kind, "text": ref.strip(" ,")})
+            if kind == "opening":
+                return m.group(1) + m.group(m.lastindex).upper()
+            return ""
+        return sub
+    out = _PAREN_RE.sub(took("brackets"), text)
+    out = _OPENING_RE.sub(took("opening"), out)
+    out = _BETWEEN_RE.sub(took("clause"), out)
+    out = _INSIDE_RE.sub(took("clause"), out)
+    out = _TAIL_RE.sub(took("clause"), out)
+    lines = []
+    for line in out.split("\n"):
+        kept = []
+        for sent in _SENTENCE_RE.findall(line):
+            if sent and _REF_RE.search(sent):
+                removed.append({"kind": "sentence", "text": sent.strip()})
+                continue
+            kept.append(sent)
+        lines.append(re.sub(r"\s{2,}", " ", "".join(kept)).strip() if kept != [line] else line)
+    return "\n".join(lines), removed
 
 
 def fetch_labels(applied: Sequence[Dict[str, Any]]) -> List[str]:

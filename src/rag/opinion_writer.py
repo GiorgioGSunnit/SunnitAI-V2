@@ -1538,6 +1538,7 @@ REMOVAL_REASONS = {
     "points_answers_removed": "sezione di risposte ai punti da verificare (o a domande non poste)",
     "repetition_removed": "frase di pronuncia ripetuta",
     "letterhead_removed": "riga d'intestazione aggiunta dal redattore (richiedente, data, avvocato)",
+    "note_refs_removed": "riferimento alla nota di distinzione ({kind})",          # 79.19.40.24 (item 2)
 }
 
 
@@ -1559,7 +1560,7 @@ def removal_entries(log: Dict[str, Any]) -> List[Dict[str, str]]:
                 elif check == "ruling_clause_removed":
                     text = str(e.get("clause") or "")
                 else:
-                    text = str(e.get("sentence") or e.get("estremi") or "")
+                    text = str(e.get("sentence") or e.get("estremi") or e.get("text") or "")
             else:
                 why, text = reason.split(":")[0], str(e)
             if e.get("follows") if isinstance(e, dict) else False:
@@ -2327,6 +2328,15 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                        passages=source_passages(texts), rites=state.get("rites") or (),        # v79.19.37 (A)
                        offences=state.get("offence_procedure"), no_terms=bool(no_procedure)) \
         if raw.strip() else ("", empty_log())
+    # 79.19.40.24 (item 2): with a distinction note shown, a phrase pointing at it (an orientation indicated, the
+    # guidance given, the note) taken out -- logged note_refs_removed
+    log["note_refs_removed"] = []
+    if note and text:
+        from . import distinction_notes
+        text, log["note_refs_removed"] = distinction_notes.references_out(text)
+        if log["note_refs_removed"]:
+            from .verbose_logger import vlog
+            vlog("note_refs_removed", {"removed": log["note_refs_removed"]})
     # 79.19.40.12 (H): no section answering the points to verify (nor the request's questions when it poses none)
     text, log["points_answers_removed"] = points_answers_out(text, asked=not unasked)
     if log["points_answers_removed"]:
