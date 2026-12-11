@@ -107,13 +107,17 @@ def _cut_json(messages, max_tokens, raw, compact, enough, chat_kwargs):
     return best
 
 
-def _reading_call(step: str, messages: Any, call, ok=None):
+def _reading_call(step: str, messages: Any, call, ok=None, prompt=None):
     """79.19.40.18: a call that reads the case before retrieval -- the stored reading of this case for this build
     (reading_store, READING_STORE), else the call, asked once more on a failure or a reply ok() refuses; the second
-    failure one channel_missing line and channel_guard.Missing (an Exception: the caller's fail-open as before)."""
+    failure one channel_missing line and channel_guard.Missing (an Exception: the caller's fail-open as before).
+    79.19.40.22: the step's prompt (the messages' system part; «prompt» when the input is a text) goes with it --
+    hashed into the entry, checked across builds (READING_STORE_ACROSS_BUILDS)."""
     from . import channel_guard, reading_store
     inputs = messages if isinstance(messages, str) else reading_store.inputs_of(messages)
-    return reading_store.through(step, inputs, lambda: channel_guard.retried(step, call, ok))
+    if prompt is None and not isinstance(messages, str):
+        prompt = reading_store.prompt_of(messages)
+    return reading_store.through(step, inputs, lambda: channel_guard.retried(step, call, ok), prompt=prompt)
 
 
 def _chat_json(messages, max_tokens, compact=_JSON_COMPACT_SUFFIX, enough=None, **chat_kwargs):
@@ -1669,7 +1673,8 @@ def _frame_and_fact_signals(facts: str, request: str) -> tuple:
         try:
             case = _case_text(facts, request)
             # 79.19.40.18: extract_facts asks once more itself; a second failure is one channel_missing line
-            got = _reading_call("fact_signals", case, lambda: fact_signals.extract_facts(case))
+            got = _reading_call("fact_signals", case, lambda: fact_signals.extract_facts(case),
+                                prompt=fact_signals.extract_system())        # 79.19.40.22: the prompt hashed
             if not got or got[0] is None:
                 from . import channel_guard
                 channel_guard.missing("fact_signals", (got[1] if got and len(got) > 1 else "") or "nessun fatto letto")

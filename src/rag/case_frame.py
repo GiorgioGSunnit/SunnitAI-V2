@@ -1212,7 +1212,8 @@ def read(text: str, call: Optional[Callable[[List[Any], Dict[str, Any]], str]] =
             return channel_guard.waited("case_frame", submit, deadline, total, on_retry=retried)[0]
         try:
             # 79.19.40.18 (part 2): a stored reading of the same case for this build answers without a call
-            reply = reading_store.through("case_frame", reading_store.inputs_of(messages), asked)
+            reply = reading_store.through("case_frame", reading_store.inputs_of(messages), asked,
+                                          prompt=reading_store.prompt_of(messages))   # 79.19.40.22: hashed
             attempts = tried["n"]
             raw = parse_reply(reply)
         except _Timeout:

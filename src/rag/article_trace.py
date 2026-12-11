@@ -335,7 +335,8 @@ def line_steps(state: Dict[str, Any]) -> List[Dict[str, Any]]:
                     "lead": trace.get("lead") or "", "subordinates": list(trace.get("subordinates") or []),
                     "roles": [{k: r.get(k) for k in ("id", "article", "ruolo", "perche")}
                               for r in trace.get("roles") or [] if isinstance(r, dict)],
-                    "fallback": bool(trace.get("fallback")), "retry_note": trace.get("retry_note") or ""})
+                    "fallback": bool(trace.get("fallback")), "retry_note": trace.get("retry_note") or "",
+                    "left_out": dict(trace.get("left_out") or {})})          # 79.19.40.22 (item 1a)
     return out
 
 
@@ -349,6 +350,8 @@ def line_step_lines(answer: Dict[str, Any]) -> List[str]:
         out.append(f"  passo delle linee ({s.get('part')}): {len(s.get('given') or [])} voci date, in ordine")
         for g in s.get("given") or []:
             place = g.get("place") or {}
+            if g.get("capo_ids") and g.get("id") == g["capo_ids"][0]:         # 79.19.40.22 (item 1c)
+                out.append(f"    stesso istituto ({g.get('capo')}): {', '.join(g['capo_ids'])}, un solo posto")
             out.append(f"    [{g.get('id')}] art. {g.get('article')}" + (f" — {g['rubrica']}" if g.get("rubrica") else "")
                        + f" ({g.get('grade_shown')}" + (f"; strada: {g['road']}" if g.get("road") else "") + ")"
                        + f"  [ordine: reranker {place.get('rerank')}, rango fuso {place.get('fused_rank')}]")
@@ -364,6 +367,8 @@ def line_step_lines(answer: Dict[str, Any]) -> List[str]:
             out += [f"      {x}" for x in (str(r.get("reply") or r.get("partial_reply") or "(vuota)").splitlines() or [""])]
         if s.get("retry_note"):
             out.append(f"    nota del secondo tentativo: {s['retry_note']}")
+        for article, why in (s.get("left_out") or {}).items():       # 79.19.40.22 (item 1a)
+            out.append(f"    escluso: art. {article} -- {why}")
         out.append(f"    linea: {s.get('lead') or '-'}" + (" (ripiego)" if s.get("fallback") else "")
                    + f"; subordinate: {', '.join(s.get('subordinates') or []) or '-'}")
     return out

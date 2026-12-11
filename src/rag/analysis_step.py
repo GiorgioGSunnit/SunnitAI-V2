@@ -1137,6 +1137,19 @@ def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
         posture_.get("challenged_act_why") or ("not_administrative" if posture_.get("family") != "amministrativo"
                                                else "not_asked"))
     # 79.19.38 (B, READ_TWICE): the two first readings apart -- no settled charge, each reading's offence a candidate
+    # 79.19.40.22 (item 1c): each live record's Capo (state «units»: each article's Sezione / Capo names, read with the
+    # topics) -- two candidates of one Capo take one slot of the line step's list; a Capo named by no content word
+    # («Disposizioni generali», a bare number: topic_groups.generic) is many Titoli's, never one institute
+    from . import topic_groups
+    units = state.get("units") if isinstance(state.get("units"), dict) else {}
+    out["capi"] = {}
+    for label, rec in (state.get("records") or {}).items():
+        if not isinstance(rec, dict) or rec.get("dropped"):
+            continue
+        names = units.get(flow._label(flow._key(flow._parse_label(label)))) or []
+        capo = next((str(x) for x in names if re.match(r"\s*capo\b", str(x), re.IGNORECASE)), "")
+        if capo and topic_groups.unit_title(capo) and not topic_groups.generic(topic_groups.unit_title(capo)):
+            out["capi"][str(label)] = capo
     # 79.19.40.21 (item 2b): the rito's procedure articles (interactive_flow.rito_procedure_rows) -- never a line
     out["rito_procedure"] = [str(x) for x in (state.get("rito_procedure") or {}).get("articles") or []] \
         if isinstance(state.get("rito_procedure"), dict) else []

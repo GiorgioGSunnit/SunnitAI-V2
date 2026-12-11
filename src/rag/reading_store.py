@@ -23,7 +23,16 @@ makes no call. Inside an entry each call is found by its step and a hash of its 
                            trace and scripts/repeat_check.py.
 
 A new build never reuses an old entry: the version is in the key and in the entry (checked when loaded); an unknown
-version (no VERSION file) stores nothing. scripts/reading_store.py lists, shows and clears the entries."""
+version (no VERSION file) stores nothing. scripts/reading_store.py lists, shows and clears the entries.
+
+79.19.40.22 (READING_STORE_ACROSS_BUILDS, default false -- a test copy's setting, never set on live): the key leaves
+out the build version (ACROSS_BUILD in its place), so a test copy runs two builds on one stored reading. Each stored
+call keeps a hash of its step's prompt (the messages' system part: prompt_of; fact_signals' its extraction prompt),
+and the entry the steps' hashes («prompts»). Another build's entry is reused step by step while each step's prompt
+hash is one the entry holds for it; the first step whose prompt changed (or whose hash the entry lacks) refuses the
+entry: from that step on every call is made, the turn's status «refused» {step, why, from_build}, a warning logged.
+Another build's entry is never written over (finish: not saved). The steps reused before the refusal had their
+prompts unchanged."""
 from __future__ import annotations
 
 import contextvars
@@ -46,6 +55,8 @@ _builtin_open = _builtins.open          # «open» below is the store's own verb
 logger = logging.getLogger(__name__)
 
 FLAG = "READING_STORE"
+ACROSS_FLAG = "READING_STORE_ACROSS_BUILDS"      # 79.19.40.22: a test copy's setting -- never set on live
+ACROSS_BUILD = "across-builds"                  # the key's build part when it is on
 MERGE_SETTING = "READ_MERGE_N"
 MERGE_MAX = 5
 OWN_SID = "reading-"            # the session bound for a case read with none (a script, a sim): the worker threads find
@@ -55,6 +66,7 @@ FOLDER = "reading_store"
 EVENT = "reading_store"
 MERGE_EVENT = "reading_merge"
 HIT, MISS, PARTIAL, FOLLOW_UP, OFF = "hit", "miss", "partial", "follow_up", "off"
+REFUSED = "refused"             # 79.19.40.22: another build's entry, a step's prompt changed
 # the steps stored (their names in the entry and the log)
 STEPS = ("intake", "case_frame", "frame", "first_read", "first_read_topup", "fact_signals", "fact_issues",
          "fact_issues_rename", "case_analysis", "structured_facts", "structured_grid", "distill")
@@ -73,6 +85,14 @@ _STATUS: Dict[str, Dict[str, Any]] = {}
 
 def enabled() -> bool:
     return _enabled(FLAG, True)
+
+
+_WARNED = {"across": False}
+
+
+def across() -> bool:
+    """79.19.40.22: READING_STORE_ACROSS_BUILDS (default false): the key leaves out the build version."""
+    return _enabled(ACROSS_FLAG, False)
 
 
 def merge_n() -> int:
@@ -97,7 +117,8 @@ def version() -> str:
 
 
 def key_of(text: Any, build: Optional[str] = None) -> str:
-    build = version() if build is None else build
+    """The entry's key: the build version (ACROSS_BUILD with READING_STORE_ACROSS_BUILDS on) and the case normalised."""
+    build = (ACROSS_BUILD if across() else version()) if build is None else build
     return hashlib.sha256(f"{build}\n{normalise(text)}".encode("utf-8")).hexdigest()[:24]
 
 
@@ -116,6 +137,16 @@ def inputs_of(messages: Sequence[Any]) -> str:
     for m in messages or []:
         out.append(f"{getattr(m, 'type', type(m).__name__)}:{getattr(m, 'content', m)}")
     return "\n".join(out)
+
+
+def prompt_of(messages: Sequence[Any]) -> str:
+    """79.19.40.22: a call's prompt -- its system messages' content, in order."""
+    return "\n".join(str(getattr(m, "content", "")) for m in messages or [] if getattr(m, "type", "") == "system")
+
+
+def prompt_hash(prompt: Any) -> str:
+    """79.19.40.22: the prompt normalised as the case is (normalise), hashed."""
+    return hashlib.sha256(normalise(prompt).encode("utf-8")).hexdigest()[:16]
 
 
 def call_key(step: str, inputs: Any) -> str:
@@ -151,6 +182,8 @@ class Entry:
         self.stored: Dict[str, Dict[str, Any]] = {}
         self.fresh: Dict[str, Dict[str, Any]] = {}
         self.hit = False
+        self.other_build = ""               # 79.19.40.22: the build that wrote the entry, when another (ACROSS)
+        self.refused: Dict[str, Any] = {}   # 79.19.40.22: {step, why} -- another build's entry no longer reused
         self.reused: List[str] = []
         self.made: List[str] = []
         self.lock = threading.Lock()
@@ -161,9 +194,12 @@ class Entry:
                 data = json.load(f)
         except (OSError, ValueError):
             return False
-        if not isinstance(data, dict) or data.get("version") != self.version or data.get("key") != self.key \
-                or not isinstance(data.get("calls"), dict):
+        if not isinstance(data, dict) or data.get("key") != self.key or not isinstance(data.get("calls"), dict):
             return False
+        if data.get("version") != self.version:
+            if not across():
+                return False
+            self.other_build = str(data.get("version") or "")     # 79.19.40.22: checked step by step (through)
         self.stored = data["calls"]
         self.hit = bool(self.stored)
         return self.hit
@@ -233,7 +269,12 @@ def open(text: Any, first_turn: bool) -> Optional[Entry]:          # noqa: A001 
         _set_status(OFF, why="no build version")
         _log(EVENT, {"result": OFF, "why": "no build version"})
         return None
-    entry = Entry(key_of(text, build), build, normalise(text))
+    wide = across()
+    if wide and not _WARNED["across"]:
+        _WARNED["across"] = True
+        logger.warning("reading_store: %s is on -- the key leaves out the build: a test copy's setting, never live",
+                       ACROSS_FLAG)
+    entry = Entry(key_of(text, ACROSS_BUILD if wide else build), build, normalise(text))
     from . import answer_log
     answer_log.install()                # the pools hand the session to their tasks (the API installs it at import)
     sid = answer_log.SID.get()
@@ -242,19 +283,52 @@ def open(text: Any, first_turn: bool) -> Optional[Entry]:          # noqa: A001 
     entry.load()
     _bind(entry)
     result = HIT if entry.hit else MISS
-    _set_status(result, key=entry.key)
-    _log(EVENT, {"result": result, "key": entry.key, "calls": len(entry.stored), "version": build})
+    _set_status(result, key=entry.key, **({"from_build": entry.other_build} if entry.other_build else {}))
+    _log(EVENT, {"result": result, "key": entry.key, "calls": len(entry.stored), "version": build,
+                 **({"across": True, "from_build": entry.other_build} if wide else {})})
     return entry
 
 
-def through(step: str, inputs: Any, call: Callable[[], Any]) -> Any:
+def prompt_refusal(entry: Entry, step: str, digest: Optional[str]) -> str:
+    """79.19.40.22: why another build's entry cannot answer the step ("" when it can): the step's prompt not given,
+    the entry holding no hash for the step's calls, or none of them this build's."""
+    held = [c for c in entry.stored.values() if isinstance(c, dict) and c.get("step") == step]
+    if not held:
+        return ""                   # the step was never stored: it is made, as on any build
+    if digest is None:
+        return "prompt not given"
+    hashes = {c.get("prompt") for c in held}
+    if None in hashes or "" in hashes:
+        return "no prompt hash in the entry"
+    return "" if digest in hashes else "prompt changed"
+
+
+def refuse(entry: Entry, step: str, why: str) -> None:
+    """79.19.40.22: another build's entry no longer reused, from this step on (status «refused», a warning)."""
+    with entry.lock:
+        if entry.refused:
+            return
+        entry.refused = {"step": step, "why": why}
+    logger.warning("reading_store: the entry of build %s refused at %s: %s", entry.other_build, step, why)
+    _log(EVENT, {"result": REFUSED, "key": entry.key, "step": step, "why": why, "from_build": entry.other_build})
+    _set_status(REFUSED, key=entry.key, step=step, why=why, from_build=entry.other_build)
+
+
+def through(step: str, inputs: Any, call: Callable[[], Any], prompt: Optional[str] = None) -> Any:
     """The stored reply of this step and input (a hit: no call), else call() -- READ_MERGE_N times, merged -- kept for
-    the entry. No entry bound (a follow-up, the store off): call() as it is."""
+    the entry. No entry bound (a follow-up, the store off): call() as it is. 79.19.40.22: «prompt» the step's prompt,
+    its hash kept with the call; another build's entry (READING_STORE_ACROSS_BUILDS) answers only while the step's
+    prompt hash is one it holds (prompt_refusal), else it is refused from this step on."""
     entry = active()
     if entry is None:
         return call()
     key = call_key(step, inputs)
-    got = entry.stored.get(key) or entry.fresh.get(key)
+    digest = prompt_hash(prompt) if prompt is not None else None
+    if entry.other_build and not entry.refused:
+        why = prompt_refusal(entry, step, digest)
+        if why:
+            refuse(entry, step, why)
+    got = (None if entry.refused else entry.stored.get(key)) or entry.fresh.get(key)
     if got is not None and "output" in got:
         with entry.lock:
             entry.reused.append(step)
@@ -270,7 +344,8 @@ def through(step: str, inputs: Any, call: Callable[[], Any]) -> Any:
     with entry.lock:
         entry.made.append(step)
         try:
-            entry.fresh[key] = {"step": step, "output": _copy(out), "readings": readings}
+            entry.fresh[key] = {"step": step, "output": _copy(out), "readings": readings,
+                                **({"prompt": digest} if digest is not None else {})}
         except (TypeError, ValueError):
             logger.info("reading_store: %s not storable", step)
     return out
@@ -389,9 +464,15 @@ def finish() -> Optional[str]:
     _bind(None)
     from . import channel_guard
     gone = channel_guard.seen()
-    _set_status(HIT if entry.hit and not entry.made else (PARTIAL if entry.hit else MISS), key=entry.key,
-                reused=len(entry.reused), made=len(entry.made), **({"missing": [g["step"] for g in gone]} if gone else {}))
+    _set_status(REFUSED if entry.refused else (HIT if entry.hit and not entry.made else (PARTIAL if entry.hit else MISS)),
+                key=entry.key, reused=len(entry.reused), made=len(entry.made),
+                **({"missing": [g["step"] for g in gone]} if gone else {}), **entry.refused,
+                **({"from_build": entry.other_build} if entry.other_build else {}))
     if not entry.fresh:
+        return None
+    if entry.other_build:           # 79.19.40.22: another build's entry is never written over
+        _log(EVENT, {"result": "not_saved", "key": entry.key, "why": "another build's entry",
+                     "from_build": entry.other_build})
         return None
     if gone:
         _log(EVENT, {"result": "not_saved", "key": entry.key, "why": "steps missing",
@@ -402,6 +483,15 @@ def finish() -> Optional[str]:
         data = {"key": entry.key, "version": entry.version, "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
                 "text": entry.text[:400], "chars": len(entry.text), "readings": merge_n(),
                 "calls": {**entry.stored, **entry.fresh}}
+        prompts: Dict[str, List[str]] = {}          # 79.19.40.22: each step's prompt hashes
+        for c in data["calls"].values():
+            if isinstance(c, dict) and c.get("prompt"):
+                prompts.setdefault(str(c.get("step")), [])
+                if c["prompt"] not in prompts[str(c.get("step"))]:
+                    prompts[str(c.get("step"))].append(c["prompt"])
+        data["prompts"] = prompts
+        if entry.key == key_of(entry.text, ACROSS_BUILD):
+            data["across"] = True
         tmp = path_of(entry.key) + ".tmp"
         with _builtin_open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=1)

@@ -1676,7 +1676,8 @@ def ask_model(message: str, upload: str, history: Sequence[Dict[str, Any]], fiel
     try:
         from . import channel_guard, reading_store        # 79.19.40.18: the stored reading, else the call, asked once more
         reply = reading_store.through("intake", reading_store.inputs_of(messages), lambda: channel_guard.retried(
-            "intake", lambda: _call_chat(messages, max_tokens=room, temperature=0)))
+            "intake", lambda: _call_chat(messages, max_tokens=room, temperature=0)),
+            prompt=reading_store.prompt_of(messages))           # 79.19.40.22: the prompt hashed into the entry
     except Exception as exc:
         logger.warning("intake: the model call failed, the defaults: %s", exc)
         return {}

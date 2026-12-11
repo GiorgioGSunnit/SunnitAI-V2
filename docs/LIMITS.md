@@ -539,6 +539,26 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   «annullamento d'ufficio» too; only revoca, annullamento d'ufficio and decadenza remove. The rito's procedure articles
   leave the line candidates only; the grader, the records and the procedural block see them as before. Not measured
   on a run.
+  79.19.40.22: a grade-3 record with the fit's verified «sì» is now a candidate whatever road brought it, up to the
+  six -- a road's grade-2 article (the claim's, the matter map's, the contract type's) that held a slot on .21 is now
+  a listed R record when such records fill the six. Only the fit's verified «sì» counts: an unverified «sì» or a
+  «dipende» graded 3 still competes by its place. Another typed contract excludes a grade-2 record and a grade-3 one
+  without a verified «sì», as before; the remedy / general-part set, the civil step beside a penal view and the rito's
+  procedure still exclude a grade-3 «sì» record (each by design: never a line, another step's, the procedural block).
+  The grade the step reads is the record's (its «grade»), which a later round may have changed from the grader's
+  first grade the article trace shows. Two articles of one Capo count as one slot only when the graph named their Capo
+  in state «units» (read with the topics; an article no topic read has none) and the Capo's name has a content word;
+  so the list may hold more than six articles. A settled charge or challenged act left past the six joins as a
+  seventh. The trace's «left_out» reasons are the first rule in a fixed order, not every rule that applied. Not
+  measured on a run.
+
+- **Readings across builds (79.19.40.22, READING_STORE_ACROSS_BUILDS, default off; test copy only).** The prompt
+  hash covers each reading step's system prompt only: a change in how a step builds its user message (the case's
+  view, the frame block) or reads its reply is not seen, and the stored reply is reused. A refusal comes at the first
+  step whose prompt changed, so the steps before it are the stored ones and the rest are made: such a run is no
+  longer a same-reading comparison, and its status says so («refused», step, why). Both builds must run with the
+  setting on (an entry keyed with its build is not found). Nothing stops the setting on live but the docs; it is not
+  in `.env.v45`.
 
 ## 6. Operational limits
 

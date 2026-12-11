@@ -90,6 +90,10 @@ G. 79.19.40.20 (item 2b, no behaviour change): with ARTICLE_TRACE on, the trace 
 H. 79.19.40.21 (item 2, LINE_LIST_ORDER, default true): the list ordered by grade, fit and reranker place, a «no» only
    with fewer than three others, the rito's procedure articles out, an R record never the «linea» (refused, retried,
    then C1), the act's substantive rules only -- see LIST_FLAG.
+I. 79.19.40.22 (LINE_LIST_ORDER): every record graded 3 with the fit's verified «sì» (fit_si) a C candidate whatever
+   brought it -- one pool of every road's article and every grade-3 record, the list's order, the first six slots
+   (a settled charge or challenged act past them joins); two of one Capo (the input's «capi») one slot, shown together
+   (grouped, label «same_capo»); the trace's «left_out» (left_out) the rule that kept each graded record out.
 """
 from __future__ import annotations
 
@@ -184,6 +188,33 @@ def fit_rank(c: Dict[str, Any]) -> int:
     if c.get("fit_no") or c.get("fit_said_no"):
         return 3
     return FIT_ORDER.get(str(c.get("fit") or ""), 2)
+
+
+def fit_si(n: Optional[Dict[str, Any]]) -> bool:
+    """79.19.40.22 (item 1b): the fit's verified «sì» on the norm -- its «fit_check» verified «si», else its «fit»
+    (analysis_step.fit_verdicts: verified judgments only)."""
+    if not isinstance(n, dict):
+        return False
+    check = n.get("fit_check") if isinstance(n.get("fit_check"), dict) else None
+    if check is not None:
+        return check.get("state") == "verified" and str(check.get("fit") or "") == "si"
+    return str(n.get("fit") or "") == "si"
+
+
+def capo_key(label: str, inp: Dict[str, Any]) -> tuple:
+    """79.19.40.22 (item 1c): (code, Capo) of a candidate -- the input's «capi» (state «units»); an article with no
+    Capo known is its own group."""
+    capo = str((inp.get("capi") or {}).get(label) or "")
+    return (_A().art_parts(label)[1], capo) if capo else ("", label)
+
+
+def grouped(cands: Sequence[Dict[str, Any]], inp: Dict[str, Any]) -> List[List[Dict[str, Any]]]:
+    """79.19.40.22 (item 1c): the candidates in groups of one Capo, each group at its first member's place, its members
+    in the given order."""
+    groups: Dict[tuple, List[Dict[str, Any]]] = {}
+    for c in cands:
+        groups.setdefault(capo_key(c["article"], inp), []).append(c)
+    return list(groups.values())
 
 
 def list_key(c: Dict[str, Any], places: Dict[str, Any], order: Dict[str, int]) -> tuple:
@@ -482,10 +513,15 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
         # verified «no» is a candidate, with its reason (at most «subordinata»: check_roles) -- never a listed record
         # 79.19.40 (row 200 b): nor a «no» not verified (said_no) -- it was listed, and could be named the «linea»
         # 79.19.40.1: an article the user names is listed as on 79.19.38 (out only on a verified «no»)
+        # 79.19.40.22 (item 1b): a record graded 3 with the fit's verified «sì» is no other contract's to exclude
         return bool(n) and not A.never_line(n) and (candidate or not (
             n.get("fit_no_verified") or (said_no(n) and not user_named(n.get("article"), inp)))) and \
-            not other_contract(n.get("article"), ct_of) and not (beside and civil_code(n.get("article"))) and \
+            (not other_contract(n.get("article"), ct_of) or (ordered and strong(n))) and \
+            not (beside and civil_code(n.get("article"))) and \
             not (ordered and rito_article(n, inp))          # 79.19.40.21 (item 2b)
+
+    def strong(n: Optional[Dict[str, Any]]) -> bool:
+        return bool(n) and grades.get(n.get("article")) == 3 and fit_si(n)
 
     def find(raw: Any) -> Optional[Dict[str, Any]]:
         label = A.resolve(raw, labels) if raw else None
@@ -496,7 +532,8 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
     seen: set = set()
 
     def add(n: Optional[Dict[str, Any]], road: str) -> None:
-        if len(out) >= cap or not usable(n, candidate=True) or n["article"] in seen:
+        # 79.19.40.22 (item 1b): in the list's order every road adds to the pool; the six are taken after the sort
+        if (not ordered and len(out) >= cap) or not usable(n, candidate=True) or n["article"] in seen:
             return
         seen.add(n["article"])
         c = _candidate(n, f"C{len(out) + 1}", road, grades.get(n["article"]), inp)
@@ -534,14 +571,39 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
     grade3 = sorted((label for label in labels if grades.get(label) == 3), key=lambda x: _place(x, places, order))
     for label in grade3:
         add(by_label[label], str(roads.get("grade3") or "grado 3"))
-    if ordered:             # 79.19.40.21 (item 2a): the «no» only with fewer than three others; then the list's order
+    if ordered:
+        # 79.19.40.22 (item 1b): every road's candidate and every grade-3 record in one pool, in the list's order
+        # (grade, fit, reranker place); the first six slots taken -- (1c) one Capo's articles one slot; a road's
+        # article that may be fixed as the «linea» (the settled charge, the challenged act) joins when left out
+        settled_road = str(roads.get("settled_charge") or "addebito definito")
+        pool = sorted(out, key=lambda c: list_key(c, places, order))
+        chosen: List[List[Dict[str, Any]]] = []
+        for g in grouped(pool, inp):
+            if len(chosen) < cap:
+                chosen.append(g)
+            else:
+                pinned = [c for c in g if c.get("road") == settled_road or act_road(c)]
+                if pinned:
+                    chosen.append(pinned)
+        out = [c for g in chosen for c in g]
+        cut = [c["article"] for c in pool if c not in out]
+        if cut:
+            _log("line_candidates_cut", {"slots": cap, "articles": cut})
+        # 79.19.40.21 (item 2a): the «no» only with fewer than three others
         if len(out) < MIN_NOT_NO:
-            out += held_no[:max(0, cap - len(out))]
+            out += held_no[:max(0, cap - len(grouped(out, inp)))]
         elif held_no:
             _log("line_fit_no_unlisted", {"articles": [c["article"] for c in held_no]})
-        out.sort(key=lambda c: list_key(c, places, order))
+        out = [c for g in grouped(sorted(out, key=lambda c: list_key(c, places, order)), inp) for c in g]
         for i, c in enumerate(out):
             c["id"] = f"C{i + 1}"
+        for g in grouped(out, inp):                         # 79.19.40.22 (item 1c): shown together, one slot
+            if len(g) > 1:
+                for c in g:
+                    c["capo"] = str((inp.get("capi") or {}).get(c["article"]) or "")
+                    c["capo_ids"] = [x["id"] for x in g]
+        seen.clear()            # the pool's members left out may still be listed records
+        seen.update(c["article"] for c in out + held_no)
     rito_out = [label for label in labels if ordered and rito_article(by_label[label], inp)]
     if rito_out:            # 79.19.40.21 (item 2b)
         _log("line_rito_procedure_out", {"articles": rito_out})
@@ -574,6 +636,49 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
         "settled_as": next((x["id"] for x in out + others if settled and x["article"] == settled["article"]), ""),
         "candidates": [{"id": c["id"], "article": c["article"], "road": c["road"]} for c in out]})
     return out, others
+
+
+def left_out(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others: Sequence[Dict[str, Any]]
+             ) -> Dict[str, str]:
+    """79.19.40.22 (item 1a): {article: why} for every record graded 2 or 3 that is neither a C candidate nor a listed
+    R record -- the first rule that kept it out: the remedy / general-part set (never a line: data/remedy_articles.json,
+    an accused's general part), the fit's «no», another typed contract than the case's, a c.c. / c.p.c. article on a
+    penal view with a civil step beside it, the rito's procedure, else the room (the six slots; the listed records'
+    «max_others»)."""
+    A = _A()
+    labels, by_label, grades, _, _ = _book(inp)
+    took = candidate_order(inp)
+    text = " ".join(str(x.get("text") or "") for x in inp.get("sentences") or [] if isinstance(x, dict))
+    beside = took["frame"] == "penale" and {"penale", "civile"} <= {
+        m.get("matter") for m in frame_matters_of(inp, text) if isinstance(m, dict)}
+    shown = {c["article"] for c in list(cands) + list(others)}
+    ordered = list_order()
+    out: Dict[str, str] = {}
+    for label in labels:
+        g = grades.get(label)
+        if g not in (2, 3) or label in shown:
+            continue
+        n = by_label[label]
+        if n.get("remedy"):
+            why = "insieme dei rimedi (data/remedy_articles.json): mai una linea"
+        elif n.get(A.DEFENCE_GENERAL):
+            why = "parte generale dell'imputato: mai una linea"
+        elif n.get("fit_no_verified"):
+            why = "giudizio «no» verificato"
+        elif said_no(n) and not user_named(label, inp):
+            why = "giudizio «no» non verificato"
+        elif other_contract(label, inp.get("contract_type") or {}) and not (ordered and g == 3 and fit_si(n)):
+            why = "altro tipo di contratto"
+        elif beside and civil_code(label):
+            why = "al passo civile (vista penale)"
+        elif ordered and rito_article(n, inp):
+            why = "procedura del rito"
+        elif g == 3:
+            why = "oltre i posti dei candidati"
+        else:
+            why = "oltre gli altri elencati (max_others)"
+        out[label] = why
+    return out
 
 
 def accused(inp: Dict[str, Any]) -> bool:
@@ -736,6 +841,10 @@ def human_text(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others: Seq
         parts += ["", labels.get("questions") or "DOMANDE"] + [f"- {q}" for q in inp["questions"]]
     parts += ["", labels.get("candidates") or "ARTICOLI CANDIDATI (in ordine)"]
     for c in cands:
+        ids = c.get("capo_ids") or []
+        if ids and c.get("id") == ids[0]:       # 79.19.40.22 (item 1c): one Capo's articles together, one slot
+            parts.append(str(labels.get("same_capo") or "Stesso istituto ({capo}): {ids}, un solo posto").format(
+                capo=c.get("capo") or "", ids=", ".join(ids)))
         parts += _block(c, labels)
     if defences:
         parts += ["", labels.get("defences") or "ARTICOLI PER LA DIFESA"]
@@ -1175,7 +1284,8 @@ def given_list(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others: Seq
             p = places.get(e.get("article")) or {}
             item = {"kind": kind, "id": e.get("id"), "article": e.get("article"), "rubrica": e.get("rubrica") or "",
                     "grade": e.get("grade"), "grade_shown": _grade_word(e.get("grade")),
-                    "place": {k: p.get(k) for k in ("rerank", "fused_rank")}}
+                    "place": {k: p.get(k) for k in ("rerank", "fused_rank")},
+                    **({"capo": e.get("capo"), "capo_ids": list(e.get("capo_ids") or [])} if e.get("capo_ids") else {})}
             if kind != "R":
                 item.update(road=e.get("road") or "", fit=e.get("fit") or "", fit_note=e.get("fit_note") or "",
                             text=e.get("text") or "",
@@ -1321,6 +1431,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
              "act_fixed": act,                                                                # 79.19.40.14
              "fallback": bool(counters["line_step_fallback"]), "tokens_out": counters["line_step_tokens_out"],
              "record_lead_refused": list(records_led) if cands else [],                       # 79.19.40.21 (2c)
+             "left_out": left_out(inp, cands, others),                                        # 79.19.40.22 (1a)
              "reserve_s": deadline, "prompt_hash": prompt_hash(), **candidate_order(inp)}     # v79.19.36.2
     from . import article_trace
     if article_trace.enabled():     # 79.19.40.20 (item 2b): what the step was given, in order, and its raw replies

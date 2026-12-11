@@ -559,13 +559,19 @@ def _clean_roles(written: str, name: str, case_text: str) -> str:
     return ", ".join(dict.fromkeys(roles))
 
 
+def extract_system() -> str:
+    """The extraction's system prompt (with the regimes' part when FACT_REGIMES is on) -- 79.19.40.22: also the prompt
+    the reading store hashes for the step (reading_store.through, READING_STORE_ACROSS_BUILDS)."""
+    return _EXTRACT_SYSTEM.replace("Sii conciso:", _EXTRACT_REGIMES.lstrip("\n") + "Sii conciso:") \
+        if regimes_enabled() else _EXTRACT_SYSTEM
+
+
 def extract_facts(case_text: str, raw_replies: Optional[List[str]] = None) -> Tuple[Optional[Dict[str, Any]], str]:
     """(facts or None, problem): one call at temperature 0, its reply validated (validate_facts) and,
     when it is not valid, asked once more. raw_replies, when given, receives each reply as it came
     (scripts/fact_probe.py)."""
     human = f"CASO:\n{(case_text or '')[:_CASE_CHARS]}"
-    base = _EXTRACT_SYSTEM.replace("Sii conciso:", _EXTRACT_REGIMES.lstrip("\n") + "Sii conciso:") \
-        if regimes_enabled() else _EXTRACT_SYSTEM
+    base = extract_system()
     system, problem = base, ""
     salvaged = None
     for attempt in (1, 2):
