@@ -60,7 +60,9 @@
     "same_capo": "Stesso istituto ({capo}): {ids}, un solo posto",
     "penal_lead": "Rito penale: la «linea» è uno dei reati candidati C; un altro articolo può sostenere al più una «subordinata».",
     "retry_non_offence": "{id} (art. {article}) non è un reato: può essere al più «subordinata»; scegli la «linea» tra i reati candidati C",
-    "note_lead_fit": "; la nota di distinzione lo presenta come linea: il giudizio «no» non gli impedisce di essere la «linea»"
+    "note_lead_fit": "; la nota di distinzione lo presenta come linea: il giudizio «no» non gli impedisce di essere la «linea»",
+    "retry_note_lead": "{id} non è tra gli articoli che la nota di distinzione presenta come linea: la «linea» è uno di questi: {leads}; agli altri candidati assegna «subordinata» o «esclusa»",
+    "attempt_field": "Per la sola «linea» aggiungi il campo \"tentato\": true se, sui fatti, il reato è soltanto tentato (art. 56 c.p.), false se è consumato."
   },
   "prompt_system": [
     "Sei un avvocato italiano. Per la parte del cliente indicata in «CLIENTE» scegli la norma che il parere sostiene per prima: verrà argomentata, quindi scegli quella che un avvocato firmerebbe, non la più citata.",

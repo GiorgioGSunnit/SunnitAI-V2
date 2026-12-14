@@ -741,15 +741,47 @@ def labour_list() -> Dict[str, Any]:
     return _LABOUR[0] or {}
 
 
+LABOUR_FLAG = "LABOUR_BLOCK_BY_FRAME"
+LABOUR_AREA = "lavoro"
+
+
+def labour_by_frame() -> bool:
+    """79.19.40.29 (part 1, LABOUR_BLOCK_BY_FRAME, default true)."""
+    from . import feature_flags
+    return feature_flags.enabled(LABOUR_FLAG, True)
+
+
+def labour_case(analysis: Dict[str, Any]) -> str:
+    """79.19.40.29 (part 1): how the case itself is a labour dispute -- «rito» (the rito intake read is the labour
+    rito: posture.intake_family), «frame» (the case frame's areas hold «lavoro»); "" when neither says so; «unread»
+    when there is neither a posture nor a frame's area (the sim's old states, the replay: as before, like
+    mediation_rito)."""
+    from . import posture as posture_mod
+    from .interactive_flow import _areas
+    posture = (analysis or {}).get("posture") or {}
+    areas = [str(a).strip().lower() for a in _areas(analysis or {})]
+    if not posture and not areas:
+        return "unread"
+    if posture_mod.intake_family(posture) == LABOUR_AREA:
+        return "rito"
+    if LABOUR_AREA in areas:
+        return "frame"
+    return ""
+
+
 def labour_of(analysis: Dict[str, Any]) -> Dict[str, Any]:
     """{"matter": a chosen topic's article of the labour matter (or ""), "lines": the closed list's lines that hold,
-    "untriggered": the ids whose fact no case sentence states}."""
+    "untriggered": the ids whose fact no case sentence states}. 79.19.40.29 (part 1, LABOUR_BLOCK_BY_FRAME): only when
+    the case itself is a labour dispute (labour_case: the rito or the frame) -- an article in the labour range is not
+    enough: {"matter": "", "lines": [], "untriggered": [], "refused": the article, "why": "case_not_labour"}."""
     from . import fact_signals
     from .interactive_flow import CASE_KEY
     refs = [tuple(r) for r in (analysis or {}).get("topic_refs") or [] if len(r) == 2]
     hit = next((f"{r[0]} {r[1]}" for r in refs if matter_of(r) == (LABOUR_MATTER, True)), "")
     if not hit:
         return {"matter": "", "lines": [], "untriggered": []}
+    if labour_by_frame() and not labour_case(analysis):
+        return {"matter": "", "lines": [], "untriggered": [], "refused": hit, "why": "case_not_labour"}
     sentences = fact_signals.case_sentences(str((analysis or {}).get(CASE_KEY) or ""))
     lines, untriggered = [], []
     for fact in labour_list().get("facts") or []:

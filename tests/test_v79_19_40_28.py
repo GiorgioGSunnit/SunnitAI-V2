@@ -249,7 +249,7 @@ def test_the_flow_skips_the_exposure_and_the_method_s_rites_with_no_valid_lead()
     at = src.index('unled = _isolated("no_lead_exposure", lambda: lead_unsettled(state, verified, posture), "")')
     assert at < src.index("if not unled:\n        on_lead = _isolated(\"procedure_on_lead\"")
     assert 'state["rites"] = []' in src[at:at + 2500] and "render_computed.NO_LEAD_KEY: True" in src[at:at + 2500]
-    assert 'if method_ctx is not None and not state.get("no_lead_exposure"):' in src
+    assert 'if method_ctx is not None and not state.get("no_lead_exposure")' in src
 
 
 def test_the_line_is_a_draft_in_the_copy_review():
@@ -263,4 +263,4 @@ def test_both_switches_are_documented():
     flags = (ROOT / "docs" / "FLAGS.md").read_text(encoding="utf-8")
     for name in ("NOTE_LEAD", "NO_LEAD_NO_EXPOSURE"):
         assert f"| `{name}` | **true** |" in flags
-    assert "`NOTE_LEAD` and\n    `NO_LEAD_NO_EXPOSURE` (79.19.40.28), which default to `true`." in flags
+    assert "`NOTE_LEAD` and\n    `NO_LEAD_NO_EXPOSURE` (79.19.40.28)" in flags

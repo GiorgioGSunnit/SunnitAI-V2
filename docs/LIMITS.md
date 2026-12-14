@@ -614,8 +614,10 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   again. A sentence left without its subject («Lo afferma: …» after «la Cassazione (SU …)») stays.
 - **An attempt's exposure (79.19.40.27, report).** The procedural block computes the pena, the riti and art. 131-bis
   on the leading offence's edittale pena as the store gives it: art. 56 c.p.'s reduction (one third to two thirds;
-  24-30 years for the ergastolo) is never applied, so for an attempt the range, the patteggiamento's best case, the
+  for the ergastolo, the reclusione not below twelve years -- corrected in 79.19.40.29, this entry said 24-30) is never
+  applied, so for an attempt the range, the patteggiamento's best case, the
   messa alla prova and art. 131-bis are read on the consummated offence. Not built.
+  79.19.40.29 builds it behind `ATTEMPT_EXPOSURE` (off by default); see below.
 - **A note's lead (79.19.40.28, NOTE_LEAD).** Only an applied note's `lead` articles that are norms of the step's
   input are offered: one not read or held back by the decomposition's gate is not (logged `lead_not_held`). The notes
   are drafts, so this works only with `DISTINCTION_NOTES=all`. The candidate is subject to the line step's other gates.
@@ -624,6 +626,23 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   fallback still never takes a verified «no». With `LINE_STEP` off, the old step still refuses a verified «no»
   (`_verify_line`). `yields_to`: a note yields as soon as the note it names fits, even if that note is then cut by
   `MAX_APPLIED`. Not measured on a run.
+- **The labour block (79.19.40.29, LABOUR_BLOCK_BY_FRAME).** «The case is a labour dispute» means the intake rito
+  is «lavoro» or the frame's areas list «lavoro» (any of them, not only the first). A labour case whose intake read
+  another rito and whose frame named no labour area gets no block.
+- **A note's lead only (79.19.40.29, NOTE_LEAD_ONLY).** After one refusal, the code sets the «linea» on a lead
+  candidate when the retry names another again, so the model's second choice is overridden (logged «lead_set»). A
+  failed step leads with the first lead candidate. A charge or act fixed as the «linea» still wins over the note. A
+  remedy-set article made the «linea» this way is still listed among the remedies (§4) where the old rendering prints
+  them.
+- **Attempts (79.19.40.29, ATTEMPT_EXPOSURE, off).** The step says «tentato» for the «linea» only; a subordinate
+  attempted offence is computed as consummated. Nothing checks the reply against the facts. Amounts of a pena
+  pecuniaria are not reduced (the line states the rule, no figures). A contravvenzione is not stopped, though art. 56
+  applies to delitti alone. The prescription stays on the consummated offence's pena. The abbreviato is not excluded
+  for the attempt of an offence punished with the ergastolo. The thresholds' bounds (the maximum for the messa alla
+  prova, the minimum for art. 131-bis) are my reading, a draft for the lawyer (`ATTEMPT_THRESHOLDS`).
+- **Clean-up (79.19.40.29, part 4).** A lone «Avvocato» / «Avv.» line is removed wherever it stands. A date line is
+  removed only right under a removed letterhead line (blank lines between allowed). A line of marks and one bracket
+  goes; two brackets, or a word outside them, stay.
 - **No valid lead (79.19.40.28, NO_LEAD_NO_EXPOSURE).** No pena, riti or tenuità is printed even when the case states
   a charge: the brief's rule is absolute. The procedibilità lines of the charged or confirmed offences still print.
   The writer's rito check (`rito_removed`) then has no table, so it removes no sentence proposing a rito. The method

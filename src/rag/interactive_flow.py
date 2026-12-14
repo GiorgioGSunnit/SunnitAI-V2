@@ -8287,7 +8287,7 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
                 k: v for k, v in listed.items() if k != "matters"}}}
             _log("mediation_list", listed)
         labour = _isolated("labour_list", lambda: render_computed.labour_of(analysis_p), None)    # v60i (9)
-        if labour is not None and labour.get("matter"):
+        if labour is not None and (labour.get("matter") or labour.get("refused")):     # .29 (part 1): refused too
             _log("labour_list", labour)
     store_terms = _isolated("store_terms", lambda: store_terms_for(posture, analysis_p, all_rows), {}) or {}
     analysis_p = {**analysis_p, "store_terms": store_terms}        # v66: §4's terms are the store's
@@ -8314,10 +8314,15 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     # qualification of the fact (render_computed.NO_LEAD_LINE)
     state.pop("no_lead_exposure", None)
     unled = _isolated("no_lead_exposure", lambda: lead_unsettled(state, verified, posture), "") or ""
+    # 79.19.40.29 (part 3, ATTEMPT_EXPOSURE): the valid lead offence attempted -- the block on the attempt's range
+    state.pop("attempt_lead", None)
+    attempt = "" if unled else (_isolated("attempt_lead", lambda: attempt_lead(state, verified, posture), "") or "")
+    if attempt:
+        state["attempt_lead"] = attempt
     on_lead = None
     if not unled:
         on_lead = _isolated("procedure_on_lead", lambda: procedure_on_lead(state, verified, posture, all_rows,
-                                                                            offences), None)
+                                                                            offences, attempt=attempt), None)
     if unled:
         from . import render_computed
         lead_art = str((((verified or {}).get("analysis") or {}).get("linea_principale") or {}).get("articolo") or "")
@@ -8342,6 +8347,16 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
                                       if n in offence_facts}
         analysis_p = {**analysis_p, "rites": rites, "offences": offences, "offence_facts": offence_facts,
                       "procedure_focus": [], "hypothesis_lead": on_lead["lead"]}
+        rendered = render_procedure(state, analysis_p, who, single)
+    if attempt and not on_lead:     # 79.19.40.29 (part 3): a stated charge that is the attempted lead -- on the attempt
+        again = _isolated("attempt_rites", lambda: attempt_rites(state, posture, all_rows, attempt, rites), None)
+        if again is not None:
+            rites = again
+            state["rites"] = rites
+        offence_facts = procedure_facts_for(state, offences, rows, all_rows)
+        state["offence_procedure"] = {n: {"rubrica": r, "facts": offence_facts[n]} for n, r in offences
+                                      if n in offence_facts}
+        analysis_p = {**analysis_p, "rites": rites, "offence_facts": offence_facts}
         rendered = render_procedure(state, analysis_p, who, single)
     # 79.19.40.24 (item 1d): a penal rito's block lists the step's lead and the confirmed offences only
     listed = _isolated("procedure_offences_listed", lambda: block_offences(state, verified, posture, offences), None)
@@ -8455,8 +8470,9 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
             lawyer_method.end()
             method_ctx, method_plan, method_clients = None, {}, None
             _log("lawyer_method_refused", {"why": reason, "tesi": refusal["tesi"]})
-        # v79.10.7 (review): the plan's and §8's riti the method's (graded); 79.19.40.28 (part 3): none with no valid lead
-        if method_ctx is not None and not state.get("no_lead_exposure"):
+        # v79.10.7 (review): the plan's and §8's riti the method's (graded); 79.19.40.28 (part 3): none with no valid lead;
+        # 79.19.40.29 (part 3): nor over the attempt's
+        if method_ctx is not None and not state.get("no_lead_exposure") and not state.get("attempt_lead"):
             plan, rites, analysis_p = _isolated("method_rites", lambda: method_rites(
                 plan, posture, rites, method_ctx, analysis_p), None) or (plan, rites, analysis_p)
     mark("jobs")
@@ -8933,7 +8949,7 @@ def procedure_facts_for(state: Dict[str, Any], offences: Sequence[Tuple[str, str
     record status (v60h (1)) and the ones the case frame settles (v79.19.30), logged «procedibilita»."""
     from . import procedural_facts
     records = state.get("records") or {}
-    offence_facts = offence_facts_of(offences, rows, all_rows)
+    offence_facts = attempt_marked(state, offence_facts_of(offences, rows, all_rows))
     if not records:
         return offence_facts
     offence_facts = {n: procedural_facts.with_statuses(f, (records.get(f"{n} c.p.") or {}).get("procedibilita") or [])
@@ -8946,6 +8962,45 @@ def procedure_facts_for(state: Dict[str, Any], offences: Sequence[Tuple[str, str
          **({"by": c["by"]} if c.get("by") else {})}
         for c in f.get("ufficio_condizioni") or []]} for n, f in offence_facts.items() if f.get("querela")})
     return offence_facts
+
+
+def attempt_marked(state: Dict[str, Any], offence_facts: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """79.19.40.29 (part 3): the attempted lead's offence facts marked «attempt» (procedural_facts.line names it as
+    attempted, with the attempt's pena); the others as they are."""
+    attempt = str(state.get("attempt_lead") or "")
+    number = _parse_label(attempt)[0] if attempt else ""
+    if number and number in (offence_facts or {}):
+        return {**offence_facts, number: {**offence_facts[number], "attempt": True}}
+    return offence_facts
+
+
+def attempt_lead(state: Dict[str, Any], verified: Optional[Dict[str, Any]], posture: Dict[str, Any]) -> str:
+    """79.19.40.29 (part 3, ATTEMPT_EXPOSURE): the step's lead when it is an offence the step states attempted
+    («tentato» true) and a valid lead (lead_unsettled ""); "" otherwise or with the switch off. Logged
+    «attempt_exposure» {article}."""
+    from . import lawyer_method
+    if not lawyer_method.attempt_exposure() or lead_unsettled(state, verified, posture):
+        return ""
+    lead = (((verified or {}).get("analysis") or {}).get("linea_principale") or {})
+    art = str(lead.get("articolo") or "")
+    if lead.get("tentato") is not True or not lead_offence(art, posture):
+        return ""
+    _log("attempt_exposure", {"article": art})
+    return art
+
+
+def attempt_rites(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequence[Dict[str, Any]], attempt: str,
+                  rites: Sequence[Dict[str, Any]]) -> Optional[List[Dict[str, Any]]]:
+    """79.19.40.29 (part 3): a stated charge's riti (charge_rites) again on the attempt's range when the charge is the
+    attempted lead's article; None when it is another article or they already are."""
+    from . import lawyer_method
+    if not rites or rites[0].get("attempt") or _key(_parse_label(str(rites[0].get("charge") or ""))) != \
+            _key(_parse_label(attempt)):
+        return None
+    records = state.get("records") or {}
+    circ = lawyer_method.circumstance_records(lawyer_method.circumstance_candidates(case_text(state), records,
+                                                                                    posture or {}))
+    return lawyer_method.charge_rites(records, rows, posture, article=attempt, circumstances=circ, attempt=True)
 
 
 def render_procedure(state: Dict[str, Any], analysis_p: Dict[str, Any], who: str, single: bool) -> str:
@@ -9080,7 +9135,7 @@ def block_offences(state: Dict[str, Any], verified: Optional[Dict[str, Any]], po
 
 
 def procedure_on_lead(state: Dict[str, Any], verified: Optional[Dict[str, Any]], posture: Dict[str, Any],
-                      rows: Sequence[Dict[str, Any]], offences: Sequence[Tuple[str, str]] = ()
+                      rows: Sequence[Dict[str, Any]], offences: Sequence[Tuple[str, str]] = (), attempt: str = ""
                       ) -> Optional[Dict[str, Any]]:
     """79.19.40.15 (item 1), 79.19.40.16 (item 3): the procedural block's exposure by exposure_sources' order -- a
     charge the case states keeps the block as it was (None); otherwise the first of the user's named offence, the step's
@@ -9106,7 +9161,9 @@ def procedure_on_lead(state: Dict[str, Any], verified: Optional[Dict[str, Any]],
     if source in (EXPOSURE_USER, EXPOSURE_LEAD, EXPOSURE_HYPOTHESIS):
         circ = lawyer_method.circumstance_records(lawyer_method.circumstance_candidates(case_text(state), records,
                                                                                         posture or {}))
-        new = lawyer_method.charge_rites(records, rows, posture, circumstances=circ, hypothesis=label)
+        new = lawyer_method.charge_rites(records, rows, posture, circumstances=circ, hypothesis=label,
+                                         attempt=bool(attempt) and _key(_parse_label(attempt)) == _key(
+                                             _parse_label(label)))      # 79.19.40.29 (part 3): the attempted lead
         number = _parse_label(label)[0]
         rubrica = next((str(o[1]) for o in offences or [] if str(o[0]) == number and o[1]), "") or \
             str((records.get(label) or {}).get("rubrica") or "")

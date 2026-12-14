@@ -1552,6 +1552,74 @@ def fraction_words(value: Any, default: float) -> Tuple[float, str, str]:
     return f, words[0], words[1]
 
 
+# 79.19.40.29 (part 3, ATTEMPT_EXPOSURE, default false): the lead offence attempted (the line step's «tentato») -- the
+# block on the attempt's range: art. 56 c.p., the consummated offence's pena diminished from one third to two thirds
+# (the attempt's minimum: the minimum less two thirds; its maximum: the maximum less one third); the ergastolo: the
+# reclusione not below twelve years (art. 56, co. 2), up to art. 23's maximum. Each rito, the messa alla prova and
+# art. 131-bis read on that range: a maximum threshold on the attempt's maximum, a minimum threshold on its minimum.
+# My drafts, for the lawyer (docs/copy_review.md, «bozza»)
+ATTEMPT_FLAG = "ATTEMPT_EXPOSURE"
+ATTEMPT_LEAST, ATTEMPT_MOST = 1 / 3, 2 / 3          # art. 56, co. 2, c.p.: «diminuita da un terzo a due terzi»
+ATTEMPT_ERGASTOLO_MIN = 12.0                         # art. 56, co. 2, c.p.: «non inferiore a dodici anni»
+ATTEMPT_RITE_NOTE = "Calcolato sulla pena del tentativo (art. 56 c.p.)."
+ATTEMPT_OFFENCE_LINE = "Delitto tentato: {name} (artt. 56 e {number} c.p.)"
+ATTEMPT_PENA = ("pena del tentativo (art. 56 c.p.): reclusione da {low} a {high}, la pena del reato consumato "
+                "({text}) diminuita da un terzo a due terzi")
+ATTEMPT_PENA_ERGASTOLO = ("pena del tentativo (art. 56 c.p.): reclusione non inferiore a dodici anni, la pena del "
+                          "reato consumato essendo l'ergastolo")
+# the rules the attempt's block applies (not printed: the lawyer's review of them, docs/copy_review.md)
+ATTEMPT_THRESHOLDS = ("Tentativo (art. 56 c.p.): minimo del tentativo = minimo del reato consumato diminuito di due terzi; "
+                 "massimo del tentativo = massimo del reato consumato diminuito di un terzo; ergastolo: reclusione non "
+                 "inferiore a dodici anni, fino a ventiquattro (art. 23 c.p.). Messa alla prova (soglia sul massimo): "
+                 "il massimo del tentativo. Particolare tenuità, art. 131-bis c.p. (soglia sul minimo): il minimo del "
+                 "tentativo. Patteggiamento e abbreviato (caso migliore): dal minimo del tentativo. Abbreviato: il "
+                 "tentativo di un delitto punito con l'ergastolo non è escluso (la pena del tentativo non è "
+                 "l'ergastolo). Prescrizione: sulla pena del reato consumato, come prima.")
+ATTEMPT_PENA_UNREAD = ("pena del tentativo (art. 56 c.p.): la pena del reato consumato ({text}) diminuita da un terzo "
+                       "a due terzi")
+
+
+def attempt_exposure() -> bool:
+    """79.19.40.29 (part 3, ATTEMPT_EXPOSURE, default false)."""
+    from . import feature_flags
+    return feature_flags.enabled(ATTEMPT_FLAG, False)
+
+
+def _pf() -> Any:
+    from . import procedural_facts
+    return procedural_facts
+
+
+def attempt_range(p: Dict[str, Any]) -> Dict[str, Any]:
+    """79.19.40.29 (part 3): pena_of's reading of the consummated offence turned into the attempt's (art. 56 c.p.) --
+    low the minimum less two thirds, high the maximum less one third; the ergastolo: low twelve years, high art. 23's
+    maximum, no longer the ergastolo; a pena pecuniaria alone or a pena not read: unchanged (no amount is read); each
+    with «attempt» True and «consummated» {low, high, ergastolo}."""
+    out = {**p, "attempt": True, "consummated": {k: p.get(k) for k in ("low", "high", "ergastolo")}}
+    if not p.get("known") or p.get("pecuniary"):
+        return out
+    if p.get("ergastolo"):
+        return {**out, "ergastolo": False, "low": ATTEMPT_ERGASTOLO_MIN, "high": float(_pf().MAX_RECLUSIONE),
+                "from_ergastolo": True}
+    if p.get("low") is not None:
+        out["low"] = float(p["low"]) * (1 - ATTEMPT_MOST)
+    if p.get("high") is not None:
+        out["high"] = float(p["high"]) * (1 - ATTEMPT_LEAST)
+    return out
+
+
+def attempt_pena_text(pena_text: str) -> str:
+    """79.19.40.29 (part 3): the procedural line's pena for the attempt -- the reduced range (ATTEMPT_PENA), the
+    ergastolo's (ATTEMPT_PENA_ERGASTOLO), else the rule on the store's text (ATTEMPT_PENA_UNREAD)."""
+    text = " ".join(str(pena_text or "").split()).rstrip(" .")
+    p = attempt_range(pena_of(text))
+    if p.get("from_ergastolo"):
+        return ATTEMPT_PENA_ERGASTOLO
+    if p.get("known") and not p.get("pecuniary") and p.get("low") is not None and p.get("high") is not None:
+        return ATTEMPT_PENA.format(low=years_text(p["low"]), high=years_text(p["high"]), text=text)
+    return ATTEMPT_PENA_UNREAD.format(text=text or "non letta")
+
+
 def computable(p: Dict[str, Any]) -> bool:
     """v79.12.7 (item 6): a pena the riti can be computed on -- known, a reclusione with its minimum (never the ergastolo
     nor a pena pecuniaria alone)."""
@@ -1700,14 +1768,18 @@ def _rite_gate(r: Dict[str, Any], p: Dict[str, Any], number: str, attenuanti: Se
     return AVAILABLE, "pena"
 
 
-def rite_statuses(pena_text: str = "", number: str = "", attenuanti: Sequence[str] = ()) -> List[Dict[str, Any]]:
+def rite_statuses(pena_text: str = "", number: str = "", attenuanti: Sequence[str] = (), attempt: bool = False
+                  ) -> List[Dict[str, Any]]:
     """v79.10.3 (C1): every rito of the table (data/lawyer_method.json, riti_alternativi) with its status for the
     charge -- {id, name, status (AVAILABLE / POSSIBLE / TO_VERIFY_RITE / PRECLUDED), why, line, rite}: the table's line
     when admitted, RITE_TO_VERIFY_LINE when the pena is unknown, a RITE_PRECLUDED line when the pena precludes it.
     pena_text: the store's «pena» of the charge (or its article's text); number: the charge's c.p. article ("" for
     another code). v79.10.7: attenuanti, the attenuanti the record holds as integrato or da provare (held_attenuanti) --
-    the patteggiamento's best case (best_case); POSSIBLE its «possible_line» with the best case in words."""
+    the patteggiamento's best case (best_case); POSSIBLE its «possible_line» with the best case in words. 79.19.40.29
+    (part 3): attempt -- every status on the attempt's range (attempt_range), each line ending ATTEMPT_RITE_NOTE."""
     p = pena_of(pena_text)
+    if attempt:
+        p = attempt_range(p)
     out = []
     for r in data().get("riti_alternativi") or []:
         line = str(r.get("line") or "")
@@ -1749,8 +1821,10 @@ def rite_statuses(pena_text: str = "", number: str = "", attenuanti: Sequence[st
             if unlikely and str(number or "") in {str(x) for x in (r.get("computation") or {}).get(
                     "consent_unlikely_offences") or []}:
                 text = f"{text} {unlikely}"
+        if attempt:                 # 79.19.40.29 (part 3): each line says it is computed on the attempt
+            text = f"{text.rstrip()} {ATTEMPT_RITE_NOTE}"
         out.append({"id": str(r.get("id") or ""), "name": name, "status": status, "why": why, "line": text,
-                    "rite": not r.get("sentencing"),
+                    "rite": not r.get("sentencing"), **({"attempt": True} if attempt else {}),
                     # v79.12.7 (item 6): the computation the line must show, and its result (the counters read them)
                     "computation": comp["text"] if comp else "", "computable": bool(comp),
                     "result": comp["after_rite"] if comp else None,
@@ -1830,7 +1904,7 @@ def charge_pena(label: str, rows: Sequence[Dict[str, Any]]) -> Tuple[str, str]:
 
 def charge_rites(records: Dict[str, Dict[str, Any]], rows: Sequence[Dict[str, Any]], posture: Dict[str, Any],
                  article: str = "", circumstances: Optional[Dict[str, Dict[str, Any]]] = None,
-                 hypothesis: str = "") -> List[Dict[str, Any]]:
+                 hypothesis: str = "", attempt: bool = False) -> List[Dict[str, Any]]:
     """v79.10.3 (C1): the riti's statuses for the case's charge (main_threat, else the given article, else the intake's
     first charge) in a penal matter; [] outside one. One computation for the method's lines (prepare), §8's block
     (render_computed.stage_blocks) and the plan's subordinate lines (posture.apply_plan). v79.10.7: circumstances, the
@@ -1838,7 +1912,8 @@ def charge_rites(records: Dict[str, Dict[str, Any]], rows: Sequence[Dict[str, An
     status carries them («attenuanti»). 79.19.40.15 (item 1): hypothesis, the opinion's leading offence when no charge
     is confirmed (interactive_flow.procedure_on_lead) -- it sets the riti, never a threat record's order; each status
     carries it («hypothesis»). 79.19.40.26 (part 4c): [] for a c.p. article the lawyer's table says is no offence
-    (procedural_facts.confirmed_not_offence: 639-ter)."""
+    (procedural_facts.confirmed_not_offence: 639-ter). 79.19.40.29 (part 3): attempt -- on the attempt's range
+    (rite_statuses)."""
     if _family_key(posture or {}) != "penale":
         return []
     from . import posture as posture_mod, issue_records, procedural_facts
@@ -1848,7 +1923,7 @@ def charge_rites(records: Dict[str, Dict[str, Any]], rows: Sequence[Dict[str, An
             return []
         held = held_attenuanti(circumstances)
         return [{**x, "charge": hypothesis, "pena": pena_text, "attenuanti": held, "hypothesis": True}
-                for x in rite_statuses(pena_text, number, held)]
+                for x in rite_statuses(pena_text, number, held, attempt=attempt)]
     # v79.12.4 (item 3): among several charged articles the one with the highest maximum pena from the store sets the
     # riti, never the list's order (posture.heaviest; main_threat's, then the order, when the store states none)
     threats = [x for x in _charged(records or {}) if (records or {})[x].get("side") == "threat" and _live(records[x])
@@ -1860,7 +1935,7 @@ def charge_rites(records: Dict[str, Dict[str, Any]], rows: Sequence[Dict[str, An
         return []
     held = held_attenuanti(circumstances)
     return [{**x, "charge": label, "pena": pena_text, "attenuanti": held}
-            for x in rite_statuses(pena_text, number, held)]
+            for x in rite_statuses(pena_text, number, held, attempt=attempt)]
 
 
 def rite_of(text: str) -> str:

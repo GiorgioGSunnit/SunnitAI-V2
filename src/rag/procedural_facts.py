@@ -1241,15 +1241,22 @@ def line(number: str, rubrica: str, facts: Dict[str, Any], procedibilita: bool =
     """The «Procedibilità e competenza» line of one offence, from interaction_copy's PROCEDURE_* parts. v60h (1): with
     d'ufficio conditions, each named with its record status and the line's verdict (procedibilita_text). v62: the
     competenza by art. 5 c.p.p. first (court); procedibilita False (a querela the case states, at the trial): no
-    procedibilità nor querela term."""
+    procedibilità nor querela term. 79.19.40.29 (part 3): facts «attempt» -- the offence named as attempted
+    (lawyer_method.ATTEMPT_OFFENCE_LINE) and the attempt's pena (attempt_pena_text); the prescription as before."""
     from . import interaction_copy as C
     name = " ".join(str(rubrica or "").split()).rstrip(" .") or "Reato"
-    parts = [C.fill(C.PROCEDURE_HEAD, name=name[:1].upper() + name[1:], number=number),
+    head = C.fill(C.PROCEDURE_HEAD, name=name[:1].upper() + name[1:], number=number)
+    pena = C.fill(C.PROCEDURE_PENA, text=facts.get("pena"))
+    if facts.get("attempt"):        # 79.19.40.29 (part 3, ATTEMPT_EXPOSURE): the lead offence attempted -- art. 56 c.p.
+        from . import lawyer_method
+        head = lawyer_method.ATTEMPT_OFFENCE_LINE.format(name=name[:1].lower() + name[1:], number=number)
+        pena = lawyer_method.attempt_pena_text(str(facts.get("pena") or ""))
+    parts = [head,
              procedibilita_text(facts) if procedibilita else None,
              C.fill(C.PROCEDURE_QUERELA, term=facts.get("querela_termine"), remissione=facts.get("remissione"))
              if facts.get("querela") and procedibilita else None,
              C.fill(C.PROCEDURE_COMPETENZA, text=court(number, facts)),
-             C.fill(C.PROCEDURE_PENA, text=facts.get("pena")),
+             pena,
              C.fill(C.PROCEDURE_PRESCRIZIONE, text=prescription(number, facts.get("pena")))]     # v79.19.37 (A)
     head, rest = parts[0], [p for p in parts[1:] if p]
     if not rest:

@@ -50,6 +50,19 @@ EXTRA = (
                                          "titolo (NO_LEAD_NO_EXPOSURE, 79.19.40.28, parte 3)"),
     ("render_computed", "NO_LEAD_LINE", "Parere, «Profili processuali»: il passo della linea senza una linea valida, al "
                                         "posto di pena, riti e tenuità (NO_LEAD_NO_EXPOSURE, 79.19.40.28, parte 3)"),
+    # 79.19.40.29 (part 3, ATTEMPT_EXPOSURE): the attempt's lines and the rules they apply
+    ("lawyer_method", "ATTEMPT_OFFENCE_LINE", "Parere, «Profili processuali»: il reato della linea tentato -- la riga del "
+                                      "reato (ATTEMPT_EXPOSURE, 79.19.40.29, parte 3)"),
+    ("lawyer_method", "ATTEMPT_PENA", "Parere, «Profili processuali»: la pena del tentativo, con la forbice ridotta "
+                                      "(ATTEMPT_EXPOSURE, 79.19.40.29, parte 3)"),
+    ("lawyer_method", "ATTEMPT_PENA_ERGASTOLO", "Parere, «Profili processuali»: la pena del tentativo quando il reato "
+                                                "consumato è punito con l'ergastolo (ATTEMPT_EXPOSURE, 79.19.40.29)"),
+    ("lawyer_method", "ATTEMPT_PENA_UNREAD", "Parere, «Profili processuali»: la pena del tentativo quando la forbice "
+                                             "non si legge (ATTEMPT_EXPOSURE, 79.19.40.29)"),
+    ("lawyer_method", "ATTEMPT_RITE_NOTE", "Parere, «Profili processuali»: in fondo a ogni riga dei riti, della messa "
+                                           "alla prova e della tenuità calcolate sul tentativo (ATTEMPT_EXPOSURE)"),
+    ("lawyer_method", "ATTEMPT_THRESHOLDS", "Regole applicate al tentativo, non stampate: le soglie e il caso migliore "
+                                       "(ATTEMPT_EXPOSURE, 79.19.40.29, parte 3c)"),
     ("article_answer", "NOT_FOUND", "Domanda su un articolo: l'articolo non è nella legge indicata (79.19.40.17, parte A)"),
     ("article_answer", "LAW_NOT_FOUND", "Domanda su un articolo: la legge trovata non è quella chiesta (79.19.40.18, "
                                         "parte 3)"),

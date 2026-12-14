@@ -2053,15 +2053,17 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
     text = re.sub(rf"(?:{re.escape(VERIFY_MARK)}\s*){{2,}}", VERIFY_MARK + " ", text or "")
     previous = ""                   # v79.19.35.1 (row 138): the last sentence with content of its own, any paragraph
     follows_removal = False         # 79.19.40.27 (part 4c): the paragraph before was removed whole
+    after_head = False              # 79.19.40.29 (part 4a): the last line with text was a letterhead line, removed
     for paragraph in (text or "").split("\n"):
         if not paragraph.strip():
             out_paragraphs.append(paragraph)
             touched.append(False)
             continue
-        if letterhead(paragraph):       # 79.19.40.15 (item 5): no letterhead from the writer
+        if letterhead(paragraph) or (after_head and lone_date(paragraph)):    # 79.19.40.15 (item 5): no letterhead
             log["letterhead_removed"].append({"sentence": paragraph.strip()[:200]})
-            removed_any = True
+            removed_any = after_head = True
             continue
+        after_head = False
         kept: List[str] = []
         reopen: Optional[str] = None     # row 192: a removed rito sentence opened the paragraph (its list marker)
         reopen_log = "rito_removed"      # the log of the removal that opened it
@@ -2191,6 +2193,9 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                                     else stripped.lstrip())
                 carry = ""
             kept.append(stripped)
+        if kept and marks_and_bracket(" ".join(kept)):     # 79.19.40.29 (part 4b): left with marks and a bracket only
+            log["bare_marks"].append(" ".join(kept)[:200])
+            kept, changed = [], True
         if kept:
             out_paragraphs.append(" ".join(kept))
             touched.append(changed)
@@ -2224,12 +2229,40 @@ _LETTERHEAD_RE = re.compile(
     rf"|^\s*(?:[-*•]\s+)?(?:\*\*|__)?\s*(?:{_LETTERHEAD_LABELS})\s*(?:\*\*|__)?\s*(?:\*\*|__)?"
     r"\[[^\]\n]{1,40}\]\s*(?:\*\*|__)?\s*[.,;]?\s*$", re.IGNORECASE)
 _LETTERHEAD_SENTENCE_RE = re.compile(r"[.;]\s+[A-ZÀ-Ü]\w+\s+\w+")      # a value that is prose: never a letterhead
+# 79.19.40.29 (part 4a): a lone «Avvocato» line («*Avvocato*», «**Avv.**»), and a lone date line under a letterhead
+# line («14 dicembre 2026», «Roma, 14/12/2026», «*[data]*»)
+_LONE_TITLE_RE = re.compile(r"^\s*(?:[*_]{1,2})?\s*(?:avvocat[oa]|avv\.)\s*(?:[*_]{1,2})?\s*$", re.IGNORECASE)
+_MONTHS = r"gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre"
+_LONE_DATE_RE = re.compile(
+    rf"^\s*(?:[*_]{{1,2}})?\s*(?:[A-ZÀ-Ü][\wà-ÿ'’ ]{{1,30}},\s*)?(?:(?:lì|li)\s+)?"
+    rf"(?:\d{{1,2}}\s+(?:{_MONTHS})\s+\d{{4}}|\d{{1,2}}[./-]\d{{1,2}}[./-]\d{{2,4}}|\[[^\]\n]{{1,20}}\])"
+    r"\s*(?:[*_]{1,2})?\s*\.?\s*$", re.IGNORECASE)
+
+
+def lone_date(line: str) -> bool:
+    """79.19.40.29 (part 4a): a line holding only a date (a place before it, emphasis, a placeholder) -- removed only
+    right under a letterhead line (checks)."""
+    text = (line or "").strip()
+    return bool(text) and VERIFY_MARK not in text and bool(_LONE_DATE_RE.match(text))
+
+
+# 79.19.40.29 (part 4b): a line left holding only «[da verificare]» marks and a bracket («[da verificare] (termine di 30
+# giorni). [da verificare]») -- removed
+def marks_and_bracket(line: str) -> bool:
+    text = (line or "")
+    if VERIFY_MARK not in text:
+        return False
+    rest = text.replace(VERIFY_MARK, " ").strip()
+    rest = re.sub(r"^(?:[-*•]|\d{1,2}[.)])\s+", "", rest).strip()
+    return not rest.strip(" .;:,") or bool(_ONLY_BRACKET_RE.match(rest))
 
 
 def letterhead(line: str) -> bool:
     """79.19.40.15 (item 5): the line is a letterhead's (_LETTERHEAD_RE) -- a label and a short value, never a
     sentence of the opinion («Data: il caso …» with prose after it is one)."""
     text = (line or "").strip()
+    if text and VERIFY_MARK not in text and _LONE_TITLE_RE.match(text):        # 79.19.40.29 (part 4a)
+        return True
     if not text or VERIFY_MARK in text or not _LETTERHEAD_RE.match(text):     # a mark alone is the bare-mark check's
         return False
     value = text.split(":", 1)[1] if ":" in text else ""

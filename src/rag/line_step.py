@@ -100,7 +100,11 @@ J. 79.19.40.24 (LINE_LIST_ORDER, a penal rito: penal_view): only an offence (off
 K. 79.19.40.28 (NOTE_LEAD, distinction_notes): an applied note's «lead» articles (inp «distinction» «lead») C candidates
    whatever the fit said (road «note_lead», marked «note_lead»; a «no» never held back, never cut from the six; label
    «note_lead_fit» after its judgment); check_roles lets one take the «linea» or «subordinata» over a «no» (logged
-   «line_note_lead»). The step chooses.
+   «line_note_lead»). The step chooses. 79.19.40.29 (2a): a remedy-set lead (never_line) offered too.
+L. 79.19.40.29 (NOTE_LEAD_ONLY): with a note's lead offered the «linea» is one of them -- another refused once
+   (NoteLeadLine, label «retry_note_lead»), then a lead candidate set as the «linea» (the model's «subordinata» lead
+   first), the model's «linea» «subordinata»; a failed step leads with the first lead candidate. (ATTEMPT_EXPOSURE)
+   a penal view's message asks «tentato» of the «linea» (label «attempt_field»; attempt_asked), kept on the lead.
 """
 from __future__ import annotations
 
@@ -140,7 +144,9 @@ COUNTERS = ("line_step_candidates", "line_step_others", "line_step_bad_id", "lin
             "line_step_demoted",             # its reply's «linea» on another C / R id, read as «subordinata»
             "line_step_defence_unlisted",    # (row 173): a general-part record graded 2+ not in defence_articles.json
             "line_step_record_lead",         # 79.19.40.21 (item 2c): the retry named an R record the lead: C1 led
-            "line_step_non_offence_lead")    # 79.19.40.24 (item 1c): the retry named a non-offence: an offence led
+            "line_step_non_offence_lead",    # 79.19.40.24 (item 1c): the retry named a non-offence: an offence led
+            "line_step_note_lead_only",      # 79.19.40.29 (part 2b): a «linea» off the note's lead, refused or set
+            "line_step_note_lead_fallback")  # 79.19.40.29 (part 2b): a failed step led with the note's lead
 DEFENCE_FILE = os.path.join(os.path.dirname(DATA_FILE), "defence_articles.json")
 # 4 Dec review (row 176): the charge's rules that are a supposition of the first reading or of the frame, not a charge
 # someone made (interactive_flow.CHARGE_STOPS_METHOD's other side, 79.19.4 rule 3) -- never fixed as the «linea»
@@ -167,6 +173,21 @@ MIN_NOT_NO = 3
 
 def list_order() -> bool:
     return _flag_enabled(LIST_FLAG, default=True)
+
+
+LEAD_ONLY_FLAG = "NOTE_LEAD_ONLY"
+
+
+def attempt_asked(inp: Dict[str, Any]) -> bool:
+    """79.19.40.29 (part 3a): the step asks whether the lead offence is attempted -- ATTEMPT_EXPOSURE on
+    (lawyer_method.attempt_exposure) and a penal view (penal_view); off: the message and the reply as on .28."""
+    from . import lawyer_method
+    return lawyer_method.attempt_exposure() and penal_view(inp)
+
+
+def note_lead_only() -> bool:
+    """79.19.40.29 (part 2b, NOTE_LEAD_ONLY, default true): with a note's lead offered, the «linea» is one of them."""
+    return _flag_enabled(LEAD_ONLY_FLAG, default=True)
 
 
 def procedural(label: Any) -> bool:
@@ -643,7 +664,9 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
     # them take the «linea». The fit's judgment stays on the candidate, as it is
     for art in (inp.get("distinction") or {}).get("lead") or []:
         n = find(art)
-        if n is None or not usable(n, candidate=True):
+        # 79.19.40.29 (part 2a): a remedy-set article (A.never_line: 1218 c.c. is one) may still be a note's lead --
+        # in a civil case the lead 1218 c.c. never reached the candidates on .28; an accused's general part never
+        if n is None or n.get(A.DEFENCE_GENERAL) or not usable({**n, "remedy": False}, candidate=True):
             continue
         c = next((x for x in out + held_no if x["article"] == n["article"]), None)
         if c is None:
@@ -974,6 +997,9 @@ def human_text(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others: Seq
         parts += ["", str(labels.get("penal_lead") or
                           "Rito penale: la «linea» è uno dei reati candidati C; un altro articolo può sostenere al più "
                           "una «subordinata».")]
+    if attempt_asked(inp):          # 79.19.40.29 (part 3a, ATTEMPT_EXPOSURE): one more field, the «linea»'s only
+        parts += ["", str(labels.get("attempt_field") or "Per la sola «linea» aggiungi il campo \"tentato\": true "
+                          "se, sui fatti, il reato è soltanto tentato (art. 56 c.p.), false se è consumato.")]
     elif (act := fixed_act(inp, cands)).get("fixed"):     # 79.19.40.14 (item 8): the challenged act's rule leads
         parts += ["", str(labels.get("act_fixed") or
                           "{id} (art. {article}) è la «linea»: disciplina l'atto impugnato ({kind}). Le norme sulla "
@@ -993,7 +1019,8 @@ _LINES_ERROR_RE = re.compile(r"^(\d+) linee valide")
 
 def retry_messages(messages: Sequence[Any], over: Sequence[Dict[str, Any]], error: str = "",
                    record: Optional[Dict[str, Any]] = None,
-                   non_offence: Optional[Dict[str, Any]] = None) -> Tuple[List[Any], str]:
+                   non_offence: Optional[Dict[str, Any]] = None,
+                   lead_only: Optional[Dict[str, Any]] = None) -> Tuple[List[Any], str]:
     """v79.19.36.2 (addendum): (the retry's messages, the line added) -- after a «linea» refused on a verified «no»
     (over: the attempts' «line_over_fit_no», its outcome «refused»), the human message ends with one line naming it
     (label «retry_fit_no»). 4 Dec review (row 169): after a reply with no single «linea» (error: check_roles' «N linee
@@ -1002,10 +1029,15 @@ def retry_messages(messages: Sequence[Any], over: Sequence[Dict[str, Any]], erro
     labels = config().get("labels") or {}
     refused = next((r for r in reversed(list(over)) if r.get("outcome") == "refused"), None)
     count = _LINES_ERROR_RE.match(str(error or ""))
-    if not messages or (refused is None and count is None and not record and not non_offence):
+    if not messages or (refused is None and count is None and not record and not non_offence and not lead_only):
         return list(messages), ""
     from langchain_core.messages import HumanMessage
-    if non_offence:                     # 79.19.40.24 (item 1c): a non-offence named the «linea» in a penal rito
+    if lead_only:                       # 79.19.40.29 (part 2b): another «linea» than the note's lead
+        note = str(labels.get("retry_note_lead") or
+                   "{id} non è tra gli articoli che la nota di distinzione presenta come linea: la «linea» è uno di "
+                   "questi: {leads}; agli altri candidati assegna «subordinata» o «esclusa»").format(
+            id=lead_only["id"], leads=", ".join(f"{x['id']} (art. {x['article']})" for x in lead_only["lead"]))
+    elif non_offence:                     # 79.19.40.24 (item 1c): a non-offence named the «linea» in a penal rito
         note = str(labels.get("retry_non_offence") or
                    "{id} (art. {article}) non è un reato: può essere al più «subordinata»; scegli la «linea» tra i "
                    "reati candidati C").format(id=non_offence["id"], article=non_offence["article"])
@@ -1090,7 +1122,10 @@ def _items(data: Sequence[Any]) -> List[Dict[str, str]]:
             raise ValueError(f"ruolo non ammesso: {ruolo!r}")
         if not isinstance(why, str):
             raise ValueError("un elemento senza perché")
-        out.append({"id": rid.strip(), "ruolo": ruolo, "perche": " ".join(why.split())})
+        got = {"id": rid.strip(), "ruolo": ruolo, "perche": " ".join(why.split())}
+        if isinstance(item.get("tentato"), bool):       # 79.19.40.29 (part 3a): the lead offence attempted or not
+            got["tentato"] = item["tentato"]
+        out.append(got)
     return out
 
 
@@ -1114,6 +1149,11 @@ class NonOffenceLine(ValueError):
     """79.19.40.24 (item 1c): a «linea» on an article that is no offence in a penal rito -- refused on both attempts."""
 
 
+class NoteLeadLine(ValueError):
+    """79.19.40.29 (part 2b, NOTE_LEAD_ONLY): a «linea» on another article than an applied note's lead offered --
+    refused on the first attempt, its retry naming them."""
+
+
 class FitNoLine(ValueError):
     """v79.19.36.2 (addendum): a «linea» on a candidate the fit verifiably said «no» to -- refused (the reply is
     malformed, retried once)."""
@@ -1124,7 +1164,9 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
                 over_log: Optional[List[Dict[str, Any]]] = None, charge_id: str = "",
                 fixed_id: str = "", refuse_record_line: bool = False,
                 record_log: Optional[List[Dict[str, Any]]] = None, refuse_non_offence: bool = False,
-                non_offence_log: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+                non_offence_log: Optional[List[Dict[str, Any]]] = None, lead_only: Sequence[str] = (),
+                refuse_lead_only: bool = False, lead_only_log: Optional[List[Dict[str, Any]]] = None
+                ) -> Dict[str, Any]:
     """B: {"roles" [{id, article, ruolo, perche, altro, difesa}], "bad_ids", "altro", "read_ids", "ignored", "defence",
     "defence_ignored"} -- an id neither a candidate's nor a listed record's dropped (v79.19.36, row 152: unless it is
     written as one of their articles -- read_id, «read_ids» {written: id}), an id once (its first item); a listed
@@ -1222,7 +1264,8 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
             _log("line_record_lead_refused", rec)
             raise RecordLine(f"{rid} (art. {entry['article']}): elencato senza testo, al più «subordinata»")
         roles.append({"id": rid, "article": entry["article"], "ruolo": ruolo, "perche": it["perche"],
-                      "altro": kind == "R", "difesa": kind == "D"})
+                      "altro": kind == "R", "difesa": kind == "D",
+                      **({"tentato": it["tentato"]} if "tentato" in it else {})})      # 79.19.40.29 (part 3a)
     lines = [r for r in roles if r["ruolo"] == LINEA]
     forced = ""
     charge_id = charge_id or fixed_id               # row 172: the fixed charge, as row 168's
@@ -1240,6 +1283,35 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
         said = ", ".join(f"{r['id']}={r['ruolo']}" for r in roles)       # row 169: what the reply did say
         raise ValueError(f"{len(lines)} linee valide (una sola richiesta)" + (f"; id sconosciuti: {bad}" if bad else "")
                          + (f"; ruoli: {said}" if said else ""))
+    lead_ids = [x for x in lead_only or [] if x in known and known[x][1] == "C"]
+    if lead_ids and lines[0]["id"] not in lead_ids and not (fixed_id and lines[0]["id"] == fixed_id):
+        # 79.19.40.29 (part 2b, NOTE_LEAD_ONLY): an applied note's lead articles offered -- the «linea» is one of them:
+        # another refused once (NoteLeadLine, the retry's note names them); on the retry the model's «linea» is read
+        # as «subordinata» and the lead it ranked (a «subordinata» first, then any not «esclusa», then the list's
+        # first) is the «linea»; its other roles kept
+        rec = {"id": lines[0]["id"], "article": lines[0]["article"], "perche": lines[0]["perche"],
+               "lead": [{"id": x, "article": known[x][0]["article"]} for x in lead_ids]}
+        if refuse_lead_only:
+            if lead_only_log is not None:
+                lead_only_log.append({**rec, "outcome": "refused"})
+            _log("line_note_lead_only", {**rec, "outcome": "refused"})
+            raise NoteLeadLine(f"{rec['id']} (art. {rec['article']}): la «linea» è uno degli articoli che la nota "
+                               f"presenta come linea ({', '.join(x['id'] for x in rec['lead'])})")
+        given = {r["id"]: r for r in roles}
+        pick = next((x for x in lead_ids if (given.get(x) or {}).get("ruolo") == SUBORDINATA), None) or \
+            next((x for x in lead_ids if (given.get(x) or {}).get("ruolo") != ESCLUSA), None) or lead_ids[0]
+        lines[0]["ruolo"] = SUBORDINATA
+        mine = given.get(pick)
+        if mine is not None:
+            mine["ruolo"] = LINEA
+            roles = [mine] + [r for r in roles if r is not mine]
+        else:
+            roles = [{"id": pick, "article": known[pick][0]["article"], "ruolo": LINEA, "perche": "", "altro": False,
+                      "difesa": False}] + roles
+        lines = [r for r in roles if r["ruolo"] == LINEA]
+        if lead_only_log is not None:
+            lead_only_log.append({**rec, "outcome": "lead_set", "set": pick})
+        _log("line_note_lead_only", {**rec, "outcome": "lead_set", "set": pick})
     return {"roles": roles, "bad_ids": bad, "altro": [r["id"] for r in roles if r["altro"]], "read_ids": read,
             "ignored": ignored, "defence": next((r["id"] for r in roles if r["difesa"]), ""),
             "defence_ignored": off, "over_fit_no": list(over), "charge_forced": forced,
@@ -1314,6 +1386,8 @@ def analysis_from_roles(inp: Dict[str, Any], got: Dict[str, Any], cands: Sequenc
         e = entries[first["id"]]
         why = A.FALLBACK_TESI["penale"].format(rubrica=A._stop(e.get("rubrica") or f"art. {e['article']}"))
     lead = _line(entries[first["id"]], inp, why, A.VERIFIED)
+    if attempt_asked(inp) and isinstance(first.get("tentato"), bool):     # 79.19.40.29 (part 3a): the lead's only
+        lead["tentato"] = first["tentato"]
     subs: List[Dict[str, Any]] = []         # v79.19.36: every «subordinata», in the reply's order, each article once
     # 3 Dec review (row 158): at most max_subordinates of them, at most max_other_subordinates a listed record (an R
     # id: the model saw its rubrica and grade, not its text) -- 0 / null: no bound, as released. On 24 answers 7 steps
@@ -1470,6 +1544,9 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
         fixed_id = fixed["id"] if fixed.get("fixed") else ""        # 79.19.37.1 (row 172)
         fixed_id = fixed_id or (act["id"] if act.get("fixed") else "")      # 79.19.40.14 (item 8): the act's rule
 
+        # 79.19.40.29 (part 2b, NOTE_LEAD_ONLY): the note's lead candidates -- the «linea» one of them
+        lead_only = [c["id"] for c in cands if c.get("note_lead")] if note_lead_only() else []
+        lead_led: List[Dict[str, Any]] = []
         records_led: List[Dict[str, Any]] = []      # 79.19.40.21 (item 2c): the R records named the «linea»
         non_offence_led: List[Dict[str, Any]] = []  # 79.19.40.24 (item 1c): the non-offences named the «linea»
         ordered = list_order()
@@ -1481,7 +1558,8 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
                 return {**check_roles(items, cands, others, defences, refuse_fit_no=refuse, over_log=over,
                                       charge_id=charge_id, fixed_id=fixed_id, refuse_record_line=ordered,
                                       record_log=records_led, refuse_non_offence=penal,
-                                      non_offence_log=non_offence_led), "truncated": cut}
+                                      non_offence_log=non_offence_led, lead_only=lead_only,
+                                      refuse_lead_only=refuse, lead_only_log=lead_led), "truncated": cut}
             return parse
         first = A.call_once(messages, call, deadline - (time.time() - t0), attempt=1, kwargs=kwargs,
                             parse=parse_for(True))
@@ -1489,6 +1567,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
         replies.append(_reply_entry(1, first))
         led_first = len(records_led)
         non_first = len(non_offence_led)
+        lead_refused = next((x for x in lead_led if x.get("outcome") == "refused"), None)
         if first["status"] != A.OK:             # one retry, the same input, the reserve's time left
             remaining = deadline - (time.time() - t0)
             if remaining > 0:
@@ -1497,7 +1576,8 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
                 # refusal its message says so in one line (retry_messages)
                 again_messages, retry_note = retry_messages(messages, over, first["error"],
                                                             records_led[-1] if led_first else None,
-                                                            non_offence_led[-1] if non_first else None)
+                                                            non_offence_led[-1] if non_first else None,
+                                                            lead_refused)
                 again = A.call_once(again_messages, call, remaining, attempt=2, kwargs=kwargs, parse=parse_for(False))
                 calls.append(_entry(2, again))
                 replies.append(_reply_entry(2, again))
@@ -1532,8 +1612,13 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
                 pool = [c for c in cands if offence(c["article"]) and not c.get("fit_no")]
                 lead_c = next(iter([c for c in pool if not c.get("fit_said_no")] or pool), None)
                 counters["line_step_non_offence_lead"] = 1
+            if lead_only:
+                # 79.19.40.29 (part 2b, NOTE_LEAD_ONLY): the failed step's lead is the note's lead -- the first offered
+                lead_c = next(c for c in cands if c["id"] == lead_only[0])
+                counters["line_step_note_lead_fallback"] = 1
             analysis = fallback_analysis(inp, lead_c) if lead_c else None
         counters["line_step_over_fit_no"] = len(over)
+        counters["line_step_note_lead_only"] = len(lead_led)
         counters[A.SKIPPED_REASON] = analysis["fallback_skipped_reason"] if analysis else A.SKIP_STEP_FAILED
         claimed = claim_log(inp, analysis, cands) if analysis else {}   # v79.19.36.1: as the old step logs it
         if claimed:
@@ -1578,6 +1663,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
              "fallback": bool(counters["line_step_fallback"]), "tokens_out": counters["line_step_tokens_out"],
              "record_lead_refused": list(records_led) if cands else [],                       # 79.19.40.21 (2c)
              "non_offence_lead_refused": list(non_offence_led) if cands else [],              # 79.19.40.24 (1c)
+             "note_lead_only": list(lead_led) if cands else [],                               # 79.19.40.29 (2b)
              "left_out": left_out(inp, cands, others),                                        # 79.19.40.22 (1a)
              **({"distinction_notes": list((inp.get("distinction") or {}).get("ids") or [])}  # 79.19.40.23
                 if (inp.get("distinction") or {}).get("ids") else {}),
@@ -1594,7 +1680,10 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
         result["rejected"] = accounted
     except Exception:       # noqa: BLE001 -- the accounting never fails the step
         accounted = []
+    if "tentato" in lead:          # 79.19.40.29 (part 3a): the field, logged
+        trace["tentato"] = bool(lead["tentato"])
     _log("line_step", {"status": status, "error": error, "seconds": seconds, "lead": trace["lead"],
+                       **({"tentato": trace["tentato"]} if "tentato" in trace else {}),
                        "subordinate": trace["subordinate"], "subordinates": trace["subordinates"],
                        "truncated": trace["truncated"], "fallback": trace["fallback"],
                        "subs_dropped": trace["subs_dropped"], "defence": trace["defence"],
