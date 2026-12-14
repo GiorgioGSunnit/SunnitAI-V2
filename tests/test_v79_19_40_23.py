@@ -242,7 +242,8 @@ def test_the_trace_and_line_show_applied_skipped_and_why():
 
 def test_the_notes_file_is_saved_as_given():
     raw = (ROOT / "data/distinction_notes.json").read_bytes()
-    assert hashlib.sha256(raw).hexdigest() == "3c694d760fa80e8955ae00c979ae99d3f8fcf2827dba99f0f8a11f8c4dcdd173"
+    # 79.19.40.26: the lawyer's final file (17 notes, approved)
+    assert hashlib.sha256(raw).hexdigest() == "812b920622145d4590b9e8731b7ddda9858f04ece75e96b78daa7a4679200c46"
     notes = json.loads(raw)
-    assert [n["status"] for n in notes] == ["draft"] * 11
+    assert [n["status"] for n in notes] == ["approved"] * 17
     assert DN.notes()[0]["id"] == "interposizione_acquisto"

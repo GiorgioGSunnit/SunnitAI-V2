@@ -1,0 +1,41 @@
+{
+  "_doc": "79.19.40.26 (part 4c): the five codice penale articles as the lawyer's table gives them (docs/lawyer/risposte_definitive_2026-12-14.docx, section 4, «Scheda dei cinque articoli del codice penale»; every cell copied exactly). Read by src/rag/procedural_facts.py (confirmed): for these numbers of the c.p. the procedural facts printed -- «pena», «procedibilita», «competenza» (the table's «Rito») -- are the table's, over the store's; «offence» false (639-ter: circumstances, not an offence) -- no facts at all, so no pena and no rito are printed for it (lawyer_method.charge_rites gives no rite on it). «title»: the table's words in brackets. «notes»: the lawyer's two warnings to the team, kept as written. Approved by the lawyer; never edited here.",
+  "status": "approvato dall'avvocato (risposte definitive, 14 dicembre 2026, sezione 4)",
+  "articles": {
+    "409": {
+      "title": "turbamento di un funerale",
+      "pena": "reclusione fino a 1 anno",
+      "procedibilita": "d’ufficio",
+      "rito": "tribunale monocratico, citazione diretta"
+    },
+    "462": {
+      "title": "falsificazione di biglietti di pubbliche imprese di trasporto",
+      "pena": "reclusione fino a 1 anno e multa da 10 a 206 euro",
+      "procedibilita": "d’ufficio",
+      "rito": "tribunale monocratico, citazione diretta"
+    },
+    "517-sexies": {
+      "title": "frode alimentare, l. 75/2026",
+      "pena": "reclusione da 2 mesi a 1 anno e multa da 1.000 a 4.000 euro; non punibile se di lieve entità; pena diminuita dalla metà a due terzi per chi collabora (art. 517-quinquies); aggravanti e pene accessorie nell’art. 517-octies",
+      "procedibilita": "d’ufficio",
+      "rito": "tribunale monocratico, citazione diretta"
+    },
+    "612-quater": {
+      "title": "diffusione di contenuti generati o alterati con IA, l. 132/2025",
+      "pena": "reclusione da 1 a 5 anni; per l’ente da 200 a 700 quote (art. 25-vicies d.lgs. 231/2001, introdotto dal d.lgs. 160/2026)",
+      "procedibilita": "a querela; d’ufficio se connesso a un delitto procedibile d’ufficio o se la vittima è incapace per età o infermità o è una pubblica autorità offesa per le sue funzioni",
+      "rito": "tribunale monocratico, udienza preliminare (pena massima sopra 4 anni, non compreso nell’art. 550, comma 2, c.p.p.)"
+    },
+    "639-ter": {
+      "title": "circostanze attenuanti",
+      "pena": "non è un reato: il sistema non stampa pena né rito",
+      "procedibilita": "—",
+      "rito": "—",
+      "offence": false
+    }
+  },
+  "notes": [
+    "La procedibilità d’ufficio di 409, 462 e 517-sexies non è scritta negli articoli: si ricava dal fatto che nessuna norma prevede la querela.",
+    "Il rito si basa sulla pena del reato base. Le aggravanti a effetto speciale possono spostarlo, e il sistema deve segnalarlo quando le contesta."
+  ]
+}

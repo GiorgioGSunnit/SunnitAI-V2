@@ -547,6 +547,55 @@ def _named_law(state: Dict[str, Any], query: str, driver, database: str) -> str:
     return str(doc["id"]) if doc else ""
 
 
+def _article_holders(number: str, state: Dict[str, Any], driver, database: str) -> List[Dict[str, Any]]:
+    """79.19.40.26 (part 3a): the loaded documents ({"id", "name"}) holding an article of this number -- its section
+    named as the router's lookup reads it (N, N.…, N_…), visible to the user."""
+    with driver.session(database=database) as session:
+        got = session.run(
+            "MATCH (d:Document)-[:CONTAINS]->(s:Section)\n"
+            "WHERE (s.name = $article_number OR s.name STARTS WITH $article_number + '.'\n"
+            "       OR s.name STARTS WITH $article_number + '_')\n"
+            f"AND {_visibility_filter()}\n"
+            "RETURN DISTINCT d.id AS id, d.name AS name",
+            article_number=str(number), user_id=state.get("user_id") or "", tenant_id=state.get("tenant_id") or "")
+        return [{"id": r["id"], "name": r["name"]} for r in got]
+
+
+def _context_law(state: Dict[str, Any], query: str, article_refs: List[tuple], driver, database: str,
+                 holders=None) -> Optional[Dict[str, Any]]:
+    """79.19.40.26 (part 3a, BARE_ARTICLE_CONTEXT_LAW): {"id", "name", "law", "rito"} of the law a bare article request
+    that names none is answered from -- the conversation's case's rito (state «conversation_rito», set by the session
+    from its open case) and exactly one loaded document of that matter's laws (article_answer.context_law) holding
+    every asked number; None with the switch off, a law named, no rito, or none or several such documents. holders
+    (number) -> the documents holding it (default: the graph's, _article_holders). Logged article_context_law."""
+    from .. import article_answer, intake
+    if not article_answer.context_enabled() or not article_refs:
+        return None
+    message = str(state.get("raw_query") or query or "")
+    if not intake.direct_article_question(message):
+        return None
+    asked = article_answer.law_asked(message)
+    if asked.get("text") or asked.get("pairs"):
+        return None
+    rito = str(state.get("conversation_rito") or "")
+    log: Dict[str, Any] = {"rito": rito, "numbers": [str(n) for n, _ in article_refs]}
+    chosen = None
+    if rito and (holders is not None or driver is not None):
+        try:
+            found = [(str(n), list((holders or (lambda x: _article_holders(x, state, driver, database)))(str(n))))
+                     for n, _ in article_refs]
+        except Exception as exc:        # noqa: BLE001 -- no choice: the request is answered as before
+            logger.warning("[article_router] context law not read: %s", exc)
+            found = []
+        picks = [article_answer.context_law(h, rito) for _, h in found]
+        log["holders"] = {n: [str(x.get("name") or "") for x in h] for n, h in found}
+        if picks and all(picks) and len({p["id"] for p in picks}) == 1:
+            chosen = {**picks[0], "rito": rito}
+    log["chosen"] = (chosen or {}).get("name") or ""
+    vlog("article_context_law", log)
+    return chosen
+
+
 def request_named(request: Dict[str, Any], rows: List[Dict[str, Any]], driver, database: str) -> Dict[str, Any]:
     """The request with its law's name -- a row's, else the graph's Document; "" when neither reads."""
     name = next((str((r.get("d") or {}).get("name") or "") for r in rows
@@ -741,9 +790,16 @@ def article_router(state: Dict[str, Any], driver, database: str) -> Dict[str, An
         }
 
     all_refs = [ref for _, ref in article_refs]
+    # 79.19.40.26 (part 3a, BARE_ARTICLE_CONTEXT_LAW): a bare article request naming no law -- the one loaded law of the
+    # conversation's matter that holds the article, when exactly one does (else as before: the request is refused)
+    context = None if used_keyword_fallback else _context_law(state, query, article_refs, driver, database)
+    if context:
+        law_hint = hint_out = context["id"]
     # 79.19.40.17 (part A): a bare article request («articolo N <law>») in a law the router resolved -- answered from
     # the article as loaded (article_answer); the numbers the query names, never the keyword model's
     request = article_request(state, article_refs, law_hint, used_keyword_fallback)
+    if request and context:
+        request["law_context"] = {"law": context["name"], "rito": context["rito"]}
 
     _multi_doc_names = state.get("_multi_article_doc_names") or {}
     all_data: List[Dict[str, Any]] = []

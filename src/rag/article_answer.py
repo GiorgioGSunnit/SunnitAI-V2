@@ -25,7 +25,12 @@ Now (A2), in this order:
      are written as citations in the explanation (clean_labels); the Fonti line is not printed;
   g. an article the resolved law does not hold: NOT_FOUND, nothing else, no model call;
   h. the sources-and-currency block as the opinion path prints it (law_currency.block_for, SOURCES_CURRENCY).
-Logged «article_answer» {numbers, law, found, missing, related, dropped, grounding, block}."""
+Logged «article_answer» {numbers, law, found, missing, related, dropped, grounding, block}.
+79.19.40.26 (part 3a, BARE_ARTICLE_CONTEXT_LAW, default false): a request naming no law is answered from the one loaded
+law of the conversation's matter that holds the article (context_law), the reply saying which (CONTEXT_LAW, draft);
+else asked, as before."""
+import json
+import os
 import re
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -38,6 +43,14 @@ LAW_NOT_FOUND = "Non ho trovato l'articolo {number} di «{law}» tra i testi car
 # 79.19.40.18 (part 3): the request names no law -- which one is not guessed
 NO_LAW = ("Non ho cercato l'articolo {number}: la richiesta non dice di quale legge o codice. Indica la legge o il "
           "codice e lo riporto.")
+# 79.19.40.26 (part 3a, BARE_ARTICLE_CONTEXT_LAW, default false): the request names no law -- the law chosen from the
+# conversation's matter (context_law: exactly one loaded law of the matter holds the article), said before the article
+CONTEXT_FLAG = "BARE_ARTICLE_CONTEXT_LAW"
+CONTEXT_LAW = ("La richiesta non indica la legge: riporto l'art. {number} {law}, perché nella materia {matter} del caso "
+               "è l'unica tra le leggi caricate che contiene questo articolo.")
+CONTEXT_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data",
+                            "bare_article_laws.json")
+_CONTEXT: Dict[str, Any] = {}
 OPENING = "**{citation}**{heading}\n\n{text}"
 RELATED_HEAD = "ARTICOLO RICHIAMATO DAL TESTO"
 ASKED_HEAD = "ARTICOLO RICHIESTO"
@@ -181,6 +194,69 @@ def named_document(message: Any, docs: Sequence[Dict[str, Any]]) -> Optional[Dic
     if not scored:
         return None
     return min(scored, key=lambda x: (-x[0], x[1]))[2]
+
+
+def context_enabled() -> bool:
+    """79.19.40.26 (part 3a): BARE_ARTICLE_CONTEXT_LAW."""
+    from .feature_flags import enabled
+    return enabled(CONTEXT_FLAG)
+
+
+def context_table() -> Dict[str, Any]:
+    """data/bare_article_laws.json, read once ({} when missing or unreadable)."""
+    if "d" not in _CONTEXT:
+        try:
+            with open(CONTEXT_FILE, encoding="utf-8") as f:
+                _CONTEXT["d"] = json.load(f)
+        except (OSError, ValueError):
+            _CONTEXT["d"] = {}
+    return _CONTEXT["d"]
+
+
+def matter_laws(rito: str) -> List[str]:
+    """The law keys (distinction_notes.law_key) consistent with the rito -- data/bare_article_laws.json «riti»; a
+    citation the corpus table cannot resolve left out."""
+    from .distinction_notes import law_key
+    keys = [law_key(x) for x in (context_table().get("riti") or {}).get(str(rito or ""), []) or []]
+    return list(dict.fromkeys(k for k in keys if k))
+
+
+def context_law(holders: Sequence[Dict[str, Any]], rito: str) -> Optional[Dict[str, Any]]:
+    """79.19.40.26 (part 3a): among the loaded documents that hold the asked article (holders: {"id", "name"}), the one
+    whose law (distinction_notes.law_key of its name) is consistent with the rito -- {"id", "name", "law"}, only when
+    exactly one document is; None otherwise (none, several, no rito)."""
+    from .distinction_notes import law_key
+    allowed = set(matter_laws(rito))
+    if not allowed:
+        return None
+    fit = {str(h.get("id")): h for h in holders or [] if h.get("id") and law_key(str(h.get("name") or "")) in allowed}
+    if len(fit) != 1:
+        return None
+    h = next(iter(fit.values()))
+    return {"id": str(h["id"]), "name": str(h.get("name") or ""), "law": law_key(str(h.get("name") or ""))}
+
+
+def conversation_rito(anchors: Optional[Dict[str, Any]]) -> str:
+    """79.19.40.26 (part 3a): the rito of the case the conversation established -- the session's open case
+    (interactive_flow.active): its held frame's verified matter, else its text (rito_procedure.rito_of); "" for none."""
+    from . import case_frame, interactive_flow as flow, rito_procedure
+    state = flow.active(anchors)
+    if not state:
+        return ""
+    held = case_frame.held(state)
+    frame = case_frame._frame(held) if held else {}
+    matter = flow.verified_matter({"frame": frame}) if frame else ""
+    rito = rito_procedure.rito_of(matter, flow.case_text(state))[0]
+    return "" if rito in ("", "sconosciuto") else str(rito)
+
+
+def context_line(number: str, law_name: str, rito: str) -> str:
+    """CONTEXT_LAW for the chosen law."""
+    from . import article_codes
+    from .corpus_laws import without_edition
+    law = article_codes._label(law_name) or without_edition(law_name)
+    matter = str((context_table().get("names") or {}).get(rito) or rito)
+    return CONTEXT_LAW.format(number=number, law=law, matter=matter)
 
 
 def applies(state: Dict[str, Any]) -> bool:
@@ -373,7 +449,9 @@ def answer(state: Dict[str, Any], call: Callable[..., str], max_tokens: int = 90
         # 79.19.40.18 (part 3): the law resolved is the request's (number and year, else a name) -- else said, and
         # stop: never another law's article
         stop = ""
-        if not wanted.get("text") and not wanted.get("pairs"):
+        if req.get("law_context"):                     # 79.19.40.26 (part 3a): chosen from the case's matter
+            log["law_context"] = dict(req["law_context"])
+        elif not wanted.get("text") and not wanted.get("pairs"):
             stop = "\n\n".join(NO_LAW.format(number=n) for n in numbers)
             log["refused"] = "no law named"
         elif not law_matches(wanted, law_name, req.get("law_aliases") or []):
@@ -426,6 +504,9 @@ def answer(state: Dict[str, Any], call: Callable[..., str], max_tokens: int = 90
         sources = ""
     log["block"] = bool(sources)
     head = "\n\n".join(opening(r, law_name) for r in asked)
+    if req.get("law_context"):          # 79.19.40.26 (part 3a): which law was chosen, said first
+        said = context_line(", ".join(r["_article"][0] for r in asked), law_name, str(req["law_context"].get("rito")))
+        head = f"{said}\n\n{head}"
     out = "\n\n".join(x for x in (head, text, gone, sources) if x and x.strip())
     vlog("article_answer", log)
     return {"answer": out, "references": material, "citations": _extract_citations(material),

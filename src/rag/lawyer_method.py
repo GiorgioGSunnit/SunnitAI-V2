@@ -1837,12 +1837,15 @@ def charge_rites(records: Dict[str, Dict[str, Any]], rows: Sequence[Dict[str, An
     case's circumstance records -- the attenuanti held (held_attenuanti) give the patteggiamento's best case; each
     status carries them («attenuanti»). 79.19.40.15 (item 1): hypothesis, the opinion's leading offence when no charge
     is confirmed (interactive_flow.procedure_on_lead) -- it sets the riti, never a threat record's order; each status
-    carries it («hypothesis»)."""
+    carries it («hypothesis»). 79.19.40.26 (part 4c): [] for a c.p. article the lawyer's table says is no offence
+    (procedural_facts.confirmed_not_offence: 639-ter)."""
     if _family_key(posture or {}) != "penale":
         return []
-    from . import posture as posture_mod, issue_records
+    from . import posture as posture_mod, issue_records, procedural_facts
     if hypothesis:
         pena_text, number = charge_pena(hypothesis, rows)
+        if procedural_facts.confirmed_not_offence(number):     # 79.19.40.26 (part 4c): no offence, no rito
+            return []
         held = held_attenuanti(circumstances)
         return [{**x, "charge": hypothesis, "pena": pena_text, "attenuanti": held, "hypothesis": True}
                 for x in rite_statuses(pena_text, number, held)]
@@ -1853,6 +1856,8 @@ def charge_rites(records: Dict[str, Dict[str, Any]], rows: Sequence[Dict[str, An
     label = posture_mod.heaviest([main_threat(records or {})] + threats, rows) if threats else ""
     label = label or main_threat(records or {}) or article or next(iter(posture_mod.intake_charges(posture)), "")
     pena_text, number = charge_pena(label, rows)
+    if procedural_facts.confirmed_not_offence(number):     # 79.19.40.26 (part 4c): no offence, no rito
+        return []
     held = held_attenuanti(circumstances)
     return [{**x, "charge": label, "pena": pena_text, "attenuanti": held}
             for x in rite_statuses(pena_text, number, held)]

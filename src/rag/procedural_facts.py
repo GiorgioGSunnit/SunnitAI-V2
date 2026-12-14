@@ -14,6 +14,7 @@ writer sentence on these points is checked against them (consistency()).
 
 import json
 import logging
+import os
 import re
 import unicodedata
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
@@ -820,12 +821,63 @@ def with_schema(row: Optional[Dict[str, Any]], facts: Dict[str, Any]) -> Dict[st
 
 def facts_of(row: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """v79.12.3: a row's facts as the pipeline reads them -- its "_proc" (attach: the store's, else computed, with the
-    schema's block applied), else computed from its text now with the schema's block (with_schema); {} for none."""
+    schema's block applied), else computed from its text now with the schema's block (with_schema); {} for none.
+    79.19.40.26 (part 4c): a c.p. article of the lawyer's table (confirmed_facts) -- the table's."""
     if not row:
         return {}
-    if row.get("_proc"):
-        return row["_proc"]
-    return with_schema(row, from_row(row))
+    base = row["_proc"] if row.get("_proc") else with_schema(row, from_row(row))
+    ref = row.get("_article") or ()
+    if len(ref) == 2 and _code(ref[1]) == "c.p.":
+        got = confirmed_facts(str(ref[0]), base)
+        if got is not None:
+            return got
+    return base
+
+
+# 79.19.40.26 (part 4c): the lawyer's table of five c.p. articles (data/cp_articles_confirmed.json)
+CONFIRMED_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data",
+                              "cp_articles_confirmed.json")
+_CONFIRMED: Dict[str, Any] = {}
+
+
+def confirmed() -> Dict[str, Dict[str, Any]]:
+    """{c.p. number: the table's entry} (data/cp_articles_confirmed.json «articles», read once; {} when missing)."""
+    if "d" not in _CONFIRMED:
+        try:
+            with open(CONFIRMED_FILE, encoding="utf-8") as f:
+                _CONFIRMED["d"] = dict(json.load(f).get("articles") or {})
+        except (OSError, ValueError):
+            _CONFIRMED["d"] = {}
+    return _CONFIRMED["d"]
+
+
+def _entry(number: Any) -> Dict[str, Any]:
+    from .article_suffix import normalize_number
+    return confirmed().get(normalize_number(str(number or "")) or str(number or "")) or {}
+
+
+def confirmed_not_offence(number: Any) -> bool:
+    """The lawyer's table says this c.p. article is no offence (639-ter): no pena, no rito."""
+    return _entry(number).get("offence") is False
+
+
+def confirmed_facts(number: str, base: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """79.19.40.26 (part 4c): the facts of a c.p. article the lawyer's table gives -- the store's (base) with the
+    table's «pena», «procedibilita» and «competenza» (its «Rito») over them, «querela» as the table's procedibilità
+    starts; {} for an article the table says is no offence (no facts: nothing printed); None for any other article."""
+    entry = _entry(number)
+    if not entry:
+        return None
+    if entry.get("offence") is False:
+        return {}
+    proc = str(entry.get("procedibilita") or "")
+    out = {**(base or {}), "pena": str(entry.get("pena") or ""), "procedibilita": proc,
+           "competenza": str(entry.get("rito") or ""), "querela": proc.lower().startswith("a querela"),
+           "confirmed": "avvocato, 14/12/2026"}
+    if not out["querela"]:
+        for key in ("querela_comma", "querela_termine", "remissione", "ufficio_condizioni"):
+            out.pop(key, None)
+    return out
 
 
 # v60s (6): the markers the corpus leaves in an article's text -- «(abrogato)», «(soppresso)», footnotes «(3)», «[196]» --
@@ -912,18 +964,20 @@ def by_number(rows: Iterable[Dict[str, Any]], code: str = "c.p.") -> Dict[str, D
                 found, since = termini(commi), decorrenze(commi)
                 facts = {**facts, **({"termini": found} if found else {}), **({"decorrenze": since} if since else {})}
             if facts and code == "c.p." and str(ref[0]) not in out:     # v79.19.37 (A): every pena its text states
-                facts = {**facts, "pene": penas_of(row)}
+                facts = {**facts, "pene": penas_of(row, facts.get("pena") if facts.get("confirmed") else "")}
             if facts:
                 out.setdefault(str(ref[0]), facts)
     return out
 
 
-def penas_of(row: Dict[str, Any]) -> List[List[float]]:
+def penas_of(row: Dict[str, Any], confirmed: str = "") -> List[List[float]]:
     """v79.19.37 (A): [[low, high]] in years of every detention range the row's text states (lawyer_method.pena_of on
-    each sentence) -- the writer's figure is checked against them all, the aggravated commi's too."""
+    each sentence) -- the writer's figure is checked against them all, the aggravated commi's too. 79.19.40.26 (part
+    4c): confirmed, the lawyer's table's pena for the article (confirmed_facts), read first."""
     from .lawyer_method import pena_of
     s = row.get("s") or {}
-    text = " ".join(str(s.get("plain_text") or s.get("abstract") or "").split())
+    text = " ".join(x for x in (str(confirmed or ""), " ".join(str(s.get("plain_text") or s.get("abstract") or "").split()))
+                    if x)
     out: List[List[float]] = []
     for piece in re.split(r"(?<=[.;:])\s+", text):
         p = pena_of(piece)

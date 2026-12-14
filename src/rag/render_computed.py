@@ -1223,11 +1223,12 @@ def own_trascrizione(analysis: Dict[str, Any], gated: set, untriggered_tools: Se
 
 
 # 79.19.40.15 (item 1): no charge confirmed, the block computed on the opinion's leading offence -- said as the
-# hypothesis it is, never as the charge (a draft until the lawyer approves it)
+# hypothesis it is, never as the charge. 79.19.40.26 (part 2): the lawyer's wording (docs/lawyer/
+# risposte_definitive_2026-12-14.docx, section 3), approved (data/copy_approved.json) -- it names no article: the block's
+# offences list the lead first
 HYPOTHESIS_TITLE = "Ipotesi del parere"
-HYPOTHESIS_LINE = ("Nessun addebito risulta confermato dai fatti: pena edittale, riti alternativi e particolare tenuità "
-                   "del fatto (art. 131-bis c.p.) sono valutati sull'ipotesi di reato che il parere pone come linea "
-                   "principale, art. {article}{rubrica}, non su un addebito contestato.")
+HYPOTHESIS_LINE = ("Nel caso non è indicata un’imputazione: pena, riti alternativi e tenuità sono valutati sull’ipotesi "
+                   "di reato indicata come linea principale.")
 # 79.19.40.16 (item 3): the line whenever the exposure is not a charge the case states -- by its source
 HYPOTHESIS_LINE_USER = ("Il caso non indica un addebito: pena edittale, riti alternativi e particolare tenuità del fatto "
                         "(art. 131-bis c.p.) sono valutati sull'articolo che la richiesta indica, art. {article}{rubrica}, "

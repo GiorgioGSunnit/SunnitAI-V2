@@ -1,0 +1,26 @@
+{
+  "_doc": "79.19.40.26 (part 3a, BARE_ARTICLE_CONTEXT_LAW, default false; src/rag/article_answer.py context_law): a bare article request that names no law («cosa dice l'articolo 2043?») is answered with the article of a law only when exactly one loaded law consistent with the matter of the conversation's case holds that article (the lawyer, 14 Dec: «Il sistema sceglie la legge più probabile solo se il contesto non lascia dubbi (art. 2043 in un caso civile) e dice quale ha scelto. Altrimenti chiede.»). «riti»: per rito of the case (intake.RITI), the laws consistent with it -- written as citations, each resolved through the corpus table (distinction_notes.law_key: the codes by their sigla, a special law by data/corpus_expected.json); a law the table cannot resolve is never chosen (none is listed). «names»: the matter as the answer says it. The lists are Code's draft: «status» says so until the lawyer approves them.",
+  "status": "bozza — da approvare dall'avvocato",
+  "riti": {
+    "civile": ["c.c.", "c.p.c.", "L. 392/1978", "L. 431/1998", "d.lgs. 206/2005", "d.lgs. 28/2010", "L. 24/2017"],
+    "lavoro": ["c.c.", "c.p.c.", "L. 300/1970", "L. 604/1966", "d.lgs. 23/2015", "d.lgs. 81/2015", "L. 92/2012", "L. 108/1990", "L. 223/1991", "d.lgs. 165/2001"],
+    "famiglia": ["c.c.", "c.p.c.", "L. 898/1970", "L. 76/2016", "L. 184/1983"],
+    "esecuzione": ["c.p.c.", "c.c."],
+    "penale": ["c.p.", "c.p.p."],
+    "penale_gdp": ["c.p.", "c.p.p.", "d.lgs. 274/2000"],
+    "amministrativo": ["L. 241/1990", "c.p.a.", "d.P.R. 380/2001", "d.P.R. 445/2000", "d.lgs. 33/2013", "d.P.R. 327/2001"],
+    "tributario": [],
+    "fallimentare": []
+  },
+  "names": {
+    "civile": "civile",
+    "lavoro": "del lavoro",
+    "famiglia": "di famiglia",
+    "esecuzione": "dell'esecuzione",
+    "penale": "penale",
+    "penale_gdp": "penale",
+    "amministrativo": "amministrativa",
+    "tributario": "tributaria",
+    "fallimentare": "della crisi d'impresa"
+  }
+}

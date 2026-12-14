@@ -93,7 +93,7 @@ def test_the_block_prints_the_lead_as_the_opinion_s_hypothesis(monkeypatch):
     monkeypatch.setattr(R, "blocks", lambda analysis, party: [("Riti alternativi", "- Patteggiamento: ammesso.")])
     text = R.render({"hypothesis_lead": {"article": "640 c.p.", "rubrica": "Truffa"}})
     assert text.startswith(f"**{R.HYPOTHESIS_TITLE}**\n\n")
-    assert "art. 640 c.p. (Truffa), non su un addebito contestato" in text
+    assert R.HYPOTHESIS_LINE in text        # 79.19.40.26 (part 2): the lawyer's wording, the lead named by the line
     assert "addebito di" not in text
     assert not R.render({}).startswith(f"**{R.HYPOTHESIS_TITLE}**")
     monkeypatch.setattr(R, "blocks", lambda analysis, party: [])

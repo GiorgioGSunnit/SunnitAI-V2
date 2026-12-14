@@ -12,5 +12,9 @@
   "warning_future": "Attenzione: {law} è in vigore; il corpus la segna come «{status}» dal {date}",
   "warning_not_yet": "; il testo di «{document}» è nel corpus ma non è ancora in vigore: il parere non lo usa",
   "end": ".",
-  "facts_before": "I fatti del caso ({facts}) sono anteriori al {date}: il parere applica {law}, in vigore al tempo dei fatti."
+  "facts_before": "I fatti del caso ({facts}) sono anteriori al {date}: il parere applica {law}, in vigore al tempo dei fatti.",
+  "_formulas": "79.19.40.26 (part 4a): the lawyer's own formula for a law (docs/lawyer/risposte_definitive_2026-12-14.docx, section 4, copied exactly) -- printed as written in place of the warning (warning, warning_from, warning_by, warning_loaded) when the law's status is not «vigente»; keyed by the law's archive name without its edition (corpus_laws.without_edition, case aside). Approved by the lawyer; never edited here.",
+  "formulas": {
+    "Legge fallimentare": "Sostituita dal Codice della crisi d’impresa e dell’insolvenza (d.lgs. 14/2019) per i ricorsi depositati dal 15 luglio 2022. Continua ad applicarsi ai ricorsi depositati e alle procedure aperte prima di quella data (art. 390 CCII)."
+  }
 }

@@ -132,6 +132,8 @@ class AgentState(TypedDict, total=False):
     article_refs_found: List[str]
     # 79.19.40.17 (part A): a bare article request the router resolved {numbers, law_id, law_name} (article_answer)
     article_request: Optional[Dict[str, Any]]
+    # 79.19.40.26 (part 3a, BARE_ARTICLE_CONTEXT_LAW): the rito of the case the conversation established (the session's)
+    conversation_rito: Optional[str]
     keyword_article_refs: List[tuple]
     bm25_doc_ids: List[str]
     bm25_from_article_lookup: Optional[bool]
@@ -395,7 +397,8 @@ def run(query: str, session_language: str = "it",
         pending_summary: Optional[Dict[str, Any]] = None,
         raw_query: Optional[str] = None,
         skip_calculation: bool = False,
-        deliverable: str = "") -> Dict[str, Any]:
+        deliverable: str = "",
+        conversation_rito: str = "") -> Dict[str, Any]:
     """Run a single query through the agent graph.
 
     Set `skip_calculation` when calling this graph for retrieval only — for
@@ -442,6 +445,8 @@ def run(query: str, session_language: str = "it",
         "confirmed_summary_covers_turns": None,
         "skip_calculation": skip_calculation,
         "deliverable": deliverable or "",
+        # 79.19.40.26 (part 3a): only when given (the session sets it with BARE_ARTICLE_CONTEXT_LAW on)
+        **({"conversation_rito": conversation_rito} if conversation_rito else {}),
     }
     ccnl = _ccnl_turn(raw_query or query, initial_state)
     if ccnl is not None:

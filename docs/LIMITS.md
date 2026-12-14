@@ -583,6 +583,35 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   `lavoro`, `famiglia`, `esecuzione` or `fallimentare` case. The third tie rule (the best-graded candidate) reads the
   line step's candidates' grades only: a note naming a grade-2 record that is not a candidate does not win it.
 
+- **The lawyer's notes and tables (79.19.40.26).** The 17 notes are shown whole (paragraphs and bullet lines as
+  written) to the line step, the writer and the claims call; no limit cuts them (the source and article caps,
+  `JUDGE_SOURCE_CHARS`, `PER_ARTICLE_CHARS`, `TOTAL_CHARS`, read sources and articles only). The laws their articles
+  name that the corpus table cannot resolve, so the note applies only on that exact spelling: d.lgs. 36/2023
+  (`annullamento_autotutela`), R.D. 327/1942 -- cod. nav., not loaded (`titolo_edilizio_e_concessione`), L. 212/2000
+  and d.P.R. 600/1973 (`schema_di_atto_tributario`), d.lgs. 297/1994 and L. 312/1980 (`infortunio_alunno_scuola`),
+  d.lgs. 14/2019 -- CCII and R.D. 267/1942 -- l. fall. (`revocatoria_ordinaria_o_concorsuale`). Rulings a note names
+  are guidance: the writer's check removes any not given as a source (Cassazione, Sezioni Unite, Corte cost., Consiglio
+  di Stato, Adunanza plenaria, with a party's name after the number) with the preposition before it («da», «secondo»,
+  «cfr.») and its connective inside a bracket; a ruling worded otherwise («la sentenza del 2021 della Consulta»)
+  is not recognised. The administrative acts' table is the lawyer's (section 5); its `47 cod. nav.` is kept and never
+  graded (the code is not loaded); the kinds' patterns stay a draft. The c.p. table of five articles replaces the
+  procedural store's pena, procedibilità and rito for those articles only; 639-ter gets no facts and no riti.
+- **The article chosen by the conversation's matter (79.19.40.26, BARE_ARTICLE_CONTEXT_LAW).** The matter is the
+  open case's rito only: a request after the case is closed, or in a session with no case, is asked as before. The
+  laws of each rito are a draft list (`data/bare_article_laws.json`); `tributario` and `fallimentare` list none (their
+  laws are not in the corpus table), so a bare request there is always asked. A follow-up the session answers on the
+  case's own articles (FOLLOWUP_NARROW) never reaches this road. Several documents of one law (two editions) count as
+  several: asked.
+- **Terms that can prejudice the client (79.19.40.26, PREJUDICE_TERMS).** The rule is an instruction to the writer:
+  a term the procedural block and the given articles do not hold is not stated (the checks remove an unsupported
+  date or term as before), and nothing checks that every applicable term was stated. Not measured on a run.
+- **Which law applies in tax matters (79.19.40.26).** The rules of `data/tax_time_rules.json` (the lawyer's section
+  4) are matched on the law's archive name exactly and, for the testo unico on sanctions, on the rito the case text
+  reads (`rito_procedure.rito_of`): a tax crime described without penal words reads as `tributario` and gets the
+  administrative sanctions' line. A law by the procedural act's date or by art. 2 c.p. is never set aside for the
+  facts' date; art. 2 c.p.'s comparison of the two laws is left to the writer. The sanctions' open question is printed
+  as the lawyer wrote it, once per block.
+
 - **A penal rito's lead is an offence (79.19.40.24, LINE_LIST_ORDER).** «Offence» is cp_offences' list for the c.p.
   (an article with a penalty of its own, Libro II onwards: a circumstance with its own penalty, 625 c.p. for one,
   counts) and the penal-provision table for other laws; a penal law the table does not hold is no offence. With no

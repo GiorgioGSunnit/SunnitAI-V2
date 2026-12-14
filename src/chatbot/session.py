@@ -521,6 +521,19 @@ def _fit_history(turns: List[Dict[str, Any]], budget: int) -> List[Dict[str, Any
     return kept
 
 
+def conversation_rito_of(session: "ChatSession") -> str:
+    """79.19.40.26 (part 3a, BARE_ARTICLE_CONTEXT_LAW): the rito of the case the session holds open
+    (article_answer.conversation_rito) -- "" with the switch off, no open case or any failure (the turn as before)."""
+    try:
+        from ..rag import article_answer
+        if not article_answer.context_enabled():
+            return ""
+        return article_answer.conversation_rito(getattr(session, "anchors", None) or {})
+    except Exception as exc:            # noqa: BLE001 -- no matter: the request answered as before
+        logger.warning("conversation rito not read: %s", exc)
+        return ""
+
+
 def build_history_messages(session: "ChatSession") -> List[Dict[str, Any]]:
     """Slice this turn's stored history down to what the LLM call should see.
 
@@ -946,6 +959,7 @@ class ChatBot:
         # History sent to the synthesis LLM (excludes the current user message),
         # sized per session_type — see build_history_messages().
         prior_messages = build_history_messages(session)
+        conversation = conversation_rito_of(session)       # 79.19.40.26 (part 3a): "" with the switch off
         try:
             result = rag_run(
                 resolved_query,
@@ -964,6 +978,7 @@ class ChatBot:
                 pending_summary=pending_summary_in,
                 # v68: a cenni or a quesito -- the plain answer's grounding (plain_grounding)
                 **({"deliverable": str(intake["deliverable"])} if (intake or {}).get("deliverable") else {}),
+                **({"conversation_rito": conversation} if conversation else {}),
             )
             answer = result.get("answer", "I couldn't find an answer to your question.")
             references = _strip_embeddings(result.get("references", []))

@@ -255,12 +255,35 @@ def enabled() -> bool:
     return feature_flags.enabled(FLAG)
 
 
+# 79.19.40.26 (part 3b; the lawyer, 14 Dec: «Termini e rimedi vanno comunque indicati quando possono pregiudicare il
+# cliente»): PREJUDICE_TERMS (default false) -- whatever the request asks, the opinion states the time limits and the
+# required steps whose omission can prejudice the client, from the computed procedural block and the given articles
+# only. Off: the system text as in .25
+PREJUDICE_FLAG = "PREJUDICE_TERMS"
+PREJUDICE_RULE = ("Anche se la richiesta non lo chiede, indica i termini e gli adempimenti la cui mancata osservanza può "
+                  "pregiudicare l'assistito (decadenze, prescrizioni, termini per impugnare o per proporre querela, "
+                  "condizioni di procedibilità, adempimenti da compiere prima di agire): prendili solo dal blocco "
+                  f"\"{PROCEDURE_HEADING}\" e dai testi degli articoli riportati sotto.")
+
+
+def prejudice_terms() -> bool:
+    """79.19.40.26 (part 3b): PREJUDICE_TERMS."""
+    return feature_flags.enabled(PREJUDICE_FLAG)
+
+
+def parts_text(questions: bool = True) -> str:
+    """The writer's parts (ROW_112_PARTS, NO_QUESTIONS_PARTS without questions) -- 79.19.40.26 (part 3b): with
+    PREJUDICE_TERMS, PREJUDICE_RULE after them."""
+    parts = ROW_112_PARTS if questions else NO_QUESTIONS_PARTS
+    return parts + PREJUDICE_RULE + "\n" if prejudice_terms() else parts
+
+
 def system_text(rulings_given: bool, two_parts: bool = False, questions: bool = True) -> str:
     """v79.19.33: the system text -- SYSTEM; with checked rulings given as sources (RULINGS_REASONING), the rail «Non
     citare sentenze …» replaced by RULINGS_RAIL and RULINGS_REASONING_RULE. v79.19.34: two_parts -- a civil matter
     beside the penal one (civil_parts): TWO_PARTS_RULE after it. 79.19.40.6 (item 1): questions False -- the case
     holds no question (no_questions): the parts without the answers (writer_parts)."""
-    out = SYSTEM if questions else SYSTEM.replace(ROW_112_PARTS, NO_QUESTIONS_PARTS, 1)
+    out = SYSTEM.replace(ROW_112_PARTS, parts_text(questions), 1)          # 79.19.40.26 (3b): the rule with the switch
     out = out if not rulings_given else out.replace(NO_RULINGS_RAIL, f"{RULINGS_RAIL}\n{RULINGS_REASONING_RULE}", 1)
     two = TWO_PARTS_RULE if questions else TWO_PARTS_RULE.replace(", le risposte che la riguardano", "", 1)
     return f"{out}\n{two}" if two_parts else out
@@ -269,7 +292,7 @@ def system_text(rulings_given: bool, two_parts: bool = False, questions: bool = 
 def writer_parts(questions: bool = True) -> str:
     """79.19.40.6 (item 1): the writer's parts as claims_first's call 2 reads them -- SYSTEM_ROW_112, without the
     answers when the case holds no question."""
-    return SYSTEM_ROW_112 if questions else SYSTEM_ROW_112.replace(ROW_112_PARTS, NO_QUESTIONS_PARTS, 1)
+    return SYSTEM_ROW_112.replace(ROW_112_PARTS, parts_text(questions), 1)
 
 
 def no_questions(state: Dict[str, Any]) -> bool:
@@ -1216,9 +1239,17 @@ def human_message(case: str, texts: Sequence[Dict[str, Any]], rendered: str, que
 
 # --- the four checks --------------------------------------------------------------------------------------------------------
 
+# 79.19.40.26 (part 1c): the courts and the qualifiers a note's rulings are written with -- «Cass. SU 6459/2020», «Corte
+# cost. 98/2021», «Cons. Stato 8010/2024», «Cons. Stato, Ad. plen. 14/2014», «Cass. SU 34952/2012, Reina» (the name
+# before a closing bracket), «n. 98 del 2021» -- beside the forms read before (Cass. [pen./civ.] [Sez. …] n. …, sent./ord.)
+_RULING_COURT = (r"(?:Cass(?:azione)?\.?(?:\s*(?:pen|civ)\.?)?|Corte\s+cost(?:ituzionale|\.)?|C\.\s*cost\.|"
+                 r"Cons(?:iglio)?\.?\s*(?:di\s+)?St(?:ato)?\.?|Ad(?:unanza)?\.?\s*plen(?:aria)?\.?)")
+_RULING_QUALIFIER = (r"(?:\s*,?\s*(?:[Ss]ezioni\s+[Uu]nite|[Ss]ez(?:ione|ioni)?\.?\s*(?:[Uu]nite\b|[Uu]n\.|[\w.]+)|"
+                     r"S\.\s?U\.|SU\b|Ad(?:unanza)?\.?\s*plen(?:aria)?\.?|(?:sent(?:enza)?|ord(?:inanza)?)\.?))*")
+_RULING_NUMBER = r"\s*,?\s*(?:n\.?\s*)?\d+[\w./-]*(?:\s*/\s*\d{2,4})?(?:\s+del\s+\d{4})?"
 _RULING_RE = re.compile(
-    r"\(?\s*(?:Cass(?:azione)?\.?(?:\s*(?:pen|civ)\.?)?(?:\s*,?\s*[Ss]ez\.?\s*[\w.]+)?\s*,?\s*(?:n\.?\s*)?\d+[\w./-]*"
-    r"(?:\s*/\s*\d{2,4})?|\b(?:sent|ord)\.\s*(?:n\.?\s*)?\d+[\w./-]*(?:\s*/\s*\d{2,4})?)\s*\)?", re.IGNORECASE)
+    rf"\(?\s*(?:{_RULING_COURT}{_RULING_QUALIFIER}{_RULING_NUMBER}(?:\s*,\s*(?-i:[A-Z][a-zà-ù]{{2,}})(?=\s*\)))?"
+    r"|\b(?:sent|ord)\.\s*(?:n\.?\s*)?\d+[\w./-]*(?:\s*/\s*\d{2,4})?)\s*\)?", re.IGNORECASE)
 _NUMBER_WORDS = (r"(?:\d+|un[oa]?|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|undici|dodici|quindici|venti|trenta|"
                  r"quaranta|sessanta|novanta|cento|centoventi|centottanta)")
 _TERM_RE = re.compile(
@@ -1236,13 +1267,26 @@ _UNPROVEN_RE = re.compile(r"\bda\s+provare\b|\bnon\s+risulta\b|\ballegazion[ei]\
 # saw a ruling cited in full (the corpus's own form) and let it through
 _SENT_SPLIT = re.compile(r"(?:(?<!\bn\.)(?<!\bart\.)(?<!\bartt\.)(?<!\bco\.)(?<!\bd\.lgs\.)(?<!\bd\.P\.R\.)(?<!\bd\.l\.)"
                          r"(?<!\bSez\.)(?<!\bsez\.)"
+                         r"(?<!\bcost\.)(?<!\bCons\.)(?<!\bSt\.)(?<!\bplen\.)(?<!\bAd\.)(?<!\bUn\.)(?<!S\.U\.)"  # .26 (1c)
                          r"(?<!\bL\.)(?<!\bCass\.)(?<!\bsent\.)(?<!\bord\.)(?<!\bD\.Lgs\.)(?<!\bD\.lgs\.)(?<!\bD\.L\.)"
                          r"(?<!\bD\.P\.R\.)(?<!\bd\.P\.R\.)(?<!\bD\.M\.)(?<!\bl\.)(?<=[.!?;])\s+(?!\[da verificare\])"
                          r"|(?<=\[da verificare\])\s+)(?=[A-ZÀ-ÖØ-Ý«\"“(\[*\d-])")
 
 
+_BRACKET_GOES_ON_RE = re.compile(r"^\([^()]*\)\s*[;,:a-zà-ù]")
+
+
 def _sentences(paragraph: str) -> List[str]:
-    return [x for x in _SENT_SPLIT.split(paragraph) if x.strip()]
+    """The paragraph's sentences -- 79.19.40.26 (part 1c): never cut inside a bracket («(artt. 56 e 624 c.p.; Cass. SU
+    …)» is one sentence: the citation alone after the «;» was removed as a sentence of its own, the bracket left open);
+    nor before a bracket the sentence goes on after («… c.p. (Corte cost. …); altro»: _BRACKET_GOES_ON_RE)."""
+    out: List[str] = []
+    for x in _SENT_SPLIT.split(paragraph):
+        if out and (out[-1].count("(") > out[-1].count(")") or _BRACKET_GOES_ON_RE.match(x)):
+            out[-1] += " " + x
+        else:
+            out.append(x)
+    return [x for x in out if x.strip()]
 
 
 def _norm(text: str) -> str:
@@ -1388,7 +1432,8 @@ _RULING_CLAUSE_RE = re.compile(
     re.IGNORECASE)
 # one ruling (never «la giurisprudenza», a body of case law: the sentence stands without the estremi, as before)
 _ONE_RULING_WORDS = (r"(?:pronunc\w*|sentenz\w*|cassazion\w*|suprema\s+corte|corte\s+di\s+cassazione|corte\s+suprema|"
-                     r"ordinanz\w*|massim\w*|precedent\w*|arrest\w*|sezioni\s+unite|s\.?\s?u\.)")
+                     r"ordinanz\w*|massim\w*|precedent\w*|arrest\w*|sezioni\s+unite|s\.?\s?u\.|"
+                     r"corte\s+costituzional\w*|consiglio\s+di\s+stato|adunanza\s+plenari\w*)")     # .26 (1c)
 _RULING_LEAN_RE = re.compile(
     rf"\b(?:la|le|il|i|lo|gli|una|un|tale|tali|questa|queste|questo|detta|dette|citat\w+|richiamat\w+|medesim\w+|"
     rf"stess\w+)\s+(?:\w+\s+)?{_ONE_RULING_WORDS}|\b(?:la|le)\s+corte\s+(?:ha|hanno)\b|"
@@ -1410,6 +1455,12 @@ _HEADING_RE = re.compile(r"^\s*(?:#{1,6}\s|\*\*|(?:\d{1,2}|[IVX]{1,4})[.)]\s+\*\
 def heading_line(paragraph: str) -> bool:
     """The paragraph is a heading: «# …», a bold line, a numbered bold title."""
     return bool(_HEADING_RE.match(paragraph or ""))
+
+
+# 79.19.40.26 (part 1c): the preposition that introduced a stripped citation goes with it («dichiarato illegittimo da Corte
+# cost. 118/2025;» -> «dichiarato illegittimo;»)
+_PREPOSITION_GONE_RE = re.compile(r"\b(?:da|dalla|dal|dalle|dai|dagli|in|nella|nel|con|secondo|cfr\.?|v\.)\s*(?=\(?"
+                                  + RULING_GONE + ")", re.IGNORECASE)
 
 
 def gone_ruling(match: str) -> str:
@@ -1950,6 +2001,7 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                 log["rulings_stripped"].append(m.group(0).strip())
                 return gone_ruling(m.group(0))
             stripped = _RULING_RE.sub(ruling, stripped)
+            stripped = _PREPOSITION_GONE_RE.sub("", stripped)     # 79.19.40.26 (1c): «da Corte cost. …» -- «da» too
             if RULING_GONE in stripped:     # 79.19.40.15 (item 3): in a heading or a bracket, its connective with it
                 stripped = connective_out(stripped, heading_line(paragraph))
             for e in rulings or ():

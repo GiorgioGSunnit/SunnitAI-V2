@@ -1,0 +1,141 @@
+{
+  "_about": "79.19.40.26 (part 2): the printed texts the lawyer approved (risposte definitive, 14/12/2026, section 3, second table): the two he rewrote and those he left unchanged, as they stood in the texts shown to him (richiesta dell'11/12/2026). scripts/copy_export.py marks a row «approvato» while its text is the one here, «approvato, poi cambiato: da rivedere» when it differs. Lawyer content: never edited, only appended on a new approval.",
+  "approved": [
+    {
+      "key": "data/opinion_note.note",
+      "text": "Questo parere è una lettura del caso costruita sulle fonti reperite per i fatti così come sono stati descritti. Non sostituisce l’esame degli atti.",
+      "by": "avvocato",
+      "date": "14/12/2026",
+      "source": "docs/lawyer/risposte_definitive_2026-12-14.docx, sezione 3",
+      "what": "testo definitivo: apertura di ogni parere"
+    },
+    {
+      "key": "render_computed.HYPOTHESIS_LINE",
+      "text": "Nel caso non è indicata un’imputazione: pena, riti alternativi e tenuità sono valutati sull’ipotesi di reato indicata come linea principale.",
+      "by": "avvocato",
+      "date": "14/12/2026",
+      "source": "docs/lawyer/risposte_definitive_2026-12-14.docx, sezione 3",
+      "what": "testo definitivo: casi penali senza addebito"
+    },
+    {
+      "key": "data/opinion_note.party",
+      "text": "Il parere è scritto per {party}.",
+      "by": "avvocato",
+      "date": "14/12/2026",
+      "source": "docs/lawyer/risposte_definitive_2026-12-14.docx, sezione 3",
+      "what": "invariato: parte assistita"
+    },
+    {
+      "key": "data/opinion_note.party_names.imputato",
+      "text": "l'imputato o indagato (la difesa)",
+      "by": "avvocato",
+      "date": "14/12/2026",
+      "source": "docs/lawyer/risposte_definitive_2026-12-14.docx, sezione 3",
+      "what": "invariato: parte assistita"
+    },
+    {
+      "key": "data/opinion_note.party_names.attore",
+      "text": "l'attore (chi propone la domanda)",
+      "by": "avvocato",
+      "date": "14/12/2026",
+      "source": "docs/lawyer/risposte_definitive_2026-12-14.docx, sezione 3",
+      "what": "invariato: parte assistita (variante)"
+    },
+    {
+      "key": "data/opinion_note.party_names.ricorrente",
+      "text": "il ricorrente (chi propone il ricorso)",
+      "by": "avvocato",
+      "date": "14/12/2026",
+      "source": "docs/lawyer/risposte_definitive_2026-12-14.docx, sezione 3",
+      "what": "invariato: parte assistita (variante)"
+    },
+    {
+      "key": "data/opinion_note.party_names.persona_offesa",
+      "text": "la persona offesa dal reato",
+      "by": "avvocato",
+      "date": "14/12/2026",
+      "source": "docs/lawyer/risposte_definitive_2026-12-14.docx, sezione 3",
+      "what": "invariato: parte assistita (variante)"
+    },
+    {
+      "key": "data/opinion_note.closing",
+      "text": "È possibile chiedere di approfondire: {items}.",
+      "by": "avvocato",
+      "date": "14/12/2026",
+      "source": "docs/lawyer/risposte_definitive_2026-12-14.docx, sezione 3",
+      "what": "invariato: chiusura"
+    },
+    {
+      "key": "data/opinion_note.line_item",
+      "text": "{name} (art. {article}{rubrica})",
+      "by": "avvocato",
+      "date": "14/12/2026",
+      "source": "docs/lawyer/risposte_definitive_2026-12-14.docx, sezione 3",
+      "what": "invariato: chiusura"
+    },
+    {
+      "key": "data/opinion_note.line_names.linea_principale",
+      "text": "la linea principale",
+      "by": "avvocato",
+      "date": "14/12/2026",
+      "source": "docs/lawyer/risposte_definitive_2026-12-14.docx, sezione 3",
+      "what": "invariato: chiusura"
+    },
+    {
+      "key": "data/opinion_note.line_names.linea_subordinata",
+      "text": "la linea subordinata",
+      "by": "avvocato",
+      "date": "14/12/2026",
+      "source": "docs/lawyer/risposte_definitive_2026-12-14.docx, sezione 3",
+      "what": "invariato: chiusura"
+    },
+    {
+      "key": "data/sources_block.title",
+      "text": "Fonti normative e aggiornamento dei testi:",
+      "by": "avvocato",
+      "date": "14/12/2026",
+      "source": "docs/lawyer/risposte_definitive_2026-12-14.docx, sezione 3",
+      "what": "invariato: blocco sulle fonti"
+    },
+    {
+      "key": "data/sources_block.as_of",
+      "text": "{law}: testo aggiornato al {date}",
+      "by": "avvocato",
+      "date": "14/12/2026",
+      "source": "docs/lawyer/risposte_definitive_2026-12-14.docx, sezione 3",
+      "what": "invariato: blocco sulle fonti"
+    },
+    {
+      "key": "data/sources_block.loaded_on",
+      "text": "{law}: testo caricato il {date}",
+      "by": "avvocato",
+      "date": "14/12/2026",
+      "source": "docs/lawyer/risposte_definitive_2026-12-14.docx, sezione 3",
+      "what": "invariato: blocco sulle fonti"
+    },
+    {
+      "key": "data/sources_block.no_date",
+      "text": "{law}: il corpus non indica la data di aggiornamento del testo",
+      "by": "avvocato",
+      "date": "14/12/2026",
+      "source": "docs/lawyer/risposte_definitive_2026-12-14.docx, sezione 3",
+      "what": "invariato: blocco sulle fonti"
+    },
+    {
+      "key": "rulings.CHECKED_NONE_LINE",
+      "text": "Nessuna pronuncia del corpus sulle norme applicate riguarda i fatti del caso.",
+      "by": "avvocato",
+      "date": "14/12/2026",
+      "source": "docs/lawyer/risposte_definitive_2026-12-14.docx, sezione 3",
+      "what": "invariato: giurisprudenza assente"
+    },
+    {
+      "key": "article_answer.LAW_NOT_FOUND",
+      "text": "Non ho trovato l'articolo {number} di «{law}» tra i testi caricati nel sistema.",
+      "by": "avvocato",
+      "date": "14/12/2026",
+      "source": "docs/lawyer/risposte_definitive_2026-12-14.docx, sezione 3",
+      "what": "invariato: articolo non trovato"
+    }
+  ]
+}

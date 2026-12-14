@@ -1,31 +1,131 @@
 {
-  "_about": "79.19.40.14 (item 8), 79.19.40.15 (item 2): the act the administration adopted, as the intake's model call reads it (one of these kinds, or none, with the sentence it relies on: intake.read_act), and the rules that govern that kind of act. The patterns only find the act's words in that sentence, to tell an act asked for («request» before its words) or a hypothetical mention from one adopted; they never decide that there is an act. When one of them is among the graded articles, the line step leads with it (line_step: road «atto impugnato», fixed as the «linea» unless the fit verifiably says «no» to it or the user names another article); the rules on the underlying matter become supporting or subordinate. Each act: kind, the words that name it (patterns, Python regex, case-insensitive), the articles that govern it. Read only for an administrative case. 79.19.40.21 (item 2d): «removes» marks an act that removes another (revoca, annullamento d'ufficio, decadenza) -- when the case's sentence states one on the act the call named (an award annulled, a permit revoked), the removing act is the one recorded (intake.read_act, LINE_LIST_ORDER); the line step takes an act's substantive rules only (never a procedural code's article, as 120 c.p.a. or 31 c.p.a., by this road). Draft until the lawyer approves it.",
-  "status": "bozza: da approvare dall'avvocato",
+  "_about": "79.19.40.14 (item 8), 79.19.40.15 (item 2): the act the administration adopted, as the intake's model call reads it (one of these kinds, or none, with the sentence it relies on: intake.read_act), and the rules that govern that kind of act. The patterns only find the act's words in that sentence, to tell an act asked for («request» before its words) or a hypothetical mention from one adopted; they never decide that there is an act. When one of them is among the graded articles, the line step leads with it (line_step: road «atto impugnato», fixed as the «linea» unless the fit verifiably says «no» to it or the user names another article); the rules on the underlying matter become supporting or subordinate. Each act: kind, the words that name it (patterns, Python regex, case-insensitive), the articles that govern it. Read only for an administrative case. 79.19.40.21 (item 2d): «removes» marks an act that removes another (revoca, annullamento d'ufficio, decadenza) -- when the case's sentence states one on the act the call named (an award annulled, a permit revoked), the removing act is the one recorded (intake.read_act, LINE_LIST_ORDER); the line step takes an act's substantive rules only (never a procedural code's article, as 120 c.p.a. or 31 c.p.a., by this road). Draft until the lawyer approves it. 79.19.40.26 (part 4d): the acts' articles and their «atto», «norme», «presupposti» and «rimedio» are the lawyer's table (risposte definitive, 14/12/2026, section 5), copied as written; «articles» are the articles of «norme» (art. 94-98 as each number), the remedy's articles (c.p.a.) stay in «rimedio» only; «not_loaded»: articles of a law the corpus does not load, kept as the table gives them. The kinds, patterns, «request» and «removes» stay the team's draft.",
+  "status": "tabella (atto, norme, presupposti, rimedio, articles): approvata dall'avvocato 14/12/2026; patterns, request, removes: bozza da approvare",
   "request": "\\b(?:chied\\w*|chieder\\w*|richied\\w*|otten\\w*|impugn\\w*|ricorr\\w*|ricors\\w*|domand\\w*|istanz\\w*\\s+di|vuole|intende|vorrebbe|per\\s+(?:l['’]|la|il)\\s*)\\W+(?:\\w+\\W+){0,4}$",
   "acts": [
-    {"kind": "revoca",
-     "patterns": ["\\brevoc(?:a|ato|ata|ati|ate|ando|azione)\\b"],
-     "articles": ["21-quinquies l. 241/1990"],
-     "removes": true},
-    {"kind": "annullamento d'ufficio",
-     "patterns": ["\\bannullament\\w*\\s+(?:d['’]\\s*ufficio|in\\s+autotutela)", "\\b(?:ha|aveva|hanno)\\s+annullat\\w*", "\\b(?:è|sono)\\s+stat[oaie]\\s+annullat\\w*"],
-     "articles": ["21-nonies l. 241/1990", "21-octies l. 241/1990"],
-     "removes": true},
-    {"kind": "diniego",
-     "patterns": ["\\bdinieg\\w*", "\\b(?:ha|aveva|hanno)\\s+(?:rigettato|respinto|negato)\\b", "\\brigett\\w*\\s+(?:l['’]\\s*istanza|la\\s+domanda|la\\s+richiesta)", "\\bprovvediment\\w*\\s+di\\s+rigetto"],
-     "articles": ["10-bis l. 241/1990", "3 l. 241/1990"]},
-    {"kind": "decadenza",
-     "patterns": ["\\bdecadenz\\w*", "\\bdichiarat\\w*\\s+decadut\\w*", "\\bdecadut\\w*"],
-     "articles": ["75 d.P.R. 445/2000", "15 d.P.R. 380/2001"],
-     "removes": true},
-    {"kind": "esclusione",
-     "patterns": ["\\besclusion\\w*\\s+(?:dalla|da\\s+una|dal)\\s+(?:gara|procedura|concorso|selezione|appalto)", "\\b(?:è|sono|venir\\w*|vien\\w*)\\s+(?:stat[oaie]\\s+)?esclus[oaie]\\s+(?:dalla|da\\s+una|dal)\\s+(?:gara|procedura|concorso|selezione|appalto)", "\\b(?:ha|hanno)\\s+escluso\\b"],
-     "articles": ["94 d.lgs. 36/2023", "95 d.lgs. 36/2023", "96 d.lgs. 36/2023", "98 d.lgs. 36/2023"]},
-    {"kind": "aggiudicazione",
-     "patterns": ["\\baggiudicazion\\w*", "\\b(?:ha|hanno|aveva)\\s+aggiudicat\\w*", "\\b(?:è|sono)\\s+stat[oaie]\\s+aggiudicat\\w*"],
-     "articles": ["17 d.lgs. 36/2023", "120 c.p.a."]},
-    {"kind": "silenzio",
-     "patterns": ["\\bsilenzio\\b", "\\bnon\\s+ha\\s+(?:mai\\s+)?(?:risposto|provveduto)\\b", "\\bnon\\s+si\\s+è\\s+(?:mai\\s+)?pronunciat\\w*", "\\b(?:senza|nessuna)\\s+(?:alcuna\\s+)?risposta\\b"],
-     "articles": ["2 l. 241/1990", "20 l. 241/1990", "31 c.p.a.", "117 c.p.a."]}
-  ]
+    {
+      "kind": "revoca",
+      "patterns": [
+        "\\brevoc(?:a|ato|ata|ati|ate|ando|azione)\\b"
+      ],
+      "articles": [
+        "21-quinquies l. 241/1990"
+      ],
+      "removes": true,
+      "atto": "Revoca",
+      "norme": "art. 21-quinquies l. 241/1990",
+      "presupposti": "Sopravvenuti motivi di interesse pubblico, mutamento della situazione di fatto o nuova valutazione dell’interesse originario; effetti per il futuro; indennizzo se pregiudica i destinatari, spettante solo al titolare del provvedimento favorevole; comunicazione di avvio (art. 7). Dopo la stipula di un contratto pubblico non si usa: recesso (art. 123 d.lgs. 36/2023).",
+      "rimedio": "Annullamento al TAR (art. 29 c.p.a.); domanda di indennizzo."
+    },
+    {
+      "kind": "annullamento d'ufficio",
+      "patterns": [
+        "\\bannullament\\w*\\s+(?:d['’]\\s*ufficio|in\\s+autotutela)",
+        "\\b(?:ha|aveva|hanno)\\s+annullat\\w*",
+        "\\b(?:è|sono)\\s+stat[oaie]\\s+annullat\\w*"
+      ],
+      "articles": [
+        "21-octies l. 241/1990",
+        "21-nonies l. 241/1990"
+      ],
+      "removes": true,
+      "atto": "Annullamento d’ufficio",
+      "norme": "artt. 21-octies e 21-nonies l. 241/1990 (limite di tempo ridotto dalla l. 182/2025)",
+      "presupposti": "Illegittimità originaria, interesse pubblico ulteriore, termine ragionevole entro il limite, affidamento, motivazione; limite superabile solo nei casi del comma 2-bis.",
+      "rimedio": "Annullamento al TAR; negli appalti rito dell’art. 120 c.p.a."
+    },
+    {
+      "kind": "diniego",
+      "patterns": [
+        "\\bdinieg\\w*",
+        "\\b(?:ha|aveva|hanno)\\s+(?:rigettato|respinto|negato)\\b",
+        "\\brigett\\w*\\s+(?:l['’]\\s*istanza|la\\s+domanda|la\\s+richiesta)",
+        "\\bprovvediment\\w*\\s+di\\s+rigetto"
+      ],
+      "articles": [
+        "2 l. 241/1990",
+        "3 l. 241/1990",
+        "10-bis l. 241/1990"
+      ],
+      "atto": "Diniego su istanza",
+      "norme": "artt. 2, 3 e 10-bis l. 241/1990",
+      "presupposti": "Preavviso dei motivi ostativi prima del diniego, che sospende i termini; il diniego motiva sulle osservazioni e può aggiungere solo motivi che ne derivano; non si applica alle procedure concorsuali né ai procedimenti previdenziali e assistenziali su istanza; la sanatoria per vizi formali dell’art. 21-octies, comma 2, secondo periodo, non copre l’omesso preavviso.",
+      "rimedio": "Annullamento al TAR; azione di adempimento (art. 34, comma 1, lett. c, c.p.a.)."
+    },
+    {
+      "kind": "decadenza",
+      "patterns": [
+        "\\bdecadenz\\w*",
+        "\\bdichiarat\\w*\\s+decadut\\w*",
+        "\\bdecadut\\w*"
+      ],
+      "articles": [
+        "47 cod. nav.",
+        "75 d.P.R. 445/2000"
+      ],
+      "removes": true,
+      "atto": "Decadenza",
+      "norme": "disciplina del singolo atto (es. art. 47 cod. nav. per le concessioni demaniali); art. 75 d.P.R. 445/2000 per i benefici ottenuti con dichiarazioni non veritiere",
+      "presupposti": "Inadempimento del destinatario o perdita dei requisiti; comunicazione di avvio e motivazione. Per l’art. 75 la decadenza segue l’accertata non veridicità; parte della giurisprudenza ne esclude l’automatismo per le mere irregolarità.",
+      "rimedio": "Annullamento al TAR."
+    },
+    {
+      "kind": "esclusione",
+      "patterns": [
+        "\\besclusion\\w*\\s+(?:dalla|da\\s+una|dal)\\s+(?:gara|procedura|concorso|selezione|appalto)",
+        "\\b(?:è|sono|venir\\w*|vien\\w*)\\s+(?:stat[oaie]\\s+)?esclus[oaie]\\s+(?:dalla|da\\s+una|dal)\\s+(?:gara|procedura|concorso|selezione|appalto)",
+        "\\b(?:ha|hanno)\\s+escluso\\b"
+      ],
+      "articles": [
+        "10 d.lgs. 36/2023",
+        "94 d.lgs. 36/2023",
+        "95 d.lgs. 36/2023",
+        "96 d.lgs. 36/2023",
+        "97 d.lgs. 36/2023",
+        "98 d.lgs. 36/2023"
+      ],
+      "atto": "Esclusione da una gara",
+      "norme": "artt. 10 e 94-98 d.lgs. 36/2023",
+      "presupposti": "Cause tassative: automatiche (art. 94), non automatiche (art. 95), illecito professionale grave (art. 98); niente preavviso di rigetto, trattandosi di procedura concorsuale.",
+      "rimedio": "Ricorso al TAR con il rito dell’art. 120 c.p.a."
+    },
+    {
+      "kind": "aggiudicazione",
+      "patterns": [
+        "\\baggiudicazion\\w*",
+        "\\b(?:ha|hanno|aveva)\\s+aggiudicat\\w*",
+        "\\b(?:è|sono)\\s+stat[oaie]\\s+aggiudicat\\w*"
+      ],
+      "articles": [
+        "17 d.lgs. 36/2023",
+        "90 d.lgs. 36/2023"
+      ],
+      "atto": "Aggiudicazione",
+      "norme": "artt. 17 e 90 d.lgs. 36/2023",
+      "presupposti": "Efficace dopo la verifica dei requisiti; non equivale ad accettazione dell’offerta, che resta irrevocabile fino al termine per la stipula; comunicazione ai concorrenti.",
+      "rimedio": "Ricorso al TAR con il rito dell’art. 120 c.p.a.; inefficacia del contratto (artt. 121-122 c.p.a.)."
+    },
+    {
+      "kind": "silenzio",
+      "patterns": [
+        "\\bsilenzio\\b",
+        "\\bnon\\s+ha\\s+(?:mai\\s+)?(?:risposto|provveduto)\\b",
+        "\\bnon\\s+si\\s+è\\s+(?:mai\\s+)?pronunciat\\w*",
+        "\\b(?:senza|nessuna)\\s+(?:alcuna\\s+)?risposta\\b"
+      ],
+      "articles": [
+        "2 l. 241/1990",
+        "20 l. 241/1990",
+        "25 l. 241/1990"
+      ],
+      "atto": "Silenzio",
+      "norme": "art. 2 l. 241/1990 (obbligo di provvedere); art. 20 (silenzio assenso, commi 1 e 2-bis modificati dal d.l. 19/2026, convertito dalla l. 50/2026); silenzio rigetto solo dove la legge lo prevede, come per l’accesso (art. 25)",
+      "presupposti": "Il silenzio assenso equivale ad accoglimento; l’amministrazione rilascia l’attestazione del decorso dei termini; resta possibile l’autotutela (art. 20, comma 3). Escluse le materie dell’art. 20, comma 4 (beni culturali e paesaggio, ambiente, difesa, sicurezza, immigrazione, salute).",
+      "rimedio": "Silenzio inadempimento: artt. 31 e 117 c.p.a.; diniego di accesso: art. 116 c.p.a."
+    }
+  ],
+  "not_loaded": [
+    "47 cod. nav."
+  ],
+  "source": "docs/lawyer/risposte_definitive_2026-12-14.docx, sezione 5"
 }

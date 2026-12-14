@@ -1,0 +1,48 @@
+{
+  "_doc": "79.19.40.26 (part 4b): which law applies in tax matters -- the lawyer's section 4 «Testi unici tributari» (docs/lawyer/risposte_definitive_2026-12-14.docx), its texts copied exactly. Read by src/rag/law_currency.py (tax_rule): a law of a rule («regole»: printed lines, never a prompt) (its archive name, exactly) applies, from its date, by the rule's «by» -- «act»: the date of the procedural act (the request's day), never the case's facts; «violation»: the date of the violation (the case's facts: a law not yet in force at that date is not used, as before); «art2cp»: art. 2 c.p. decides between the law of the facts and the later one, so neither is set aside by the facts' date. «riti»: the rule only for a case of these riti (the case's text: rito_procedure.rito_of), «riti_not»: never for these -- the testo unico on sanctions holds the administrative sanctions and the crimes. «text»: the line the sources block prints under the laws when a cited law is the rule's (SOURCES_CURRENCY); for the sanctions, the bullet's own words up to its last sentence, «Il sistema segnala la questione come aperta.», which is the instruction this line carries out (the open question printed as the document states it). «from»: the date sentence, kept as written (the laws' records give the date: 2027-01-01). Approved by the lawyer; never edited here.",
+  "status": "approvato dall'avvocato (risposte definitive, 14 dicembre 2026, sezione 4)",
+  "from": "I testi unici già adottati si applicano dal 1° gennaio 2027 (rinvio del d.l. 200/2025, convertito dalla l. 26/2026).",
+  "regole": [
+    {
+      "id": "processuale",
+      "by": "act",
+      "text": "Norme processuali: conta la data dell’atto processuale (tempus regit actum).",
+      "laws": [
+        "D.Lgs. 175/2024 - Testo unico della giustizia tributaria"
+      ]
+    },
+    {
+      "id": "sanzioni_amministrative",
+      "by": "violation",
+      "text": "Sanzioni amministrative tributarie: conta la data della violazione. Il favor rei (art. 3, terzo comma, d.lgs. 472/1997) ha un’eccezione: le sanzioni più miti del d.lgs. 87/2024 si applicano solo alle violazioni commesse dal 1° settembre 2024 (art. 5 d.lgs. 87/2024). La Cassazione ha ritenuto legittima la deroga; alcuni giudici di merito l’hanno disapplicata per contrasto con l’art. 49 della Carta dei diritti fondamentali UE.",
+      "riti_not": [
+        "penale",
+        "penale_gdp"
+      ],
+      "laws": [
+        "D.Lgs. 173/2024 - Testo unico delle sanzioni tributarie amministrative e penali",
+        "Sanzioni amministrative tributarie, disposizioni generali (D.Lgs. 472/1997)",
+        "Sanzioni tributarie non penali (D.Lgs. 471/1997)"
+      ]
+    },
+    {
+      "id": "reati_tributari",
+      "by": "art2cp",
+      "text": "Reati tributari: la deroga non vale; si applica l’art. 2 c.p.",
+      "riti": [
+        "penale",
+        "penale_gdp"
+      ],
+      "laws": [
+        "D.Lgs. 173/2024 - Testo unico delle sanzioni tributarie amministrative e penali",
+        "Legge sui Reati Tributari 2024"
+      ]
+    }
+  ],
+  "source_text": {
+    "from": "I testi unici già adottati si applicano dal 1° gennaio 2027 (rinvio del d.l. 200/2025, convertito dalla l. 26/2026).",
+    "processuale": "Norme processuali: conta la data dell’atto processuale (tempus regit actum).",
+    "sanzioni_amministrative": "Sanzioni amministrative tributarie: conta la data della violazione. Il favor rei (art. 3, terzo comma, d.lgs. 472/1997) ha un’eccezione: le sanzioni più miti del d.lgs. 87/2024 si applicano solo alle violazioni commesse dal 1° settembre 2024 (art. 5 d.lgs. 87/2024). La Cassazione ha ritenuto legittima la deroga; alcuni giudici di merito l’hanno disapplicata per contrasto con l’art. 49 della Carta dei diritti fondamentali UE. Il sistema segnala la questione come aperta.",
+    "reati_tributari": "Reati tributari: la deroga non vale; si applica l’art. 2 c.p."
+  }
+}

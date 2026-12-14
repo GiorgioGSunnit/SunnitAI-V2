@@ -49,6 +49,7 @@ ENDED = ("sostituita", "abrogata")
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EXPECTED_FILE = os.path.join(ROOT, "data", "corpus_expected.json")
 TEXTS_FILE = os.path.join(ROOT, "data", "sources_block.json")
+TAX_FILE = os.path.join(ROOT, "data", "tax_time_rules.json")      # 79.19.40.26 (part 4b): the lawyer's section 4
 _DATA: Dict[str, Any] = {}
 
 MONTHS = ("gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre",
@@ -325,10 +326,53 @@ def in_force_from(name: str, loaded: Optional[Sequence[str]] = None) -> Tuple[bo
     return (True, dates[0]) if dates else (False, "")
 
 
+def tax_rules() -> Dict[str, Any]:
+    """79.19.40.26 (part 4b): data/tax_time_rules.json, read once ({} when missing or unreadable)."""
+    if "tax" not in _DATA:
+        try:
+            with open(TAX_FILE, encoding="utf-8") as f:
+                _DATA["tax"] = json.load(f)
+        except (OSError, ValueError):
+            _DATA["tax"] = {}
+    return _DATA["tax"]
+
+
+def case_rito(case: Any) -> str:
+    """The case's rito as its text reads it (rito_procedure.rito_of with no frame), "" for none."""
+    if not str(case or "").strip():
+        return ""
+    try:
+        from .rito_procedure import rito_of
+        return str(rito_of("", str(case))[0] or "")
+    except Exception:           # noqa: BLE001 -- no rito: the rules that need none
+        return ""
+
+
+def tax_rule(name: str, case: Any = "") -> Dict[str, Any]:
+    """79.19.40.26 (part 4b): the lawyer's rule on which law applies (data/tax_time_rules.json «regole») for this law in
+    this case -- the first whose «laws» hold its archive name and whose «riti» / «riti_not» admit the case's rito
+    (case_rito); {} for none."""
+    doc = " ".join(str(name or "").split())
+    rito = None
+    for rule in tax_rules().get("regole") or []:
+        if doc not in {" ".join(str(x).split()) for x in rule.get("laws") or []}:
+            continue
+        if rule.get("riti") or rule.get("riti_not"):
+            rito = case_rito(case) if rito is None else rito
+            if rule.get("riti") and rito not in rule["riti"]:
+                continue
+            if rito in (rule.get("riti_not") or []):
+                continue
+        return rule
+    return {}
+
+
 def usable(name: str, on: Optional[dt.date] = None, facts: Optional[Tuple[dt.date, str]] = None,
-           loaded: Optional[Sequence[str]] = None) -> Tuple[bool, str]:
+           loaded: Optional[Sequence[str]] = None, case: Any = "") -> Tuple[bool, str]:
     """(the law can be a line or a source, why not: «not_yet» before its date, «no_date» when its records give none,
-    «facts_before» from its date for a case whose facts predate it)."""
+    «facts_before» from its date for a case whose facts predate it). 79.19.40.26 (part 4b): a law the lawyer's tax
+    rules read by the procedural act's date («act») or by art. 2 c.p. («art2cp») is never set aside for the facts'
+    date (tax_rule: the case's rito decides which of the testo unico's rules)."""
     pending, start = in_force_from(name, loaded)
     if not pending:
         return True, ""
@@ -338,6 +382,8 @@ def usable(name: str, on: Optional[dt.date] = None, facts: Optional[Tuple[dt.dat
     if (on or today()) < day:
         return False, "not_yet"
     if facts and facts[0] < day:
+        if str(tax_rule(name, case).get("by") or "") in ("act", "art2cp"):
+            return True, ""
         return False, "facts_before"
     return True, ""
 
@@ -360,7 +406,7 @@ def gate_rows(rows: Sequence[Dict[str, Any]], case: Any = "", on: Optional[dt.da
             pending, _ = in_force_from(doc, loaded)
             if pending and facts is None:
                 facts = facts_of(case) or ()
-            seen[doc] = usable(doc, on, facts or None, loaded) if pending else (True, "")
+            seen[doc] = usable(doc, on, facts or None, loaded, case) if pending else (True, "")
         ok, why = seen[doc]
         if ok:
             kept.append(r)
@@ -370,6 +416,15 @@ def gate_rows(rows: Sequence[Dict[str, Any]], case: Any = "", on: Optional[dt.da
             log.setdefault("dropped", []).append({"article": name, "law": doc, "why": why})
             log.setdefault("laws", {})[doc] = why
     return kept
+
+
+def formula_of(name: str) -> str:
+    """79.19.40.26 (part 4a): the lawyer's formula for the law (data/sources_block.json «formulas», keyed by the archive
+    name without its edition, case aside); "" for none."""
+    from .corpus_laws import without_edition
+    key = " ".join(without_edition(str(name or "")).split()).lower()
+    return next((str(v) for k, v in (texts().get("formulas") or {}).items()
+                 if " ".join(str(k).split()).lower() == key), "")
 
 
 def law_lines(name: str, loaded: Optional[Sequence[str]] = None, on: Optional[dt.date] = None,
@@ -410,7 +465,11 @@ def law_lines(name: str, loaded: Optional[Sequence[str]] = None, on: Optional[dt
                 parts.append(t["warning_by"].format(law=rec["replaced_by"]))
             if doc_loaded:
                 parts.append(t["warning_loaded"].format(document=_plain(doc)))
-        out.append("".join(parts).strip() + str(t.get("end") or ""))
+        formula = formula_of(name)
+        if formula and not coming:          # 79.19.40.26 (part 4a): the lawyer's formula, as written, in its place
+            out.append(formula)
+        else:
+            out.append("".join(parts).strip() + str(t.get("end") or ""))
         if not coming and day is not None and facts and facts[0] < day and status in ENDED:
             out.append(t["facts_before"].format(facts=facts[1], date=printed_date(rec["status_from"]), law=label))
     return out
@@ -428,7 +487,7 @@ def sources_block(documents: Sequence[str], loaded: Optional[Sequence[str]] = No
     facts = facts_of(case) if case else None
     gone: Dict[str, str] = {}
     for d in list(seen):
-        ok, why = usable(d, on, facts, loaded)
+        ok, why = usable(d, on, facts, loaded, case)
         if not ok:
             gone[d] = why
             seen.remove(d)
@@ -437,6 +496,11 @@ def sources_block(documents: Sequence[str], loaded: Optional[Sequence[str]] = No
     if not seen:
         return ""
     lines = [x for d in seen for x in law_lines(d, loaded, on, facts)]
+    # 79.19.40.26 (part 4b): under the laws, the lawyer's line on which law applies, once per rule a cited law is under
+    rules = list(dict.fromkeys(str(r.get("text") or "") for r in (tax_rule(d, case) for d in seen) if r.get("text")))
+    lines += rules
+    if log is not None and rules:
+        log["tax_rules"] = [str(r.get("id")) for d in seen for r in [tax_rule(d, case)] if r]
     if log is not None:
         log.update({"laws": seen, "records": {d: bool(record(d)) for d in seen},
                     "warnings": [d for d in seen if str(record(d).get("status") or "vigente") != "vigente"],

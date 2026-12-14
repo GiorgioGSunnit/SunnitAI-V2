@@ -247,7 +247,7 @@ def test_the_act_that_removes_another_is_the_one_recorded():
     act, why = intake.read_act(_reading("aggiudicazione", "L'aggiudicazione al cliente è stata annullata dal Comune "
                                         "il 3 marzo.", "aggiudicazione"), TEXT)
     assert why == "" and act["kind"] == "annullamento d'ufficio" and act["object"] == "aggiudicazione"
-    assert act["articles"] == ["21-nonies l. 241/1990", "21-octies l. 241/1990"] and "annullata" in act["words"]
+    assert act["articles"] == ["21-octies l. 241/1990", "21-nonies l. 241/1990"] and "annullata" in act["words"]  # .26
 
 
 def test_a_permit_revoked_records_the_revoca():

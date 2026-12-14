@@ -103,7 +103,8 @@ def norm(label: Any) -> str:
 # its year («Legge sul Procedimento Amministrativo 2026»), an alias, a code's sigla or name all one law
 _LATIN = ("bis|ter|quater|quinquies|sexies|septies|octies|novies|nonies|decies|undecies|duodecies|terdecies|"
           "quaterdecies|quinquiesdecies|sexiesdecies|septiesdecies|octiesdecies|noviesdecies")
-_LABEL_RE = re.compile(rf"^\s*(?:art(?:icolo)?\.?\s*)?(\d+(?:\s*-?\s*(?:{_LATIN})\b)?)\s*(.*)$", re.IGNORECASE)
+_LABEL_RE = re.compile(rf"^\s*(?:art(?:icolo)?\.?\s*)?(\d+(?:\s*-?\s*(?:{_LATIN})\b(?:\.\d+)?)?)\s*(.*)$",
+                       re.IGNORECASE)    # 79.19.40.26: a suffixed number's dotted sub-number («473-bis.49 c.p.c.»)
 MAIN_CODES = ("cc", "cp", "cpc", "cpp", "cost")      # the codes the corpus table does not list: by their sigla
 _LAW_KEYS: Dict[str, str] = {}
 
@@ -113,8 +114,8 @@ def split_label(label: Any) -> Tuple[str, str]:
     m = _LABEL_RE.match(str(label or ""))
     if not m:
         return "", str(label or "").strip()
-    parts = re.match(r"(\d+)\s*-?\s*([a-z]*)", m.group(1).strip(), re.IGNORECASE)
-    number = parts.group(1) + (f"-{parts.group(2).lower()}" if parts.group(2) else "")
+    parts = re.match(r"(\d+)\s*-?\s*([a-z]*)(\.\d+)?", m.group(1).strip(), re.IGNORECASE)
+    number = parts.group(1) + (f"-{parts.group(2).lower()}" if parts.group(2) else "") + (parts.group(3) or "")
     return number, m.group(2).strip()
 
 

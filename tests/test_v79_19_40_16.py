@@ -269,7 +269,10 @@ def test_the_hypothesis_line_says_where_the_exposure_comes_from(source, line):
     title, text = R.hypothesis_block({"hypothesis_lead": {"article": "624 c.p.", "rubrica": "Furto",
                                                           "source": source}})
     assert title == R.HYPOTHESIS_TITLE and text == line.format(article="624 c.p.", rubrica=" (Furto)")
-    assert "non su un addebito contestato" in text
+    # 79.19.40.26 (part 2): the lead's line is the lawyer's wording (the lead named as the «linea principale»)
+    assert ("non su un addebito contestato" in text) if source in ("user", "hypothesis") \
+        else text == "Nel caso non è indicata un’imputazione: pena, riti alternativi e tenuità sono valutati " \
+                     "sull’ipotesi di reato indicata come linea principale."
 
 
 # --- 4. the act's sentence: the case's spelling -----------------------------------------------------------------------
