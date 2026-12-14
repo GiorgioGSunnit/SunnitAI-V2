@@ -616,6 +616,20 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   on the leading offence's edittale pena as the store gives it: art. 56 c.p.'s reduction (one third to two thirds;
   24-30 years for the ergastolo) is never applied, so for an attempt the range, the patteggiamento's best case, the
   messa alla prova and art. 131-bis are read on the consummated offence. Not built.
+- **A note's lead (79.19.40.28, NOTE_LEAD).** Only an applied note's `lead` articles that are norms of the step's
+  input are offered: one not read or held back by the decomposition's gate is not (logged `lead_not_held`). The notes
+  are drafts, so this works only with `DISTINCTION_NOTES=all`. The candidate is subject to the line step's other gates.
+  A penal rito still takes only an offence as a C candidate. A penal frame with a civil matter beside it leaves a c.c.
+  lead to the civil step. Another contract's article stays out. The model may still exclude it, and the failed call's
+  fallback still never takes a verified «no». With `LINE_STEP` off, the old step still refuses a verified «no»
+  (`_verify_line`). `yields_to`: a note yields as soon as the note it names fits, even if that note is then cut by
+  `MAX_APPLIED`. Not measured on a run.
+- **No valid lead (79.19.40.28, NO_LEAD_NO_EXPOSURE).** No pena, riti or tenuità is printed even when the case states
+  a charge: the brief's rule is absolute. The procedibilità lines of the charged or confirmed offences still print.
+  The writer's rito check (`rito_removed`) then has no table, so it removes no sentence proposing a rito. The method
+  path's §8 (opinion off) is not checked against the rule. A step that raised leaves no status and keeps 79.19.40.27's
+  behaviour (its lead is «da determinare»). Only a penal matter is affected, and the line prints only before the
+  appeal.
 - **The article chosen by the conversation's matter (79.19.40.26, BARE_ARTICLE_CONTEXT_LAW).** The matter is the
   open case's rito only: a request after the case is closed, or in a session with no case, is asked as before. The
   laws of each rito are a draft list (`data/bare_article_laws.json`); `tributario` and `fallimentare` list none (their

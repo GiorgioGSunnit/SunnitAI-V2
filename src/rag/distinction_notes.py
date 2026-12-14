@@ -35,6 +35,13 @@ label, else by fetch_form (a special law's archive name); unresolved / startup_c
 resolve, logged once at the API's startup and in match's log; match's order: groups, then the note naming the line
 step's best-graded candidate, then the file.
 
+79.19.40.28: two optional fields. «yields_to» (note ids): a note does not apply when a note it names fits (match,
+before the limit; its «why» «cede a …», log «yielded»). «lead» (articles the note presents as the line), with NOTE_LEAD
+(default true): read with the «fetch» ones (prefetch), and each one a norm of the input set in inp «distinction»
+«lead» (apply; logged lead, lead_fit -- the fit's judgment as it is -- and lead_not_held) -- the line step offers it as
+a candidate whatever the fit says and lets it be the «linea» (line_step.line_candidates, check_roles). NOTE_LEAD off:
+79.19.40.27.
+
 With the switch off nothing is read, nothing changes.
 """
 from __future__ import annotations
@@ -85,6 +92,16 @@ def mode() -> str:
 
 def enabled() -> bool:
     return mode() != OFF
+
+
+LEAD_FLAG = "NOTE_LEAD"
+
+
+def note_lead() -> bool:
+    """79.19.40.28 (part 2, NOTE_LEAD, default true): an applied note's «lead» articles the corpus holds are offered to
+    the line step as candidates and may take the role «linea» whatever the fit's judgment on them (line_step)."""
+    from . import feature_flags
+    return feature_flags.enabled(LEAD_FLAG, True)
 
 
 def notes() -> List[Dict[str, Any]]:
@@ -380,12 +397,20 @@ def match(labels: Iterable[str], rito: str, limit: Optional[int] = MAX_APPLIED,
                                                     if bad else "")
             continue
         fits.append((n, 0 if best_id and best_id in note_articles(note) else 1, i, note))
+    # 79.19.40.28 (part 1): a note does not apply when a note its «yields_to» names applies -- before the limit
+    fitting = {str(f[3]["id"]) for f in fits}
+    yielded = {str(f[3]["id"]): [str(x) for x in f[3].get("yields_to") or [] if str(x) in fitting] for f in fits}
+    for nid, over in yielded.items():
+        if over:
+            why[nid] = "cede a " + ", ".join(f"«{x}»" for x in over)
+    fits = [f for f in fits if not yielded.get(str(f[3]["id"]))]
     fits.sort(key=lambda x: (-x[0], x[1], x[2]))
     applied = [f[3] for f in fits] if limit is None else [f[3] for f in fits[:limit]]
     for f in fits[len(applied):]:
         why[str(f[3]["id"])] = f"oltre le {limit} note per risposta"
     log = {"applied": [str(n["id"]) for n in applied], "skipped": [x for x in why], "why": why, "groups": hits,
-           "rito": fam, **({"best": best} if best else {}), **({"unresolved": lost} if lost else {})}
+           "rito": fam, **({"best": best} if best else {}), **({"unresolved": lost} if lost else {}),
+           **({"yielded": {k: v for k, v in yielded.items() if v}} if any(yielded.values()) else {})}
     return applied, log
 
 
@@ -457,6 +482,18 @@ def fetch_labels(applied: Sequence[Dict[str, Any]]) -> List[str]:
     return out
 
 
+def lead_labels(applied: Sequence[Dict[str, Any]]) -> List[str]:
+    """79.19.40.28 (part 2): the applied notes' «lead» articles (the ones a note presents as the line), each once."""
+    out: List[str] = []
+    seen = set()
+    for note in applied:
+        for x in note.get("lead") or []:
+            if norm(x) and identity(x) not in seen:
+                seen.add(identity(x))
+                out.append(str(x))
+    return out
+
+
 def block(applied: Sequence[Dict[str, Any]]) -> str:
     """The text the line step and the writer are shown: HEADING, RULE, each note's title and text; "" with none."""
     if not applied:
@@ -498,7 +535,8 @@ def prefetch(state: Dict[str, Any], wanted: Sequence[str]) -> List[str]:
     # 79.19.40.25 (part 1b): a «fetch» article a record or a wanted label already is (by identity) under that label,
     # else under the label the graph reads it by (fetch_form: a special law's archive name)
     by_id = {identity(x): x for x in have}
-    labels = list(dict.fromkeys(by_id.get(identity(x)) or fetch_form(x) for x in fetch_labels(found)))
+    wanted_ = fetch_labels(found) + (lead_labels(found) if note_lead() else [])     # 79.19.40.28: read the lead too
+    labels = list(dict.fromkeys(by_id.get(identity(x)) or fetch_form(x) for x in wanted_))
     state["distinction_prefetch"] = {"notes": [str(n["id"]) for n in found], "articles": labels, "rito": rito}
     if found:
         _log(PREFETCH_EVENT, state["distinction_prefetch"])
@@ -538,11 +576,28 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
             refused[x] = "giudizio «no» non verificato"
         else:
             candidates.append(str(n["article"]))
+    # 79.19.40.28 (part 2, NOTE_LEAD): the «lead» articles the corpus holds (a norm of the input), the fit's judgment
+    # on each kept as it is -- the line step offers them whatever it says
+    lead: List[str] = []
+    lead_out: Dict[str, str] = {}
+    lead_fit: Dict[str, str] = {}
+    if note_lead():
+        for x in lead_labels(applied):
+            n = by_norm.get(identity(x))
+            if n is None:
+                lead_out[x] = "non è un record (non letto, o gate della scomposizione)"
+                continue
+            lead.append(str(n["article"]))
+            lead_fit[str(n["article"])] = "no verificato" if n.get("fit_no_verified") else \
+                "no" if line_step.said_no(n) else str((n.get("fit_check") or {}).get("fit") or n.get("fit") or "")
     out = {**log, "candidates": candidates, "not_candidates": refused, "writer": writer,
            "prefetched": list((state.get("distinction_prefetch") or {}).get("articles") or []),
+           **({"lead": lead, "lead_fit": lead_fit} if lead else {}),
+           **({"lead_not_held": lead_out} if lead_out else {}),
            "block": block(applied)}
     state["distinction_notes"] = out
-    inp["distinction"] = {"block": out["block"], "articles": candidates, "ids": log["applied"]}
+    inp["distinction"] = {"block": out["block"], "articles": candidates, "ids": log["applied"],
+                          **({"lead": lead} if lead else {})}
     _log(EVENT, {k: v for k, v in out.items() if k != "block"})
     return out
 

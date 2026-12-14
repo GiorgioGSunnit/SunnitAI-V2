@@ -8309,8 +8309,30 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     # 79.19.40.15 (item 1): no charge confirmed and the step leading with an offence -- the procedural block (exposure,
     # riti, art. 131-bis c.p., procedibilità) computed on that lead, printed as the opinion's hypothesis; the exposure's
     # source logged in every case (procedure_exposure)
-    on_lead = _isolated("procedure_on_lead", lambda: procedure_on_lead(state, verified, posture, all_rows,
-                                                                                offences), None)
+    # 79.19.40.28 (part 3, NO_LEAD_NO_EXPOSURE): the line step ended with no valid lead -- no pena, no riti, no
+    # tenuità: never computed on an article from «others» or any other fallback; one line says they depend on the
+    # qualification of the fact (render_computed.NO_LEAD_LINE)
+    state.pop("no_lead_exposure", None)
+    unled = _isolated("no_lead_exposure", lambda: lead_unsettled(state, verified, posture), "") or ""
+    on_lead = None
+    if not unled:
+        on_lead = _isolated("procedure_on_lead", lambda: procedure_on_lead(state, verified, posture, all_rows,
+                                                                            offences), None)
+    if unled:
+        from . import render_computed
+        lead_art = str((((verified or {}).get("analysis") or {}).get("linea_principale") or {}).get("articolo") or "")
+        state["no_lead_exposure"] = {"why": unled, "lead": lead_art}
+        _log("no_lead_exposure", {"why": unled, "lead": lead_art,
+                                  "status": str((state.get("analysis_step") or {}).get("status") or ""),
+                                  "rites_dropped": [x.get("id") for x in rites or []],
+                                  "charge": str((rites[0].get("charge") if rites else "") or "")})
+        _log("procedure_exposure", {"source": EXPOSURE_NONE, "article": "", "lead": lead_art,
+                                    "why": f"no_valid_lead: {unled}"})
+        state.setdefault("block_counters", {})["procedure_exposure_lead"] = 0
+        rites = []
+        state["rites"] = []
+        analysis_p = {**analysis_p, "rites": [], render_computed.NO_LEAD_KEY: True}
+        rendered = render_procedure(state, analysis_p, who, single)
     if on_lead:
         rites = on_lead["rites"]
         state["rites"] = rites
@@ -8433,7 +8455,8 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
             lawyer_method.end()
             method_ctx, method_plan, method_clients = None, {}, None
             _log("lawyer_method_refused", {"why": reason, "tesi": refusal["tesi"]})
-        if method_ctx is not None:      # v79.10.7 (review): the plan's and §8's riti the method's (graded)
+        # v79.10.7 (review): the plan's and §8's riti the method's (graded); 79.19.40.28 (part 3): none with no valid lead
+        if method_ctx is not None and not state.get("no_lead_exposure"):
             plan, rites, analysis_p = _isolated("method_rites", lambda: method_rites(
                 plan, posture, rites, method_ctx, analysis_p), None) or (plan, rites, analysis_p)
     mark("jobs")
@@ -8987,10 +9010,47 @@ def exposure_sources(state: Dict[str, Any], verified: Optional[Dict[str, Any]], 
                                                                                  or ""))
     user = [x for x in named if x not in stated and offence(x)]
     lead = str((((verified or {}).get("analysis") or {}).get("linea_principale") or {}).get("articolo") or "")
+    if lead and lead_unsettled(state, verified, posture):     # 79.19.40.28 (part 3): a fallback lead is no lead
+        lead = ""
     hyp = [x for x in charged if x not in stated and x not in user and offence(x)]
     return {EXPOSURE_STATED: stated, EXPOSURE_USER: user,
             EXPOSURE_LEAD: [lead] if offence(lead) else [], EXPOSURE_HYPOTHESIS: hyp,
             "_lead": [lead] if lead else []}
+
+
+NO_LEAD_FLAG = "NO_LEAD_NO_EXPOSURE"
+
+
+def no_lead_no_exposure() -> bool:
+    """79.19.40.28 (part 3, NO_LEAD_NO_EXPOSURE, default true)."""
+    return feature_flags.enabled(NO_LEAD_FLAG, True)
+
+
+def lead_unsettled(state: Dict[str, Any], verified: Optional[Dict[str, Any]], posture: Dict[str, Any]) -> str:
+    """79.19.40.28 (part 3, NO_LEAD_NO_EXPOSURE): why the line step ended with no valid lead in a penal matter -- the
+    step failed, malformed or timed out (step_<status>), its lead a fallback (the
+    failed call's candidate, «fallback»; the settled charge, a fitted article, the frame's charge: «stato_<stato>»), or
+    no lead («no_lead»); "" when the lead is a verified one, the switch is off, the step is off, had no input or left
+    no status (a step that raised: its view's «no_input», no lead -- as on .27), or the matter is not penal. A valid lead: status ok, no fallback, an article, stato «verificata»."""
+    from . import analysis_step as A, lawyer_method
+    if verified is None or not no_lead_no_exposure() or lawyer_method._family_key(posture or {}) != "penale":
+        return ""
+    step = state.get("analysis_step")
+    if not isinstance(step, dict):          # the step's state not kept (it raised): the view's status
+        step = {"status": (verified or {}).get("status")}
+    status = str(step.get("status") or "")
+    if not status or status in (A.NO_INPUT, A.OFF):
+        return ""
+    if status != A.OK:
+        return f"step_{status or A.FAILED}"
+    if (step.get("line_step") or {}).get("fallback"):
+        return "fallback"
+    lead = ((verified or {}).get("analysis") or {}).get("linea_principale") or {}
+    if not lead.get("articolo"):
+        return "no_lead"
+    if str(lead.get("stato") or "") != A.VERIFIED:
+        return f"stato_{lead.get('stato') or '-'}"
+    return ""
 
 
 def block_offences(state: Dict[str, Any], verified: Optional[Dict[str, Any]], posture: Dict[str, Any],

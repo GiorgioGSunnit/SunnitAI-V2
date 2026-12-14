@@ -20,7 +20,8 @@
     "grade3": "grado 3",
     "defence": "parte generale, per la difesa",
     "act": "atto impugnato: {kind}",
-    "distinction": "nota di distinzione"
+    "distinction": "nota di distinzione",
+    "note_lead": "nota di distinzione: linea"
   },
   "labels": {
     "facts": "FATTI DEL CASO",
@@ -58,7 +59,8 @@
     "retry_record_line": "{id} è elencato senza testo: può essere al più «subordinata»; scegli la «linea» tra i candidati C",
     "same_capo": "Stesso istituto ({capo}): {ids}, un solo posto",
     "penal_lead": "Rito penale: la «linea» è uno dei reati candidati C; un altro articolo può sostenere al più una «subordinata».",
-    "retry_non_offence": "{id} (art. {article}) non è un reato: può essere al più «subordinata»; scegli la «linea» tra i reati candidati C"
+    "retry_non_offence": "{id} (art. {article}) non è un reato: può essere al più «subordinata»; scegli la «linea» tra i reati candidati C",
+    "note_lead_fit": "; la nota di distinzione lo presenta come linea: il giudizio «no» non gli impedisce di essere la «linea»"
   },
   "prompt_system": [
     "Sei un avvocato italiano. Per la parte del cliente indicata in «CLIENTE» scegli la norma che il parere sostiene per prima: verrà argomentata, quindi scegli quella che un avvocato firmerebbe, non la più citata.",

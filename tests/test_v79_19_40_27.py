@@ -25,7 +25,7 @@ from src.rag import corpus_laws  # noqa: E402
 from src.rag import distinction_notes as DN  # noqa: E402
 from src.rag import opinion_writer as ow  # noqa: E402
 
-SHORT_SHA = "5e2254e2cd679fdb854144aaebaff702a72c8c3ab7d02e5de207cc37adcb6866"
+SHORT_SHA = "2e0554571f51134387fe558c9795e64bc1b3f065bbc23311b631fa92c21966fc"
 APPROVED = ROOT / "docs" / "lawyer" / "distinction_notes_approved_2026-12-14.json"
 
 

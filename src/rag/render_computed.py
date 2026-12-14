@@ -428,7 +428,7 @@ def _stage_family(posture: Dict[str, Any]) -> str:
 
 
 def stage_blocks(posture: Dict[str, Any], store: Optional[Dict[str, Dict[str, Any]]] = None, rendered: str = "",
-                 rites: Optional[Sequence[Dict[str, Any]]] = None) -> List[Tuple[str, str]]:
+                 rites: Optional[Sequence[Dict[str, Any]]] = None, no_lead: bool = False) -> List[Tuple[str, str]]:
     """[(title, body)] of the stage's closed list for the posture's family, stage and role: each block's lines, the
     act ({act}: the posture's entry) and a prior decision's date ({date}) filled; the term's date stated, else flagged
     «da verificare». [] for a cell the list does not hold. v66: a block naming «store» articles takes its terms and their
@@ -436,7 +436,8 @@ def stage_blocks(posture: Dict[str, Any], store: Optional[Dict[str, Dict[str, An
     number of its own; an article not read, STORE_TERM_UNREAD. v70 (10): a block whose «unless» pattern the section
     already shows (rendered: the blocks before it) is left out -- never the same tool twice. v79.10.3 (C1): a «rites»
     block is the charge's riti (rites: lawyer_method.charge_rites) -- each admitted, «da verificare sulla pena edittale»
-    or precluded with why; its own lines only when no penal charge was read (rites empty)."""
+    or precluded with why; its own lines only when no penal charge was read (rites empty). 79.19.40.28 (part 3): no_lead
+    -- the line step ended with no valid lead: no «rites» block at all (render's NO_LEAD_LINE says why)."""
     from . import interaction_copy as C, procedural_facts
     posture = posture or {}
     blocks_ = (stage_list().get(_stage_family(posture)) or {}).get(str(posture.get("stage") or "")) or []
@@ -450,6 +451,8 @@ def stage_blocks(posture: Dict[str, Any], store: Optional[Dict[str, Dict[str, An
         if roles and role not in roles:
             continue
         if block.get("unless") and rendered and re.search(block["unless"], rendered):
+            continue
+        if no_lead and block.get("rites"):          # 79.19.40.28 (part 3)
             continue
         lines = []
         store_log: List[Dict[str, Any]] = []
@@ -1044,7 +1047,8 @@ def blocks(analysis: Dict[str, Any], party: str = "") -> List[Tuple[str, str]]:
     from . import fact_signals
     posture = (analysis or {}).get("posture") or {}
     if posture.get("stage") in LATE_STAGES:
-        late = stage_blocks(posture, (analysis or {}).get("store_terms"), rites=(analysis or {}).get("rites"))
+        late = stage_blocks(posture, (analysis or {}).get("store_terms"), rites=(analysis or {}).get("rites"),
+                            no_lead=bool((analysis or {}).get(NO_LEAD_KEY)))
         if late:
             _stage_log(posture, [t for t, _ in late], "closed list")
             return late
@@ -1136,12 +1140,13 @@ def blocks(analysis: Dict[str, Any], party: str = "") -> List[Tuple[str, str]]:
     if posture.get("stage") == "pre_filing" and mediation_rito(posture):     # v70 (10): v59's mediazione, ATP, 700;
         shown = "\n".join(f"{t}\n{b}" for t, b in out)                                 # ATP and 700, restored
         before = stage_blocks(posture, (analysis or {}).get("store_terms"), rendered=shown,
-                              rites=(analysis or {}).get("rites"))
+                              rites=(analysis or {}).get("rites"), no_lead=bool((analysis or {}).get(NO_LEAD_KEY)))
         out += before
         if before:
             _stage_log(posture, [t for t, _ in before], "pre-filing list after today's")
     if posture.get("stage") in OPEN_STAGES:     # v62: the trial's closed list after today's blocks; v65: the indagini's
-        trial = stage_blocks(posture, (analysis or {}).get("store_terms"), rites=(analysis or {}).get("rites"))
+        trial = stage_blocks(posture, (analysis or {}).get("store_terms"), rites=(analysis or {}).get("rites"),
+                             no_lead=bool((analysis or {}).get(NO_LEAD_KEY)))
         out += trial
         _stage_log(posture, [t for t, _ in trial], "after today's")
     accused = accused_rites(posture, (analysis or {}).get("rites"), out)     # v79.19.37 (A): every accused's table
@@ -1238,6 +1243,22 @@ HYPOTHESIS_LINE_CONFIRMED = ("Il caso non indica un addebito: pena edittale, rit
                              "dai fatti, art. {article}{rubrica}, non su un addebito contestato.")
 HYPOTHESIS_LINES = {"lead": HYPOTHESIS_LINE, "user": HYPOTHESIS_LINE_USER, "hypothesis": HYPOTHESIS_LINE_CONFIRMED}
 
+# 79.19.40.28 (part 3, NO_LEAD_NO_EXPOSURE): the line step ended with no valid lead (interactive_flow.lead_unsettled) --
+# no pena, no riti, no tenuità: one line in their place. My draft, for the lawyer (docs/copy_review.md, «bozza»)
+NO_LEAD_KEY = "no_lead_exposure"
+NO_LEAD_TITLE = "Pena, riti alternativi e tenuità"
+NO_LEAD_LINE = ("Pena edittale, riti alternativi e particolare tenuità del fatto (art. 131-bis c.p.) dipendono dalla "
+                "qualificazione giuridica del fatto.")
+
+
+def no_lead_block(analysis: Dict[str, Any]) -> Optional[Tuple[str, str]]:
+    """(NO_LEAD_TITLE, NO_LEAD_LINE) when the block was rendered with no valid lead (analysis[NO_LEAD_KEY]) for a penal
+    rito before the appeal; else None."""
+    posture = (analysis or {}).get("posture") or {}
+    if not (analysis or {}).get(NO_LEAD_KEY) or not penal_rito(posture) or posture.get("stage") in LATE_STAGES:
+        return None
+    return NO_LEAD_TITLE, NO_LEAD_LINE
+
 
 def hypothesis_block(analysis: Dict[str, Any]) -> Optional[Tuple[str, str]]:
     """(HYPOTHESIS_TITLE, its line) when the block was computed on an exposure that is no stated charge
@@ -1259,6 +1280,9 @@ def render(analysis: Dict[str, Any], party: str = "") -> str:
     lead = hypothesis_block(analysis)
     if found and lead:
         found = [lead] + found
+    unled = no_lead_block(analysis)         # 79.19.40.28 (part 3): no valid lead -- the line in place of the exposure
+    if unled:
+        found = [unled] + found
     return _named("\n\n".join(f"**{title}**\n\n{body}" for title, body in found), analysis)
 
 

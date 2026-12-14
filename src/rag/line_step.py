@@ -97,6 +97,10 @@ I. 79.19.40.22 (LINE_LIST_ORDER): every record graded 3 with the fit's verified 
 J. 79.19.40.24 (LINE_LIST_ORDER, a penal rito: penal_view): only an offence (offence) a C candidate; a matter map's
    candidate of a Titolo no graded offence is in (titolo_of) out; a «linea» on a non-offence refused (NonOffenceLine),
    retried once (label «retry_non_offence»), then the best-placed offence candidate leads.
+K. 79.19.40.28 (NOTE_LEAD, distinction_notes): an applied note's «lead» articles (inp «distinction» «lead») C candidates
+   whatever the fit said (road «note_lead», marked «note_lead»; a «no» never held back, never cut from the six; label
+   «note_lead_fit» after its judgment); check_roles lets one take the «linea» or «subordinata» over a «no» (logged
+   «line_note_lead»). The step chooses.
 """
 from __future__ import annotations
 
@@ -634,6 +638,25 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
     # 79.19.40.23 (DISTINCTION_NOTES): an applied note's «fetch» records the fit did not refuse (distinction_notes.apply)
     for art in (inp.get("distinction") or {}).get("articles") or []:
         add(find(art), str(roads.get("distinction") or "nota di distinzione"))
+    # 79.19.40.28 (part 2, NOTE_LEAD): an applied note's «lead» articles (distinction_notes.apply: set with the switch
+    # on) -- candidates whatever the fit said of them, never held back as a «no» nor cut from the six; check_roles lets
+    # them take the «linea». The fit's judgment stays on the candidate, as it is
+    for art in (inp.get("distinction") or {}).get("lead") or []:
+        n = find(art)
+        if n is None or not usable(n, candidate=True):
+            continue
+        c = next((x for x in out + held_no if x["article"] == n["article"]), None)
+        if c is None:
+            seen.add(n["article"])
+            c = _candidate(n, f"C{len(out) + 1}", str(roads.get("note_lead") or "nota di distinzione: linea"),
+                           grades.get(n["article"]), inp)
+        elif c in held_no:
+            held_no.remove(c)
+        c["note_lead"] = True
+        if c.get("fit_no") or c.get("fit_said_no"):
+            c["fit_note"] = str(c.get("fit_note") or "") + str((cfg.get("labels") or {}).get("note_lead_fit") or "")
+        if c not in out:
+            out.append(c)
     if ordered:
         # 79.19.40.22 (item 1b): every road's candidate and every grade-3 record in one pool, in the list's order
         # (grade, fit, reranker place); the first six slots taken -- (1c) one Capo's articles one slot; a road's
@@ -661,7 +684,7 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
             if len(chosen) < cap:
                 chosen.append(g)
             else:
-                pinned = [c for c in g if c.get("road") == settled_road or act_road(c)]
+                pinned = [c for c in g if c.get("road") == settled_road or act_road(c) or c.get("note_lead")]
                 if pinned:
                     chosen.append(pinned)
         out = [c for g in chosen for c in g]
@@ -1159,7 +1182,13 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
         elif ruolo == DIFENSIVA:                    # no defence candidate
             off.append(rid)
             continue
-        if kind in ("C", "R") and (entry.get("fit_no") or entry.get("fit_said_no")) and ruolo in (LINEA, SUBORDINATA):
+        if kind == "C" and entry.get("note_lead") and (entry.get("fit_no") or entry.get("fit_said_no")) and \
+                ruolo in (LINEA, SUBORDINATA):
+            # 79.19.40.28 (part 2, NOTE_LEAD): a note's lead article -- the fit's «no» does not refuse it; logged
+            _log("line_note_lead", {"id": rid, "article": entry["article"], "ruolo": ruolo,
+                                    "fit_no": bool(entry.get("fit_no")), "fit_said_no": bool(entry.get("fit_said_no")),
+                                    "fit_reason": str(entry.get("fit_reason") or ""), "perche": it["perche"]})
+        elif kind in ("C", "R") and (entry.get("fit_no") or entry.get("fit_said_no")) and ruolo in (LINEA, SUBORDINATA):
             # v79.19.36.2 (addendum): over the fit's verified «no» -- «subordinata» at most (row 125: never the line).
             # 79.19.40 (row 200): any «no» of the fit, verified or not («fit_said_no»), on a C or an R id alike
             verified = bool(entry.get("fit_no"))

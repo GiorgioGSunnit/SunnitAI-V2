@@ -45,6 +45,11 @@ EXTRA = (
                                                 "calcolato sull'articolo della richiesta (79.19.40.16, voce 3)"),
     ("render_computed", "HYPOTHESIS_LINE_CONFIRMED", "Parere, «Profili processuali»: nessun addebito indicato, il "
                                                      "blocco calcolato sull'ipotesi confermata (79.19.40.16, voce 3)"),
+    # 79.19.40.28 (part 3, NO_LEAD_NO_EXPOSURE): no valid lead -- no pena, no riti, no tenuità; the line in their place
+    ("render_computed", "NO_LEAD_TITLE", "Parere, «Profili processuali»: il passo della linea senza una linea valida -- "
+                                         "titolo (NO_LEAD_NO_EXPOSURE, 79.19.40.28, parte 3)"),
+    ("render_computed", "NO_LEAD_LINE", "Parere, «Profili processuali»: il passo della linea senza una linea valida, al "
+                                        "posto di pena, riti e tenuità (NO_LEAD_NO_EXPOSURE, 79.19.40.28, parte 3)"),
     ("article_answer", "NOT_FOUND", "Domanda su un articolo: l'articolo non è nella legge indicata (79.19.40.17, parte A)"),
     ("article_answer", "LAW_NOT_FOUND", "Domanda su un articolo: la legge trovata non è quella chiesta (79.19.40.18, "
                                         "parte 3)"),

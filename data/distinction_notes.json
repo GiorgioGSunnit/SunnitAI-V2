@@ -51,7 +51,10 @@
    "124 c.p.",
    "120 c.p."
   ],
-  "text": "Consumato o tentato: chi sottrae la merce sotto il controllo continuo del personale o della sorveglianza ed è fermato subito dopo le casse non acquista un’autonoma disponibilità della cosa, e il furto è tentato (artt. 56 e 624 c.p.). Se il controllo non è continuo o il fermo arriva dopo, può essere consumato.\n\nAggravanti: nascondere la merce addosso o in una borsa non è di per sé mezzo fraudolento; la destrezza richiede una particolare abilità.\n\nProcedibilità: il furto è a querela (art. 624, terzo comma, c.p.); nei negozi l’esposizione della merce alla pubblica fede non lo rende procedibile d’ufficio. Può proporre querela anche il responsabile del punto vendita, che detiene la merce (art. 120 c.p.). Se la querela manca, è il primo argomento della difesa; può ancora essere proposta entro il termine dell’art. 124 c.p. Non si parla di remissione se la querela non è stata proposta. Tenuità: art. 131-bis c.p."
+  "text": "Consumato o tentato: chi sottrae la merce sotto il controllo continuo del personale o della sorveglianza ed è fermato subito dopo le casse non acquista un’autonoma disponibilità della cosa, e il furto è tentato (artt. 56 e 624 c.p.). Se il controllo non è continuo o il fermo arriva dopo, può essere consumato.\n\nAggravanti: nascondere la merce addosso o in una borsa non è di per sé mezzo fraudolento; la destrezza richiede una particolare abilità.\n\nProcedibilità: il furto è a querela (art. 624, terzo comma, c.p.); nei negozi l’esposizione della merce alla pubblica fede non lo rende procedibile d’ufficio. Può proporre querela anche il responsabile del punto vendita, che detiene la merce (art. 120 c.p.). Se la querela manca, è il primo argomento della difesa; può ancora essere proposta entro il termine dell’art. 124 c.p. Non si parla di remissione se la querela non è stata proposta. Tenuità: art. 131-bis c.p.",
+  "yields_to": [
+   "furto_e_violenza_per_fuggire"
+  ]
  },
  {
   "id": "furto_e_violenza_per_fuggire",
@@ -75,7 +78,10 @@
    "581 c.p.",
    "192 c.p.p."
   ],
-  "text": "Linea principale: tentata rapina impropria (artt. 56 e 628, secondo comma, c.p.): atti idonei diretti a sottrarre, poi violenza o minaccia per assicurarsi l’impunità, anche se la sottrazione non è riuscita. Il parere la tratta come il rischio concreto per il cliente.\n\nLinea subordinata della difesa: tentato furto (in abitazione, se è il caso: art. 624-bis c.p.) in concorso con un reato autonomo per la violenza (percosse, art. 581 c.p., o violenza privata, art. 610 c.p.). Regge solo se i fatti permettono di contestare l’immediatezza della violenza rispetto alla sottrazione tentata, o il suo scopo.\n\nLa violazione di domicilio di regola è assorbita nel furto in abitazione. Concorso: chi non ha usato violenza ne risponde se l’ha voluta o prevista (artt. 116 e 114 c.p.); valutare l’attendibilità del coindagato (art. 192 c.p.p.)."
+  "text": "Linea principale: tentata rapina impropria (artt. 56 e 628, secondo comma, c.p.): atti idonei diretti a sottrarre, poi violenza o minaccia per assicurarsi l’impunità, anche se la sottrazione non è riuscita. Il parere la tratta come il rischio concreto per il cliente.\n\nLinea subordinata della difesa: tentato furto (in abitazione, se è il caso: art. 624-bis c.p.) in concorso con un reato autonomo per la violenza (percosse, art. 581 c.p., o violenza privata, art. 610 c.p.). Regge solo se i fatti permettono di contestare l’immediatezza della violenza rispetto alla sottrazione tentata, o il suo scopo.\n\nLa violazione di domicilio di regola è assorbita nel furto in abitazione. Concorso: chi non ha usato violenza ne risponde se l’ha voluta o prevista (artt. 116 e 114 c.p.); valutare l’attendibilità del coindagato (art. 192 c.p.p.).",
+  "lead": [
+   "628 c.p."
+  ]
  },
  {
   "id": "annullamento_autotutela",
@@ -307,7 +313,11 @@
    "2043 c.c.",
    "61 L. 312/1980"
   ],
-  "text": "Fatto decisivo: chi ha causato il danno. Se l’alunno si fa male da solo: responsabilità contrattuale della scuola (art. 1218 c.c.); l’alunno prova il danno avvenuto durante l’affidamento, la scuola deve provare che è dipeso da una causa a lei non imputabile.\n\nSe il danno lo causa un compagno: art. 2048, secondo comma, c.c., con prova liberatoria di non aver potuto impedire il fatto; la domanda contrattuale si può affiancare.\n\nNella scuola statale si agisce contro il Ministero, non contro l’insegnante, che risponde solo in rivalsa per dolo o colpa grave (art. 61 l. 312/1980). Fermarsi all’art. 2043 c.c. è l’errore da evitare."
+  "text": "Fatto decisivo: chi ha causato il danno. Se l’alunno si fa male da solo: responsabilità contrattuale della scuola (art. 1218 c.c.); l’alunno prova il danno avvenuto durante l’affidamento, la scuola deve provare che è dipeso da una causa a lei non imputabile.\n\nSe il danno lo causa un compagno: art. 2048, secondo comma, c.c., con prova liberatoria di non aver potuto impedire il fatto; la domanda contrattuale si può affiancare.\n\nNella scuola statale si agisce contro il Ministero, non contro l’insegnante, che risponde solo in rivalsa per dolo o colpa grave (art. 61 l. 312/1980). Fermarsi all’art. 2043 c.c. è l’errore da evitare.",
+  "lead": [
+   "1218 c.c.",
+   "2048 c.c."
+  ]
  },
  {
   "id": "maltrattamenti_o_atti_persecutori",
@@ -431,7 +441,7 @@
    "fallimentare",
    "civile"
   ],
-  "min_groups": 1,
+  "min_groups": 2,
   "title": "Crisi d’impresa: revocatoria ordinaria o revocatoria nella liquidazione giudiziale",
   "groups": [
    [
