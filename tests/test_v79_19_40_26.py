@@ -63,9 +63,11 @@ def _inp(block):
 
 
 def test_the_lawyer_s_files_are_the_ones_supplied():
-    assert hashlib.sha256((ROOT / "data" / "distinction_notes.json").read_bytes()).hexdigest() == NOTES_SHA
+    # 79.19.40.27 (part 1a): the approved full texts moved to docs/lawyer, kept as reference only
+    approved = ROOT / "docs" / "lawyer" / "distinction_notes_approved_2026-12-14.json"
+    assert hashlib.sha256(approved.read_bytes()).hexdigest() == NOTES_SHA
     assert hashlib.sha256(DOCX.read_bytes()).hexdigest() == DOCX_SHA
-    notes = json.loads((ROOT / "data" / "distinction_notes.json").read_text(encoding="utf-8"))
+    notes = json.loads(approved.read_text(encoding="utf-8"))
     assert len(notes) == 17 and {n["status"] for n in notes} == {"approved"}
 
 

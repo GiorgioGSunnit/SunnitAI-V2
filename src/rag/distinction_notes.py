@@ -1,5 +1,8 @@
 """79.19.40.23 (DISTINCTION_NOTES: off by default | approved | all): the distinction notes -- legal content the lawyer
 supplies (data/distinction_notes.json: id, status, rito, min_groups, title, groups, fetch, text), never written here.
+79.19.40.27: data/distinction_notes.json holds the short notes (draft); the approved full texts are kept in
+docs/lawyer/distinction_notes_approved_2026-12-14.json, never loaded. A law the corpus table does not list resolves to
+the loaded document that states its act (loaded_key: its name, its heading, data/loaded_law_acts.json).
 
 A note applies when the line step's candidates and the records graded 2 or more hold an article of at least
 «min_groups» of its «groups» and the case's rito (rito_procedure.rito_of on the held frame's verified matter, else the
@@ -149,10 +152,112 @@ def law_key(text: Any) -> str:
         from .analysis_step import art_parts
         code = art_parts(f"1 {t}")[1]
         found = f"code:{code}" if code in MAIN_CODES else ""
+    if not found:
+        found = loaded_key(t)           # 79.19.40.27 (part 3): a loaded document the table does not list
     if len(_LAW_KEYS) > 4096:
         _LAW_KEYS.clear()
     _LAW_KEYS[t] = found
     return found
+
+
+# 79.19.40.27 (part 3): a law the corpus table does not list, resolved to the loaded document that holds it whatever its
+# archive name -- the act a loaded document states (its name, else its heading as the corpus records it: the corpus
+# table's «currency» passage, else data/loaded_law_acts.json); key «doc:<its name without the edition, lower case>»
+ACTS_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data",
+                         "loaded_law_acts.json")
+DOC = "doc:"
+_KINDS = ((r"d\.?\s?lgs\.?|decreto\s+legislativo(?:\s+n\.)?", "dlgs"),
+          (r"d\.?\s?p\.?\s?r\.?|decreto\s+(?:del\s+)?presidente\s+della\s+repubblica", "dpr"),
+          (r"d\.?\s?l\.?|decreto[\s-]+legge", "dl"), (r"r\.?\s?d\.?|regio\s+decreto", "rd"), (r"l\.?|legge", "l"))
+_KIND_RE = "|".join(f"(?P<{k}>{rx})" for rx, k in _KINDS)
+_CITE_RE = re.compile(rf"^\s*(?:{_KIND_RE})\s*(?:n\.\s*)?(\d+)\s*/\s*(\d{{4}})\s*$", re.IGNORECASE)
+# the act a document's name states: «(D.Lgs. 472/1997)», «D.Lgs. 10/2026 - …», «… L. 604/1966 2026»
+_NAME_ACT_RE = re.compile(rf"(?<![\w.])(?:{_KIND_RE})\s*(?:n\.\s*)?(\d+)\s*/\s*(\d{{4}})\b", re.IGNORECASE)
+# its heading: the act after the publisher's line («… Altalex Wolters Kluwer 28/05/2026 Decreto legislativo 16/04/1994,
+# n. 297»), or opening the text («DECRETO LEGISLATIVO 31 dicembre 1992 , n. 546», «… Normattiva - Export LEGGE 15 luglio
+# 1966 , n. 604») -- never an act the heading only mentions
+_HEAD_ACT_RES = (
+    re.compile(rf"Altalex\s+Wolters\s+Kluwer\s+\d{{1,2}}/\d{{1,2}}/\d{{4}}\s+(?:{_KIND_RE})\s+\d{{1,2}}/\d{{1,2}}/(\d{{4}}),"
+               rf"\s*n\.\s*(\d+)", re.IGNORECASE),
+    re.compile(rf"^(?:.{{0,24}}?Normattiva\s+-\s+Export\s+)?(?:{_KIND_RE})\s+\d{{1,2}}[º°]?\s+\w+\s+(\d{{4}})\s*,"
+               rf"\s*n\.\s*(\d+)", re.IGNORECASE))
+_LOADED: Dict[str, Any] = {}
+
+
+def _kind(m: "re.Match") -> str:
+    return next(k for _, k in _KINDS if m.group(k))
+
+
+def act_of(text: Any) -> str:
+    """A citation of an act as one key: «dlgs 297/1994» for «d.lgs. 297/1994», «Decreto Legislativo n. 297/1994»; ""
+    for anything else."""
+    m = _CITE_RE.match(str(text or ""))
+    return f"{_kind(m)} {int(m.group(len(_KINDS) + 1))}/{m.group(len(_KINDS) + 2)}" if m else ""
+
+
+def stated_act(name: str, record: Optional[Dict[str, Any]] = None) -> str:
+    """The act a loaded document states (act_of's key): its name's, else its heading's (the corpus table's record of it,
+    record «source» «text_as_of» «passage»), else data/loaded_law_acts.json's; "" for none."""
+    n = len(_KINDS)
+    m = _NAME_ACT_RE.search(name)
+    if m:
+        return f"{_kind(m)} {int(m.group(n + 1))}/{m.group(n + 2)}"
+    passage = str((((record or {}).get("source") or {}).get("text_as_of") or {}).get("passage") or "")
+    for rx in _HEAD_ACT_RES:
+        m = rx.search(passage)
+        if m:
+            return f"{_kind(m)} {int(m.group(n + 2))}/{m.group(n + 1)}"
+    return act_of(_acts_file().get(name, ""))
+
+
+def _acts_file() -> Dict[str, str]:
+    if "file" not in _LOADED:
+        try:
+            with open(ACTS_FILE, encoding="utf-8") as f:
+                _LOADED["file"] = {corpus_laws_norm(k): str(v) for k, v in (json.load(f).get("acts") or {}).items()}
+        except (OSError, ValueError):
+            _LOADED["file"] = {}
+    return _LOADED["file"]
+
+
+def corpus_laws_norm(name: Any) -> str:
+    from . import corpus_laws
+    return corpus_laws.norm(name)
+
+
+def loaded_documents() -> Dict[str, Dict[str, Any]]:
+    """{the loaded documents' names (the corpus table's «currency»): {"key": DOC + the name without its edition, lower
+    case, "act": stated_act}}, read once."""
+    if "docs" not in _LOADED:
+        from . import corpus_laws
+        out: Dict[str, Dict[str, Any]] = {}
+        for name, rec in (corpus_laws.expected().get("currency") or {}).items():
+            name = corpus_laws.norm(name)
+            if name:
+                out[name] = {"key": DOC + corpus_laws.without_edition(name).lower(),
+                             "act": stated_act(name, rec if isinstance(rec, dict) else {})}
+        _LOADED["docs"] = out
+    return _LOADED["docs"]
+
+
+def loaded_key(text: str) -> str:
+    """79.19.40.27 (part 3): DOC + … for a loaded document the corpus table does not list -- the text is its name (with
+    or without its edition), or a citation of the act exactly one loaded document holds (editions of one document are
+    one); "" otherwise."""
+    from . import corpus_laws
+    docs = loaded_documents()
+    bare = corpus_laws.without_edition(text).lower()
+    hit = next((d["key"] for n, d in docs.items() if n.lower() == text.lower() or d["key"] == DOC + bare), "")
+    if hit:
+        return hit
+    act = act_of(text)
+    keys = {d["key"] for d in docs.values() if act and d["act"] == act}
+    return next(iter(keys)) if len(keys) == 1 else ""
+
+
+def doc_name(key: str) -> str:
+    """The loaded document's name for a DOC key (the first, for several editions); "" for none."""
+    return next((n for n, d in loaded_documents().items() if d["key"] == key), "")
 
 
 def identity(label: Any) -> str:
@@ -175,6 +280,9 @@ def fetch_form(label: Any) -> str:
     from .defensive_generation import _CODE_PREFIXES
     number, rest = split_label(label)
     key = law_key(rest)
+    if key.startswith(DOC):             # 79.19.40.27 (part 3): a loaded document the table does not list
+        name = doc_name(key)
+        return f"{number} {name}" if number and name else str(label)
     names = corpus_laws.archive_names(key) if key and not key.startswith("code:") and key not in _CODE_PREFIXES else []
     return f"{number} {names[0]}" if number and names else str(label)
 

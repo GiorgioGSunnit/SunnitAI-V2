@@ -172,13 +172,8 @@ def test_the_file_s_rito_values_are_the_system_s_and_its_unresolved_laws():
     notes = json.loads((ROOT / "data/distinction_notes.json").read_text(encoding="utf-8"))
     assert len(notes) == 17 and notes[4]["id"] == "donazione_trasferimento_denaro"      # 79.19.40.26: the final file
     assert {r for n in notes for r in n["rito"]} <= set(intake.RITI)
-    assert DN.unresolved(notes) == {
-        "annullamento_autotutela": ["123 d.lgs. 36/2023", "5 d.lgs. 36/2023"],
-        "titolo_edilizio_e_concessione": ["47 R.D. 327/1942", "54 R.D. 327/1942"],
-        "schema_di_atto_tributario": ["6-bis L. 212/2000", "7 L. 212/2000", "32 d.P.R. 600/1973"],
-        "infortunio_alunno_scuola": ["574 d.lgs. 297/1994", "61 L. 312/1980"],
-        "revocatoria_ordinaria_o_concorsuale": ["163 d.lgs. 14/2019", "164 d.lgs. 14/2019", "165 d.lgs. 14/2019",
-                                                "166 d.lgs. 14/2019", "67 R.D. 267/1942", "170 d.lgs. 14/2019"]}
+    # 79.19.40.27 (part 3): a law loaded under another name resolves to its document; L. 312/1980 is not loaded
+    assert DN.unresolved(notes) == {"infortunio_alunno_scuola": ["61 L. 312/1980"]}
 
 
 # --- 3. which notes when more than two apply -----------------------------------------------------------------------------

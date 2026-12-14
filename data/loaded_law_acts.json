@@ -1,0 +1,8 @@
+{
+  "_about": "79.19.40.27 (part 3): the act a loaded document holds, for the loaded documents whose name and heading (data/corpus_expected.json «currency»: the document's name, the header passage the corpus records) state no act -- read by src/rag/distinction_notes.py (loaded_acts) so that a citation («d.P.R. 600/1973») names the loaded document whatever its archive name. A document whose name or heading states its act needs no entry here. Corpus data, not legal content: one entry per loaded document, its archive name exactly as the corpus table's «currency» lists it.",
+  "acts": {
+    "Accertamento delle Imposte sui Redditi 2026": "d.P.R. 600/1973",
+    "Legge fallimentare EDIZIONE 2023": "R.D. 267/1942",
+    "Codice della crisi d'impresa e dell'insolvenza 2026": "d.lgs. 14/2019"
+  }
+}

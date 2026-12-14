@@ -355,6 +355,18 @@ def fit_withhold() -> bool:
     return feature_flags.enabled(FIT_WITHHOLD_FLAG, False)
 
 
+# 79.19.40.27 (part 2, NOTE_FETCH_TO_WRITER, default true): every «fetch» article of an applied note the corpus holds is
+# among the writer's texts -- whatever a record of it says (a stub the prefilter or «altri profili» left «dropped», a
+# general-part article withheld, a «no» of the fit) and past the material's total (article_texts: keep)
+NOTE_FETCH_FLAG = "NOTE_FETCH_TO_WRITER"
+# the material's lists that hand an article to the writer (a label processed and withheld is in none of them)
+HANDED_KEYS = ("lines", "contract_type", "general_part", "general_part_possible", "grade3", "grade2")
+
+
+def note_fetch_to_writer() -> bool:
+    return feature_flags.enabled(NOTE_FETCH_FLAG, True)
+
+
 def fit_no_last(labels: Sequence[str], no: Sequence[str]) -> List[str]:
     """79.19.40.16 (item 1): the labels in their order, those the fit said «no» to after the others (stable)."""
     gone = set(no)
@@ -666,16 +678,22 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
     # any other article
     from . import distinction_notes
     by_norm = {distinction_notes.identity(x): x for x in records}         # 79.19.40.25 (part 1b): by identity
-    held = {distinction_notes.identity(x) for x in given}
+    every = note_fetch_to_writer()          # 79.19.40.27 (part 2): what the material hands over, not what it processed
+    held = {distinction_notes.identity(x) for k in HANDED_KEYS for x in out.get(k) or []} if every \
+        else {distinction_notes.identity(x) for x in given}
     for x in distinction_notes.writer_labels(state):
         label = by_norm.get(distinction_notes.identity(x), x)
         rec = records.get(label) if isinstance(records.get(label), dict) else None
-        if distinction_notes.identity(label) in held or (rec or {}).get("dropped"):
+        if distinction_notes.identity(label) in held or ((rec or {}).get("dropped") and not every):
             continue
         held.add(distinction_notes.identity(label))
-        given.append(label)
-        if not judge.rejects(label, (rec or {}).get("grade"), "", rec):
+        if label not in given:
+            given.append(label)
+        no = judge.rejects(label, (rec or {}).get("grade"), "", rec)
+        if not no or every:
             out.setdefault("distinction_note", []).append(label)
+            if every and ((rec or {}).get("dropped") or no):      # logged: handed over past a stub or the fit's «no»
+                out.setdefault("distinction_note_over", {})[label] = "fit «no»" if no else str(rec["dropped"])
     out.update(judge.log())
     other_side(out, hyps, judge)        # 79.19.40.7 (item 4)
     return out
@@ -946,10 +964,12 @@ def tier_of(label: str, given: Dict[str, Any]) -> str:
     return ""
 
 
-def article_texts(labels: Sequence[str], rows: Sequence[Dict[str, Any]], records: Dict[str, Any]
-                  ) -> List[Dict[str, Any]]:
+def article_texts(labels: Sequence[str], rows: Sequence[Dict[str, Any]], records: Dict[str, Any],
+                  keep: Sequence[str] = ()) -> List[Dict[str, Any]]:
     """[{label, rubrica, text, chars, cut}] for the labels whose row holds a text (the graph's plain_text), each cut
-    at PER_ARTICLE_CHARS, the whole at TOTAL_CHARS (an article past the total is left out, listed «omitted»)."""
+    at PER_ARTICLE_CHARS, the whole at TOTAL_CHARS (an article past the total is left out, listed «omitted»).
+    79.19.40.27 (part 2): keep -- labels the total never leaves out (an applied note's «fetch»: NOTE_FETCH_TO_WRITER);
+    their characters count in the total all the same."""
     by_key: Dict[Tuple[str, str], Dict[str, Any]] = {}
     for r in rows or []:
         if r.get("_article"):
@@ -966,7 +986,7 @@ def article_texts(labels: Sequence[str], rows: Sequence[Dict[str, Any]], records
             continue
         cut = len(text) > PER_ARTICLE_CHARS
         text = text[:PER_ARTICLE_CHARS]
-        if total + len(text) > TOTAL_CHARS:
+        if total + len(text) > TOTAL_CHARS and label not in keep:
             out.append({"label": label, "rubrica": "", "text": "", "chars": 0, "cut": False, "omitted": "total"})
             continue
         total += len(text)
@@ -1247,8 +1267,14 @@ _RULING_COURT = (r"(?:Cass(?:azione)?\.?(?:\s*(?:pen|civ)\.?)?|Corte\s+cost(?:it
 _RULING_QUALIFIER = (r"(?:\s*,?\s*(?:[Ss]ezioni\s+[Uu]nite|[Ss]ez(?:ione|ioni)?\.?\s*(?:[Uu]nite\b|[Uu]n\.|[\w.]+)|"
                      r"S\.\s?U\.|SU\b|Ad(?:unanza)?\.?\s*plen(?:aria)?\.?|(?:sent(?:enza)?|ord(?:inanza)?)\.?))*")
 _RULING_NUMBER = r"\s*,?\s*(?:n\.?\s*)?\d+[\w./-]*(?:\s*/\s*\d{2,4})?(?:\s+del\s+\d{4})?"
+# 79.19.40.27 (part 4a): the Sezioni Unite with no court before them («(SU 52117/2014)»), or the court then the section
+# in brackets («Cassazione (SU 40354/2013)») -- a number and its year always (never «su 5 anni»), the sigla as written
+_SU_BARE = r"(?-i:S\.\s?U\.|SU|Sez\.\s*[Uu]n(?:ite|\.)|Sezioni\s+Unite)"
+_SU_NUMBER = r"\s*,?\s*(?:n\.?\s*)?\d+\s*/\s*\d{2,4}(?!\d)"
 _RULING_RE = re.compile(
-    rf"\(?\s*(?:{_RULING_COURT}{_RULING_QUALIFIER}{_RULING_NUMBER}(?:\s*,\s*(?-i:[A-Z][a-zà-ù]{{2,}})(?=\s*\)))?"
+    rf"\(?\s*(?:{_RULING_COURT}\s*\(\s*{_RULING_QUALIFIER}{_RULING_NUMBER}\s*\)"          # 79.19.40.27 (4a)
+    rf"|{_RULING_COURT}{_RULING_QUALIFIER}{_RULING_NUMBER}(?:\s*,\s*(?-i:[A-Z][a-zà-ù]{{2,}})(?=\s*\)))?"
+    rf"|(?<![\w.]){_SU_BARE}{_SU_NUMBER}(?:\s*,\s*(?-i:[A-Z][a-zà-ù]{{2,}})(?=\s*\)))?"     # 79.19.40.27 (4a)
     r"|\b(?:sent|ord)\.\s*(?:n\.?\s*)?\d+[\w./-]*(?:\s*/\s*\d{2,4})?)\s*\)?", re.IGNORECASE)
 _NUMBER_WORDS = (r"(?:\d+|un[oa]?|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|undici|dodici|quindici|venti|trenta|"
                  r"quaranta|sessanta|novanta|cento|centoventi|centottanta)")
@@ -1410,7 +1436,10 @@ def empty_log() -> Dict[str, Any]:
             # stands without it; a list point emptied by a removal; a list renumbered after one
             "ruling_clause_removed": [], "ruling_sentence_removed": [], "empty_point_removed": [], "renumbered": [],
             # 79.19.40.15 (item 5): a letterhead line the writer added; the section headings renumbered after it
-            "letterhead_removed": [], "sections_renumbered": []}
+            "letterhead_removed": [], "sections_renumbered": [],
+            # 79.19.40.27 (part 4c): a bracket left alone opening a paragraph after a removal; a list's lead-in or
+            # heading left with no point
+            "orphan_removed": [], "empty_list_removed": []}
 
 
 # 79.19.40.14 (item 4b, c): a citation stripped from a sentence (rulings_stripped, rulings_ungrounded) takes its clause
@@ -1459,17 +1488,60 @@ def heading_line(paragraph: str) -> bool:
 
 # 79.19.40.26 (part 1c): the preposition that introduced a stripped citation goes with it («dichiarato illegittimo da Corte
 # cost. 118/2025;» -> «dichiarato illegittimo;»)
-_PREPOSITION_GONE_RE = re.compile(r"\b(?:da|dalla|dal|dalle|dai|dagli|in|nella|nel|con|secondo|cfr\.?|v\.)\s*(?=\(?"
+_PREPOSITION_GONE_RE = re.compile(r"\b(?:(?:da|dalla|dal|dalle|dai|dagli|in|nella|nel|con|secondo|cfr\.?|v\.)\s*"
+                                  r"(?:(?:la|il|lo|le|l['’])\s*)?|(?:la|il|lo|le)\s*|l['’]\s*)(?=\(?"     # .27: «la»
                                   + RULING_GONE + ")", re.IGNORECASE)
+
+
+def relabel(match: str, estremi: str, log: Optional[Dict[str, Any]] = None) -> str:
+    """79.19.40.27 (part 4b): a citation of a ruling given as a source (its number and year: rulings.cites_ruling)
+    written otherwise -- another section, another court's sigla, a party's name -- rewritten with the source's estremi;
+    its brackets kept. Logged «rulings_relabelled» {was, now}. The citation as written when it already is the
+    estremi."""
+    text = match or ""
+    lead = re.match(r"^\s*\(?\s*", text).group(0)
+    trail = re.search(r"\s*\)?\s*$", text[len(lead):]).group(0)
+    core = text[len(lead):len(text) - len(trail)]
+    if core.count("(") > core.count(")"):           # «Cassazione (SU …)»: its own bracket closes in trail
+        core, trail = core + ")", trail.replace(")", "", 1)
+    if _norm(core) == _norm(estremi):
+        return text
+    if log is not None:
+        log.setdefault("rulings_relabelled", []).append({"was": core.strip(), "now": estremi})
+    return f"{lead}{estremi}{trail}"
+
+
+# 79.19.40.27 (part 4c): a bracket a stripped citation leaves with nothing but words that only introduced it («(prima
+# Cass. SU …)» -> «(prima )») goes whole
+_FILLER_WORDS = frozenset((
+    "prima", "poi", "quindi", "successivamente", "da", "ultimo", "già", "anche", "cfr", "v", "vedi", "conforme",
+    "conformi", "conf", "contra", "così", "e", "ed", "nonché", "ma", "più", "di", "recente", "recentemente", "tra",
+    "le", "altre", "ex", "multis", "in", "senso", "analogo", "conformemente", "sul", "punto", "sempre", "ancora",
+    "inoltre", "per", "la", "il", "lo", "oggi", "ora", "sez", "sezione", "sezioni", "unite", "pen", "civ", "n"))
+_GONE_BRACKET_RE = re.compile(r"\s*\(([^()]*" + "\x01" + r"[^()]*)\)")
+_FILLER_BEFORE_GONE_RE = re.compile(r"(?<![\w.])(?:(?:" + "|".join(sorted(_FILLER_WORDS, key=len, reverse=True))
+                                    + r")\.?\s*)+" + "\x01", re.IGNORECASE)
+
+
+def filler_brackets_out(text: str) -> str:
+    """79.19.40.27 (part 4c): each bracket holding a stripped citation (RULING_GONE) and, besides it, only
+    _FILLER_WORDS (or nothing) removed whole -- an article cited in it keeps it."""
+    def sub(m: "re.Match[str]") -> str:
+        inner = m.group(1).replace(RULING_GONE, " ")
+        words = [w.lower() for w in re.findall(r"[^\W\d_]+", inner)]
+        if all(w in _FILLER_WORDS for w in words) and not re.search(r"\d", inner):
+            return ""
+        return _FILLER_BEFORE_GONE_RE.sub(RULING_GONE, m.group(0))     # «; prima <gone>» -> «; <gone>»
+    return _GONE_BRACKET_RE.sub(sub, text or "")
 
 
 def gone_ruling(match: str) -> str:
     """What a stripped citation leaves: RULING_GONE, with the bracket it took when it took only one of a pair."""
     text = match or ""
-    opened, closed = text.lstrip().startswith("("), text.rstrip().endswith(")")
-    if opened and not closed:
+    opened, closed = text.count("("), text.count(")")      # 79.19.40.27: «Cassazione (SU …)» took a pair
+    if opened > closed:
         return "(" + RULING_GONE
-    if closed and not opened:
+    if closed > opened:
         return RULING_GONE + ")"
     return RULING_GONE
 
@@ -1504,7 +1576,7 @@ def ruling_clause_out(sentence: str) -> str:
     out = re.sub(r"\(\s*\)", "", out)
     out = re.sub(r"\s+([,.;:])", r"\1", re.sub(r"\s{2,}", " ", out)).strip()
     out = re.sub(r"^[,;:]\s*", "", out)
-    if not content_stems(out) or _RULING_LEAN_RE.search(out):
+    if not content_stems(out) or _RULING_LEAN_RE.search(out) or _ONLY_BRACKET_RE.match(out):     # .27 (4c)
         return ""
     if out and out[0].islower() and sentence.lstrip()[:1].isupper():
         out = out[0].upper() + out[1:]
@@ -1512,6 +1584,9 @@ def ruling_clause_out(sentence: str) -> str:
 
 
 GONE_POINT = "\x00"            # a numbered point removed whole (checks -> tidy_lists, never printed)
+GONE_BULLET = "\x02"           # 79.19.40.27 (part 4c): a bulleted point removed whole (tidy_lists: a list with none left)
+# 79.19.40.27 (part 4c): what is left is a bracket alone («(reato tentato).») -- an aside of what was removed
+_ONLY_BRACKET_RE = re.compile(r"^\s*(?:[-*•]\s+)?\([^()]*\)\s*[.;:,]?\s*$")
 # 79.19.40.16 (item 5c): a point left with only a bracket after its citation went («-(buona fede e correttezza).») is
 # as empty -- removed whole
 _EMPTY_POINT_RE = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)])\s*(?:\*\*[^*\n]{0,120}\*\*|[^.;()\n]{0,80}:)?\s*:?\s*"
@@ -1538,8 +1613,11 @@ def tidy_lists(paragraphs: Sequence[str], touched: Sequence[bool], log: Dict[str
             m = _NUMBERED_RE.match(p + " ")
             if m:                       # its place kept for the renumbering
                 kept.append(f"{GONE_POINT}{m.group(2)}{m.group(3)} ")
+            elif _BULLET_RE.match(p):   # 79.19.40.27 (part 4c)
+                kept.append(GONE_BULLET)
             continue
         kept.append(p)
+    kept = headless_lists_out(kept, log)            # 79.19.40.27 (part 4c)
     if not gone and not removed and not any(touched):
         return kept
     out = list(kept)
@@ -1567,11 +1645,39 @@ def tidy_lists(paragraphs: Sequence[str], touched: Sequence[bool], log: Dict[str
         elif m:
             close()
             run, delim = [i], m.group(3)
-        elif p.strip():
+        elif p.strip() and not p.startswith(GONE_BULLET):
             close()
             run, delim = [], ""
     close()
-    return [p for p in out if not p.startswith(GONE_POINT)]
+    return [p for p in out if not p.startswith((GONE_POINT, GONE_BULLET))]
+
+
+def _lead_in(p: str) -> bool:
+    """A list's lead-in: a heading line, or a line (no list point) ending with a colon."""
+    text = (p or "").strip()
+    return bool(text) and not _LIST_MARK_RE.match(text) and (heading_line(text) or text.rstrip("*_ ").endswith(":"))
+
+
+def headless_lists_out(paragraphs: Sequence[str], log: Dict[str, Any]) -> List[str]:
+    """79.19.40.27 (part 4c): a lead-in (_lead_in) every point of whose list a removal took -- the paragraphs after it,
+    up to the next lead-in, a section heading or the end, are only removed points (GONE_POINT, GONE_BULLET) and blank
+    lines, at least one -- removed with them (log «empty_list_removed»). A lead-in followed by prose stays."""
+    out = list(paragraphs)
+    for i, p in enumerate(out):
+        if not _lead_in(p):
+            continue
+        gone, j = 0, i + 1
+        while j < len(out):
+            q = out[j]
+            if q.startswith((GONE_POINT, GONE_BULLET)):
+                gone += 1
+            elif q.strip():
+                break
+            j += 1
+        if gone and (j == len(out) or _lead_in(out[j])):
+            log["empty_list_removed"].append(p.strip()[:200])
+            out[i] = GONE_BULLET
+    return out
 
 
 # 79.19.40.14 (item 4a): each removal the writer's checks make, as one log line -- {check, reason, text}
@@ -1590,6 +1696,8 @@ REMOVAL_REASONS = {
     "repetition_removed": "frase di pronuncia ripetuta",
     "letterhead_removed": "riga d'intestazione aggiunta dal redattore (richiedente, data, avvocato)",
     "note_refs_removed": "riferimento alla nota di distinzione ({kind})",          # 79.19.40.24 (item 2)
+    "orphan_removed": "frammento rimasto solo dopo una rimozione",                 # 79.19.40.27 (part 4c)
+    "empty_list_removed": "titolo di un elenco rimasto senza punti",                # 79.19.40.27 (part 4c)
 }
 
 
@@ -1698,6 +1806,7 @@ def precluded_rites(rites: Sequence[Dict[str, Any]]) -> set:
 # entry with «follows»), a connective tying it to it is taken off, its first letter upper-case, the removed sentence's
 # list marker before it («next_opens» {was, now} on the entry)
 _LIST_MARK_RE = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)])\s+")
+_BULLET_RE = re.compile(r"^\s*[-*•]\s+")
 _LEAD_MARKUP_RE = re.compile(r"^[*_«\"“(\s]*")
 _OPENING_CONNECTIVE_RE = re.compile(
     r"^(?:tuttavia|inoltre|peraltro|pertanto|quindi|infatti|invece|comunque|dunque|altresì|del\s+resto|"
@@ -1943,6 +2052,7 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
     removed_any = False
     text = re.sub(rf"(?:{re.escape(VERIFY_MARK)}\s*){{2,}}", VERIFY_MARK + " ", text or "")
     previous = ""                   # v79.19.35.1 (row 138): the last sentence with content of its own, any paragraph
+    follows_removal = False         # 79.19.40.27 (part 4c): the paragraph before was removed whole
     for paragraph in (text or "").split("\n"):
         if not paragraph.strip():
             out_paragraphs.append(paragraph)
@@ -1997,11 +2107,12 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                     log["rulings_ungrounded"].append({"estremi": hit, "sentence": sentence[:200]})   # row 138
                     return ""
                 if hit:                     # v79.19.33: a ruling given as a source stays
-                    return m.group(0)
+                    return relabel(m.group(0), hit, log)        # 79.19.40.27 (4b): as the source names it
                 log["rulings_stripped"].append(m.group(0).strip())
                 return gone_ruling(m.group(0))
             stripped = _RULING_RE.sub(ruling, stripped)
             stripped = _PREPOSITION_GONE_RE.sub("", stripped)     # 79.19.40.26 (1c): «da Corte cost. …» -- «da» too
+            stripped = filler_brackets_out(stripped)                # 79.19.40.27 (4c): «(prima )» never left
             if RULING_GONE in stripped:     # 79.19.40.15 (item 3): in a heading or a bracket, its connective with it
                 stripped = connective_out(stripped, heading_line(paragraph))
             for e in rulings or ():
@@ -2071,6 +2182,10 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                 if opened != stripped:
                     last["next_opens"] = {"was": stripped[:200], "now": opened[:200]}
                 stripped, reopen = opened, None
+            if not kept and (changed or follows_removal) and _ONLY_BRACKET_RE.match(stripped):     # .27 (4c)
+                log["orphan_removed"].append({"sentence": stripped[:200]})
+                dropped(stripped)
+                continue
             if carry and not kept:      # 79.19.40.14 (item 4b): the point keeps its marker, never a half line
                 stripped = carry + (stripped[_LIST_MARK_RE.match(stripped).end():] if _LIST_MARK_RE.match(stripped)
                                     else stripped.lstrip())
@@ -2083,11 +2198,17 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
             m = _NUMBERED_RE.match(paragraph)
             out_paragraphs.append(f"{GONE_POINT}{m.group(2)}{m.group(3)} ")
             touched.append(True)
+        elif changed and _BULLET_RE.match(paragraph):       # 79.19.40.27 (part 4c): a bulleted point gone whole
+            out_paragraphs.append(GONE_BULLET)
+            touched.append(True)
         removed_any = removed_any or changed
+        follows_removal = changed and not kept
     out_paragraphs = renumber_sections(out_paragraphs, log)       # 79.19.40.15 (item 5): unique, in order
     if not removed_any:
         return "\n".join(out_paragraphs).strip(), log
     out_paragraphs = tidy_lists(out_paragraphs, touched, log, True)       # 79.19.40.14 (item 4b)
+    if log["empty_list_removed"]:           # 79.19.40.27 (part 4c): a section heading may have gone with its list
+        out_paragraphs = renumber_sections(out_paragraphs, log)
     return re.sub(r"\n{3,}", "\n\n", "\n".join(out_paragraphs)).strip(), log
 
 
@@ -2321,7 +2442,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     if missing:
         extra += graph_rows(missing, fetch)
     extra += limiting_rows
-    texts = article_texts(labels, list(rows or []) + extra, records)
+    keep = given_material.get("distinction_note", []) if note_fetch_to_writer() else []      # 79.19.40.27 (part 2)
+    texts = article_texts(labels, list(rows or []) + extra, records, keep)
     texts = annotate(texts, given_material, verified, state)      # v79.19.20: status, elements, checked passages
     note_log = distinction_material(given_material, texts)        # 79.19.40.23: a note's article the graph lacks
     note = distinction_notes_block(state)

@@ -596,6 +596,26 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   is not recognised. The administrative acts' table is the lawyer's (section 5); its `47 cod. nav.` is kept and never
   graded (the code is not loaded); the kinds' patterns stay a draft. The c.p. table of five articles replaces the
   procedural store's pena, procedibilità and rito for those articles only; 639-ter gets no facts and no riti.
+- **The short notes (79.19.40.27).** `data/distinction_notes.json` now holds the 17 short notes, all «draft»: with
+  `DISTINCTION_NOTES=approved` none applies; they apply only with `all`. The lawyer's approved full texts are kept in
+  `docs/lawyer/distinction_notes_approved_2026-12-14.json` and never loaded. A note's law the corpus table does not list
+  resolves to the loaded document whose name or heading states the act (the corpus table's `currency` records: the
+  name, else the act after the publisher's line or opening the text), else `data/loaded_law_acts.json` (three
+  documents whose name and heading state none); an act a heading only mentions («in attuazione della legge …») is never
+  the document's. L. 312/1980 is not loaded (`infortunio_alunno_scuola`'s `fetch`). A law loaded in two documents
+  resolves to neither (asked by spelling). Every `fetch` article the corpus holds reaches the writer
+  (NOTE_FETCH_TO_WRITER), up to 9 per note; its text adds about 1-8k characters per note on the codes measured from
+  the 2026 PDFs (none past 6000, the claims judge's per-source cut); the material may then exceed `TOTAL_CHARS`.
+- **The ruling check (79.19.40.27).** A bare «SU n/yyyy» (the sigla in capitals, a number with its year) is a ruling;
+  «su 12/2091» in lower case is not. A ruling given as a source and cited by its number and year is rewritten with
+  the source's label, whatever the writer wrote around the number (another section, another court). A bracket left
+  with only words that introduced the citation (`_FILLER_WORDS`) goes; a bracket left alone opening a paragraph after a
+  removal goes; a heading or a «…:» line whose every list point was removed goes, and the section numbers are counted
+  again. A sentence left without its subject («Lo afferma: …» after «la Cassazione (SU …)») stays.
+- **An attempt's exposure (79.19.40.27, report).** The procedural block computes the pena, the riti and art. 131-bis
+  on the leading offence's edittale pena as the store gives it: art. 56 c.p.'s reduction (one third to two thirds;
+  24-30 years for the ergastolo) is never applied, so for an attempt the range, the patteggiamento's best case, the
+  messa alla prova and art. 131-bis are read on the consummated offence. Not built.
 - **The article chosen by the conversation's matter (79.19.40.26, BARE_ARTICLE_CONTEXT_LAW).** The matter is the
   open case's rito only: a request after the case is closed, or in a session with no case, is asked as before. The
   laws of each rito are a draft list (`data/bare_article_laws.json`); `tributario` and `fallimentare` list none (their

@@ -1,7 +1,7 @@
 [
  {
   "id": "interposizione_acquisto",
-  "status": "approved",
+  "status": "draft",
   "rito": [
    "civile"
   ],
@@ -30,11 +30,11 @@
    "1988 c.c.",
    "2721 c.c."
   ],
-  "text": "Fatto decisivo: il venditore partecipa all’accordo? Chi compra contratta in nome proprio o in nome dell’interessato? Se il venditore è parte dell’accordo: interposizione fittizia, cioè simulazione (artt. 1414 ss. c.c.). Se il venditore lo ignora e chi compra agisce in nome proprio per conto dell’interessato: interposizione reale, cioè mandato senza rappresentanza o patto fiduciario (artt. 1705-1706 c.c.); non è simulazione, chi compra diventa proprietario ed è obbligato a ritrasferire. Se chi compra agisce in nome dell’interessato senza poteri: art. 1398 c.c.\n\nNel secondo caso la domanda tipica è l’esecuzione in forma specifica dell’obbligo di ritrasferire (art. 1706, secondo comma, e art. 2932 c.c.), con trascrizione della domanda (art. 2652 c.c.), e in subordine il risarcimento.\n\nForma e prova. Per il patto fiduciario su immobili le Sezioni Unite escludono la forma scritta ad substantiam (Cass. SU 6459/2020); un orientamento più risalente la richiede per il mandato ad acquistare immobili, quindi l’eccezione di nullità va messa in conto. La dichiarazione scritta con cui chi ha comprato riconosce l’intestazione e promette di ritrasferire vale come promessa di pagamento (art. 1988 c.c.): l’interessato non deve provare il patto, che si presume fino a prova contraria. Senza uno scritto, la prova dell’accordo incontra i limiti alla prova testimoniale (artt. 2721 ss. c.c.). Da verificare con il cliente: se esiste un documento e quali altre prove ci sono."
+  "text": "Fatto decisivo: il venditore partecipa all’accordo, e chi compra contratta in nome proprio o in nome dell’interessato? Se il venditore è parte dell’accordo è simulazione (art. 1414 c.c.). Se il venditore lo ignora e chi compra agisce in nome proprio per conto dell’interessato è mandato senza rappresentanza o patto fiduciario (artt. 1705 e 1706 c.c.): non è simulazione, chi compra diventa proprietario ed è obbligato a ritrasferire. Se agisce in nome dell’interessato senza poteri: art. 1398 c.c.\n\nNel secondo caso la domanda tipica è l’esecuzione in forma specifica dell’obbligo di ritrasferire (art. 2932 c.c.), con trascrizione della domanda (art. 2652 c.c.), e in subordine il risarcimento.\n\nProva: uno scritto in cui chi ha comprato riconosce l’intestazione e promette di ritrasferire dispensa dal provare il patto (art. 1988 c.c.); senza scritto valgono i limiti alla prova per testimoni (art. 2721 c.c.) e l’eccezione di nullità per difetto di forma va messa in conto. Chiedere al cliente se esiste un documento."
  },
  {
   "id": "furto_esercizio_commerciale",
-  "status": "approved",
+  "status": "draft",
   "rito": [
    "penale"
   ],
@@ -51,11 +51,11 @@
    "124 c.p.",
    "120 c.p."
   ],
-  "text": "Consumazione: chi sottrae la merce sotto il controllo continuo del personale o della sorveglianza, ed è fermato subito dopo le casse, non acquista un’autonoma disponibilità della cosa: il furto è tentato (artt. 56 e 624 c.p.; Cass. SU 52117/2014). Il tentativo richiede controllo continuo e intervento immediato: se le immagini sono solo registrate, o il fermo arriva dopo, il furto può essere consumato.\n\nAggravanti: vanno verificate una per una sull’art. 625 c.p. Il solo nascondere la merce addosso o in una borsa non integra il mezzo fraudolento (Cass. SU 40354/2013); la destrezza richiede una particolare abilità.\n\nProcedibilità: il furto è procedibile a querela. Si procede d’ufficio solo se la persona offesa è incapace per età o infermità, o se ricorre l’aggravante dell’art. 625 n. 7 (fuori dal caso delle cose esposte alla pubblica fede) o quella del n. 7-bis (art. 624, terzo comma). Nei negozi, quindi, l’esposizione della merce alla pubblica fede non rende mai il furto procedibile d’ufficio. È legittimato alla querela anche il responsabile del punto vendita, che detiene la merce (Cass. SU 40354/2013).\n\nSe la querela manca difetta una condizione di procedibilità, ed è il primo argomento della difesa; può ancora essere proposta entro il termine dell’art. 124 c.p. La remissione presuppone una querela già proposta (nota 11). Tenuità: davanti al tribunale si applica l’art. 131-bis c.p.; l’art. 34 d.lgs. 274/2000 riguarda solo i reati del giudice di pace."
+  "text": "Consumato o tentato: chi sottrae la merce sotto il controllo continuo del personale o della sorveglianza ed è fermato subito dopo le casse non acquista un’autonoma disponibilità della cosa, e il furto è tentato (artt. 56 e 624 c.p.). Se il controllo non è continuo o il fermo arriva dopo, può essere consumato.\n\nAggravanti: nascondere la merce addosso o in una borsa non è di per sé mezzo fraudolento; la destrezza richiede una particolare abilità.\n\nProcedibilità: il furto è a querela (art. 624, terzo comma, c.p.); nei negozi l’esposizione della merce alla pubblica fede non lo rende procedibile d’ufficio. Può proporre querela anche il responsabile del punto vendita, che detiene la merce (art. 120 c.p.). Se la querela manca, è il primo argomento della difesa; può ancora essere proposta entro il termine dell’art. 124 c.p. Non si parla di remissione se la querela non è stata proposta. Tenuità: art. 131-bis c.p."
  },
  {
   "id": "furto_e_violenza_per_fuggire",
-  "status": "approved",
+  "status": "draft",
   "rito": [
    "penale"
   ],
@@ -75,11 +75,11 @@
    "581 c.p.",
    "192 c.p.p."
   ],
-  "text": "Linea principale: tentata rapina impropria (artt. 56 e 628, secondo comma, c.p.). Le Sezioni Unite la ritengono configurabile quando l’agente, dopo atti idonei diretti a sottrarre, usa violenza o minaccia per assicurarsi l’impunità, anche se la sottrazione non è riuscita (Cass. SU 34952/2012, Reina). Il parere la tratta come il rischio concreto per il cliente.\n\nLinea subordinata della difesa: tentato furto (in abitazione, se è il caso: artt. 56 e 624-bis c.p.) in concorso con un reato autonomo per la violenza (percosse art. 581, lesioni art. 582, violenza privata art. 610 c.p.). Regge solo se i fatti permettono di contestare l’immediatezza della violenza rispetto alla sottrazione tentata, o il suo scopo.\n\nLa violazione di domicilio (art. 614 c.p.) di regola è assorbita nel furto in abitazione. Concorso: chi non ha usato violenza ne risponde se l’ha voluta o prevista; valutare gli artt. 110, 116 e 114 c.p. e l’attendibilità del coindagato (art. 192, terzo comma, c.p.p.)."
+  "text": "Linea principale: tentata rapina impropria (artt. 56 e 628, secondo comma, c.p.): atti idonei diretti a sottrarre, poi violenza o minaccia per assicurarsi l’impunità, anche se la sottrazione non è riuscita. Il parere la tratta come il rischio concreto per il cliente.\n\nLinea subordinata della difesa: tentato furto (in abitazione, se è il caso: art. 624-bis c.p.) in concorso con un reato autonomo per la violenza (percosse, art. 581 c.p., o violenza privata, art. 610 c.p.). Regge solo se i fatti permettono di contestare l’immediatezza della violenza rispetto alla sottrazione tentata, o il suo scopo.\n\nLa violazione di domicilio di regola è assorbita nel furto in abitazione. Concorso: chi non ha usato violenza ne risponde se l’ha voluta o prevista (artt. 116 e 114 c.p.); valutare l’attendibilità del coindagato (art. 192 c.p.p.)."
  },
  {
   "id": "annullamento_autotutela",
-  "status": "approved",
+  "status": "draft",
   "rito": [
    "amministrativo"
   ],
@@ -96,15 +96,13 @@
    "7 L. 241/1990",
    "55 c.p.a.",
    "30 c.p.a.",
-   "133 c.p.a.",
-   "123 d.lgs. 36/2023",
-   "5 d.lgs. 36/2023"
+   "133 c.p.a."
   ],
-  "text": "L’atto impugnato è l’annullamento d’ufficio, non l’atto annullato. Presupposti dell’art. 21-nonies l. 241/1990: illegittimità originaria; interesse pubblico concreto e attuale, ulteriore al ripristino della legalità; termine ragionevole entro il limite massimo dell’articolo; considerazione dell’affidamento; motivazione; comunicazione di avvio (art. 7). Il limite massimo è stato ridotto dalla l. 182/2025, in vigore dal 18 dicembre 2025: va letto il testo vigente alla data dell’annullamento.\n\nIl limite non si applica agli atti ottenuti con false rappresentazioni o dichiarazioni false o mendaci, per condotte costituenti reato accertate con sentenza passata in giudicato (comma 2-bis). Parte della giurisprudenza lo supera anche senza giudicato quando la falsità è imputabile al privato (Cons. Stato 8010/2024).\n\nVa distinto dalla revoca (art. 21-quinquies: sopravvenienze o nuova valutazione, con indennizzo) e dalla decadenza (inadempimento del destinatario). Contratto già stipulato: la revoca dell’aggiudicazione non è più usabile e l’amministrazione deve ricorrere al recesso (Cons. Stato, Ad. plen. 14/2014; oggi art. 123 d.lgs. 36/2023); l’annullamento d’ufficio resta possibile e travolge il contratto. Se i vizi dipendono dall’amministrazione: affidamento e responsabilità (negli appalti art. 5 d.lgs. 36/2023; in generale art. 1337 c.c.), con risarcimento anche se l’annullamento è legittimo.\n\nGiudice: giurisdizione esclusiva del giudice amministrativo sulle procedure di affidamento, compresa la sorte del contratto dopo l’annullamento dell’aggiudicazione (art. 133, comma 1, lett. e) n. 1 c.p.a.); la fase di esecuzione del contratto spetta al giudice ordinario. Rimedio: ricorso al TAR con domanda cautelare (art. 55 c.p.a.), negli appalti con il rito dell’art. 120 c.p.a., e domanda risarcitoria (art. 30 c.p.a.)."
+  "text": "L’atto da impugnare è l’annullamento d’ufficio, non l’atto annullato. Presupposti dell’art. 21-nonies l. 241/1990: illegittimità originaria; interesse pubblico concreto e attuale, ulteriore al ripristino della legalità; termine ragionevole entro il limite massimo dell’articolo, da leggere nel testo vigente alla data dell’annullamento; considerazione dell’affidamento; motivazione; comunicazione di avvio (art. 7 l. 241/1990). Il limite non vale per gli atti ottenuti con false rappresentazioni o dichiarazioni mendaci, nei casi del comma 2-bis.\n\nVa distinto dalla revoca (art. 21-quinquies l. 241/1990: sopravvenienze o nuova valutazione, con indennizzo) e dalla decadenza (inadempimento del destinatario). Se i vizi dipendono dall’amministrazione, l’affidamento può fondare il risarcimento anche quando l’annullamento è legittimo. Rimedio: ricorso al TAR con domanda cautelare (art. 55 c.p.a.) e domanda risarcitoria (art. 30 c.p.a.).\n\nSolo se l’atto annullato è un’aggiudicazione: dopo la stipula del contratto la revoca non è più usabile e l’amministrazione deve recedere, mentre l’annullamento d’ufficio resta possibile e travolge il contratto; la giurisdizione è del giudice amministrativo anche sulla sorte del contratto (art. 133 c.p.a.), la fase di esecuzione spetta al giudice ordinario."
  },
  {
   "id": "donazione_trasferimento_denaro",
-  "status": "approved",
+  "status": "draft",
   "rito": [
    "civile"
   ],
@@ -126,11 +124,11 @@
    "2033 c.c.",
    "799 c.c."
   ],
-  "text": "Fatto decisivo: come è passato il denaro dal donante al beneficiario. Trasferimento diretto per spirito di liberalità (bonifico, giroconto, consegna di titoli): donazione diretta, che richiede l’atto pubblico (art. 782 c.c.) salvo il modico valore (art. 783 c.c.); senza la forma è nulla (Cass. SU 18725/2017) e la somma si può ripetere (art. 2033 c.c.). Donazione indiretta (art. 809 c.c.), senza atto pubblico, solo quando la liberalità passa per un atto con causa propria: pagamento del prezzo di un bene intestato al beneficiario, contratto a favore di terzo, rinuncia a un diritto.\n\nCointestazione del conto: è donazione indiretta solo se il denaro era di uno solo dei cointestatari e si prova lo spirito di liberalità; altrimenti si presume la contitolarità in parti uguali. Donazione nulla: gli eredi che, dopo la morte del donante e conoscendo la causa di nullità, la confermano o la eseguono non possono più farla valere (art. 799 c.c.). Collazione e riduzione si applicano anche alle donazioni indirette.\n\nRiduzione: la l. 182/2025 ha riformato gli artt. 561, 562, 563, 2652 e 2690 c.c. Per le successioni aperte dopo il 18 dicembre 2025 il legittimario non può più chiedere la restituzione del bene ai terzi acquirenti, ma solo un compenso in denaro; per le successioni anteriori vale un regime transitorio. Da verificare con il cliente: valore rispetto al patrimonio del donante, modalità del trasferimento, chi agisce e a quale fine (nullità, collazione, riduzione), data di apertura della successione."
+  "text": "Fatto decisivo: come è passato il denaro dal donante al beneficiario. Trasferimento diretto per spirito di liberalità (bonifico, giroconto, consegna di titoli): donazione diretta, che richiede l’atto pubblico (art. 782 c.c.) salvo il modico valore (art. 783 c.c.); senza la forma è nulla e la somma si può ripetere (art. 2033 c.c.). Donazione indiretta (art. 809 c.c.), senza atto pubblico, solo quando la liberalità passa per un atto con causa propria: pagamento del prezzo di un bene intestato al beneficiario, contratto a favore di terzo, rinuncia a un diritto.\n\nCointestazione del conto: è donazione indiretta solo se il denaro era di uno solo dei cointestatari e si prova lo spirito di liberalità. Gli eredi che, conoscendo la nullità, confermano o eseguono la donazione dopo la morte del donante non possono più farla valere (art. 799 c.c.).\n\nCollazione e riduzione valgono anche per le donazioni indirette; le regole sulla riduzione sono state riformate di recente: leggere il testo vigente alla data di apertura della successione. Chiedere al cliente: valore, modalità del trasferimento, chi agisce e a quale fine."
  },
  {
   "id": "appalto_privato_compenso",
-  "status": "approved",
+  "status": "draft",
   "rito": [
    "civile"
   ],
@@ -156,11 +154,11 @@
    "1382 c.c.",
    "1384 c.c."
   ],
-  "text": "Compenso per opere ulteriori: distinguere tre casi. Variazioni decise dall’appaltatore (art. 1659 c.c.): servono l’autorizzazione del committente, da provare per iscritto, e, se il prezzo è globale, un patto sul maggior compenso. Variazioni necessarie (art. 1660 c.c.). Variazioni ordinate dal committente (art. 1661 c.c.): compenso dovuto anche a prezzo globale, entro il limite dell’articolo, salvo che cambino notevolmente la natura dell’opera o le quantità delle singole categorie di lavori.\n\nChi chiede il maggior compenso prova l’ordine o l’autorizzazione. Il direttore dei lavori rappresenta il committente solo sul piano tecnico e non lo impegna per le variazioni, salvo che il contratto gli dia questo potere. A misura si paga la quantità eseguita ai prezzi unitari; a corpo il prezzo resta fisso.\n\nAccettazione: l’opera ricevuta senza riserve si considera accettata (art. 1665 c.c.). La garanzia non è dovuta per i difetti conosciuti o riconoscibili al momento dell’accettazione, salvo che l’appaltatore li abbia taciuti in malafede (art. 1667, primo comma).\n\nGaranzie: vizi e difformità (art. 1667 c.c.), con denuncia a pena di decadenza e prescrizione dalla consegna; il committente convenuto per il pagamento può sempre far valere la garanzia se ha denunciato in tempo. Gravi difetti, rovina o pericolo di rovina degli immobili destinati a lunga durata (art. 1669 c.c.), con denuncia dalla scoperta e prescrizione dalla denuncia. Termini da leggere sugli articoli.\n\nPenale per il ritardo (art. 1382 c.c.): dovuta senza prova del danno, ma solo se il ritardo è imputabile all’appaltatore; il danno ulteriore si chiede solo se il contratto lo prevede; il giudice può ridurla (art. 1384). Somme non contestate: valutare pagamento o offerta per evitare la mora."
+  "text": "Compenso per opere ulteriori, tre casi: variazioni decise dall’appaltatore (art. 1659 c.c.: serve l’autorizzazione del committente, da provare per iscritto); variazioni necessarie (art. 1660 c.c.); variazioni ordinate dal committente (art. 1661 c.c.: compenso dovuto anche a prezzo globale, nei limiti dell’articolo). Chi chiede il maggior compenso prova l’ordine o l’autorizzazione; il direttore dei lavori non impegna il committente per le variazioni, salvo che il contratto gli dia questo potere.\n\nAccettazione: l’opera ricevuta senza riserve si considera accettata (art. 1665 c.c.) e la garanzia non copre i difetti conosciuti o riconoscibili, salvo malafede dell’appaltatore.\n\nGaranzie: vizi e difformità (art. 1667 c.c.) e gravi difetti degli immobili destinati a lunga durata (art. 1669 c.c.), con termini di denuncia e di prescrizione da leggere sugli articoli; il committente convenuto per il pagamento può far valere la garanzia se ha denunciato in tempo.\n\nPenale per il ritardo (art. 1382 c.c.): dovuta senza prova del danno, solo se il ritardo è imputabile all’appaltatore; il giudice può ridurla (art. 1384 c.c.)."
  },
  {
   "id": "locazione_commerciale_fine_rapporto",
-  "status": "approved",
+  "status": "draft",
   "rito": [
    "civile"
   ],
@@ -180,11 +178,11 @@
    "79 L. 392/1978",
    "1591 c.c."
   ],
-  "text": "Indennità per la perdita dell’avviamento (art. 34 l. 392/1978): spetta al conduttore quando il rapporto cessa non per suo inadempimento, disdetta o recesso. È esclusa per le attività senza contatti diretti con il pubblico, per quelle professionali e transitorie e per gli immobili complementari o interni a stazioni, porti, aeroporti, aree di servizio, alberghi e villaggi turistici (art. 35). Spetta un’indennità ulteriore se nell’immobile, entro il termine dell’art. 34, secondo comma, si avvia un’attività uguale o affine. L’esecuzione del rilascio è condizionata al pagamento.\n\nRinuncia preventiva all’indennità: nulla (art. 79). Fanno eccezione le grandi locazioni a uso non abitativo, sopra la soglia di canone indicata e non riferite a locali di interesse storico, dove le parti possono derogare (art. 79, terzo comma).\n\nDanno da ritardata restituzione (art. 1591 c.c.): il conduttore che resta dopo la scadenza deve il corrispettivo convenuto fino alla riconsegna, oltre al maggior danno da provare. Il conduttore che trattiene l’immobile perché l’indennità non gli è stata pagata deve il canone pattuito ma non il maggior danno."
+  "text": "Indennità per la perdita dell’avviamento (art. 34 l. 392/1978): spetta al conduttore quando il rapporto cessa non per suo inadempimento, disdetta o recesso; è esclusa nei casi dell’art. 35 l. 392/1978 (attività senza contatti diretti con il pubblico, professionali, transitorie, immobili interni a stazioni, porti, aeroporti e simili). L’esecuzione del rilascio è condizionata al pagamento. La rinuncia preventiva all’indennità è nulla (art. 79 l. 392/1978), salvo la deroga ammessa per le grandi locazioni non abitative.\n\nRitardata restituzione (art. 1591 c.c.): il conduttore che resta dopo la scadenza deve il corrispettivo convenuto fino alla riconsegna, oltre al maggior danno da provare; se trattiene l’immobile perché l’indennità non gli è stata pagata deve il canone pattuito ma non il maggior danno."
  },
  {
   "id": "titolo_edilizio_e_concessione",
-  "status": "approved",
+  "status": "draft",
   "rito": [
    "amministrativo"
   ],
@@ -204,15 +202,13 @@
    "10 d.P.R. 380/2001",
    "21-quinquies L. 241/1990",
    "21-nonies L. 241/1990",
-   "7 L. 241/1990",
-   "47 R.D. 327/1942",
-   "54 R.D. 327/1942"
+   "7 L. 241/1990"
   ],
-  "text": "Tenere distinti il titolo edilizio e l’atto che attribuisce l’uso del bene. Il titolo necessario dipende dalla natura dell’opera (art. 3 d.P.R. 380/2001): un manufatto destinato a esigenze stabili è nuova costruzione e richiede il permesso (art. 10) anche se smontabile; sono attività libera o soggetta a comunicazione solo le opere davvero temporanee o minori (artt. 6 e 6-bis). L’art. 6 è stato modificato dal d.l. 69/2024 («Salva casa»), convertito dalla l. 105/2024, che ha portato nell’edilizia libera tende e pergotende ed esteso ai porticati le vetrate panoramiche amovibili: leggere il testo vigente.\n\nL’abuso porta alle sanzioni edilizie e non comporta di per sé il ritiro della concessione. Può però fondare la decadenza quando la disciplina della concessione vieta di modificare il bene senza autorizzazione: demanio marittimo (art. 47, lett. f), cod. nav., inadempienza degli obblighi della concessione o di legge; le innovazioni non autorizzate sono soggette anche all’ordine di rimessione in pristino dell’art. 54), regolamenti comunali sull’occupazione di suolo pubblico. Per il Consiglio di Stato la decadenza per inadempimento richiede violazioni che compromettano in modo significativo il rapporto (Cons. Stato 4413/2023).\n\nIl ritiro passa sempre per il potere previsto per quell’atto (revoca art. 21-quinquies, annullamento art. 21-nonies l. 241/1990, decadenza), con i suoi presupposti, la comunicazione di avvio (art. 7) e la motivazione. Argomenti del destinatario: affidamento se il titolo o la comunicazione non sono stati contestati per tempo, proporzionalità, possibilità di regolarizzare. Verificare vincoli (paesaggistico, demaniale) che richiedono un’autorizzazione ulteriore."
+  "text": "Tenere distinti il titolo edilizio e l’atto che attribuisce l’uso del bene. Il titolo necessario dipende dalla natura dell’opera (art. 3 d.P.R. 380/2001): un manufatto destinato a esigenze stabili è nuova costruzione e richiede il permesso (art. 10 d.P.R. 380/2001) anche se smontabile; sono attività libera solo le opere davvero temporanee o minori (art. 6 d.P.R. 380/2001, modificato di recente: leggere il testo vigente).\n\nL’abuso porta alle sanzioni edilizie e non comporta di per sé il ritiro della concessione; può fondare la decadenza quando la disciplina della concessione vieta di modificare il bene senza autorizzazione, e solo per violazioni che compromettono in modo significativo il rapporto.\n\nIl ritiro passa sempre per il potere previsto per quell’atto (revoca, art. 21-quinquies l. 241/1990; annullamento, art. 21-nonies l. 241/1990; decadenza), con i suoi presupposti, la comunicazione di avvio (art. 7 l. 241/1990) e la motivazione. Argomenti del destinatario: affidamento, proporzionalità, possibilità di regolarizzare. Verificare i vincoli che richiedono un’autorizzazione ulteriore."
  },
  {
   "id": "ricorso_tar_rimedi",
-  "status": "approved",
+  "status": "draft",
   "rito": [
    "amministrativo"
   ],
@@ -236,11 +232,11 @@
    "117 c.p.a.",
    "116 c.p.a."
   ],
-  "text": "Contro un provvedimento: azione di annullamento al TAR nel termine dell’art. 29 c.p.a., con domanda cautelare se l’atto produce effetti immediati (art. 55) e domanda di condanna se c’è un danno (art. 30). Nelle procedure di affidamento di contratti pubblici si applica il rito dell’art. 120 c.p.a., con termine più breve; gli atti si impugnano solo davanti al TAR, quindi il ricorso straordinario al Capo dello Stato è escluso (art. 120, comma 1).\n\nAltri rimedi: azione contro il silenzio (artt. 31 e 117 c.p.a.); azione di nullità (art. 31, comma 4); azione di adempimento (art. 34, comma 1, lett. c); rito sull’accesso (art. 116); fuori dagli appalti, ricorso straordinario al Capo dello Stato in alternativa al TAR.\n\nOttemperanza (artt. 112 e 114 c.p.a.): serve a far eseguire una sentenza del giudice amministrativo o una sentenza passata in giudicato del giudice ordinario contro l’amministrazione; non è il rimedio contro un atto. L’inefficacia del contratto (artt. 121 ss. c.p.a.) segue l’annullamento dell’aggiudicazione su ricorso di un concorrente: l’aggiudicatario che difende il contratto non la chiede. Il termine decorre da notificazione, comunicazione o piena conoscenza: se il caso non dà la data, va chiesta al cliente e non si può dire che il termine sia scaduto."
+  "text": "Contro un provvedimento: azione di annullamento al TAR nel termine dell’art. 29 c.p.a., con domanda cautelare se l’atto produce effetti immediati (art. 55 c.p.a.) e domanda di condanna se c’è un danno (art. 30 c.p.a.). Nelle procedure di affidamento di contratti pubblici vale il rito dell’art. 120 c.p.a., con termine più breve, e il ricorso straordinario è escluso. Altri rimedi: contro il silenzio (artt. 31 e 117 c.p.a.), sull’accesso (art. 116 c.p.a.).\n\nL’ottemperanza (artt. 112 e 114 c.p.a.) serve a far eseguire una sentenza, non è il rimedio contro un atto. L’inefficacia del contratto (art. 121 c.p.a.) segue l’annullamento dell’aggiudicazione su ricorso di un concorrente: l’aggiudicatario che difende il contratto non la chiede.\n\nIl termine decorre da notificazione, comunicazione o piena conoscenza: se il caso non dà la data va chiesta al cliente, e non si può dire che il termine sia scaduto."
  },
  {
   "id": "schema_di_atto_tributario",
-  "status": "approved",
+  "status": "draft",
   "rito": [
    "tributario"
   ],
@@ -256,11 +252,11 @@
    "7 L. 212/2000",
    "32 d.P.R. 600/1973"
   ],
-  "text": "Lo schema di atto apre il contraddittorio preventivo dell’art. 6-bis dello Statuto dei diritti del contribuente (l. 212/2000): non è ancora l’atto impositivo e non si impugna. La regola vale per gli atti emessi dal 30 aprile 2024.\n\nNel termine assegnato, non inferiore a quello dell’articolo, il contribuente può presentare osservazioni e chiedere l’accesso al fascicolo. Dopo il d.lgs. 192/2025 (in vigore dal 20 dicembre 2025) il termine è unico e comprende anche l’accesso: la richiesta va fatta subito. In alternativa, dove previsto, può presentare istanza di accertamento con adesione. L’atto finale segue la scadenza del termine e motiva sulle osservazioni non accolte; l’atto emesso senza contraddittorio dovuto è annullabile.\n\nEsclusioni: atti automatizzati, sostanzialmente automatizzati, di pronta liquidazione e di controllo formale individuati dal d.m. 24 aprile 2024, e casi motivati di fondato pericolo per la riscossione. Una norma di interpretazione autentica (art. 7-bis d.l. 39/2024) vi include i dinieghi di rimborso.\n\nContenuto delle osservazioni: risposta punto per punto ai rilievi, in fatto e in diritto, con i documenti. I documenti chiesti dall’ufficio e non esibiti possono non essere più utilizzabili a favore del contribuente (art. 32 d.P.R. 600/1973): conviene produrli già in questa fase. Le osservazioni non pregiudicano il ricorso successivo."
+  "text": "Lo schema di atto apre il contraddittorio preventivo dell’art. 6-bis l. 212/2000: non è ancora l’atto impositivo e non si impugna. Nel termine assegnato il contribuente può presentare osservazioni e chiedere l’accesso al fascicolo; il termine è unico e comprende l’accesso, quindi la richiesta va fatta subito (leggere il testo vigente). Dove previsto può chiedere l’accertamento con adesione.\n\nL’atto finale motiva sulle osservazioni non accolte; l’atto emesso senza il contraddittorio dovuto è annullabile. Sono esclusi gli atti automatizzati, di pronta liquidazione e di controllo formale e i casi motivati di pericolo per la riscossione.\n\nOsservazioni: risposta punto per punto ai rilievi, in fatto e in diritto, con i documenti; quelli chiesti dall’ufficio e non esibiti possono non essere più utilizzabili (art. 32 d.P.R. 600/1973). Le osservazioni non pregiudicano il ricorso successivo."
  },
  {
   "id": "querela_mancanza_rinuncia_remissione",
-  "status": "approved",
+  "status": "draft",
   "rito": [
    "penale"
   ],
@@ -284,11 +280,11 @@
    "336 c.p.p.",
    "337 c.p.p."
   ],
-  "text": "Mancanza della querela: manca una condizione di procedibilità e l’azione penale non può essere esercitata o proseguita. La querela può essere proposta finché non scade il termine dell’art. 124 c.p., che decorre dalla notizia del fatto; se il caso non dà le date non si può dire che sia scaduto. Rinuncia: dichiarazione, fatta prima di proporla, di non volerla proporre (art. 124 c.p.).\n\nRemissione (art. 152 c.p.): presuppone una querela già proposta. Estingue il reato se il querelato non la ricusa, espressamente o tacitamente (art. 155 c.p.): non serve l’accettazione. È ricusa tacita il comportamento incompatibile con la volontà di accettare; la remissione fatta a uno dei querelati vale per tutti, salvo per chi la ricusa.\n\nC’è remissione tacita anche quando il querelante, citato come testimone, non compare senza giustificato motivo (art. 152, terzo comma); non vale se il querelante è incapace, è in condizione di particolare vulnerabilità o ha querelato per conto di un minore o di un incapace. Non si parla di remissione quando la querela non è mai stata proposta.\n\nChi può proporla: la persona offesa (art. 120 c.p.), compreso chi detiene la cosa nei reati contro il patrimonio. Per minori e incapaci il genitore o il tutore (art. 120), o un curatore speciale (art. 121). Per una società il legale rappresentante, indicando la fonte dei poteri (art. 337, terzo comma, c.p.p.), o un procuratore speciale (art. 336 c.p.p.). Se gli offesi sono più d’uno, basta la querela di uno (art. 122 c.p.); la querela contro uno dei concorrenti si estende a tutti (art. 123 c.p.). Verificare sempre sull’articolo del reato se si procede d’ufficio."
+  "text": "Se la querela manca, manca una condizione di procedibilità. Può essere proposta finché non scade il termine dell’art. 124 c.p., che decorre dalla notizia del fatto: se il caso non dà le date non si può dire che sia scaduto. Rinuncia: dichiarazione, fatta prima di proporla, di non volerla proporre.\n\nRemissione (art. 152 c.p.): presuppone una querela già proposta ed estingue il reato se il querelato non la ricusa (art. 155 c.p.); non serve l’accettazione. È remissione tacita anche la mancata comparizione, senza giustificato motivo, del querelante citato come testimone, con le eccezioni dell’articolo. Non si parla di remissione quando la querela non è mai stata proposta.\n\nPuò proporla la persona offesa (art. 120 c.p.), compreso chi detiene la cosa nei reati contro il patrimonio; per una società il legale rappresentante o un procuratore speciale (artt. 336 e 337 c.p.p.). Verificare sempre sull’articolo del reato se si procede d’ufficio."
  },
  {
   "id": "infortunio_alunno_scuola",
-  "status": "approved",
+  "status": "draft",
   "rito": [
    "civile"
   ],
@@ -308,13 +304,14 @@
   "fetch": [
    "1218 c.c.",
    "2048 c.c.",
+   "2043 c.c.",
    "61 L. 312/1980"
   ],
-  "text": "Fatto decisivo: chi ha causato il danno. Se l’alunno si fa male da solo: responsabilità contrattuale della scuola da «contatto sociale» (art. 1218 c.c.; Cass. SU 9346/2002). L’alunno prova il danno avvenuto durante l’affidamento; la scuola deve provare che è dipeso da una causa a lei non imputabile.\n\nSe il danno lo causa un compagno: art. 2048, secondo comma, c.c., con prova liberatoria di non aver potuto impedire il fatto (vigilanza adeguata all’età e alle circostanze). Il danneggiato può affiancare la domanda contrattuale.\n\nNella scuola statale si agisce contro il Ministero, non contro l’insegnante, che non è legittimato passivo e risponde solo in rivalsa per dolo o colpa grave (art. 61, secondo comma, l. 312/1980). Fermarsi all’art. 2043 c.c. è l’errore da evitare."
+  "text": "Fatto decisivo: chi ha causato il danno. Se l’alunno si fa male da solo: responsabilità contrattuale della scuola (art. 1218 c.c.); l’alunno prova il danno avvenuto durante l’affidamento, la scuola deve provare che è dipeso da una causa a lei non imputabile.\n\nSe il danno lo causa un compagno: art. 2048, secondo comma, c.c., con prova liberatoria di non aver potuto impedire il fatto; la domanda contrattuale si può affiancare.\n\nNella scuola statale si agisce contro il Ministero, non contro l’insegnante, che risponde solo in rivalsa per dolo o colpa grave (art. 61 l. 312/1980). Fermarsi all’art. 2043 c.c. è l’errore da evitare."
  },
  {
   "id": "maltrattamenti_o_atti_persecutori",
-  "status": "approved",
+  "status": "draft",
   "rito": [
    "penale"
   ],
@@ -333,11 +330,11 @@
    "612-bis c.p.",
    "2 c.p."
   ],
-  "text": "Fatto decisivo: che legame resta tra le persone dopo la fine della convivenza. Il giudice non può estendere l’art. 572 c.p. oltre il significato letterale delle sue parole, quindi non a chi non convive più: lo ha affermato la Corte costituzionale nel dichiarare inammissibile una questione sull’art. 521 c.p.p. (Corte cost. 98/2021).\n\n- Coniugi separati: il vincolo familiare resta, e con esso l’art. 572 c.p.\n\n- Persone non più conviventi legate da vincoli nascenti dalla filiazione (figli comuni): rientrano espressamente nell’art. 572, primo comma, dopo la l. 181/2025 (in vigore dal 17 dicembre 2025). La stessa legge ha aggiunto un’aggravante (quinto comma: aumento da un terzo alla metà se il fatto è commesso per odio, discriminazione, controllo o dominio sulla vittima in quanto donna, o per il suo rifiuto di una relazione), la confisca obbligatoria (art. 572-bis) e la competenza del tribunale monocratico per i commi secondo e quinto (art. 33-ter, comma 1-bis, c.p.p.).\n\n- Relazione solo affettiva, senza figli, convivenza finita: atti persecutori aggravati (art. 612-bis, secondo comma, c.p.). Il nuovo quarto comma aumenta la pena da un terzo a due terzi per gli stessi motivi di genere.\n\nPer i fatti anteriori alla l. 181/2025 vale la disciplina precedente (art. 2 c.p.). Verificare sempre il testo vigente degli artt. 572 e 612-bis alla data dei fatti."
+  "text": "Fatto decisivo: che legame resta tra le persone dopo la fine della convivenza. L’art. 572 c.p. non si estende oltre il significato letterale delle sue parole.\n\nConiugi separati: il vincolo familiare resta, e con esso l’art. 572 c.p. Ex conviventi con figli comuni: rientrano nell’art. 572 c.p. secondo il testo oggi vigente. Relazione solo affettiva, senza figli, convivenza finita: atti persecutori aggravati (art. 612-bis, secondo comma, c.p.).\n\nEntrambi gli articoli sono stati modificati di recente: leggere il testo vigente alla data dei fatti; per i fatti anteriori vale la disciplina precedente (art. 2 c.p.)."
  },
  {
   "id": "licenziamento_disciplinare_tutele",
-  "status": "approved",
+  "status": "draft",
   "rito": [
    "lavoro",
    "civile"
@@ -373,11 +370,11 @@
    "3 d.lgs. 23/2015",
    "9 d.lgs. 23/2015"
   ],
-  "text": "Fatto decisivo per la qualificazione: la gravità dell’inadempimento. Giusta causa (art. 2119 c.c.): un fatto che non consente la prosecuzione, anche provvisoria, del rapporto; recesso senza preavviso. Giustificato motivo soggettivo (art. 3 l. 604/1966): notevole inadempimento degli obblighi contrattuali; recesso con preavviso. In entrambi i casi il licenziamento disciplinare richiede contestazione dell’addebito e diritto di difesa (art. 7 l. 300/1970).\n\nFatto decisivo per la tutela: data di assunzione e dimensioni del datore di lavoro.\n\n- Assunti prima del 7 marzo 2015, datore sopra soglia: art. 18 l. 300/1970. Reintegra attenuata se il fatto non sussiste o rientra tra le condotte punite dal contratto collettivo con sanzione conservativa; negli altri casi indennità.\n\n- Assunti dal 7 marzo 2015: d.lgs. 23/2015. Reintegra piena per il licenziamento discriminatorio e per ogni nullità prevista dalla legge, anche non espressa (art. 2, dopo Corte cost. 22/2024). Reintegra attenuata se è dimostrata in giudizio l’insussistenza del fatto materiale contestato (art. 3, comma 2), anche quando il licenziamento è qualificato per giustificato motivo oggettivo (Corte cost. 128/2024) e quando il contratto collettivo punisce il fatto con sanzione solo conservativa (Corte cost. 129/2024, sentenza interpretativa di rigetto). Negli altri casi indennità (art. 3, comma 1).\n\n- Piccoli datori di lavoro: per gli assunti dal 7 marzo 2015 l’indennità segue l’art. 9 d.lgs. 23/2015, senza più il tetto massimo dichiarato illegittimo da Corte cost. 118/2025; per gli assunti prima vale l’art. 8 l. 604/1966.\n\nChe cosa si chiede al giudice: accertamento dell’illegittimità o della nullità, reintegra e risarcimento o, in subordine, l’indennità. Il licenziamento va impugnato nei termini di decadenza dell’art. 6 l. 604/1966: da verificare subito con il cliente le date di comunicazione e di impugnazione stragiudiziale."
+  "text": "Qualificazione: dipende dalla gravità dell’inadempimento. Giusta causa (art. 2119 c.c.): un fatto che non consente la prosecuzione nemmeno provvisoria del rapporto, recesso senza preavviso. Giustificato motivo soggettivo (art. 3 l. 604/1966): notevole inadempimento, recesso con preavviso. In entrambi i casi servono la contestazione dell’addebito e il diritto di difesa (art. 7 l. 300/1970).\n\nTutela: dipende dalla data di assunzione e dalle dimensioni del datore di lavoro. Assunti prima dell’entrata in vigore del d.lgs. 23/2015, con datore sopra soglia: art. 18 l. 300/1970. Assunti dopo: d.lgs. 23/2015 (reintegra piena per le nullità, art. 2 d.lgs. 23/2015; reintegra attenuata se il fatto materiale contestato non sussiste, art. 3 d.lgs. 23/2015; negli altri casi indennità). Piccoli datori di lavoro: art. 9 d.lgs. 23/2015 o art. 8 l. 604/1966. Queste tutele sono state incise da più sentenze della Corte costituzionale: leggere i testi vigenti.\n\nIl licenziamento va impugnato nei termini di decadenza dell’art. 6 l. 604/1966: chiedere subito al cliente le date di comunicazione e di impugnazione."
  },
  {
   "id": "assegno_mantenimento_o_divorzile",
-  "status": "approved",
+  "status": "draft",
   "rito": [
    "famiglia",
    "civile"
@@ -398,11 +395,11 @@
    "337-ter c.c.",
    "473-bis.49 c.p.c."
   ],
-  "text": "Fatto decisivo: il vincolo matrimoniale è ancora in piedi (separazione) o è sciolto (divorzio)? I due assegni sono autonomi, sul piano processuale e sostanziale (Cass. 25556/2025): ciò che è stato deciso in separazione non vincola il giudice del divorzio.\n\nAssegno di mantenimento (art. 156 c.c.): spetta al coniuge cui non è addebitata la separazione e che non ha redditi adeguati. Si fonda sul dovere di assistenza materiale, che resta durante la separazione; il parametro è il tenore di vita goduto in costanza di matrimonio, da provare in concreto; non ha componenti compensative.\n\nAssegno divorzile (art. 5, sesto comma, l. 898/1970): ha funzione assistenziale e, in pari misura, compensativa e perequativa (Cass. SU 18287/2018). Non serve a conservare il tenore di vita matrimoniale: si valutano lo squilibrio economico tra gli ex coniugi, il contributo dato alla vita familiare e le aspettative professionali sacrificate, la durata del matrimonio e l’età. Se il beneficiario avvia una nuova convivenza stabile, perde la componente assistenziale ma può conservare quella compensativa (Cass. SU 32198/2021).\n\nProcesso: rito unificato delle persone e della famiglia (artt. 473-bis ss. c.p.c.). La domanda di divorzio si può cumulare con quella di separazione (art. 473-bis.49 c.p.c.), anche su domanda congiunta (Cass. 28727/2023); il divorzio resta subordinato ai presupposti di legge. Il mantenimento dei figli segue regole proprie (art. 337-ter c.c.) e va chiesto a parte. Che cosa si chiede al giudice: riconoscimento e misura dell’assegno, con la prova dei redditi e dei patrimoni di entrambi."
+  "text": "Fatto decisivo: il vincolo matrimoniale è ancora in piedi (separazione) o è sciolto (divorzio)? I due assegni sono autonomi: ciò che è stato deciso in separazione non vincola il giudice del divorzio.\n\nAssegno di mantenimento (art. 156 c.c.): spetta al coniuge cui non è addebitata la separazione e che non ha redditi adeguati; il parametro è il tenore di vita goduto durante il matrimonio, da provare in concreto.\n\nAssegno divorzile (art. 5 l. 898/1970): ha funzione assistenziale e insieme compensativa e perequativa; non serve a conservare il tenore di vita, si valutano lo squilibrio economico, il contributo dato alla vita familiare, le aspettative professionali sacrificate, la durata del matrimonio e l’età. Una nuova convivenza stabile fa perdere la componente assistenziale, non necessariamente quella compensativa.\n\nLa domanda di divorzio si può cumulare con quella di separazione (art. 473-bis.49 c.p.c.). Il mantenimento dei figli segue regole proprie (art. 337-ter c.c.) e va chiesto a parte."
  },
  {
   "id": "opposizioni_esecutive",
-  "status": "approved",
+  "status": "draft",
   "rito": [
    "esecuzione",
    "civile"
@@ -425,11 +422,11 @@
    "617 c.p.c.",
    "619 c.p.c."
   ],
-  "text": "Fatto decisivo: si contesta il diritto di procedere (l’an) o il modo in cui si procede (il quomodo)?\n\n- Opposizione all’esecuzione (art. 615 c.p.c.): si contestano il diritto del creditore a procedere (titolo inesistente o caducato, credito estinto o pagato) o la pignorabilità dei beni. Prima dell’inizio dell’esecuzione si propone con citazione, chiedendo la sospensione dell’efficacia esecutiva del titolo; a esecuzione iniziata, con ricorso al giudice dell’esecuzione. Non c’è un termine di decadenza, ma nell’espropriazione l’opposizione è inammissibile se proposta dopo che è stata disposta la vendita o l’assegnazione, salvo fatti sopravvenuti o impossibilità incolpevole di proporla prima.\n\n- Opposizione agli atti esecutivi (art. 617 c.p.c.): si contestano la regolarità formale del titolo, del precetto, delle notificazioni e dei singoli atti di esecuzione. Va proposta nel termine perentorio dell’articolo; scaduto il termine, il vizio non si fa più valere.\n\n- Opposizione di terzo (art. 619 c.p.c.): per chi è estraneo al debito e subisce il pignoramento di un bene proprio.\n\nLa scelta sbagliata costa cara: un vizio formale qualificato come opposizione all’esecuzione resta soggetto al termine dell’art. 617 e può risultare tardivo. Le opposizioni esecutive non sono soggette alla sospensione feriale. Che cosa si chiede al giudice: dichiarare che il creditore non ha diritto di procedere (art. 615) o annullare l’atto viziato (art. 617), con eventuale sospensione."
+  "text": "Fatto decisivo: si contesta il diritto di procedere o il modo in cui si procede?\n\nOpposizione all’esecuzione (art. 615 c.p.c.): si contestano il diritto del creditore a procedere (titolo mancante o venuto meno, credito estinto) o la pignorabilità dei beni; si può chiedere la sospensione. Opposizione agli atti esecutivi (art. 617 c.p.c.): si contesta la regolarità formale del titolo, del precetto, delle notificazioni e dei singoli atti; va proposta nel termine perentorio dell’articolo. Opposizione di terzo (art. 619 c.p.c.): per chi è estraneo al debito e subisce il pignoramento di un bene proprio.\n\nLa scelta sbagliata costa cara: un vizio formale fatto valere come opposizione all’esecuzione resta soggetto al termine dell’art. 617 c.p.c. e può risultare tardivo."
  },
  {
   "id": "revocatoria_ordinaria_o_concorsuale",
-  "status": "approved",
+  "status": "draft",
   "rito": [
    "fallimentare",
    "civile"
@@ -458,6 +455,6 @@
    "166 d.lgs. 14/2019",
    "170 d.lgs. 14/2019"
   ],
-  "text": "Fatto decisivo: chi agisce e in quale contesto. Il singolo creditore, fuori dalla procedura, ha solo la revocatoria ordinaria; aperta la liquidazione giudiziale, il curatore può usare sia la revocatoria ordinaria sia quella concorsuale.\n\n- Revocatoria ordinaria (artt. 2901 ss. c.c.; per il curatore art. 165 CCII): servono il pregiudizio alle ragioni dei creditori (eventus damni) e la consapevolezza del debitore (consilium fraudis); per gli atti a titolo oneroso anche la consapevolezza del terzo; per gli atti anteriori al credito, la dolosa preordinazione. Non c’è un periodo sospetto: si colpiscono anche atti lontani nel tempo, entro la prescrizione. L’atto diventa inefficace solo verso chi agisce.\n\n- Atti a titolo gratuito e pagamenti anticipati (artt. 163 e 164 CCII): inefficaci di diritto se compiuti nel periodo indicato; il curatore non deve provare la conoscenza dell’insolvenza.\n\n- Revocatoria concorsuale (art. 166 CCII): per gli atti anomali (comma 1) la conoscenza dell’insolvenza è presunta e il terzo deve provare di non averla avuta; per pagamenti, atti onerosi e garanzie normali (comma 2) la prova spetta al curatore. Il comma 3 elenca gli atti esenti.\n\nPeriodo sospetto: nel codice della crisi si conta a ritroso dal deposito della domanda cui è seguita l’apertura della liquidazione giudiziale, non dalla sentenza; se la liquidazione segue uno strumento di regolazione della crisi, dalla pubblicazione della domanda di accesso nel registro delle imprese. Le azioni sono soggette ai termini di decadenza dell’art. 170 CCII. Le revocatorie concorsuali non operano nel concordato preventivo. Per le procedure aperte prima del 15 luglio 2022 restano gli artt. 64-67 l. fall. Che cosa si chiede al giudice: dichiarare l’inefficacia dell’atto verso la massa (o verso il creditore che agisce) e condannare il terzo alla restituzione."
+  "text": "Fatto decisivo: chi agisce e in quale contesto. Il singolo creditore, fuori dalla procedura, ha solo la revocatoria ordinaria (art. 2901 c.c.): servono il pregiudizio alle ragioni dei creditori e la consapevolezza del debitore, per gli atti a titolo oneroso anche quella del terzo; non c’è un periodo sospetto; l’atto diventa inefficace solo verso chi agisce.\n\nAperta la liquidazione giudiziale, il curatore può usare la revocatoria ordinaria (art. 165 d.lgs. 14/2019) e quella concorsuale (art. 166 d.lgs. 14/2019): per gli atti anomali la conoscenza dell’insolvenza è presunta, per quelli normali la prova spetta al curatore. Atti a titolo gratuito e pagamenti anticipati compiuti nel periodo indicato sono inefficaci di diritto (artt. 163 e 164 d.lgs. 14/2019).\n\nIl periodo sospetto si conta a ritroso dal deposito della domanda cui è seguita l’apertura della liquidazione, non dalla sentenza. Le azioni sono soggette ai termini di decadenza dell’art. 170 d.lgs. 14/2019. Per le procedure anteriori al codice della crisi resta la legge fallimentare."
  }
 ]
