@@ -80,6 +80,16 @@ SECTION_TITLES = {"rulings": "**Pronunce sulle norme applicate**", "orientations
                   "landmarks": "**Pronunce di riferimento indicate dal consulente**",
                   "others": "**Altre pronunce**"}           # v79.19.33: the checked rulings the prose did not use
 NO_RULINGS_LINE = "Nessuna pronuncia del corpus cita le norme applicate."
+# 79.19.40.30 (part 3b): RULINGS_ON_LINES (default false) -- for the lead and each subordinate article, the first
+# RULINGS_PER_LINE (default 3) rulings linked to it that hold a quoted passage (build's «on_rule_pool», in the order the
+# kept follow) given to the writer even when the check against the case drops them: «sulla norma» (on_rule), the ones
+# the check keeps «sul caso» as before. Part 3c: the closing block prints them under ON_RULE_TITLE (my draft, «bozza» in
+# docs/copy_review.md). Off: build, the record and the section as in .29
+ON_LINES_FLAG = "RULINGS_ON_LINES"
+PER_LINE_SETTING = "RULINGS_PER_LINE"
+PER_LINE_DEFAULT = 3
+ON_RULE_TITLE = "**Pronunce sulla norma (principi non riferiti ai fatti del caso)**"
+SECTION_TITLES["on_rule"] = ON_RULE_TITLE
 PREVALENT = ("orientamento prevalente: elemento {side} ({n} pronunce su {tot}); orientamento minoritario: elemento "
              "{other} ({m} su {tot})")
 UNANIMOUS = "orientamento prevalente: elemento {side} ({n} pronunce su {tot})"
@@ -163,6 +173,23 @@ _LINK_SYSTEM = (    # my draft (v78): the linking call -- one per answer, every 
 
 def enabled() -> bool:
     return feature_flags.enabled(FLAG)
+
+
+def on_lines() -> bool:
+    """79.19.40.30 (part 3b): RULINGS_ON_LINES, default false."""
+    return feature_flags.enabled(ON_LINES_FLAG)
+
+
+def per_line() -> int:
+    """79.19.40.30 (part 3b): RULINGS_PER_LINE (default 3); not a number: 3; 0 or less: none."""
+    raw = os.getenv(PER_LINE_SETTING)
+    if raw is None or not str(raw).strip():
+        return PER_LINE_DEFAULT
+    try:
+        return max(0, int(str(raw).strip()))
+    except ValueError:
+        logger.warning("%s=%r is not a number: %d", PER_LINE_SETTING, raw, PER_LINE_DEFAULT)
+        return PER_LINE_DEFAULT
 
 
 def reasoning() -> bool:
@@ -1586,9 +1613,14 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
             graded[k] = [r for r in graded[k] if r not in off]
     log["passage_irrelevant_dropped"] = irrelevant
     # 79.19.40.7 (item 3): a ruling of the case's similarity map before any other, then a quoted passage first
-    kept = round_robin({k: sorted(graded[k], key=lambda r: (not r.get("in_map"), not r.get("passage"),
-                                                           _order_key(r)))[:PER_ARTICLE]
+    kept_order = lambda r: (not r.get("in_map"), not r.get("passage"), _order_key(r))      # noqa: E731
+    kept = round_robin({k: sorted(graded[k], key=kept_order)[:PER_ARTICLE]
                         for k in records if k in graded}, PER_ANSWER)
+    # 79.19.40.30 (part 3a): the funnel's counts past the per-article ones -- sent to the linking call, left by it, left
+    # by the civil and institution filters, of those with a quoted passage
+    log["funnel"] = {"shortlisted": len(short), "linked_kept": sum(len(v) for v in by_article.values()),
+                     "after_filters": sum(len(v) for v in graded.values()),
+                     "with_passage": sum(1 for v in graded.values() for r in v if r.get("passage"))}
     log["similar_rulings"] = len(similar)
     log["date_nd"] = sum(1 for r in kept if r.get("date") is None)     # v79.12.5 (item 9): printed «data n.d.»
     for r in kept:
@@ -1600,12 +1632,16 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
     for o in orientations:
         log["orientation"]["computed" if o["status"] == "prevalente" else "da_verificare"] += 1
     log["dropped_unrelated"] = dropped
-    out = {"kept": [{k: r.get(k) for k in ("id", "article", "estremi", "su", "element_id", "passage", "verso",
-                                           "pertinenza", "in_map")} | {"date": r["date"].isoformat() if r.get("date") else None,
-                                                             "element": next((_plain(e.get("text")) for e in r["elements"]
-                                                                              if e["id"] == r.get("element_id")), "")}
-                    for r in kept],
+    def entry(r: Dict[str, Any]) -> Dict[str, Any]:
+        return {k: r.get(k) for k in ("id", "article", "estremi", "su", "element_id", "passage", "verso", "pertinenza",
+                                      "in_map")} | {"date": r["date"].isoformat() if r.get("date") else None,
+                                                    "element": next((_plain(e.get("text")) for e in r["elements"]
+                                                                     if e["id"] == r.get("element_id")), "")}
+    out = {"kept": [entry(r) for r in kept],
            "orientations": orientations, "landmarks": landmarks or {}, "log": log}
+    if on_lines():          # 79.19.40.30 (part 3b): each article's rulings with a quoted passage, in the kept's order
+        out["on_rule_pool"] = {k: [entry(r) for r in sorted(graded[k], key=kept_order) if r.get("passage")]
+                               for k in records if k in graded}
     _log("rulings_for_record", log, (time.time() - t0) * 1000)
     return out
 
@@ -1648,6 +1684,7 @@ def corpus_line(estremi: Sequence[str]) -> str:
 def printed_estremi(record: Dict[str, Any]) -> List[str]:
     """v79.19.35: the estremi section_text prints -- the kept rulings, the orientations' listed rulings, the lawyer's."""
     out = [r.get("estremi") or "" for r in record.get("kept") or []]
+    out += [r.get("estremi") or "" for r in record.get("on_rule") or []]        # 79.19.40.30 (part 3c)
     out += [x for o in record.get("orientations") or [] if o.get("status") != "prevalente" for x in o.get("rulings") or []]
     out += [x.get("estremi") or "" for items in (record.get("landmarks") or {}).values() for x in items]
     return [x for x in out if x]
@@ -1672,6 +1709,8 @@ def section_text(record: Dict[str, Any], points: Optional[List[str]] = None,
         parts.append(_by_article(SECTION_TITLES["rulings"], kept))
     else:       # v79.19.20: a checked record whose every passage the check dropped says so
         parts.append(CHECKED_NONE_LINE if record.get("checked") and record.get("checked_dropped") else NO_RULINGS_LINE)
+    if record.get("on_rule"):       # 79.19.40.30 (part 3c): the rulings given on the rule, under their own heading
+        parts.append(_by_article(ON_RULE_TITLE, record["on_rule"]))
     orients = record.get("orientations") or []
     if orients:
         parts.append(SECTION_TITLES["orientations"] + "\n\n" + "\n".join(orientation_line(o) for o in orients))
@@ -1907,6 +1946,16 @@ def writer_passages(record: Optional[Dict[str, Any]]) -> Dict[str, List[Dict[str
             out.setdefault(str(label), []).append({"text": _plain(x.get("principio")), "frase": x.get("frase") or "",
                                                    "estremi": reference(x)})
     return out
+
+
+def on_rule(record: Optional[Dict[str, Any]], label: str, n: int, same: Callable[[str, str], bool]
+            ) -> List[Dict[str, Any]]:
+    """79.19.40.30 (part 3b): the rulings given «sulla norma» for one line article -- the first n of its pool (build's
+    «on_rule_pool», the article matched by same) that the check did not keep (the kept are «sul caso»), each marked
+    «on_rule». [] for a record with no pool."""
+    pool = next((v for k, v in ((record or {}).get("on_rule_pool") or {}).items() if same(k, label)), [])
+    kept = {(r.get("id"), r.get("article")) for r in (record or {}).get("kept") or []}
+    return [{**r, "on_rule": True} for r in pool[:max(0, n)] if (r.get("id"), r.get("article")) not in kept]
 
 
 def principio(text: str, cap: int = PRINCIPIO_CHARS) -> str:

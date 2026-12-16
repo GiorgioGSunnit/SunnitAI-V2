@@ -76,6 +76,17 @@ EXTRA = (
     # 79.19.40.26 (part 3b, PREJUDICE_TERMS): the writer's instruction on the terms that can prejudice the client
     ("opinion_writer", "PREJUDICE_RULE", "Parere: istruzione al redattore sui termini e gli adempimenti che possono "
                                          "pregiudicare l'assistito (PREJUDICE_TERMS, 79.19.40.26, parte 3b)"),
+    # 79.19.40.30 (part 3c, RULINGS_ON_LINES): the closing block's heading for the rulings given on the rule
+    ("rulings", "ON_RULE_TITLE", "Parere, pronunce in chiusura: titolo delle pronunce sulla norma date al redattore che "
+                                 "il controllo sul caso non ha tenuto (RULINGS_ON_LINES, 79.19.40.30, parte 3c)"),
+    ("opinion_writer", "RULE_SOURCES_LEAD", "Parere: intestazione, nel messaggio al redattore, delle pronunce sulla "
+                                            "norma (RULINGS_ON_LINES, 79.19.40.30, parte 3b)"),
+    ("opinion_writer", "RULINGS_ON_RULE_RULE", "Parere: istruzione al redattore sull'uso delle pronunce sulla norma "
+                                               "(RULINGS_ON_LINES, 79.19.40.30, parte 3b)"),
+    ("opinion_writer", "COVER_RULE", "Parere: istruzione al redattore di discutere ogni articolo delle «Linee» e dei "
+                                     "«Confermati» (WRITER_COVER_GIVEN, 79.19.40.30, parte 2)"),
+    ("opinion_writer", "COVER_LEAD", "Parere: intestazione, nel messaggio al redattore, degli articoli da discutere uno "
+                                     "per uno (WRITER_COVER_GIVEN, 79.19.40.30, parte 2)"),
     ("article_answer", "EXPLAIN_SYSTEM", "Domanda su un articolo: istruzione al modello per la breve spiegazione del "
                                          "testo (79.19.40.17, parte A)"),
     ("render_computed", "_fact_lines", "Risposta, «Profili processuali»: «Procedibilità e competenza»"),

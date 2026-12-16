@@ -643,6 +643,24 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
 - **Clean-up (79.19.40.29, part 4).** A lone «Avvocato» / «Avv.» line is removed wherever it stands. A date line is
   removed only right under a removed letterhead line (blank lines between allowed). A line of marks and one bracket
   goes; two brackets, or a word outside them, stay.
+- **The writer's cap and a cut reply (79.19.40.30, WRITER_MAX_TOKENS; part 1b with no switch).** A cut is read from the
+  server's `finish_reason` «length» on the writer's last call (the claims path's prose call, when that path runs); a
+  stand-in or a server that reports none is never closed. The closing works on the last line only, then drops a
+  heading or a lead-in left with no body: a reply with no complete sentence becomes empty, and the page stands as for
+  a failed call. A list cut after a complete point is closed there, with «.»; whether more points were coming is not
+  known. The reasoning, when thinking is asked, counts against the same cap: a cut inside the reasoning leaves no
+  answer, as before. The other side's section and the claims call are not closed. Part 1b is on at the defaults: it is
+  the one change a .29 run would see (only on a cut reply).
+- **Coverage (79.19.40.30, WRITER_COVER_GIVEN, off).** The rule asks; nothing enforces it. «Cited» means the prose
+  names the article (by key); a sentence that discusses an article without naming it counts as not cited, and a
+  citation a check removed is not counted. A longer opinion may need `WRITER_MAX_TOKENS` raised with it.
+- **Rulings on the rule (79.19.40.30, RULINGS_ON_LINES, off).** The pool is the rulings the linking call graded and
+  gave a passage: at most `rulings.GRADED_PER_ARTICLE` (6) per article and `rulings.SHORTLIST_MAX` (18) per answer
+  reach that call, so «the first N» are drawn from those. The Sezioni Unite are told apart by the file name's section
+  code (`data/ruling_sections.json`, «U»; still `confirmed: false`) and come first after the similarity map. Only the
+  lead and the subordinate articles get them, not the «linea difensiva» nor the «Confermati». With
+  `RULINGS_REASONING` off nothing is given on the rule (the passages would go without estremi). The docx export reads
+  the new heading as it reads «Altre pronunce»: its rulings are list items, not quotes.
 - **No valid lead (79.19.40.28, NO_LEAD_NO_EXPOSURE).** No pena, riti or tenuità is printed even when the case states
   a charge: the brief's rule is absolute. The procedibilità lines of the charged or confirmed offences still print.
   The writer's rito check (`rito_removed`) then has no table, so it removes no sentence proposing a rito. The method

@@ -157,7 +157,7 @@ def replay_case(case_json, case_dir, cap=8, call=None):
     t0, error, raw = time.time(), "", ""
     try:
         raw = str((call or O._default_call)([SystemMessage(content=saved["system"]), HumanMessage(content=message)],
-                                            O.MAX_TOKENS) or "")
+                                            O.max_tokens()) or "")     # 79.19.40.30: WRITER_MAX_TOKENS
     except Exception as exc:          # noqa: BLE001 -- the case is reported, the replay goes on
         error = f"{type(exc).__name__}: {exc}"[:300]
     full, log_full = draft(saved["reply"], all_labels, saved["user"])

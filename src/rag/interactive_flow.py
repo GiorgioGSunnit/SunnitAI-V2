@@ -8298,6 +8298,8 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     # answers' line (None: the flag off -- 79.14.3's rendering; no records: the step has no input, «da determinare»)
     verified = None
     state.pop("rulings_check", None)        # v79.19.33: the check may run before the step (step_rulings)
+    state.pop("rulings_funnel", None)       # 79.19.40.30 (part 3a): this answer's own
+    state.pop("rulings_on_rule", None)      # 79.19.40.30 (part 3b): the writer's, this answer's own
     if analysis_flag():
         if opinion_flag():          # v79.19.33 (RULINGS_REASONING): the rulings on the step's likely lines, checked
             mark("rulings_check")   # against the case before it -- a kept one's rule an element the step may take
@@ -9754,7 +9756,35 @@ def writer_rulings(state: Dict[str, Any], verified: Optional[Dict[str, Any]], ro
     log["articles"] = labels
     state["rulings_record"], state["rulings_check"] = checked, log
     _log("rulings_check", log)
+    funnel_add(state, record, log)      # 79.19.40.30 (part 3a)
     return checked
+
+
+# 79.19.40.30 (part 3a): the rulings' funnel per answer, from «found» to the check (state «rulings_funnel», summed over
+# the check before the step and the one after it); opinion_writer.write adds what reached the writer and logs it
+FUNNEL_ARTICLE_KEYS = ("found", "linked", "unparsed", "off_rubrica", "in_map", "graded", "kept", "passages")
+FUNNEL_BUILD_KEYS = ("shortlisted", "linked_kept", "after_filters", "with_passage")
+
+
+def funnel_add(state: Dict[str, Any], record: Optional[Dict[str, Any]], check: Dict[str, Any]) -> Dict[str, Any]:
+    """79.19.40.30 (part 3a): the record's build counts (each article's, then the funnel's) and the check's (judged,
+    kept, dropped by why) added to state «rulings_funnel»."""
+    f = state.setdefault("rulings_funnel", {})
+    log = (record or {}).get("log") or {}
+    arts = log.get("articles") or {}
+    f["articles"] = int(f.get("articles") or 0) + len(arts)
+    for k in FUNNEL_ARTICLE_KEYS:
+        f[k] = int(f.get(k) or 0) + sum(int((v or {}).get(k) or 0) for v in arts.values())
+    for k in FUNNEL_BUILD_KEYS:
+        f[k] = int(f.get(k) or 0) + int((log.get("funnel") or {}).get(k) or 0)
+    dropped = check.get("dropped") or []
+    f["check_judged"] = int(f.get("check_judged") or 0) + len(check.get("kept") or []) \
+        + sum(1 for d in dropped if d.get("id"))
+    f["check_kept"] = int(f.get("check_kept") or 0) + len(check.get("kept") or [])
+    why = f.setdefault("check_dropped", {})
+    for d in dropped:
+        why[str(d.get("why") or "")] = int(why.get(str(d.get("why") or "")) or 0) + 1
+    return f
 
 
 def step_ruling_labels(state: Dict[str, Any]) -> List[str]:
@@ -9821,6 +9851,8 @@ def writer_rulings_after_step(state: Dict[str, Any], verified: Optional[Dict[str
     record = {**before, "kept": list(before.get("kept") or []) + list(after.get("kept") or []), "landmarks": marks,
               "orientations": [], "checked": True,
               "checked_dropped": int(before.get("checked_dropped") or 0) + int(after.get("checked_dropped") or 0)}
+    if "on_rule_pool" in before or "on_rule_pool" in after:       # 79.19.40.30 (part 3b): both checks' pools
+        record["on_rule_pool"] = {**(before.get("on_rule_pool") or {}), **(after.get("on_rule_pool") or {})}
     merged = {"kept": list(pre.get("kept") or []) + list(log.get("kept") or []),
               "dropped": list(pre.get("dropped") or []) + list(log.get("dropped") or []),
               "calls": int(pre.get("calls") or 0) + int(log.get("calls") or 0),
@@ -10249,6 +10281,8 @@ def step_aside_answer(state: Dict[str, Any], draft: str, rows: Sequence[Dict[str
         ctx = {"records": {k: records[k] for k in cited}, "circumstances": {}, "case": case,
                "candidates": [dict(STEP_ASIDE_NO_CANDIDATE)], "assessment": {}}
         record = _isolated("rulings_for_record", lambda: (build or rulings_record)(ctx, rows), None)
+    if checked is not None and state.get("rulings_on_rule"):     # 79.19.40.30 (part 3c): the rulings given on the
+        record = {**(record or rulings_mod.cited_part(checked, [])), "on_rule": list(state["rulings_on_rule"])}  # rule
     if record is not None:
         state["rulings_record"] = record
     src = rule_statements.sources({"records": records, "circumstances": {}, "rulings_record": record or {}}, rows)

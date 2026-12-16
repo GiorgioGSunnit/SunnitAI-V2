@@ -70,6 +70,13 @@ writer's input is the veto's (those articles withheld, as with the switch on). m
 «other_side_why»; «fit_other_side»); one extra call, beside the writer (other_side_section: the case and those articles'
 texts only, the one task of data/other_side.json), its reply checked as the prose is (checks) and printed by code under
 its own title after the opinion. Logged other_side_section {articles, seconds, chars, error}.
+
+79.19.40.30: (1) the cap is WRITER_MAX_TOKENS (max_tokens(), default 3000); a reply whose finish_reason is «length»
+closed at its last complete sentence before the checks (close_cut, cut_closed; logged writer_cut); the result's
+«call_reply» the server's finish, cap and tokens. (2) WRITER_COVER_GIVEN (off): COVER_RULE and the «Linee» and
+«Confermati» articles under COVER_LEAD; writer_coverage logged per answer. (3) RULINGS_ON_LINES (off): the line
+articles' rulings «sulla norma» (on_rule_passages, RULE_SOURCES_LEAD, RULINGS_ON_RULE_RULE); rulings_funnel logged per
+answer (log_answer).
 """
 from __future__ import annotations
 
@@ -88,6 +95,13 @@ logger = logging.getLogger(__name__)
 FLAG = "OPINION_WRITER"
 WRITER_THINKING_FLAG = "WRITER_THINKING"     # v79.19.29 (D): default true -- the writer thinks, as before; false: not
 MAX_TOKENS = 3000
+# 79.19.40.30 (part 1a): WRITER_MAX_TOKENS (default MAX_TOKENS, 3000) -- the writer's cap (the single call's
+# max_tokens; under LLM_THINKING=per_call ai_chat.thinking_bind adds THINKING_EXTRA_TOKENS, and the reasoning counts
+# against the whole). Not a number or below 1: MAX_TOKENS
+MAX_TOKENS_SETTING = "WRITER_MAX_TOKENS"
+# 79.19.40.30 (part 1b, no switch): a reply cut at its cap (finish_reason «length») closed at its last complete sentence
+# (close_cut), logged writer_cut
+CUT_FINISH = "length"
 PER_ARTICLE_CHARS = 9000
 TOTAL_CHARS = 45000
 GRADES = (3,)            # v79.19.12 (item 2): grade 3 only (79.19.9: 2 or 3)
@@ -203,6 +217,14 @@ DATES_RULE = claims_first.DATES_RULE
 DISTINCTION_STATUS = "per distinguere gli istituti"      # 79.19.40.23: a distinction note's «fetch» article
 TIERS_RULE = ("Gli articoli sono in tre gruppi: «Linee», «Confermati», «Possibili». Un articolo dei «Possibili» si cita "
               "solo se il parere lo lega a un fatto indicato nel caso, e mai come linea.")       # v79.19.35.1
+# 79.19.40.30 (part 2): WRITER_COVER_GIVEN (default false) -- the writer told to discuss every article given in the
+# groups «Linee» and «Confermati» (COVER_RULE in the system text, the articles listed under COVER_LEAD after the texts);
+# the other groups stay as TIERS_RULE has them. Every check as before. Logged per answer, on or off: writer_coverage
+# {asked, given, cited, not_cited}. Off: the messages as in .29
+COVER_FLAG = "WRITER_COVER_GIVEN"
+COVER_RULE = ("Discuti uno per uno tutti gli articoli dei gruppi «Linee» e «Confermati»: per ciascuno spiega come si "
+              "applica ai fatti del caso oppure perché non si applica. Per gli altri gruppi valgono le regole già date.")
+COVER_LEAD = "ARTICOLI DA DISCUTERE UNO PER UNO (come si applicano ai fatti del caso o perché non si applicano)"
 SYSTEM = (SYSTEM_ROW_112 + "\n" + SYSTEM_RAILS + "\n" + DATES_RULE + "\n" + VERDICTS_RULE + "\n" + QUALIFICATION_RULE
           + "\n" + CONTRACT_TYPE_RULE + "\n" + RESOLUTION_RULE + "\n" + TIERS_RULE)
 # v79.19.28: the register's contract-type map (data); the road's name; the frame's penal riti (no contract type read)
@@ -240,6 +262,12 @@ RULINGS_RAIL = ("Cita solo le pronunce riportate sotto gli articoli, con i loro 
                 "numeri di sentenze.")
 RULINGS_REASONING_RULE = ("Dove una pronuncia tra le fonti enuncia il principio applicabile, argomenta la linea su quel "
                           "principio, citandola con i suoi estremi.")
+# 79.19.40.30 (part 3b, RULINGS_ON_LINES): the rulings on a line's rule the check against the case did not keep, under
+# their own lead, and the rule on using them -- only for what the passage says, named as rulings on the rule
+RULE_SOURCES_LEAD = "PRONUNCE SULLA NORMA (principio ed estremi; non riguardano i fatti del caso)"
+RULINGS_ON_RULE_RULE = ("Le pronunce elencate come «pronunce sulla norma» enunciano un principio sulla norma, non sui fatti "
+                        "del caso: usale solo per ciò che dice il loro passaggio e presentale come giurisprudenza sulla "
+                        "norma, mai come precedenti sul caso.")
 # v79.19.34: a civil matter beside the penal one -- the opinion in two parts, each on its own line
 TWO_PARTS_RULE = ("Il caso ha un profilo penale e uno civile: scrivi il parere in due parti, A) il profilo penale, "
                   "argomentato sulla linea segnata come principale, e B) il profilo civile, argomentato sulla linea "
@@ -278,15 +306,42 @@ def parts_text(questions: bool = True) -> str:
     return parts + PREJUDICE_RULE + "\n" if prejudice_terms() else parts
 
 
-def system_text(rulings_given: bool, two_parts: bool = False, questions: bool = True) -> str:
+def system_text(rulings_given: bool, two_parts: bool = False, questions: bool = True, cover: bool = False,
+                on_rule: bool = False) -> str:
     """v79.19.33: the system text -- SYSTEM; with checked rulings given as sources (RULINGS_REASONING), the rail «Non
     citare sentenze …» replaced by RULINGS_RAIL and RULINGS_REASONING_RULE. v79.19.34: two_parts -- a civil matter
     beside the penal one (civil_parts): TWO_PARTS_RULE after it. 79.19.40.6 (item 1): questions False -- the case
-    holds no question (no_questions): the parts without the answers (writer_parts)."""
+    holds no question (no_questions): the parts without the answers (writer_parts). 79.19.40.30: cover (part 2,
+    WRITER_COVER_GIVEN) -- COVER_RULE after TIERS_RULE; on_rule (part 3b, RULINGS_ON_LINES: rulings on the rule given)
+    -- RULINGS_ON_RULE_RULE after the rulings' rule."""
     out = SYSTEM.replace(ROW_112_PARTS, parts_text(questions), 1)          # 79.19.40.26 (3b): the rule with the switch
-    out = out if not rulings_given else out.replace(NO_RULINGS_RAIL, f"{RULINGS_RAIL}\n{RULINGS_REASONING_RULE}", 1)
+    if cover:
+        out = out.replace(TIERS_RULE, f"{TIERS_RULE}\n{COVER_RULE}", 1)
+    out = out if not rulings_given else out.replace(NO_RULINGS_RAIL, f"{RULINGS_RAIL}\n{RULINGS_REASONING_RULE}"
+                                                    + (f"\n{RULINGS_ON_RULE_RULE}" if on_rule else ""), 1)
     two = TWO_PARTS_RULE if questions else TWO_PARTS_RULE.replace(", le risposte che la riguardano", "", 1)
     return f"{out}\n{two}" if two_parts else out
+
+
+def cover_given() -> bool:
+    """79.19.40.30 (part 2): WRITER_COVER_GIVEN, default false."""
+    return feature_flags.enabled(COVER_FLAG)
+
+
+def cover_labels(texts: Sequence[Dict[str, Any]]) -> List[str]:
+    """79.19.40.30 (part 2): the articles given (a text in the message) in the groups «Linee» and «Confermati», in the
+    message's order."""
+    return list(dict.fromkeys(t["label"] for t in texts if t.get("text") and t.get("tier") in (TIER_LINES,
+                                                                                                TIER_CONFIRMED)))
+
+
+def coverage(text: str, labels: Sequence[str]) -> Dict[str, List[str]]:
+    """79.19.40.30 (part 2): {given, cited, not_cited} -- of the labels given, those the text cites
+    (citations.article_refs, by key) and those it does not."""
+    from . import citations
+    cited = {_key(citations.label(r)) for r in citations.article_refs(text or "")}
+    return {"given": list(labels), "cited": [x for x in labels if _key(x) in cited],
+            "not_cited": [x for x in labels if _key(x) not in cited]}
 
 
 def writer_parts(questions: bool = True) -> str:
@@ -435,6 +490,95 @@ def unthinking(call: Callable[[List[Any], int], str], messages: List[Any], max_t
         return call(messages, max_tokens)
     finally:
         _UNTHINKING.on = False
+
+
+def max_tokens() -> int:
+    """79.19.40.30 (part 1a): WRITER_MAX_TOKENS (default MAX_TOKENS); not a number or below 1: MAX_TOKENS."""
+    raw = os.getenv(MAX_TOKENS_SETTING)
+    if raw is None or not str(raw).strip():
+        return MAX_TOKENS
+    try:
+        n = int(str(raw).strip())
+    except ValueError:
+        logger.warning("%s=%r is not a number: %d", MAX_TOKENS_SETTING, raw, MAX_TOKENS)
+        return MAX_TOKENS
+    return n if n > 0 else MAX_TOKENS
+
+
+def _last_reply() -> Any:
+    """79.19.40.30 (part 1b): ai_chat's record of this thread's last reply (finish_reason, max_tokens, tokens), None
+    when it cannot be read."""
+    try:
+        from .ai_chat import last_reply
+        return last_reply
+    except Exception:           # noqa: BLE001
+        return None
+
+
+def reply_reset() -> None:
+    """79.19.40.30 (part 1b): this thread's last reply forgotten before the writer's call (a stand-in call that sets
+    nothing reads as not cut)."""
+    rec = _last_reply()
+    if rec is not None:
+        rec.finish_reason = rec.max_tokens = rec.tokens_in = rec.tokens_out = None
+
+
+def reply_seen() -> Dict[str, Any]:
+    """79.19.40.30 (part 1): {finish_reason, max_tokens (as sent), tokens_in, tokens_out} of this thread's last reply."""
+    rec = _last_reply()
+    return {k: getattr(rec, k, None) for k in ("finish_reason", "max_tokens", "tokens_in", "tokens_out")}
+
+
+_END_RE = re.compile(r"[.!?…][»\"”’)\]*_]*$")
+
+
+def _ends_sentence(text: str) -> bool:
+    return bool(_END_RE.search((text or "").rstrip()))
+
+
+def close_cut(text: str) -> Tuple[str, str]:
+    """79.19.40.30 (part 1b): (the reply closed at its last complete sentence, the tail dropped) -- the reply was cut
+    at its cap. Its last line kept up to its last sentence ending in «.», «!», «?» or «…» (a «;» is no end); a line
+    left with none goes; then, while the text ends with a heading or a lead-in (a line ending with «:») whose body the
+    cut took, that line goes; a last line ending with «;» or «,» (a list point) closed with «.»."""
+    lines = (text or "").rstrip().split("\n")
+    while lines and not lines[-1].strip():
+        lines.pop()
+    if lines and not _ends_sentence(lines[-1]):
+        sents = _sentences(lines[-1])
+        k = max((i + 1 for i, s in enumerate(sents) if _ends_sentence(s)), default=0)
+        if k:
+            lines[-1] = " ".join(sents[:k])
+        else:
+            lines.pop()
+    while lines:
+        last = lines[-1].strip()
+        if not last:
+            lines.pop()
+        elif heading_line(last) or last.rstrip("*_ ").endswith(":"):
+            lines.pop()
+        else:
+            break
+    if lines and re.search(r"[;,]\s*$", lines[-1]):
+        lines[-1] = re.sub(r"[;,]\s*$", ".", lines[-1])
+    closed = "\n".join(lines).rstrip()
+    original = (text or "").rstrip()
+    return closed, original[len(os.path.commonprefix([original, closed])):].strip()
+
+
+def cut_closed(raw: str, seen: Dict[str, Any]) -> Tuple[str, Optional[Dict[str, Any]]]:
+    """79.19.40.30 (part 1b): (the reply, its cut's log or None) -- a reply whose finish_reason is «length» closed
+    (close_cut), logged writer_cut {max_tokens, chars, kept_chars, dropped}."""
+    if seen.get("finish_reason") != CUT_FINISH or not (raw or "").strip():
+        return raw, None
+    closed, tail = close_cut(raw)
+    cut = {"max_tokens": seen.get("max_tokens"), "tokens_out": seen.get("tokens_out"), "chars": len(raw),
+           "kept_chars": len(closed), "dropped": tail[:400]}
+    logger.warning("opinion_writer: the reply was cut at its cap (max_tokens %s): closed at its last complete sentence, "
+                   "%d of %d characters kept", seen.get("max_tokens"), len(closed), len(raw))
+    from .verbose_logger import vlog
+    vlog("writer_cut", cut)
+    return closed, cut
 
 
 def _default_call(messages: List[Any], max_tokens: int) -> str:
@@ -1142,6 +1286,7 @@ def annotate(texts: Sequence[Dict[str, Any]], given: Dict[str, Any], verified: O
     by_key = {_key(k): v for k, v in passages.items()}
     said = sentence_texts(state) if by_key else {}
     sources = rulings.reasoning()           # v79.19.33: the passages as sources, with their estremi
+    rule = on_rule_passages(state, verified) if sources else {}        # 79.19.40.30 (part 3b): RULINGS_ON_LINES
     out = []
     for t in texts:
         label = t["label"]
@@ -1153,7 +1298,43 @@ def annotate(texts: Sequence[Dict[str, Any]], given: Dict[str, Any], verified: O
                                  for p in by_key[_key(label)]]
             if sources:
                 extra["sources"] = True
+        if rule.get(_key(label)):           # 79.19.40.30 (part 3b): «sulla norma», after the case's own
+            extra["passages"] = list(extra.get("passages") or []) + rule[_key(label)]
+            extra["sources"] = True
         out.append({**t, **extra})
+    return out
+
+
+def rule_line_labels(verified: Optional[Dict[str, Any]]) -> List[str]:
+    """79.19.40.30 (part 3b): the lead and each subordinate article of the step's view (each matter part's too; the
+    «linea difensiva» is neither), each once."""
+    from .analysis_step import DEFENCE_LINE, line_entries
+    out: List[str] = []
+    for _, a in _analyses(verified):
+        for kind, x in line_entries(a):
+            if kind != DEFENCE_LINE and str(x["articolo"]) not in out:
+                out.append(str(x["articolo"]))
+    return out
+
+
+def on_rule_passages(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[Tuple[str, str], List[Dict]]:
+    """79.19.40.30 (part 3b): {article key: its passages «sulla norma»} -- RULINGS_ON_LINES on and the record checked:
+    for each line article (rule_line_labels) the first RULINGS_PER_LINE rulings with a quoted passage the check did
+    not keep (rulings.on_rule), each as the writer's passage {text, frase "", estremi, norma: True}; state
+    «rulings_on_rule» the rulings given (the closing block prints them). Off: {}."""
+    from . import rulings
+    if not rulings.on_lines() or state.get("rulings_check") is None:
+        return {}
+    record = state.get("rulings_record") or {}
+    n = rulings.per_line()
+    out: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+    given: List[Dict[str, Any]] = []
+    for label in rule_line_labels(verified):
+        for r in rulings.on_rule(record, label, n, lambda a, b: _key(a) == _key(b)):
+            out.setdefault(_key(label), []).append({"text": rulings.printed(r["passage"]), "frase": "",
+                                                    "estremi": rulings.reference(r), "norma": True})
+            given.append(r)
+    state["rulings_on_rule"] = given
     return out
 
 
@@ -1194,6 +1375,27 @@ def source_passages(texts: Sequence[Dict[str, Any]]) -> Dict[str, str]:
     return {k: " ".join(v) for k, v in out.items()}
 
 
+def log_answer(state: Dict[str, Any], cover: Dict[str, Any], sources: Sequence[str], on_rule: Sequence[str],
+               cited: Sequence[str], texts: Sequence[Dict[str, Any]]) -> None:
+    """79.19.40.30: one line each per answer -- writer_coverage (part 2: asked, given, cited, not_cited) and, with a
+    rulings check run, rulings_funnel (part 3a: state «rulings_funnel», then the rulings given to the writer «sul caso»
+    and «sulla norma», and those the prose cites)."""
+    from .verbose_logger import vlog
+    vlog("writer_coverage", cover)
+    if state.get("rulings_check") is None:
+        return
+    case = [p["estremi"] for t in texts if t.get("text") for p in t.get("passages") or []
+            if p.get("estremi") and not p.get("norma")]
+    funnel = {**(state.get("rulings_funnel") or {}), "given_on_case": len(dict.fromkeys(case)),
+              "given_on_rule": len(dict.fromkeys(on_rule)), "given": len(sources), "cited": len(cited)}
+    vlog("rulings_funnel", funnel)
+    logger.info("rulings funnel: found %s, linked %s, off_rubrica %s, linking call %s, with a passage %s, kept %s, "
+                "check kept %s of %s, to the writer %s on the case + %s on the rule, cited %s",
+                funnel.get("found"), funnel.get("linked"), funnel.get("off_rubrica"), funnel.get("shortlisted"),
+                funnel.get("with_passage"), funnel.get("kept"), funnel.get("check_kept"), funnel.get("check_judged"),
+                funnel["given_on_case"], funnel["given_on_rule"], funnel["cited"])
+
+
 def writer_cited_tiers(text: str, given: Dict[str, Any]) -> Dict[str, str]:
     """v79.19.35.1: {label: its group (tier_of)} for each article the prose cites (citations.article_refs, by key), in
     the prose's order; one cited from no group (the procedural block's) «nessun gruppo»."""
@@ -1223,19 +1425,27 @@ def article_block(t: Dict[str, Any]) -> str:
     out += f"\n{t['text']}"
     if t.get("passages") and t.get("sources"):          # v79.19.33: each with its estremi, the principio capped
         from .rulings import principio
-        out += f"\n{SOURCES_LEAD}:\n" + "\n".join(
-            f"- {p.get('estremi') or ''}: «{principio(p['text'])}»" + ruling_ref(p) for p in t["passages"])
+        case = [p for p in t["passages"] if not p.get("norma")]
+        rule = [p for p in t["passages"] if p.get("norma")]        # 79.19.40.30 (part 3b): under their own lead
+        if case:
+            out += f"\n{SOURCES_LEAD}:\n" + "\n".join(
+                f"- {p.get('estremi') or ''}: «{principio(p['text'])}»" + ruling_ref(p) for p in case)
+        if rule:
+            out += f"\n{RULE_SOURCES_LEAD}:\n" + "\n".join(
+                f"- {p.get('estremi') or ''}: «{principio(p['text'])}»" for p in rule)
     elif t.get("passages"):
         out += f"\n{PASSAGES_LEAD}:\n" + "\n".join(f"- «{p['text']}»" + ruling_ref(p) for p in t["passages"])
     return out
 
 
 def human_message(case: str, texts: Sequence[Dict[str, Any]], rendered: str, questions: str = "",
-                  reference: str = "", open_questions: Sequence[str] = (), note: str = "") -> str:
+                  reference: str = "", open_questions: Sequence[str] = (), note: str = "",
+                  cover: Sequence[str] = ()) -> str:
     """The writer's message: the case (v79.19.16: with questions_line's line under it, when given; v79.19.30: the
     case's reference date, REFERENCE_LEAD), the article texts (v79.19.20: each with its status line, a line's elements,
     the checked passages -- article_block), the procedural profiles. v79.19.35 (row 128): open_questions -- the
-    engine's questions (engine_questions) under OPEN_POINTS_LEAD (v79.19.35.2, row 145), after the case."""
+    engine's questions (engine_questions) under OPEN_POINTS_LEAD (v79.19.35.2, row 145), after the case. 79.19.40.30
+    (part 2): cover -- the articles to discuss one by one (cover_labels), listed under COVER_LEAD after the texts."""
     parts = [f"{CASE_HEADING}:\n{(case or '').strip()}" + (f"\n{questions.strip()}" if (questions or "").strip() else "")
              + (f"\n\n{REFERENCE_LEAD}: {reference}" if reference else "")]
     if open_questions:
@@ -1252,6 +1462,9 @@ def human_message(case: str, texts: Sequence[Dict[str, Any]], rendered: str, que
         else:
             body = "\n\n".join(article_block(t) for t in given)
         parts.append(f"{ARTICLES_HEADING}:\n\n" + body)
+    if cover:                       # 79.19.40.30 (part 2)
+        from . import corpus_laws
+        parts.append(f"{COVER_LEAD}:\n" + "\n".join(f"- {corpus_laws.cited_label(x)}" for x in cover))
     if (rendered or "").strip():
         parts.append(f"{PROCEDURE_HEADING}:\n{rendered.strip()}")
     return "\n\n".join(parts)
@@ -2452,6 +2665,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     from langchain_core.messages import HumanMessage, SystemMessage
     t0 = time.time()
     records = state.get("records") or {}
+    state.pop("rulings_on_rule", None)                  # 79.19.40.30 (part 3b): on_rule_passages sets it, when on
     given_material = material(state, verified)          # v79.19.12 (item 2): lines + grade 3, grade 2 withheld
     # 79.19.37.1 (addendum, «B»): the same unit's articles that limit a line or a «Confermato», under «Confermati»
     limiting_rows = limiting_material(state, given_material, list(rows or []) + reserve_rows(state), limits, fetch)
@@ -2481,19 +2695,24 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     note_log = distinction_material(given_material, texts)        # 79.19.40.23: a note's article the graph lacks
     note = distinction_notes_block(state)
     given = [t["label"] for t in texts if t.get("text")]
+    to_cover = cover_labels(texts)      # 79.19.40.30 (part 2): «Linee» and «Confermati» given
+    cover = to_cover if cover_given() else []
     rendered = writer_rendered(rendered, labels, records)      # 29 Nov review (row 119)
     reference = reference_date(state)                         # v79.19.30
     asked = engine_questions(state)                       # v79.19.35 (row 128)
     human = human_message(case, texts, rendered, questions_line(state) or asked_line(state), reference,   # v79.19.16:
                           asked,        # «Domande poste»; 79.19.40.14 (item 3): the questions numbered, in their order
-                          note=note)    # 79.19.40.23 (DISTINCTION_NOTES): before the material, never a source
+                          note=note,    # 79.19.40.23 (DISTINCTION_NOTES): before the material, never a source
+                          cover=cover)  # 79.19.40.30 (part 2, WRITER_COVER_GIVEN)
     no_procedure = procedure_unavailable(state) if not (rendered or "").strip() else ""     # 79.19.40.12 (F)
     if no_procedure:
         human += f"\n\n{PROCEDURE_HEADING}:\n{PROCEDURE_NONE_WRITER}"
     sources = given_rulings(texts)                 # v79.19.33: the checked rulings given as sources
+    on_rule_given = [p["estremi"] for t in texts if t.get("text") for p in t.get("passages") or [] if p.get("norma")]
     parts = civil_parts(verified)                  # v79.19.34: a civil matter beside the penal one
     unasked = no_questions(state)                  # 79.19.40.6 (item 1): no question in the case
-    system = system_text(bool(sources), two_parts=bool(parts), questions=not unasked)
+    system = system_text(bool(sources), two_parts=bool(parts), questions=not unasked, cover=bool(cover),
+                         on_rule=bool(on_rule_given))       # 79.19.40.30 (parts 2 and 3b)
     messages = [SystemMessage(content=system), HumanMessage(content=human)]
     raw, error = "", ""
     material_chars = sum(int(t.get("chars") or 0) for t in texts)
@@ -2510,6 +2729,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         other_job = other_pool.submit(contextvars.copy_context().run, other_side_section, state, verified,
                                       given_material, list(rows or []) + extra, case, rendered, reference, call, fetch)
     t_call = time.time()
+    limit = max_tokens()                # 79.19.40.30 (part 1a): WRITER_MAX_TOKENS
+    reply_reset()                       # 79.19.40.30 (part 1b): no earlier call's finish read as the writer's
     fell_back: Dict[str, Any] = {}
     claims = (claims_path(state, case, texts, rendered, call, fell_back=fell_back, reference=reference,  # v79.19.30
                           note=note)
@@ -2518,11 +2739,13 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         raw, error = claims.pop("raw"), claims.pop("error")
     else:
         try:
-            raw = str((call or _default_call)(messages, MAX_TOKENS) or "")
+            raw = str((call or _default_call)(messages, limit) or "")
         except Exception as exc:        # noqa: BLE001 -- no opinion: the page stands
             error = f"{type(exc).__name__}: {exc}"[:300]
             logger.warning("opinion_writer: the call failed: %s", error)
     call_s = round(time.time() - t_call, 1)
+    seen = reply_seen()                 # 79.19.40.30 (part 1): the last call's finish, cap and tokens (this thread's)
+    raw, cut = cut_closed(raw, seen)    # 79.19.40.30 (part 1b): a reply cut at its cap closed at its last sentence
     flagged: List[str] = []
     srcs_of_claims = claims.pop("_srcs", []) if claims is not None else []
     if claims is not None and raw.strip():      # v79.19.30: a legal statement no kept claim holds, marked
@@ -2565,6 +2788,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
             vlog("repetition_removed", {"where": "prose", "removed": log["repetition_removed"]})
     log["removals"] = removal_entries(log)         # 79.19.40.14 (item 4a): one line per removal, with the session
     log_removals(log["removals"])
+    out_cover = {**coverage(text, to_cover), "asked": bool(cover)}          # 79.19.40.30 (part 2)
+    log_answer(state, out_cover, sources, on_rule_given, list(log.get("rulings_cited") or []), texts)   # parts 2, 3a
     cited_tiers = writer_cited_tiers(text, given_material)          # v79.19.35.1: each cited article's group
     if cited_tiers:
         from .verbose_logger import vlog
@@ -2574,7 +2799,13 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
            "texts": [{k: v for k, v in t.items() if k not in ("text", "elements", "passages", "sources")} for t in texts],
            "checks": log,
            "seconds": round(time.time() - t0, 1), "error": error, "prompt_chars": len(system) + len(human),
-           "max_tokens": MAX_TOKENS, "material_chars": material_chars, "omitted": omitted, "call_s": call_s}
+           "max_tokens": limit, "material_chars": material_chars, "omitted": omitted, "call_s": call_s}
+    out["call_reply"] = seen            # 79.19.40.30 (part 1a): finish_reason, max_tokens as sent, tokens in and out
+    out["coverage"] = out_cover         # 79.19.40.30 (part 2)
+    if on_rule_given:                   # 79.19.40.30 (part 3b)
+        out["rulings_on_rule"] = on_rule_given
+    if cut is not None:                 # 79.19.40.30 (part 1b)
+        out["cut"] = cut
     out["reference_date"] = reference
     out["no_questions"] = unasked               # 79.19.40.6 (item 1)
     if note_log is not None:                    # 79.19.40.23 (DISTINCTION_NOTES)
