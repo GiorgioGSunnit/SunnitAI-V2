@@ -9871,6 +9871,9 @@ def writer_rulings_after_step(state: Dict[str, Any], verified: Optional[Dict[str
               "checked_dropped": int(before.get("checked_dropped") or 0) + int(after.get("checked_dropped") or 0)}
     if "on_rule_pool" in before or "on_rule_pool" in after:       # 79.19.40.30 (part 3b): both checks' pools
         record["on_rule_pool"] = {**(before.get("on_rule_pool") or {}), **(after.get("on_rule_pool") or {})}
+    if before.get("on_rule_checked") or after.get("on_rule_checked"):   # 79.19.40.32 (part 2b): both checks' third
+        record["on_rule_checked"] = True                                # answers
+        record["on_rule_ok"] = list(before.get("on_rule_ok") or []) + list(after.get("on_rule_ok") or [])
     merged = {"kept": list(pre.get("kept") or []) + list(log.get("kept") or []),
               "dropped": list(pre.get("dropped") or []) + list(log.get("dropped") or []),
               "calls": int(pre.get("calls") or 0) + int(log.get("calls") or 0),
@@ -9879,6 +9882,9 @@ def writer_rulings_after_step(state: Dict[str, Any], verified: Optional[Dict[str
               "orientations_dropped": int(pre.get("orientations_dropped") or 0) + int(log.get("orientations_dropped")
                                                                                       or 0),
               "articles": list(pre.get("articles") or []) + rest, "before_step": True, "after_step": rest}
+    if "on_rule_judged" in pre or "on_rule_judged" in log:          # 79.19.40.32 (part 2b)
+        merged["on_rule_judged"] = list(pre.get("on_rule_judged") or []) + list(log.get("on_rule_judged") or [])
+        merged["on_rule_ok"] = int(pre.get("on_rule_ok") or 0) + int(log.get("on_rule_ok") or 0)
     state["rulings_record"], state["rulings_check"] = record, merged
     return record
 

@@ -407,6 +407,7 @@ def system_text(rulings_given: bool, two_parts: bool = False, questions: bool = 
     4, RULINGS_MUST_CITE on and rulings «sul caso» given) -- MUST_CITE_RULE after the rulings' rule."""
     sections = writer_sections()
     out = SYSTEM.replace(ROW_112_PARTS, parts_text(questions), 1)          # 79.19.40.26 (3b): the rule with the switch
+    out = with_words(out)                       # 79.19.40.32 (part 1): WRITER_MAX_WORDS
     if cover and not sections:
         out = out.replace(TIERS_RULE, f"{TIERS_RULE}\n{COVER_RULE}", 1)
     if figures:                     # 79.19.40.31 (part 2): the block's figures only
@@ -482,7 +483,7 @@ def law_cited(text: str, label: str) -> bool:
 def writer_parts(questions: bool = True) -> str:
     """79.19.40.6 (item 1): the writer's parts as claims_first's call 2 reads them -- SYSTEM_ROW_112, without the
     answers when the case holds no question."""
-    return SYSTEM_ROW_112.replace(ROW_112_PARTS, parts_text(questions), 1)
+    return with_words(SYSTEM_ROW_112.replace(ROW_112_PARTS, parts_text(questions), 1))     # .32 (1): the limit
 
 
 def no_questions(state: Dict[str, Any]) -> bool:
@@ -638,6 +639,37 @@ def max_tokens() -> int:
         logger.warning("%s=%r is not a number: %d", MAX_TOKENS_SETTING, raw, MAX_TOKENS)
         return MAX_TOKENS
     return n if n > 0 else MAX_TOKENS
+
+
+# 79.19.40.32 (part 1): WRITER_MAX_WORDS (default 1200) -- the word limit of SYSTEM_ROW_112 («Massimo 1.200 parole.»)
+# printed as the number set (Italian thousands dot: 1200 -> «1.200», as the row has it); not a number or below 1: 1200
+MAX_WORDS = 1200
+MAX_WORDS_SETTING = "WRITER_MAX_WORDS"
+WORDS_LIMIT = "Massimo {words} parole."
+
+
+def max_words() -> int:
+    """79.19.40.32 (part 1): WRITER_MAX_WORDS (default MAX_WORDS); not a number or below 1: MAX_WORDS."""
+    raw = os.getenv(MAX_WORDS_SETTING)
+    if raw is None or not str(raw).strip():
+        return MAX_WORDS
+    try:
+        n = int(str(raw).strip())
+    except ValueError:
+        logger.warning("%s=%r is not a number: %d", MAX_WORDS_SETTING, raw, MAX_WORDS)
+        return MAX_WORDS
+    return n if n > 0 else MAX_WORDS
+
+
+def words_limit(n: Optional[int] = None) -> str:
+    """79.19.40.32 (part 1): the row's limit as printed -- «Massimo 1.200 parole.» at the default."""
+    return WORDS_LIMIT.format(words=f"{max_words() if n is None else n:,}".replace(",", "."))
+
+
+def with_words(text: str) -> str:
+    """79.19.40.32 (part 1): the row's «Massimo 1.200 parole.» set to WRITER_MAX_WORDS (once; unchanged at the
+    default)."""
+    return text.replace(words_limit(MAX_WORDS), words_limit(), 1)
 
 
 def _last_reply() -> Any:
@@ -1464,13 +1496,26 @@ def on_rule_passages(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) 
     n = rulings.per_line()
     out: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
     given: List[Dict[str, Any]] = []
+    steps: List[Dict[str, Any]] = []        # 79.19.40.32 (part 2): what each step left, per line article
     for label in rule_line_labels(verified):
-        for r in rulings.on_rule(record, label, n, lambda a, b: _key(a) == _key(b)):
+        for r in rulings.on_rule(record, label, n, lambda a, b: _key(a) == _key(b), steps):
             out.setdefault(_key(label), []).append({"text": rulings.printed(r["passage"]), "frase": "",
                                                     "estremi": rulings.reference(r), "norma": True})
             given.append(r)
     state["rulings_on_rule"] = given
+    log_on_rule_steps(state, record, n, steps)
     return out
+
+
+def log_on_rule_steps(state: Dict[str, Any], record: Dict[str, Any], n: int, steps: Sequence[Dict[str, Any]]) -> None:
+    """79.19.40.32 (part 2): one «rulings_on_rule_steps» line per answer -- {per_line, third_answer (the check asked
+    «sulla norma»), pool, after_kept, after_check, given (summed over the line articles), articles [each article's]};
+    state «rulings_on_rule_steps»."""
+    from .verbose_logger import vlog
+    sums = {k: sum(int(x.get(k) or 0) for x in steps) for k in ("pool", "after_kept", "after_check", "given")}
+    got = {"per_line": n, "third_answer": bool((record or {}).get("on_rule_checked")), **sums, "articles": list(steps)}
+    state["rulings_on_rule_steps"] = got
+    vlog("rulings_on_rule_steps", got)
 
 
 def sentence_texts(state: Dict[str, Any]) -> Dict[str, str]:

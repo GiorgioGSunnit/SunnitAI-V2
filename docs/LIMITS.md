@@ -661,10 +661,19 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   lead and the subordinate articles get them, not the «linea difensiva» nor the «Confermati». With
   `RULINGS_REASONING` off nothing is given on the rule (the passages would go without estremi). The docx export reads
   the new heading as it reads «Altre pronunce»: its rulings are list items, not quotes.
+- **Word limit (79.19.40.32, WRITER_MAX_WORDS).** The number is an instruction to the model; nothing counts the
+  words of the reply. The tokens cap (`WRITER_MAX_TOKENS`, 3000) still bounds the reply (my estimate, not measured:
+  roughly 2,000 Italian words without thinking, fewer when the reasoning counts against it).
+- **Rulings «sulla norma» (79.19.40.32, inside RULINGS_ON_LINES, off).** The third answer is the model's reading of
+  «the respect the case raises»; nothing checks it. The pool's rulings build did not keep are judged in the same call,
+  so the call grows by up to 18 passages (45 tokens of reply each). A pool ruling the check says bears on the facts
+  («sì») is not given «sul caso» (build did not keep it) nor «sulla norma» (it did not get the third answer); it is
+  only logged. With the call failed, nothing is given «sulla norma». The new instruction changes the call for the
+  rulings «sul caso» too, so their «sì» / «no» may differ from a run with the switch off.
 - **Fixed sections (79.19.40.31, WRITER_SECTIONS, off).** The sections are asked, not enforced. No check
   verifies the titles, their order, or that each «Linee» and «Confermati» article got its paragraph:
-  `writer_coverage` counts citations only. `SYSTEM_ROW_112` still says «Massimo 1.200 parole»; a paragraph per article
-  pushes against it (the .30 runs already ran 800 to 1,800 words). The procedural section the code appends is
+  `writer_coverage` counts citations only. `SYSTEM_ROW_112` still says «Massimo 1.200 parole» (79.19.40.32: the number
+  is `WRITER_MAX_WORDS`); a paragraph per article pushes against it (the .30 runs already ran 800 to 1,800 words). The procedural section the code appends is
   numbered after «Punti da chiarire». A heading a check empties goes as before.
 - **Figures from the block (79.19.40.31, BODY_FIGURES_FROM_BLOCK, off).**
   - The check reads words. A figure counts as such only in a sentence that names a penalty, reduction, time limit or

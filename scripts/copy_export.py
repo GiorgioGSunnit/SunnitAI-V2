@@ -104,6 +104,9 @@ EXTRA = (
                                        "prescrizioni (BODY_FIGURES_FROM_BLOCK, 79.19.40.31, parte 2)"),
     ("opinion_writer", "CLAIM_JUDGE_TEXT", "Parere: istruzione al modello che verifica le frasi sui testi degli "
                                            "articoli (CLAIM_CHECK, 79.19.40.31, parte 3b)"),
+    # 79.19.40.32 (part 2b): the rulings check's instruction with the third answer «sulla norma»
+    ("rulings", "CHECK_SYSTEM_ON_RULE", "Pronunce: istruzione al modello che verifica i passaggi sul caso, con la terza "
+                                        "risposta «sulla norma» (RULINGS_ON_LINES, 79.19.40.32, parte 2b)"),
     ("opinion_writer", "MUST_CITE_RULE", "Parere: istruzione al redattore sull'uso delle pronunce sul caso "
                                          "(RULINGS_MUST_CITE, 79.19.40.31, parte 4)"),
     ("article_answer", "EXPLAIN_SYSTEM", "Domanda su un articolo: istruzione al modello per la breve spiegazione del "

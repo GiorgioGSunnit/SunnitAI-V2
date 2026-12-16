@@ -1818,13 +1818,30 @@ CHECK_SYSTEM = (
     "identificativi: usa solo quelli ricevuti. Rispondi SOLO con un JSON: [{\"id\": \"R1\", \"riguarda\": \"sì\", "
     "\"frase\": \"S3\"}, {\"id\": \"R2\", \"riguarda\": \"no\", \"frase\": null}, …], un oggetto per ciascun passaggio.")
 CHECK_TOKENS = (120, 45)
+# 79.19.40.32 (part 2b): with RULINGS_ON_LINES on, the same call has a third answer -- «sulla norma»: the passage does
+# not bear on the case's facts but states a principle on its article's rule in the respect the case raises. Only the
+# rulings that get it are given «sulla norma» (on_rule); the call also judges the pool's rulings build did not keep
+# (kind «pool»: never printed «sul caso», whatever the answer). No extra call. Off: CHECK_SYSTEM, the record's kept only
+ON_RULE_ANSWER = "sulla norma"
+CHECK_SYSTEM_ON_RULE = (
+    "Ricevi le frasi del caso, numerate S1, S2, …, e alcuni passaggi di sentenze, ciascuno sotto l'articolo a cui si "
+    "riferisce e con un identificativo (R1, R2, …). Per ciascun passaggio rispondi con una di tre risposte: «sì» solo "
+    "se il principio che enuncia si applica a una situazione che il caso descrive (indica la frase S del caso a cui si "
+    "riferisce); «sulla norma» se non riguarda i fatti del caso ma enuncia un principio sulla norma dell'articolo sotto "
+    "cui si trova, nell'aspetto che il caso pone (lo stesso istituto, lo stesso requisito in discussione); «no» se "
+    "riguarda un altro aspetto della norma, un altro tema o fatti che il caso non pone. Non inventare identificativi: "
+    "usa solo quelli ricevuti. Rispondi SOLO con un JSON: [{\"id\": \"R1\", \"riguarda\": \"sì\", \"frase\": "
+    "\"S3\"}, {\"id\": \"R2\", \"riguarda\": \"sulla norma\", \"frase\": null}, {\"id\": \"R3\", \"riguarda\": "
+    "\"no\", \"frase\": null}, …], un oggetto per ciascun passaggio.")
 CHECKED_NONE_LINE = "Nessuna pronuncia del corpus sulle norme applicate riguarda i fatti del caso."
 YES = ("sì", "si", "yes", "true")
 
 
-def check_items(record: Optional[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+def check_items(record: Optional[Dict[str, Any]], pool: bool = False
+                ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """(the passages to judge, each {"id": R<n>, "kind": ruling | landmark, "article", "estremi", "text", "entry"};
-    the entries with no passage to judge, dropped as such)."""
+    the entries with no passage to judge, dropped as such). 79.19.40.32 (part 2b): pool -- the record's «on_rule_pool»
+    rulings build did not keep, after them, kind «pool» (judged for the third answer only)."""
     items: List[Dict[str, Any]] = []
     unjudged: List[Dict[str, Any]] = []
     for r in (record or {}).get("kept") or []:
@@ -1842,6 +1859,14 @@ def check_items(record: Optional[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]],
                 items.append({**entry, "id": f"R{len(items) + 1}", "text": text})
             else:
                 unjudged.append(entry)
+    if pool:                    # 79.19.40.32 (part 2b)
+        kept = {(r.get("id"), r.get("article")) for r in (record or {}).get("kept") or []}
+        for rs in ((record or {}).get("on_rule_pool") or {}).values():
+            for r in rs or []:
+                text = printed(r.get("passage") or "") if r.get("passage") else ""
+                if text.strip() and (r.get("id"), r.get("article")) not in kept:
+                    items.append({"kind": "pool", "article": r.get("article"), "estremi": r.get("estremi"),
+                                  "entry": r, "id": f"R{len(items) + 1}", "text": text})
     return items, unjudged
 
 
@@ -1869,7 +1894,9 @@ def check_reply(raw: str, ids: Sequence[str], known: set) -> Dict[str, Dict[str,
         said = str(obj.get("riguarda") if obj.get("riguarda") is not None else obj.get("risposta") or "")
         frase = re.findall(r"\b[Ss]\d+\b", str(obj.get("frase") or ""))
         sid = frase[0].upper() if frase else ""
-        read[rid] = {"yes": said.strip().lower().rstrip(".") in YES, "frase": sid if sid in known else ""}
+        word = " ".join(said.strip().lower().rstrip(".").split())
+        read[rid] = {"yes": word in YES, "frase": sid if sid in known else "",
+                     "rule": word.startswith(ON_RULE_ANSWER)}         # 79.19.40.32 (part 2b): the third answer
     return read
 
 
@@ -1886,7 +1913,8 @@ def check_against_case(record: Optional[Dict[str, Any]], sentences: Sequence[Tup
     judge: no call."""
     from langchain_core.messages import HumanMessage, SystemMessage
     t0 = time.time()
-    items, unjudged = check_items(record)
+    third = on_lines() and "on_rule_pool" in (record or {})        # 79.19.40.32 (part 2b)
+    items, unjudged = check_items(record, pool=third)
     known = {sid for sid, _ in sentences}
     log: Dict[str, Any] = {"kept": [], "dropped": [], "calls": 0, "s": 0.0, "error": "",
                            "orientations_dropped": len((record or {}).get("orientations") or [])}
@@ -1895,18 +1923,29 @@ def check_against_case(record: Optional[Dict[str, Any]], sentences: Sequence[Tup
         log["calls"] = 1
         try:
             raw = (call or _default_check_call)(
-                [SystemMessage(content=CHECK_SYSTEM), HumanMessage(content=check_message(items, sentences))],
+                [SystemMessage(content=CHECK_SYSTEM_ON_RULE if third else CHECK_SYSTEM),
+                 HumanMessage(content=check_message(items, sentences))],
                 CHECK_TOKENS[0] + CHECK_TOKENS[1] * len(items))
             read = check_reply(str(raw or ""), [it["id"] for it in items], known)
         except Exception as exc:        # noqa: BLE001 -- nothing the check has not seen is printed
             log["error"] = f"{type(exc).__name__}: {exc}"[:200]
     kept_rulings: List[Dict[str, Any]] = []
     kept_marks: Dict[str, List[Dict[str, Any]]] = {}
+    on_rule_ok: List[List[Any]] = []        # 79.19.40.32 (part 2b): [id, article] of each ruling answered «sulla norma»
+    if third:
+        log["on_rule_judged"] = []
     for it in items:
         got = read.get(it["id"])
-        why = ("chiamata fallita" if log["error"] else "non risposto") if got is None else \
-            ("no" if not got["yes"] else ("" if got["frase"] else "frase non valida"))
         brief = {"id": it["id"], "kind": it["kind"], "article": it["article"], "estremi": it["estremi"]}
+        if third and got is not None and got.get("rule") and it["kind"] != "landmark":
+            on_rule_ok.append([it["entry"].get("id"), it["article"]])
+        if it["kind"] == "pool":            # 79.19.40.32 (part 2b): judged for «sulla norma» only, never kept here
+            log["on_rule_judged"].append({**brief, "answer": "" if got is None else ON_RULE_ANSWER if got.get("rule")
+                                          else "sì" if got["yes"] else "no"})
+            continue
+        why = ("chiamata fallita" if log["error"] else "non risposto") if got is None else \
+            ((ON_RULE_ANSWER if third and got.get("rule") else "no") if not got["yes"] else
+             ("" if got["frase"] else "frase non valida"))
         if why:
             log["dropped"].append({**brief, "why": why})
             continue
@@ -1920,6 +1959,9 @@ def check_against_case(record: Optional[Dict[str, Any]], sentences: Sequence[Tup
     log["s"] = round(time.time() - t0, 2)
     out = {**(record or {}), "kept": kept_rulings, "landmarks": kept_marks, "orientations": [], "checked": True,
            "checked_dropped": len(log["dropped"])}
+    if third:                           # 79.19.40.32 (part 2b)
+        out["on_rule_checked"], out["on_rule_ok"] = True, on_rule_ok
+        log["on_rule_ok"] = len(on_rule_ok)
     return out, log
 
 
@@ -1948,14 +1990,26 @@ def writer_passages(record: Optional[Dict[str, Any]]) -> Dict[str, List[Dict[str
     return out
 
 
-def on_rule(record: Optional[Dict[str, Any]], label: str, n: int, same: Callable[[str, str], bool]
-            ) -> List[Dict[str, Any]]:
-    """79.19.40.30 (part 3b): the rulings given «sulla norma» for one line article -- the first n of its pool (build's
-    «on_rule_pool», the article matched by same) that the check did not keep (the kept are «sul caso»), each marked
-    «on_rule». [] for a record with no pool."""
+def on_rule(record: Optional[Dict[str, Any]], label: str, n: int, same: Callable[[str, str], bool],
+            steps: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    """79.19.40.30 (part 3b): the rulings given «sulla norma» for one line article, each marked «on_rule». [] for a
+    record with no pool. 79.19.40.32 (part 2): its pool (build's «on_rule_pool», the article matched by same) without
+    the rulings the check kept «sul caso» (a), then -- the check having asked the third answer («on_rule_checked») --
+    only those answered «sulla norma» (b), then the first n; on .30 the first n were taken before the kept were removed.
+    steps: each step's count appended {article, pool, after_kept, after_check, given}."""
     pool = next((v for k, v in ((record or {}).get("on_rule_pool") or {}).items() if same(k, label)), [])
     kept = {(r.get("id"), r.get("article")) for r in (record or {}).get("kept") or []}
-    return [{**r, "on_rule": True} for r in pool[:max(0, n)] if (r.get("id"), r.get("article")) not in kept]
+    rest = [r for r in pool if (r.get("id"), r.get("article")) not in kept]
+    if (record or {}).get("on_rule_checked"):
+        ok = {(x[0], x[1]) for x in (record or {}).get("on_rule_ok") or [] if isinstance(x, (list, tuple)) and len(x) == 2}
+        judged = [r for r in rest if (r.get("id"), r.get("article")) in ok]
+    else:
+        judged = rest
+    given = [{**r, "on_rule": True} for r in judged[:max(0, n)]]
+    if steps is not None:
+        steps.append({"article": label, "pool": len(pool), "after_kept": len(rest), "after_check": len(judged),
+                      "given": len(given)})
+    return given
 
 
 def principio(text: str, cap: int = PRINCIPIO_CHARS) -> str:

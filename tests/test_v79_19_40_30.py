@@ -225,15 +225,20 @@ def _record_with_pool():
         {"kept": [{"id": "g1", "article": "1062 c.c.", "estremi": R33.R1, "passage": R33.P1},
                   {"id": "g3", "article": "1062 c.c.", "estremi": R3, "passage": P3}],
          "orientations": [], "landmarks": {}, "log": {}, "on_rule_pool": {"1062 c.c.": pool}}, R33.SENTENCES,
+        # 79.19.40.32 (part 2b): with RULINGS_ON_LINES on the call also judges the pool's g4 (R3) and g5 (R4) and has
+        # a third answer -- g3 and g4 «sulla norma», g5 «no»; off, R3 and R4 are not asked and «sulla norma» reads «no»
         lambda m, t: json.dumps([{"id": "R1", "riguarda": "sì", "frase": "S2"},
-                                 {"id": "R2", "riguarda": "no", "frase": None}]))[0]
+                                 {"id": "R2", "riguarda": "sulla norma", "frase": None},
+                                 {"id": "R3", "riguarda": "sulla norma", "frase": None},
+                                 {"id": "R4", "riguarda": "no", "frase": None}]))[0]
 
 
 def test_on_rule_takes_the_first_n_the_check_did_not_keep():
-    rec = _record_with_pool()
+    rec = _record_with_pool()       # built with the switch off: no third answer asked, so step (b) does not filter
     same = lambda a, b: a == b      # noqa: E731
-    assert [r["id"] for r in rulings.on_rule(rec, "1062 c.c.", 3, same)] == ["g3", "g4"]
-    assert [r["id"] for r in rulings.on_rule(rec, "1062 c.c.", 1, same)] == []          # g1: «sul caso»
+    # 79.19.40.32 (part 2a): the kept «sul caso» (g1) removed first, then the first n -- on .30 n=3 gave g3, g4
+    assert [r["id"] for r in rulings.on_rule(rec, "1062 c.c.", 3, same)] == ["g3", "g4", "g5"]
+    assert [r["id"] for r in rulings.on_rule(rec, "1062 c.c.", 1, same)] == ["g3"]      # .30: [] (g1 took the slot)
     assert [r["id"] for r in rulings.on_rule(rec, "1062 c.c.", 9, same)] == ["g3", "g4", "g5"]
     assert rulings.on_rule(rec, "1051 c.c.", 3, same) == [] and rulings.on_rule({}, "1062 c.c.", 3, same) == []
     assert all(r["on_rule"] for r in rulings.on_rule(rec, "1062 c.c.", 3, same))
@@ -272,7 +277,7 @@ def test_per_line_sets_n(monkeypatch):
     monkeypatch.setenv("RULINGS_ON_LINES", "true")
     monkeypatch.setenv("RULINGS_PER_LINE", "2")
     out, _ = _write(monkeypatch, "La servitù è sorta (art. 1062 c.c.).", _state_with_pool())
-    assert out["rulings_on_rule"] == [R3]
+    assert out["rulings_on_rule"] == [R3, R4]       # 79.19.40.32 (part 2a): .30 gave [R3] (g1, kept, took a slot)
     monkeypatch.setenv("RULINGS_PER_LINE", "0")
     out, seen = _write(monkeypatch, "La servitù è sorta (art. 1062 c.c.).", _state_with_pool())
     assert "rulings_on_rule" not in out and O.RULE_SOURCES_LEAD not in seen["human"]
