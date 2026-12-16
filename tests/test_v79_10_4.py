@@ -223,7 +223,8 @@ def test_the_cap_anchors_are_the_similar_rulings_and_the_anchor_s_section():
 def test_the_flow_passes_the_anchors_to_the_cap_and_the_prefilter():
     from pathlib import Path
     src = (Path(__file__).resolve().parent.parent / "src" / "rag" / "interactive_flow.py").read_text(encoding="utf-8")
-    assert "grade_cap(article_rows, keep_now, anchors=held, reranked=reranked)" in src     # v79.19.25: + the order
+    # v79.19.25: + the order; 79.19.40.31 (part 5): + the cap read once per answer (GRADE_CAP)
+    assert "grade_cap(article_rows, keep_now, cap_n, anchors=held, reranked=reranked)" in src
     assert "+ list(held)))}" in src
     state = {"grade_funnel": {"anchors_kept": ["1495 c.c."], "capped": []}}
     assert flow.case_counters(state)["cap_anchors_kept"] == 1

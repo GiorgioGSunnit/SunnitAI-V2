@@ -1280,14 +1280,30 @@ GRADE_CAP = 80           # v79.8 (A2): the articles round 1 grades, at most; v79
 #                          GRADE_PREFILTER_N (50, defensive_generation) nothing else moves; the cost is logged
 #                          (grading_calls: calls, grading_s; grade_funnel: cap); v79.19.14 (b): 50 -> 80, round 1's
 #                          prefilter at least the cap (round1_prefilter_n), the grading's seconds in grade_funnel too
+# 79.19.40.31 (part 5): the cap a setting -- GRADE_CAP (default GRADE_CAP, 80); not a number or below 1: 80
+GRADE_CAP_SETTING = "GRADE_CAP"
+
+
+def grade_cap_n() -> int:
+    """79.19.40.31 (part 5): the env GRADE_CAP (default 80, the constant); not a number or below 1: 80."""
+    raw = os.getenv(GRADE_CAP_SETTING)
+    if raw is None or not str(raw).strip():
+        return GRADE_CAP
+    try:
+        n = int(str(raw).strip())
+    except ValueError:
+        logger.warning("%s=%r is not a number: %d", GRADE_CAP_SETTING, raw, GRADE_CAP)
+        return GRADE_CAP
+    return n if n > 0 else GRADE_CAP
 
 
 def round1_prefilter_n() -> int:
-    """v79.19.14 (b): round 1's embedding prefilter -- GRADE_PREFILTER_N, raised to GRADE_CAP so the cap alone decides
-    what round 1 grades (79.19.9: the cap below the prefilter); 0 or less (no prefilter) stays."""
+    """v79.19.14 (b): round 1's embedding prefilter -- GRADE_PREFILTER_N, raised to the grade cap (79.19.40.31:
+    grade_cap_n) so the cap alone decides what round 1 grades (79.19.9: the cap below the prefilter); 0 or less (no
+    prefilter) stays."""
     from . import defensive_generation as dg
     n = dg.grade_prefilter_n()
-    return max(n, GRADE_CAP) if n > 0 else n
+    return max(n, grade_cap_n()) if n > 0 else n
 
 
 # 79.19.40.20 (item 1, GRADE_CAP_BY_RANK, default true): the grade cap's free slots filled in the fused ranking's order
@@ -1363,7 +1379,7 @@ def top_rank_rows(rows: Sequence[Dict[str, Any]], kept: Sequence[Dict[str, Any]]
         [_label(k) for k in added]
 
 
-def grade_cap(rows: Sequence[Dict[str, Any]], keep: Sequence[str], cap: int = GRADE_CAP, anchors: Sequence[str] = (),
+def grade_cap(rows: Sequence[Dict[str, Any]], keep: Sequence[str], cap: Optional[int] = None, anchors: Sequence[str] = (),
               reranked: Optional[Dict[Tuple[str, str], int]] = None, by_rank: Optional[bool] = None
               ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """v79.8 (A2): the rows the applicability grading reads -- every row of a kept label (grading_keep: the articles
@@ -1382,6 +1398,7 @@ def grade_cap(rows: Sequence[Dict[str, Any]], keep: Sequence[str], cap: int = GR
     labels and anchors among the rows), «cut» {label: {rank, tier, demoted, rerank}} of each article past the cap and
     «last_in» {article, rank} -- the last article the free slots took (None: the reserved filled the cap)."""
     from . import evidence_tiers
+    cap = grade_cap_n() if cap is None else cap        # 79.19.40.31 (part 5): the setting
     fused_first = grade_cap_by_rank() if by_rank is None else bool(by_rank)
 
     def chosen_by(want: set, order: Sequence[Tuple[tuple, Dict[str, Any]]]) -> List[Tuple[str, str]]:
@@ -2517,6 +2534,7 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                 (article_rows, must))
             _isolated("retrieved_by", lambda: note_found(                                        # v79.19.17
                 retrieved_by, [r for r in article_rows if r.get("_rito_procedure")], every))
+        cap_n = grade_cap_n()   # 79.19.40.31 (part 5): GRADE_CAP, read once per answer
         if case_first and out.get("co_cited_anchors"):     # v79.19.20 (item 4): graded first, inside the cap
             must = _isolated("co_cited_keep", lambda: co_cited_keep(article_rows, must, gate_of, out), must) or must
         if case_first and out.get("frame_claims"):         # v79.19.34: the claim articles graded first too
@@ -2532,7 +2550,7 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                     r["_rerank"] = reranked[_key(r["_article"])]
             if reranked:                # v79.19.35 (the measure): every candidate's place
                 out["rerank_positions"] = {_label(k): p for k, p in reranked.items()}
-            capped_rows, cap_log = grade_cap(article_rows, keep_now, anchors=held, reranked=reranked)     # (D2)
+            capped_rows, cap_log = grade_cap(article_rows, keep_now, cap_n, anchors=held, reranked=reranked)   # (D2)
             # 79.19.40.21 (item 1): the fused ranking's top GRADE_TOP_RANK_N graded too, whatever the reserved hold
             top_n = grade_top_rank_n()
             top_rows, top_added = top_rank_rows(article_rows, capped_rows, top_n)
@@ -2554,7 +2572,7 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                                    # 79.19.40.20 (item 1): the order used, the reserved, each cut's rank, the last in
                                    **{k: cap_log[k] for k in ("by_rank", "reserved", "cut", "last_in")},
                                    "top_rank_n": top_n, "top_rank_added": top_added,   # 79.19.40.21 (item 1)
-                                   "cap": GRADE_CAP}                                   # v79.19.9 (C)
+                                   "cap": cap_n}                                       # v79.19.9 (C)
             # 79.19.40.20 (item 1b): by rank, the cap's set is what the grader grades -- no row past it, demoted or not
             cap_labels = list(dict.fromkeys(f"{r['_article'][0]} {r['_article'][1]}" for r in capped_rows
                                             if r.get("_article"))) if cap_log.get("by_rank") else None
@@ -2608,7 +2626,7 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             _log("grading_breadth", out["grading"]["breadth"])
             _log("grading_invariant", out["grading"]["invariant"])
             _log("grading_calls", {**out["grading"]["calls"], "grading_s": out["grading"]["s"],
-                                   "cap": GRADE_CAP, "hits": hits_n})          # v79.19.9 (C): the cost per case
+                                   "cap": cap_n, "hits": hits_n})              # v79.19.9 (C): the cost per case
             # v79.10 (A5): the shadow grading -- (review) on a meter of its own, its seconds a stage of their own: never
             # the request's grading_s, round1_llm, llm_calls or total_s (the nightly's counters measure the pipeline)
             t_shadow = time.time()

@@ -661,6 +661,40 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   lead and the subordinate articles get them, not the «linea difensiva» nor the «Confermati». With
   `RULINGS_REASONING` off nothing is given on the rule (the passages would go without estremi). The docx export reads
   the new heading as it reads «Altre pronunce»: its rulings are list items, not quotes.
+- **Fixed sections (79.19.40.31, WRITER_SECTIONS, off).** The sections are asked, not enforced. No check
+  verifies the titles, their order, or that each «Linee» and «Confermati» article got its paragraph:
+  `writer_coverage` counts citations only. `SYSTEM_ROW_112` still says «Massimo 1.200 parole»; a paragraph per article
+  pushes against it (the .30 runs already ran 800 to 1,800 words). The procedural section the code appends is
+  numbered after «Punti da chiarire». A heading a check empties goes as before.
+- **Figures from the block (79.19.40.31, BODY_FIGURES_FROM_BLOCK, off).**
+  - The check reads words. A figure counts as such only in a sentence that names a penalty, reduction, time limit or
+    limitation period (`_FIG_CONTEXT_RE`); a figure written another way («un biennio», «trimestre», a percentage) is
+    not read. Values are compared in days by thirty-day months, so «un anno» and «12 mesi» are the same figure.
+  - A figure of the case text stays (it is a fact), even in a sentence that uses it as a legal figure.
+  - A figure the article texts give but the block does not compute is removed: the writer is told so.
+  - With no block rendered nothing is given or checked (`terms_removed` covers that case).
+  - Whether what is left of a sentence reads well is judged by rules (four words, a dangling end, a predicate left
+    bare, a term's start left alone), not by reading it.
+- **Claim check (79.19.40.31, CLAIM_CHECK, off).**
+  - The judge reads at most 4,000 characters of each text, so a long article's later paragraphs are not seen.
+  - A sentence citing no article is judged only when it holds a legal word (`claims_first._LEGAL_RE`) and six words
+    or more. «Nessuna regola» is the model's call, and a factual sentence it judges «no» is removed.
+  - No verdict keeps the sentence, so a failed call removes nothing.
+  - The sentences are judged on the writer's reply, before the other checks: a sentence another check removes was
+    judged anyway.
+  - Calls and seconds are counted per answer; offline they are stand-ins, so the seconds are not measured.
+- **Rulings must be cited (79.19.40.31, RULINGS_MUST_CITE, off).** The rule asks; the grounding check still removes a
+  citation whose sentence does not share the passage. «Cited» in `rulings_use` means grounded and kept.
+- **Grade cap (79.19.40.31, GRADE_CAP).** A higher cap grades more articles: more batches of `GRADED_BATCH` and more
+  seconds. Round 1's prefilter follows the cap (`round1_prefilter_n`).
+- **Repairs (79.19.40.31, part 6, no switch).**
+  - A special law's article counts as cited when «art.» and its id stand within 80 characters before a reference to
+    its law, and that reference starts within 120 characters. A citation by the law's name works only for names the
+    corpus entry lists.
+  - A colon lead-in («Giurisprudenza:») whose every point was removed now goes even when prose follows; a heading line
+    still stays when prose follows.
+  - A lettered point («A)» to «H)») whose heading was removed takes the paragraphs after it up to the next heading or
+    lettered point.
 - **No valid lead (79.19.40.28, NO_LEAD_NO_EXPOSURE).** No pena, riti or tenuità is printed even when the case states
   a charge: the brief's rule is absolute. The procedibilità lines of the charged or confirmed offences still print.
   The writer's rito check (`rito_removed`) then has no table, so it removes no sentence proposing a rito. The method

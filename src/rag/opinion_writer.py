@@ -225,6 +225,62 @@ COVER_FLAG = "WRITER_COVER_GIVEN"
 COVER_RULE = ("Discuti uno per uno tutti gli articoli dei gruppi «Linee» e «Confermati»: per ciascuno spiega come si "
               "applica ai fatti del caso oppure perché non si applica. Per gli altri gruppi valgono le regole già date.")
 COVER_LEAD = "ARTICOLI DA DISCUTERE UNO PER UNO (come si applicano ai fatti del caso o perché non si applicano)"
+# 79.19.40.31 (part 1): WRITER_SECTIONS (default false) -- the opinion in fixed, titled sections, in this order; the
+# answers' section only when the case asks; in «Applicazione delle norme» each article of «Linee» and «Confermati» its
+# own short paragraph (what it provides; how it applies to the facts or why not). The titles are my drafts («bozza»
+# in docs/copy_review.md). With it on, the «Linee» and «Confermati» articles are listed once under COVER_LEAD and
+# COVER_RULE is not sent (the sections' text holds it). Off: .30's parts
+SECTIONS_FLAG = "WRITER_SECTIONS"
+SECTION_NAMES = ("Qualificazione dei fatti e posizione dell'assistito", "Linea principale", "Linea subordinata",
+                 "Applicazione delle norme", "Risposte ai quesiti", "Rischi", "Punti da chiarire con il cliente")
+SECTION_WHAT = ("", "argomentata applicando le norme ai fatti del caso",
+                "se il caso non ne offre una, dillo in una frase",
+                "ogni articolo dei gruppi «Linee» e «Confermati» ha un suo breve paragrafo: che cosa prevede e come si "
+                "applica ai fatti del caso, oppure perché non si applica",
+                "a ciascuna domanda posta nella richiesta, una per una e nell'ordine in cui la richiesta le pone, senza "
+                "aggiungere risposte a domande che la richiesta non pone", "",
+                "elencati come domande da verificare, senza rispondere e senza presumerne la risposta")
+SECTIONS_TAIL = ("I punti da chiarire con il cliente non sono domande della richiesta: non rispondere a essi e non "
+                 "scrivere altre sezioni.\n")
+SECTIONS_TWO_PARTS = "In ciascuna delle due parti usa le sezioni indicate, nello stesso ordine."
+# 79.19.40.31 (part 4): RULINGS_MUST_CITE (default false) -- with rulings «sul caso» given, the writer told to use them
+# where it discusses their article: what the quoted passage holds, and the ruling named. The grounding check stays.
+# Logged per answer, on or off: rulings_use {asked, given, cited, not_cited, by_article}
+MUST_CITE_FLAG = "RULINGS_MUST_CITE"
+MUST_CITE_RULE = ("Dove discuti un articolo sotto il quale è riportata una pronuncia sui fatti del caso, indica che cosa "
+                  "afferma il passaggio riportato e cita la pronuncia con i suoi estremi.")
+# 79.19.40.31 (part 2): BODY_FIGURES_FROM_BLOCK (default false) -- the procedural block's figures (penalty ranges,
+# reductions, time limits, limitation periods) given to the writer as fixed facts under FIGURES_LEAD, FIGURES_RULE in
+# the system text; a body sentence stating such a figure the block does not hold loses it, or goes when it cannot stand
+# without it (figure_removed). A figure of the case's own text is a fact and stays; a date in a sentence on a time limit
+# must be the block's or the case's (the reference date alone is not enough). Off: .30
+FIGURES_FLAG = "BODY_FIGURES_FROM_BLOCK"
+FIGURES_LEAD = (f"DATI FISSI DEL BLOCCO \"{PROCEDURE_HEADING}\" (pene, riduzioni, termini, prescrizioni: i soli da "
+                "indicare)")
+FIGURES_RULE = ("Pene, riduzioni, termini e prescrizioni si indicano solo con le cifre dei dati fissi del blocco "
+                f"\"{PROCEDURE_HEADING}\": non calcolarne altre, non ricavarle dai testi degli articoli e non far "
+                "decorrere un termine dalla data di riferimento.")
+# 79.19.40.31 (part 3b): CLAIM_CHECK (default false) -- after the opinion is written, each sentence citing a given
+# article judged against that article's text, each sentence stating law with no given source cited against all the
+# given texts: «sì» kept, «in parte» kept and logged, «no» removed (claim_removed, through the checks' clean-up), «nessuna
+# regola» (the sentence states a fact, a risk or a choice, no rule) kept; no verdict kept. Questions, headings and the
+# «points to clarify» section exempt. Batched (CLAIM_BATCH sentences a call, the calls in parallel), temperature 0, no
+# thinking. Logged claim_check {calls, s, judged, removed, partial, missing, exempt}. Off: .30
+CLAIM_CHECK_FLAG = "CLAIM_CHECK"
+CLAIM_BATCH = 12
+CLAIM_SOURCE_CHARS = 4000
+CLAIM_TOKENS_PER_SENTENCE = 15
+CLAIM_JUDGE_TEXT = (
+    "Sei un giurista che verifica un parere. Per ciascuna frase numerata dici se i testi di legge indicati la "
+    "sostengono: «sì» se i testi dicono ciò che la frase afferma sulla norma, anche con altre parole; «in parte» se ne "
+    "sostengono solo una parte; «no» se non lo dicono, lo contraddicono o riguardano altro; «nessuna regola» se la "
+    "frase non afferma una regola di diritto (riferisce un fatto, un rischio, una scelta). I fatti del caso a cui la "
+    "frase applica la norma non si giudicano: giudica solo ciò che la frase dice della norma.\n"
+    'Rispondi SOLO con un oggetto JSON, una voce per frase: {"F1": "sì", "F2": "in parte", "F3": "no", '
+    '"F4": "nessuna regola"}. Nessun altro testo.')
+_CLARIFY_RE = re.compile(r"\bpunt[oi]\s+(?:ancora\s+)?(?:da|di)\s+(?:chiarire|verificare|approfondire|precisare|accertare)|"
+                         r"\bdomande\s+(?:per|al|da\s+porre)|\bchiarimenti\b|\binformazioni\s+da\s+(?:acquisire|chiedere)",
+                         re.IGNORECASE)
 SYSTEM = (SYSTEM_ROW_112 + "\n" + SYSTEM_RAILS + "\n" + DATES_RULE + "\n" + VERDICTS_RULE + "\n" + QUALIFICATION_RULE
           + "\n" + CONTRACT_TYPE_RULE + "\n" + RESOLUTION_RULE + "\n" + TIERS_RULE)
 # v79.19.28: the register's contract-type map (data); the road's name; the frame's penal riti (no contract type read)
@@ -302,24 +358,64 @@ def prejudice_terms() -> bool:
 def parts_text(questions: bool = True) -> str:
     """The writer's parts (ROW_112_PARTS, NO_QUESTIONS_PARTS without questions) -- 79.19.40.26 (part 3b): with
     PREJUDICE_TERMS, PREJUDICE_RULE after them."""
-    parts = ROW_112_PARTS if questions else NO_QUESTIONS_PARTS
+    parts = (sections_parts(questions) if writer_sections() else          # 79.19.40.31 (part 1)
+             ROW_112_PARTS if questions else NO_QUESTIONS_PARTS)
     return parts + PREJUDICE_RULE + "\n" if prejudice_terms() else parts
 
 
+def writer_sections() -> bool:
+    """79.19.40.31 (part 1): WRITER_SECTIONS, default false."""
+    return feature_flags.enabled(SECTIONS_FLAG)
+
+
+def must_cite() -> bool:
+    """79.19.40.31 (part 4): RULINGS_MUST_CITE, default false."""
+    return feature_flags.enabled(MUST_CITE_FLAG)
+
+
+def section_names(questions: bool = True) -> List[str]:
+    """79.19.40.31 (part 1): the sections' titles in their order -- without «Risposte ai quesiti» when the case asks
+    none."""
+    return [n for i, n in enumerate(SECTION_NAMES) if questions or i != 4]
+
+
+def sections_parts(questions: bool = True) -> str:
+    """79.19.40.31 (part 1): the parts as fixed sections -- each numbered title, with what it holds."""
+    rows = [(n, w) for i, (n, w) in enumerate(zip(SECTION_NAMES, SECTION_WHAT)) if questions or i != 4]
+    lines = [f"{k}. {n}" + (f" ({w})" if w else "") for k, (n, w) in enumerate(rows, 1)]
+    out = ("Il parere ha queste sezioni, in quest'ordine, ciascuna con il suo titolo numerato come qui:\n"
+           + "\n".join(lines) + "\n")
+    if not questions:
+        out += "La richiesta non pone domande: non formularne e non rispondere a domande.\n"
+    return out + SECTIONS_TAIL
+
+
+def body_figures() -> bool:
+    """79.19.40.31 (part 2): BODY_FIGURES_FROM_BLOCK, default false."""
+    return feature_flags.enabled(FIGURES_FLAG)
+
+
 def system_text(rulings_given: bool, two_parts: bool = False, questions: bool = True, cover: bool = False,
-                on_rule: bool = False) -> str:
+                on_rule: bool = False, case_rulings: bool = False, figures: bool = False) -> str:
     """v79.19.33: the system text -- SYSTEM; with checked rulings given as sources (RULINGS_REASONING), the rail «Non
     citare sentenze …» replaced by RULINGS_RAIL and RULINGS_REASONING_RULE. v79.19.34: two_parts -- a civil matter
     beside the penal one (civil_parts): TWO_PARTS_RULE after it. 79.19.40.6 (item 1): questions False -- the case
     holds no question (no_questions): the parts without the answers (writer_parts). 79.19.40.30: cover (part 2,
     WRITER_COVER_GIVEN) -- COVER_RULE after TIERS_RULE; on_rule (part 3b, RULINGS_ON_LINES: rulings on the rule given)
-    -- RULINGS_ON_RULE_RULE after the rulings' rule."""
+    -- RULINGS_ON_RULE_RULE after the rulings' rule. 79.19.40.31: with WRITER_SECTIONS (part 1) the parts are the
+    sections and COVER_RULE is not sent (the sections hold it), two parts take the sections each; case_rulings (part
+    4, RULINGS_MUST_CITE on and rulings «sul caso» given) -- MUST_CITE_RULE after the rulings' rule."""
+    sections = writer_sections()
     out = SYSTEM.replace(ROW_112_PARTS, parts_text(questions), 1)          # 79.19.40.26 (3b): the rule with the switch
-    if cover:
+    if cover and not sections:
         out = out.replace(TIERS_RULE, f"{TIERS_RULE}\n{COVER_RULE}", 1)
+    if figures:                     # 79.19.40.31 (part 2): the block's figures only
+        out = out.replace(DATES_RULE, f"{DATES_RULE}\n{FIGURES_RULE}", 1)
     out = out if not rulings_given else out.replace(NO_RULINGS_RAIL, f"{RULINGS_RAIL}\n{RULINGS_REASONING_RULE}"
-                                                    + (f"\n{RULINGS_ON_RULE_RULE}" if on_rule else ""), 1)
+                                                    + (f"\n{RULINGS_ON_RULE_RULE}" if on_rule else "")
+                                                    + (f"\n{MUST_CITE_RULE}" if case_rulings else ""), 1)
     two = TWO_PARTS_RULE if questions else TWO_PARTS_RULE.replace(", le risposte che la riguardano", "", 1)
+    two += f" {SECTIONS_TWO_PARTS}" if sections else ""
     return f"{out}\n{two}" if two_parts else out
 
 
@@ -337,11 +433,50 @@ def cover_labels(texts: Sequence[Dict[str, Any]]) -> List[str]:
 
 def coverage(text: str, labels: Sequence[str]) -> Dict[str, List[str]]:
     """79.19.40.30 (part 2): {given, cited, not_cited} -- of the labels given, those the text cites
-    (citations.article_refs, by key) and those it does not."""
+    (citations.article_refs, by key) and those it does not. 79.19.40.31 (part 6a): an article of a special law cited
+    by its law's number and year, or by its name (law_cited), counts as cited."""
     from . import citations
     cited = {_key(citations.label(r)) for r in citations.article_refs(text or "")}
-    return {"given": list(labels), "cited": [x for x in labels if _key(x) in cited],
-            "not_cited": [x for x in labels if _key(x) not in cited]}
+    hit = [x for x in labels if _key(x) in cited or law_cited(text, x)]
+    return {"given": list(labels), "cited": hit, "not_cited": [x for x in labels if x not in hit]}
+
+
+def _law_refs(doc: str) -> List[str]:
+    """79.19.40.31 (part 6a): the patterns a text cites a loaded law by -- its number and year («241/1990», «n. 241
+    del 1990», «7 agosto 1990, n. 241»), its document name without the loading year, its aliases (data/
+    corpus_expected.json: citation_of the document); [] for a document no entry maps."""
+    from . import corpus_laws
+    key = corpus_laws.citation_of(doc)
+    spec = corpus_laws._spec(key) if key else {}
+    number, year = str(spec.get("number") or ""), str(spec.get("year") or "")
+    if not (number and year):
+        return []
+    out = [rf"(?<![\d/]){number}\s*/\s*(?:{year}|{year[2:]})(?!\d)",
+           rf"\bn\.?\s*{number}\b[^.;\n]{{0,15}}?\b{year}\b", rf"\b{year}\b[^.;\n]{{0,8}}?\bn\.?\s*{number}\b"]
+    names = [corpus_laws.without_edition(doc) or doc] + [str(a) for a in spec.get("aliases") or []
+                                                         if not re.match(r"^[\d/ ]+$", str(a))]
+    out += [r"\b" + r"\s+".join(re.escape(w) for w in n.split()) + r"\b" for n in names if len(n.split()) > 1]
+    return out
+
+
+def law_cited(text: str, label: str) -> bool:
+    """79.19.40.31 (part 6a): the text cites this article of a special law -- the article's id after an «art.» /
+    «artt.» / «articolo» within 120 characters before a reference to its law (_law_refs): «art. 21-nonies l. 241/1990»
+    against the label «21-nonies Legge sul Procedimento Amministrativo 2026». False for a code's label (article_refs
+    reads those) or a document no entry maps."""
+    number, _, doc = str(label or "").partition(" ")
+    if not (number and doc and text):
+        return False
+    pats = _law_refs(doc)
+    if not pats:
+        return False
+    art = r"[-\s]?".join(re.escape(x) for x in re.split(r"[-\s]+", number) if x)
+    near = re.compile(rf"\bart(?:t?\.|icol[oi])[^;\n]{{0,80}}?(?<![\w-]){art}(?![\w-])[^;\n]{{0,60}}$", re.I)
+    for pat in pats:
+        for m in re.finditer(pat, text, re.I):
+            if near.search(text[max(0, m.start() - 120):m.start()]):
+                return True
+    return False
 
 
 def writer_parts(questions: bool = True) -> str:
@@ -1375,6 +1510,30 @@ def source_passages(texts: Sequence[Dict[str, Any]]) -> Dict[str, str]:
     return {k: " ".join(v) for k, v in out.items()}
 
 
+def case_rulings(texts: Sequence[Dict[str, Any]]) -> Dict[str, List[str]]:
+    """79.19.40.31 (part 4): {article label: the estremi of its rulings «sul caso» given as sources}, in the message's
+    order (the rulings «sulla norma» left out)."""
+    out: Dict[str, List[str]] = {}
+    for t in texts:
+        if t.get("sources") and t.get("text"):
+            got = list(dict.fromkeys(p["estremi"] for p in t.get("passages") or []
+                                     if p.get("estremi") and not p.get("norma")))
+            if got:
+                out.setdefault(t["label"], []).extend(e for e in got if e not in out.get(t["label"], []))
+    return out
+
+
+def rulings_use(given: Dict[str, List[str]], cited: Sequence[str], asked: bool = False) -> Dict[str, Any]:
+    """79.19.40.31 (part 4): rulings_use -- {asked (RULINGS_MUST_CITE), given, cited, not_cited (counts, each ruling
+    once), by_article {label: {given, cited, not_cited}}}; cited is the checks' rulings_cited (the grounded ones)."""
+    hit = set(cited or [])
+    by = {label: {"given": list(rs), "cited": [r for r in rs if r in hit], "not_cited": [r for r in rs if r not in hit]}
+          for label, rs in given.items()}
+    every = list(dict.fromkeys(r for rs in given.values() for r in rs))
+    return {"asked": bool(asked), "given": len(every), "cited": len([r for r in every if r in hit]),
+            "not_cited": len([r for r in every if r not in hit]), "by_article": by}
+
+
 def log_answer(state: Dict[str, Any], cover: Dict[str, Any], sources: Sequence[str], on_rule: Sequence[str],
                cited: Sequence[str], texts: Sequence[Dict[str, Any]]) -> None:
     """79.19.40.30: one line each per answer -- writer_coverage (part 2: asked, given, cited, not_cited) and, with a
@@ -1440,7 +1599,7 @@ def article_block(t: Dict[str, Any]) -> str:
 
 def human_message(case: str, texts: Sequence[Dict[str, Any]], rendered: str, questions: str = "",
                   reference: str = "", open_questions: Sequence[str] = (), note: str = "",
-                  cover: Sequence[str] = ()) -> str:
+                  cover: Sequence[str] = (), figures: Sequence[str] = ()) -> str:
     """The writer's message: the case (v79.19.16: with questions_line's line under it, when given; v79.19.30: the
     case's reference date, REFERENCE_LEAD), the article texts (v79.19.20: each with its status line, a line's elements,
     the checked passages -- article_block), the procedural profiles. v79.19.35 (row 128): open_questions -- the
@@ -1467,6 +1626,8 @@ def human_message(case: str, texts: Sequence[Dict[str, Any]], rendered: str, que
         parts.append(f"{COVER_LEAD}:\n" + "\n".join(f"- {corpus_laws.cited_label(x)}" for x in cover))
     if (rendered or "").strip():
         parts.append(f"{PROCEDURE_HEADING}:\n{rendered.strip()}")
+    if figures:                     # 79.19.40.31 (part 2): the block's lines holding a figure, as fixed facts
+        parts.append(f"{FIGURES_LEAD}:\n" + "\n".join(f"- {x}" for x in figures))
     return "\n\n".join(parts)
 
 
@@ -1652,7 +1813,9 @@ def empty_log() -> Dict[str, Any]:
             "letterhead_removed": [], "sections_renumbered": [],
             # 79.19.40.27 (part 4c): a bracket left alone opening a paragraph after a removal; a list's lead-in or
             # heading left with no point
-            "orphan_removed": [], "empty_list_removed": []}
+            "orphan_removed": [], "empty_list_removed": [],
+            "label_only_removed": [], "letter_body_removed": [], "letters_renumbered": [],      # 79.19.40.31 (6b, 6c)
+            "figure_removed": [], "claim_removed": []}                                     # 79.19.40.31 (2, 3b)
 
 
 # 79.19.40.14 (item 4b, c): a citation stripped from a sentence (rulings_stripped, rulings_ungrounded) takes its clause
@@ -1874,7 +2037,9 @@ def _lead_in(p: str) -> bool:
 def headless_lists_out(paragraphs: Sequence[str], log: Dict[str, Any]) -> List[str]:
     """79.19.40.27 (part 4c): a lead-in (_lead_in) every point of whose list a removal took -- the paragraphs after it,
     up to the next lead-in, a section heading or the end, are only removed points (GONE_POINT, GONE_BULLET) and blank
-    lines, at least one -- removed with them (log «empty_list_removed»). A lead-in followed by prose stays."""
+    lines, at least one -- removed with them (log «empty_list_removed»). A lead-in followed by prose stays.
+    79.19.40.31 (part 6b): a lead-in that is no heading line («Giurisprudenza:», «Sui danni:») goes too when prose
+    follows its removed points -- that prose stands under no colon; a heading line followed by prose stays."""
     out = list(paragraphs)
     for i, p in enumerate(out):
         if not _lead_in(p):
@@ -1887,7 +2052,7 @@ def headless_lists_out(paragraphs: Sequence[str], log: Dict[str, Any]) -> List[s
             elif q.strip():
                 break
             j += 1
-        if gone and (j == len(out) or _lead_in(out[j])):
+        if gone and (j == len(out) or _lead_in(out[j]) or not heading_line(p)):
             log["empty_list_removed"].append(p.strip()[:200])
             out[i] = GONE_BULLET
     return out
@@ -1911,6 +2076,10 @@ REMOVAL_REASONS = {
     "note_refs_removed": "riferimento alla nota di distinzione ({kind})",          # 79.19.40.24 (item 2)
     "orphan_removed": "frammento rimasto solo dopo una rimozione",                 # 79.19.40.27 (part 4c)
     "empty_list_removed": "titolo di un elenco rimasto senza punti",                # 79.19.40.27 (part 4c)
+    "label_only_removed": "punto d'elenco rimasto con la sola etichetta dopo la pronuncia tolta",    # 79.19.40.31 (6b)
+    "letter_body_removed": "testo di un punto letterato il cui titolo è stato tolto",              # 79.19.40.31 (6c)
+    "claim_removed": "frase che il testo dell'articolo non sostiene (controllo delle affermazioni)",   # .31 (3b)
+    "figure_removed": "cifra (pena, riduzione, termine, prescrizione) che il blocco processuale non contiene: {figures}",
 }
 
 
@@ -1927,8 +2096,8 @@ def removal_entries(log: Dict[str, Any]) -> List[Dict[str, str]]:
                     why = reason.format(**fill)
                 except (KeyError, IndexError):
                     why = reason.split(":")[0]
-                if check == "date_removed" and e.get("now"):
-                    text = ", ".join(str(x) for x in e.get("dates") or [])      # the dates only: the sentence stays
+                if check in ("date_removed", "figure_removed") and e.get("now"):     # .31 (part 2): the figures only
+                    text = ", ".join(str(x) for x in e.get("dates") or e.get("figures") or [])   # the sentence stays
                 elif check == "ruling_clause_removed":
                     text = str(e.get("clause") or "")
                 else:
@@ -2186,6 +2355,11 @@ def without_dates(sentence: str, dates: Sequence[str]) -> str:
     for d in dates:
         rx = re.compile(_DATE_LEAD + r"\*{0,2}\s*" + re.escape(d) + r"\*{0,2}(?:\s*\([^)]*\))?", re.IGNORECASE)
         out = rx.sub(" ", out, count=1)
+    return _rest_of(out)
+
+
+def _rest_of(out: str) -> str:
+    """without_dates' (and 79.19.40.31's without_figures') close: what is left tidied, "" when it is no sentence."""
     out = re.sub(r"[,;:]\s*\)", ")", out)          # v79.19.35: «(Cass. …, n. 87/2026, )» -> «(… n. 87/2026)»
     out = re.sub(r"\(\s*\)", "", out)
     out = re.sub(r"\s+([,.;:])", r"\1", re.sub(r"\s{2,}", " ", out)).strip()
@@ -2196,6 +2370,129 @@ def without_dates(sentence: str, dates: Sequence[str]) -> str:
     if len(re.findall(r"\w+", body)) < 4 or _DANGLING_END_RE.search(body):
         return ""
     return out
+
+
+# 79.19.40.31 (part 2): the figures a sentence on penalties, reductions, time limits or limitation periods states --
+# durations (a range «da due a sei anni», «tra 3 e 5 anni»; «7 anni e 6 mesi»), fractions («un terzo», «1/3», «metà»)
+_FIG_WORDS = {"un": 1, "uno": 1, "una": 1, "due": 2, "tre": 3, "quattro": 4, "cinque": 5, "sei": 6, "sette": 7,
+              "otto": 8, "nove": 9, "dieci": 10, "undici": 11, "dodici": 12, "tredici": 13, "quattordici": 14,
+              "quindici": 15, "sedici": 16, "diciotto": 18, "venti": 20, "ventuno": 21, "ventiquattro": 24,
+              "trenta": 30, "quaranta": 40, "quarantacinque": 45, "cinquanta": 50, "sessanta": 60, "settanta": 70,
+              "ottanta": 80, "novanta": 90, "cento": 100, "centoventi": 120, "centottanta": 180}
+_FIG_Q = r"(\d+|" + "|".join(sorted(_FIG_WORDS, key=len, reverse=True)) + r")"
+_FIG_UNIT = r"(ann[oi]|mes[ei]|giorn[oi])"
+_FIG_ONE = rf"\b{_FIG_Q}\s+{_FIG_UNIT}\b(?:\s*(?:,|e)\s*{_FIG_Q}\s+{_FIG_UNIT}\b)?(?:\s*(?:,|e)\s*{_FIG_Q}\s+{_FIG_UNIT}\b)?"
+_FIG_ONE_RE = re.compile(_FIG_ONE, re.IGNORECASE)
+_FIG_RANGE_RE = re.compile(rf"\b(?:da|tra|fra)\s+{_FIG_Q}(?:\s+{_FIG_UNIT})?\s+(?:a|ad|e|fino\s+a)\s+{_FIG_Q}\s+"
+                           rf"{_FIG_UNIT}\b", re.IGNORECASE)
+_FIG_FRACTIONS = {"metà": (1, 2), "un mezzo": (1, 2), "un terzo": (1, 3), "due terzi": (2, 3), "un quarto": (1, 4),
+                  "tre quarti": (3, 4), "un quinto": (1, 5), "un sesto": (1, 6), "un decimo": (1, 10)}
+_FIG_FRACTION_RE = re.compile(r"\b(?:" + "|".join(re.escape(k) for k in sorted(_FIG_FRACTIONS, key=len, reverse=True))
+                              + r")(?!\w)|(?<![\d/])([1-9])\s*/\s*([2-9]|10)(?![\d/])", re.IGNORECASE)
+_FIG_CONTEXT_RE = re.compile(r"\b(?:termin|entro\b|decorr|scad|decaden|prescri|pena\b|pene\b|reclusion|arresto\b|"
+                             r"multa|ammenda|riduz|ridott|ridur|diminu|aument|impugn|querela|ricors|opposizion|appell)",
+                             re.IGNORECASE)
+_TERM_CONTEXT_RE = re.compile(r"\b(?:termin|entro\b|decorr|scad|decaden|prescri)", re.IGNORECASE)
+_FIGURE_LEAD = (r"(?:\s*,?\s*\b(?:(?:nel|entro\s+il|il)\s+termine\s+(?:massimo\s+)?di\s+|entro\s+(?:i\s+|il\s+|le\s+|"
+                r"gli\s+)?|pari\s+a(?:l(?:la)?)?\s+|fino\s+a(?:l(?:la)?)?\s+|per\s+|(?:de|a)ll[ae]\s+|dell['’]\s*|"
+                r"(?:de|a)i\s+|(?:de|a)l\s+|di\s+|in\s+|a\s+))?")
+# a time limit's starting point right after the figure («entro N giorni dalla notifica»): the sentence leans on it
+_FIGURE_FROM_RE = re.compile(r"\s*(?:dal|dalla|dall['’]|dai|dalle|dagli|a\s+decorrere|decorrent)", re.IGNORECASE)
+# a predicate left with no figure after it («La prescrizione è dalla data …», «ammonta a.»): the sentence cannot stand
+_FIGURE_GONE_RE = re.compile(r"\b(?:è|sono|sarà|saranno|era|risulta|ammonta|pari)\s*(?:(?:dal|dalla|dall['’]|da|di|del|"
+                             r"della|in|a|al|alla)\b|[,.;:]|$)", re.IGNORECASE)
+_UNIT_DAYS = {"a": 360, "m": 30, "g": 1}
+
+
+def _fig_n(q: str) -> int:
+    return int(q) if q.isdigit() else _FIG_WORDS.get(q.lower(), 0)
+
+
+def _fig_days(m: "re.Match[str]", first: int = 1) -> int:
+    days = 0
+    for i in range(first, first + 6, 2):
+        q, unit = m.group(i), m.group(i + 1)
+        if q and unit:
+            days += _fig_n(q) * _UNIT_DAYS[unit[0].lower()]
+    return days
+
+
+def figures_of(text: str) -> List[Tuple[str, Tuple[Any, ...]]]:
+    """79.19.40.31 (part 2): [(the figure as written, its value)] -- a range (days, days), a duration (days,), a
+    fraction («f», numerator, denominator); ranges first, a duration inside one not read again."""
+    out: List[Tuple[str, Tuple[Any, ...]]] = []
+    t = text or ""
+    for m in _FIG_RANGE_RE.finditer(t):
+        unit = m.group(2) or m.group(4)
+        lo = _fig_n(m.group(1)) * _UNIT_DAYS[unit[0].lower()]
+        out.append((m.group(0), (lo, _fig_n(m.group(3)) * _UNIT_DAYS[m.group(4)[0].lower()])))
+    rest = _FIG_RANGE_RE.sub(lambda m: " " * len(m.group(0)), t)
+    out += [(m.group(0), (_fig_days(m),)) for m in _FIG_ONE_RE.finditer(rest)]
+    for m in _FIG_FRACTION_RE.finditer(t):
+        n, d = (int(m.group(1)), int(m.group(2))) if m.group(1) else _FIG_FRACTIONS[m.group(0).lower()]
+        out.append((m.group(0), ("f", n, d)))
+    return out
+
+
+def _fig_values(text: str) -> set:
+    """Every value a text's figures hold: a range's two ends, each duration, each fraction (by its ratio)."""
+    out: set = set()
+    for _, v in figures_of(text):
+        if v[0] == "f":
+            out.add(("f", round(v[1] / v[2], 4)))
+        else:
+            out |= {("d", x) for x in v}
+    return out
+
+
+def block_figures(rendered: str) -> List[str]:
+    """79.19.40.31 (part 2): the rendered block's lines that hold a figure (figures_of) or a date, in its order."""
+    out = []
+    for line in (rendered or "").splitlines():
+        line = line.strip().lstrip("-*• ").strip()
+        if line and (figures_of(line) or _dates(line)):
+            out.append(line)
+    return list(dict.fromkeys(out))
+
+
+def figures_context(rendered: str, case: str, dated: str) -> Dict[str, Any]:
+    """79.19.40.31 (part 2): what a body figure is read against -- the block's values and the case's (a fact), and the
+    dates a sentence on a time limit may hold (the block's, the case's, the given rulings': dated without the
+    reference date)."""
+    return {"values": _fig_values(rendered) | _fig_values(case), "ctx": date_context(dated)}
+
+
+def foreign_figures(sentence: str, fig: Dict[str, Any]) -> List[str]:
+    """79.19.40.31 (part 2): the figures of a sentence on penalties, reductions, time limits or limitation periods
+    (_FIG_CONTEXT_RE) that neither the block nor the case holds, as written; and, in a sentence on a time limit, a date
+    neither holds (a time limit dated from the reference date)."""
+    plain = sentence.replace(VERIFY_MARK, " ")
+    if not _FIG_CONTEXT_RE.search(plain):
+        return []
+    have = fig.get("values") or set()
+    out = []
+    for written, v in figures_of(plain):
+        vals = {("f", round(v[1] / v[2], 4))} if v[0] == "f" else {("d", x) for x in v}
+        if not vals <= have:
+            out.append(written)
+    if _TERM_CONTEXT_RE.search(plain):
+        out += [d for d in invented_dates(plain, fig.get("ctx") or {}) if d not in out]
+    return list(dict.fromkeys(out))
+
+
+def without_figures(sentence: str, figures: Sequence[str]) -> str:
+    """79.19.40.31 (part 2): the sentence with each figure (as written) and the words leading to it taken out; ""
+    when what is left is no sentence (_rest_of: under four words, or ending on a preposition, an article, «decorre»)."""
+    out = sentence
+    for f in figures:
+        lead = _DATE_LEAD if _dates(f) else _FIGURE_LEAD
+        rx = re.compile(lead + r"\*{0,2}\s*" + re.escape(f) + r"\*{0,2}(?:\s*\([^)]*\))?", re.IGNORECASE)
+        m = rx.search(out)
+        if m and _FIGURE_FROM_RE.match(out[m.end():]):     # «entro N giorni dalla notifica»: the start left, no term
+            return ""
+        out = rx.sub(" ", out, count=1)
+    out = _rest_of(out)
+    return "" if out and _FIGURE_GONE_RE.search(re.sub(r"\s+", " ", out)) else out
 
 
 def invented_dates(sentence: str, ctx: Dict[str, Any]) -> List[str]:
@@ -2229,10 +2526,56 @@ def reference_date(state: Dict[str, Any]) -> str:
     return f"{fs._written_day(fs.reply_today())} (la data della richiesta)"
 
 
+# 79.19.40.31 (part 6b): a list point a stripped ruling left with no content of its own -- «-:», «- * * -: …» (the
+# ruling was its label), nothing but marks, or a short label alone («- Sul dolo:»)
+_POINT_RE = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)])")
+
+
+def label_left(item: str) -> bool:
+    text = (item or "").strip()
+    if not _POINT_RE.match(text):
+        return False
+    plain = re.sub(r"[*_]", "", _POINT_RE.sub("", text, count=1)).strip()
+    if not plain.strip(" -:;.,"):
+        return True
+    if re.match(r"^[-\s]*:", plain):
+        return True
+    return plain.endswith(":") and len(re.findall(r"\w+", plain)) <= 5
+
+
+# 79.19.40.31 (part 6c): a lettered point -- «A)» … «H)» opening a paragraph, a heading's marks before it
+_LETTER_RE = re.compile(r"^(\s*(?:#{1,6}\s*)?(?:\*\*|__)?\s*)([A-H])(\)\s)")
+LETTERS = "ABCDEFGH"
+
+
+def letter_heading(paragraph: str) -> bool:
+    """79.19.40.31 (part 6c): a lettered point that is a heading -- a heading line, or a short line (ten words at
+    most) not ending as a sentence."""
+    text = (paragraph or "").strip()
+    return heading_line(text) or (len(re.findall(r"\w+", text)) <= 10 and not text.rstrip(" *_").endswith((".", ";")))
+
+
+def renumber_letters(paragraphs: Sequence[str], log: Dict[str, Any]) -> List[str]:
+    """79.19.40.31 (part 6c): the lettered points left renumbered A), B), … in the text's order; each changed one
+    logged «letters_renumbered» {was, now, heading}."""
+    out, n = list(paragraphs), 0
+    for i, line in enumerate(out):
+        m = _LETTER_RE.match(line)
+        if not m or n >= len(LETTERS):
+            continue
+        now = LETTERS[n]
+        n += 1
+        if now != m.group(2):
+            out[i] = f"{m.group(1)}{now}{m.group(3)}{line[m.end():]}"
+            log["letters_renumbered"].append({"was": m.group(2), "now": now, "heading": line.strip()[:120]})
+    return out
+
+
 def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Dict[str, Any]], known: str = "",
            dated: str = "", rulings: Sequence[str] = (), passages: Optional[Dict[str, str]] = None,
            rites: Sequence[Dict[str, Any]] = (), offences: Optional[Dict[str, Dict[str, Any]]] = None,
-           no_terms: bool = False) -> Tuple[str, Dict[str, Any]]:
+           no_terms: bool = False, figures: Optional[Dict[str, Any]] = None,
+           drop: Sequence[str] = ()) -> Tuple[str, Dict[str, Any]]:
     """The four code checks on the prose: (the text as printed, {"articles_removed": [...], "rulings_stripped": [...],
     "terms_flagged": [...], "terms_unmarked_by_known": [...], "facts_contested": [...]}). v79.19.10 (item 1):
     terms_unmarked_by_known {terms, sentence} -- the terms absent from the rendered section that the known text (the
@@ -2267,11 +2610,20 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
     previous = ""                   # v79.19.35.1 (row 138): the last sentence with content of its own, any paragraph
     follows_removal = False         # 79.19.40.27 (part 4c): the paragraph before was removed whole
     after_head = False              # 79.19.40.29 (part 4a): the last line with text was a letterhead line, removed
+    letter_cut = letters_gone = False   # 79.19.40.31 (part 6c): a lettered point's heading removed -- its body goes
+    judged_no = {_one_line(x) for x in drop or ()}      # 79.19.40.31 (part 3b): CLAIM_CHECK's «no»
     for paragraph in (text or "").split("\n"):
         if not paragraph.strip():
             out_paragraphs.append(paragraph)
             touched.append(False)
             continue
+        if letter_cut:                  # 79.19.40.31 (part 6c): up to the next heading or lettered point
+            if heading_line(paragraph) or _LETTER_RE.match(paragraph):
+                letter_cut = False
+            else:
+                log["letter_body_removed"].append({"sentence": paragraph.strip()[:200]})
+                removed_any = True
+                continue
         if letterhead(paragraph) or (after_head and lone_date(paragraph)):    # 79.19.40.15 (item 5): no letterhead
             log["letterhead_removed"].append({"sentence": paragraph.strip()[:200]})
             removed_any = after_head = True
@@ -2297,6 +2649,10 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
             if sentence.strip() == VERIFY_MARK:         # v79.19.30: a mark whose sentence is gone
                 log["bare_marks"].append(paragraph[:200])
                 changed = True
+                continue
+            if judged_no and _one_line(sentence) in judged_no:     # 79.19.40.31 (part 3b): its text does not hold it
+                log["claim_removed"].append({"sentence": sentence[:200]})
+                dropped(sentence)
                 continue
             refs = citations.article_refs(sentence)
             outside = [citations.label(r) for r in refs if _key(citations.label(r)) not in allowed]
@@ -2338,6 +2694,10 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
             if len(log["rulings_stripped"]) + len(log["rulings_ungrounded"]) > n_stripped:
                 # 79.19.40.14 (item 4b, c): a citation stripped -- its clause with it, or the sentence leaning on it
                 changed = True
+                if label_left(stripped):    # 79.19.40.31 (part 6b): «-:», «- * * -: …», «- Sul dolo:» -- the point goes
+                    log["label_only_removed"].append({"sentence": sentence[:200], "now": stripped[:200]})
+                    dropped(sentence)
+                    continue
                 mark = _LIST_MARK_RE.match(stripped)
                 body = stripped[mark.end():] if mark else stripped
                 clean = ruling_clause_out(body)
@@ -2356,6 +2716,15 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                 now = without_dates(stripped, list(dict.fromkeys(invented)))
                 log["date_removed"].append({"dates": list(dict.fromkeys(invented)), "sentence": stripped[:200],
                                             "now": now[:200]})
+                changed = True
+                if not now:
+                    dropped(stripped)
+                    continue
+                stripped = now
+            gone = foreign_figures(stripped, figures) if figures is not None else []
+            if gone:                    # 79.19.40.31 (part 2, BODY_FIGURES_FROM_BLOCK): a figure the block lacks
+                now = without_figures(stripped, gone)
+                log["figure_removed"].append({"figures": gone, "sentence": stripped[:200], "now": now[:200]})
                 changed = True
                 if not now:
                     dropped(stripped)
@@ -2419,8 +2788,13 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
         elif changed and _BULLET_RE.match(paragraph):       # 79.19.40.27 (part 4c): a bulleted point gone whole
             out_paragraphs.append(GONE_BULLET)
             touched.append(True)
+        if not kept and changed and _LETTER_RE.match(paragraph):         # 79.19.40.31 (part 6c)
+            letters_gone = True
+            letter_cut = letter_heading(paragraph)
         removed_any = removed_any or changed
         follows_removal = changed and not kept
+    if letters_gone:                    # 79.19.40.31 (part 6c): the letters left, A) B) … in order
+        out_paragraphs = renumber_letters(out_paragraphs, log)
     out_paragraphs = renumber_sections(out_paragraphs, log)       # 79.19.40.15 (item 5): unique, in order
     if not removed_any:
         return "\n".join(out_paragraphs).strip(), log
@@ -2696,14 +3070,17 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     note = distinction_notes_block(state)
     given = [t["label"] for t in texts if t.get("text")]
     to_cover = cover_labels(texts)      # 79.19.40.30 (part 2): «Linee» and «Confermati» given
-    cover = to_cover if cover_given() else []
+    cover = to_cover if cover_given() or writer_sections() else []      # 79.19.40.31 (part 1): the sections' list
     rendered = writer_rendered(rendered, labels, records)      # 29 Nov review (row 119)
     reference = reference_date(state)                         # v79.19.30
+    # 79.19.40.31 (part 2): with BODY_FIGURES_FROM_BLOCK and a block rendered, its figures given and checked
+    fixed = block_figures(rendered) if body_figures() and (rendered or "").strip() else []
     asked = engine_questions(state)                       # v79.19.35 (row 128)
     human = human_message(case, texts, rendered, questions_line(state) or asked_line(state), reference,   # v79.19.16:
                           asked,        # «Domande poste»; 79.19.40.14 (item 3): the questions numbered, in their order
                           note=note,    # 79.19.40.23 (DISTINCTION_NOTES): before the material, never a source
-                          cover=cover)  # 79.19.40.30 (part 2, WRITER_COVER_GIVEN)
+                          cover=cover,  # 79.19.40.30 (part 2, WRITER_COVER_GIVEN)
+                          figures=fixed)    # 79.19.40.31 (part 2, BODY_FIGURES_FROM_BLOCK)
     no_procedure = procedure_unavailable(state) if not (rendered or "").strip() else ""     # 79.19.40.12 (F)
     if no_procedure:
         human += f"\n\n{PROCEDURE_HEADING}:\n{PROCEDURE_NONE_WRITER}"
@@ -2711,8 +3088,11 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     on_rule_given = [p["estremi"] for t in texts if t.get("text") for p in t.get("passages") or [] if p.get("norma")]
     parts = civil_parts(verified)                  # v79.19.34: a civil matter beside the penal one
     unasked = no_questions(state)                  # 79.19.40.6 (item 1): no question in the case
+    case_given = case_rulings(texts)               # 79.19.40.31 (part 4): the rulings «sul caso» given, by article
     system = system_text(bool(sources), two_parts=bool(parts), questions=not unasked, cover=bool(cover),
-                         on_rule=bool(on_rule_given))       # 79.19.40.30 (parts 2 and 3b)
+                         on_rule=bool(on_rule_given),       # 79.19.40.30 (parts 2 and 3b)
+                         case_rulings=must_cite() and bool(case_given),         # 79.19.40.31 (part 4)
+                         figures=bool(fixed))                                   # 79.19.40.31 (part 2)
     messages = [SystemMessage(content=system), HumanMessage(content=human)]
     raw, error = "", ""
     material_chars = sum(int(t.get("chars") or 0) for t in texts)
@@ -2750,13 +3130,16 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     srcs_of_claims = claims.pop("_srcs", []) if claims is not None else []
     if claims is not None and raw.strip():      # v79.19.30: a legal statement no kept claim holds, marked
         raw, flagged = claims_first.unmatched(raw, claims["kept_claims"], srcs_of_claims)
+    claimed = run_claim_check(raw, texts, call) if claim_check() and raw.strip() else None   # .31 (part 3b)
     known = case + "\n" + "\n".join(str(t.get("text") or "") for t in texts)
     dated = f"{case}\n{rendered}\n{reference}"           # v79.19.30: a date only from the case, the block, the reference
     if sources:                                         # v79.19.33: and a given ruling's own date and year
         dated += "\n" + "\n".join(sources)
     text, log = checks(raw, given, rendered, verified, known=known, dated=dated, rulings=sources,
                        passages=source_passages(texts), rites=state.get("rites") or (),        # v79.19.37 (A)
-                       offences=state.get("offence_procedure"), no_terms=bool(no_procedure)) \
+                       offences=state.get("offence_procedure"), no_terms=bool(no_procedure),
+                       figures=figures_context(rendered, case, "\n".join([case, rendered] + list(sources)))
+                       if fixed else None, drop=(claimed or {}).get("remove") or ()) \
         if raw.strip() else ("", empty_log())
     # 79.19.40.24 (item 2): with a distinction note shown, a phrase pointing at it (an orientation indicated, the
     # guidance given, the note) taken out -- logged note_refs_removed
@@ -2789,7 +3172,13 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     log["removals"] = removal_entries(log)         # 79.19.40.14 (item 4a): one line per removal, with the session
     log_removals(log["removals"])
     out_cover = {**coverage(text, to_cover), "asked": bool(cover)}          # 79.19.40.30 (part 2)
+    if writer_sections():               # 79.19.40.31 (part 1): the list asked by the sections
+        out_cover["sections"] = True
     log_answer(state, out_cover, sources, on_rule_given, list(log.get("rulings_cited") or []), texts)   # parts 2, 3a
+    use = rulings_use(case_given, list(log.get("rulings_cited") or []), must_cite())      # 79.19.40.31 (part 4)
+    if case_given:
+        from .verbose_logger import vlog
+        vlog("rulings_use", use)
     cited_tiers = writer_cited_tiers(text, given_material)          # v79.19.35.1: each cited article's group
     if cited_tiers:
         from .verbose_logger import vlog
@@ -2802,8 +3191,17 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
            "max_tokens": limit, "material_chars": material_chars, "omitted": omitted, "call_s": call_s}
     out["call_reply"] = seen            # 79.19.40.30 (part 1a): finish_reason, max_tokens as sent, tokens in and out
     out["coverage"] = out_cover         # 79.19.40.30 (part 2)
+    if case_given:                      # 79.19.40.31 (part 4)
+        out["rulings_use"] = use
     if on_rule_given:                   # 79.19.40.30 (part 3b)
         out["rulings_on_rule"] = on_rule_given
+    if fixed:                           # 79.19.40.31 (part 2): the block's figures given
+        out["block_figures"] = fixed
+    if claimed is not None:             # 79.19.40.31 (part 3b): CLAIM_CHECK
+        out["claim_check"] = {**{k: v for k, v in claimed.items() if k != "verdicts"},
+                              "removed": len(log.get("claim_removed") or [])}
+        from .verbose_logger import vlog
+        vlog("claim_check", {**out["claim_check"], "remove": claimed["remove"][:20], "partial": claimed["partial"][:20]})
     if cut is not None:                 # 79.19.40.30 (part 1b)
         out["cut"] = cut
     out["reference_date"] = reference
@@ -2916,6 +3314,117 @@ def other_side_section(state: Dict[str, Any], verified: Optional[Dict[str, Any]]
     vlog("other_side_section", {"articles": labels, "given": articles, "seconds": out["seconds"],
                                 "chars": out["chars"], "error": out["error"]})
     return out
+
+
+def claim_check() -> bool:
+    """79.19.40.31 (part 3b): CLAIM_CHECK, default false."""
+    return feature_flags.enabled(CLAIM_CHECK_FLAG)
+
+
+def _one_line(sentence: str) -> str:
+    return " ".join(str(sentence or "").split())
+
+
+def claim_items(text: str, texts: Sequence[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], int]:
+    """79.19.40.31 (part 3b): ([{sentence, labels}], exempt) -- each sentence of the opinion to judge: one citing given
+    articles (citations.article_refs by key, law_cited for a special law's) with those labels; one stating law
+    (claims_first._LEGAL_RE) citing none with labels [] (all the given texts). Exempt (counted): a question, a heading,
+    the sentences under a «points to clarify» heading (_CLARIFY_RE), up to the next heading."""
+    from . import citations
+    given = [t for t in texts if t.get("text")]
+    by_key = {_key(t["label"]): t["label"] for t in given}
+    out: List[Dict[str, Any]] = []
+    exempt, clarify = 0, False
+    for paragraph in (text or "").split("\n"):
+        if not paragraph.strip():
+            continue
+        if heading_line(paragraph):
+            clarify = bool(_CLARIFY_RE.search(paragraph))
+            exempt += 1
+            continue
+        for sentence in _sentences(paragraph):
+            plain = _one_line(sentence)
+            if not plain:
+                continue
+            if clarify or plain.rstrip("*_ )»\"").endswith("?"):
+                exempt += 1
+                continue
+            refs = citations.article_refs(plain)
+            labels = [by_key[k] for k in dict.fromkeys(_key(citations.label(r)) for r in refs) if k in by_key]
+            labels += [t["label"] for t in given if t["label"] not in labels and law_cited(plain, t["label"])]
+            if labels:
+                out.append({"sentence": plain, "labels": labels})
+            elif not refs and len(plain.split()) >= 6 and claims_first._LEGAL_RE.search(plain):
+                out.append({"sentence": plain, "labels": []})
+    return out, exempt
+
+
+def claim_messages(batch: Sequence[Dict[str, Any]], texts: Sequence[Dict[str, Any]]) -> List[Any]:
+    """79.19.40.31 (part 3b): one call -- the texts the batch's sentences cite (all the given ones for a sentence
+    citing none), each once and at most CLAIM_SOURCE_CHARS, then the sentences by id with the texts each is read
+    against."""
+    from langchain_core.messages import HumanMessage, SystemMessage
+    from . import corpus_laws
+    given = [t for t in texts if t.get("text")]
+    wanted = list(dict.fromkeys(x for item in batch for x in (item["labels"] or [t["label"] for t in given])))
+    blocks = [f"[{corpus_laws.cited_label(t['label'])}] {str(t['text'])[:CLAIM_SOURCE_CHARS]}"
+              for t in given if t["label"] in wanted]
+    lines = [f"F{n} (testi: {', '.join(corpus_laws.cited_label(x) for x in item['labels']) or 'tutti'}): "
+             f"{item['sentence']}" for n, item in enumerate(batch, 1)]
+    human = "TESTI:\n\n" + "\n\n".join(blocks) + "\n\nFRASI:\n" + "\n".join(lines)
+    return [SystemMessage(content=CLAIM_JUDGE_TEXT), HumanMessage(content=human)]
+
+
+def read_claim_verdicts(raw: str) -> Dict[int, str]:
+    """79.19.40.31 (part 3b): {sentence number: «sì» | «in parte» | «no» | «nessuna regola»}; {} when the reply holds
+    none."""
+    text = re.sub(r"^```(?:json)?|```$", "", (raw or "").strip(), flags=re.MULTILINE).strip()
+    try:
+        got = json.loads(text)
+        got = got if isinstance(got, dict) else {}
+    except ValueError:
+        got = dict(re.findall(r"\"?(F\d+)\"?\s*[:=]\s*\"?(s[iì]|in\s+parte|no|nessuna\s+regola)\b", text, re.IGNORECASE))
+    out: Dict[int, str] = {}
+    for k, v in got.items():
+        m = re.match(r"\s*F?(\d+)\s*$", str(k), re.IGNORECASE)
+        word = " ".join(str(v).strip().lower().split())
+        word = {"si": "sì", "yes": "sì"}.get(word, word)
+        if m and word in ("sì", "in parte", "no", "nessuna regola"):
+            out[int(m.group(1))] = word
+    return out
+
+
+def run_claim_check(text: str, texts: Sequence[Dict[str, Any]],
+                    call: Optional[Callable[[List[Any], int], str]] = None) -> Dict[str, Any]:
+    """79.19.40.31 (part 3b): the judged sentences -- {"remove" [sentences, one line each], "partial" [...], "judged",
+    "missing" (no verdict: kept), "exempt", "calls", "s", "verdicts" [{sentence, labels, verdict}]}. The sentences
+    citing articles batched apart from those citing none (which read all the texts); the calls in parallel."""
+    import contextvars
+    from concurrent.futures import ThreadPoolExecutor
+    t0 = time.time()
+    items, exempt = claim_items(text, texts)
+    cited = [x for x in items if x["labels"]]
+    bare = [x for x in items if not x["labels"]]
+    batches = [cited[i:i + CLAIM_BATCH] for i in range(0, len(cited), CLAIM_BATCH)]
+    batches += [bare[i:i + CLAIM_BATCH] for i in range(0, len(bare), CLAIM_BATCH)]
+
+    def one(batch: List[Dict[str, Any]]) -> Dict[int, str]:
+        try:
+            return read_claim_verdicts(str((call or _claims_call)(
+                claim_messages(batch, texts), max(200, len(batch) * CLAIM_TOKENS_PER_SENTENCE + 100)) or ""))
+        except Exception as exc:        # noqa: BLE001 -- no verdict: the batch's sentences kept
+            logger.warning("opinion_writer: a claim check call failed: %s", exc)
+            return {}
+    results: List[Dict[int, str]] = []
+    if batches:
+        with ThreadPoolExecutor(max_workers=min(4, len(batches)), thread_name_prefix="claim_check") as pool:
+            results = list(pool.map(lambda b: contextvars.copy_context().run(one, b), batches))
+    verdicts = [{**item, "verdict": got.get(n)} for batch, got in zip(batches, results)
+                for n, item in enumerate(batch, 1)]
+    return {"remove": [v["sentence"] for v in verdicts if v["verdict"] == "no"],
+            "partial": [v["sentence"] for v in verdicts if v["verdict"] == "in parte"],
+            "judged": len(verdicts), "missing": len([v for v in verdicts if v["verdict"] is None]), "exempt": exempt,
+            "calls": len(batches), "s": round(time.time() - t0, 1), "verdicts": verdicts}
 
 
 def _claims_call(messages: List[Any], max_tokens: int) -> str:

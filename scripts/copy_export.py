@@ -87,6 +87,25 @@ EXTRA = (
                                      "«Confermati» (WRITER_COVER_GIVEN, 79.19.40.30, parte 2)"),
     ("opinion_writer", "COVER_LEAD", "Parere: intestazione, nel messaggio al redattore, degli articoli da discutere uno "
                                      "per uno (WRITER_COVER_GIVEN, 79.19.40.30, parte 2)"),
+    # 79.19.40.31: the sections (part 1; the titles are printed), the block's figures (part 2), the claim check's
+    # judge (part 3b), the rule on the rulings on the case (part 4)
+    ("opinion_writer", "SECTION_NAMES", "Parere: titoli delle sezioni fisse (WRITER_SECTIONS, 79.19.40.31, parte 1)"),
+    ("opinion_writer", "SECTION_WHAT", "Parere: istruzione al redattore sul contenuto di ciascuna sezione fissa "
+                                       "(WRITER_SECTIONS, 79.19.40.31, parte 1)"),
+    ("opinion_writer", "sections_parts", "Parere: istruzione al redattore sulle sezioni fisse (WRITER_SECTIONS, "
+                                         "79.19.40.31, parte 1)"),
+    ("opinion_writer", "SECTIONS_TAIL", "Parere: istruzione al redattore sui punti da chiarire (WRITER_SECTIONS, "
+                                        "79.19.40.31, parte 1)"),
+    ("opinion_writer", "SECTIONS_TWO_PARTS", "Parere in due parti: istruzione al redattore sulle sezioni di ciascuna "
+                                             "parte (WRITER_SECTIONS, 79.19.40.31, parte 1)"),
+    ("opinion_writer", "FIGURES_LEAD", "Parere: intestazione, nel messaggio al redattore, dei dati fissi del blocco "
+                                       "processuale (BODY_FIGURES_FROM_BLOCK, 79.19.40.31, parte 2)"),
+    ("opinion_writer", "FIGURES_RULE", "Parere: istruzione al redattore sulle cifre di pene, riduzioni, termini e "
+                                       "prescrizioni (BODY_FIGURES_FROM_BLOCK, 79.19.40.31, parte 2)"),
+    ("opinion_writer", "CLAIM_JUDGE_TEXT", "Parere: istruzione al modello che verifica le frasi sui testi degli "
+                                           "articoli (CLAIM_CHECK, 79.19.40.31, parte 3b)"),
+    ("opinion_writer", "MUST_CITE_RULE", "Parere: istruzione al redattore sull'uso delle pronunce sul caso "
+                                         "(RULINGS_MUST_CITE, 79.19.40.31, parte 4)"),
     ("article_answer", "EXPLAIN_SYSTEM", "Domanda su un articolo: istruzione al modello per la breve spiegazione del "
                                          "testo (79.19.40.17, parte A)"),
     ("render_computed", "_fact_lines", "Risposta, «Profili processuali»: «Procedibilità e competenza»"),

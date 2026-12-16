@@ -76,6 +76,9 @@ MAPPED.update({f"d.lgs. {k}": [v] for k, v in {
     "174/2024": "D.Lgs. 174/2024 - Testo unico dei tributi erariali minori",
     "175/2024": "D.Lgs. 175/2024 - Testo unico della giustizia tributaria",
     "33/2025": "D.Lgs. 33/2025 - Testo unico in materia di versamenti e di riscossione"}.items()})
+# 79.19.40.31 (part 6d): the Codice della navigazione and its regolamento, under exactly the names of the brief
+MAPPED.update({"R.D. 327/1942": ["R.D. 327/1942 - Codice della navigazione"],
+               "d.P.R. 328/1952": ["D.P.R. 328/1952 - Regolamento per l'esecuzione del codice della navigazione"]})
 # 79.19.40.13 (item 3): the EU treaties' print split into three acts, each a code cited by its sigla
 EU_CODES = {"TUE": ("Trattato sull'Unione europea", "Trattato sull'Unione europea (TUE)"),
             "TFUE": ("Trattato sul funzionamento dell'Unione europea",

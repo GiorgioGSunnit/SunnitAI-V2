@@ -150,7 +150,8 @@ def test_the_cap_is_fifty_below_the_prefilter_and_the_cost_is_logged():
     # v79.19.14 (b): the cap 80, round 1's prefilter raised to it (round1_prefilter_n); the other gradings' 50 unchanged
     assert flow.GRADE_CAP == 80 and dg.GRADE_PREFILTER_N == 50 and flow.GRADE_CAP <= flow.round1_prefilter_n()
     src = (ROOT / "src" / "rag" / "interactive_flow.py").read_text(encoding="utf-8")
-    assert '"cap": GRADE_CAP, "hits": hits_n' in src and '"cap": GRADE_CAP}' in src       # grading_calls, grade_funnel
+    # 79.19.40.31 (part 5): the cap read once per answer from the setting (cap_n = grade_cap_n())
+    assert '"cap": cap_n, "hits": hits_n' in src and '"cap": cap_n}' in src and "cap_n = grade_cap_n()" in src
     rows = [{"_article": (str(100 + i), "c.c."), "_rank": i} for i in range(1, 71)]
     out, log = flow.grade_cap(rows, ["170 c.c."], anchors=["169 c.c."], cap=50)
     kept = [f"{r['_article'][0]} {r['_article'][1]}" for r in out]
@@ -259,7 +260,10 @@ def test_the_checks_alone():
                                               "ruling_clause_removed": [], "ruling_sentence_removed": [],   # 79.19.40.14
                                               "empty_point_removed": [], "renumbered": [],
                                               "letterhead_removed": [], "sections_renumbered": [],   # 79.19.40.15
-                                              "orphan_removed": [], "empty_list_removed": []})       # 79.19.40.27
+                                              "orphan_removed": [], "empty_list_removed": [],       # 79.19.40.27
+                                              "label_only_removed": [], "letter_body_removed": [],   # 79.19.40.31
+                                              "letters_renumbered": [],
+                                              "figure_removed": [], "claim_removed": []})   # 79.19.40.31 (2, 3b)
     text, log = O.checks("Lo dice la sent. n. 44/2019 della Corte.", [], "", None)
     assert text == "Lo dice la della Corte." or text == "Lo dice la  della Corte." or "44/2019" not in text
     assert log["rulings_stripped"] == ["sent. n. 44/2019"]

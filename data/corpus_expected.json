@@ -600,6 +600,32 @@
         "D.Lgs. 33/2025 - Testo unico in materia di versamenti e di riscossione"
       ],
       "_added": "79.19.40.13 (item 2): the tax testo unico loaded under exactly this name (its .name sidecar); its text applies from 1 Jan 2027 (data «currency», read from its own clause) -- before that never a line nor a source"
+    },
+    "R.D. 327/1942": {
+      "number": "327",
+      "year": "1942",
+      "aliases": [
+        "327/1942",
+        "codice della navigazione",
+        "cod. nav."
+      ],
+      "archive_names": [
+        "R.D. 327/1942 - Codice della navigazione"
+      ],
+      "_added": "79.19.40.31 (part 6d): the Codice della navigazione, loaded under exactly this name (its .name sidecar)"
+    },
+    "d.P.R. 328/1952": {
+      "number": "328",
+      "year": "1952",
+      "aliases": [
+        "328/1952",
+        "regolamento per l'esecuzione del codice della navigazione",
+        "regolamento di esecuzione del codice della navigazione"
+      ],
+      "archive_names": [
+        "D.P.R. 328/1952 - Regolamento per l'esecuzione del codice della navigazione"
+      ],
+      "_added": "79.19.40.31 (part 6d): the Codice della navigazione's regolamento di esecuzione, loaded under exactly this name (its .name sidecar)"
     }
   },
   "codes": {
@@ -1149,6 +1175,22 @@
       }
     },
     "D.Lgs. 173/2024 - Testo unico delle sanzioni tributarie amministrative e penali": {
+      "text_as_of": "",
+      "status": "non ancora in vigore",
+      "status_from": "2027-01-01",
+      "replaced_by": "",
+      "replaced_by_document": "",
+      "loaded_on": "",
+      "source": {
+        "status": {
+          "from": "code",
+          "where": "document: its own application clause",
+          "passage": "Le disposizioni del presente testo unico si applicano a decorrere dal ((1° gennaio 2027)).",
+          "quote": "Le disposizioni del presente testo unico si applicano a decorrere dal ((1° gennaio 2027))."
+        }
+      }
+    },
+    "D.Lgs. 174/2024 - Testo unico dei tributi erariali minori": {
       "text_as_of": "",
       "status": "non ancora in vigore",
       "status_from": "2027-01-01",

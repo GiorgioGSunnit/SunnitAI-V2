@@ -109,7 +109,8 @@ def test_the_flag_is_off_by_default_and_the_flow_reads_it(monkeypatch):
     assert IF.rerank_candidates_enabled()
     src = Path(IF.__file__).read_text(encoding="utf-8")
     assert "if rerank_candidates_enabled() else None" in src
-    assert "grade_cap(article_rows, keep_now, anchors=held, reranked=reranked)" in src
+    # 79.19.40.31 (part 5): the cap read once per answer (GRADE_CAP) passed beside them
+    assert "grade_cap(article_rows, keep_now, cap_n, anchors=held, reranked=reranked)" in src
 
 
 def test_the_document_is_the_rubrica_and_the_first_1500_characters():

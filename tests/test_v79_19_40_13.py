@@ -208,12 +208,10 @@ def test_the_tuir_s_expression_does_not_claim_the_new_testo_unico():
 
 def test_the_seven_with_a_pdf_are_stored_not_yet_in_force_from_their_own_clause():
     """Read by scripts/law_currency.py --own-application from each PDF: «… si applicano (a decorrere) dal 1° gennaio
-    2027»; the D.Lgs. 174/2024 has no PDF and no record."""
+    2027». 79.19.40.31 (part 6e): the D.Lgs. 174/2024, with no PDF here, read the same way from its PDF since -- all
+    seven stored."""
     for key, name in TAX_TU.items():
         rec = L.record(name)
-        if key == "d.lgs. 174/2024":
-            assert rec == {}
-            continue
         assert rec["status"] == L.NOT_YET and rec["status_from"] == "2027-01-01"
         src = rec["source"]["status"]
         assert src["from"] == "code" and "presente testo unico" in src["quote"]
