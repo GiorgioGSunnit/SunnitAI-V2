@@ -29,6 +29,10 @@ to five, never one template alone: when its best template is above FLOOR, the
 ones within WINDOW of it, and the next one even outside WINDOW when it is
 alone there (decide with no auto-select). Switch TEMPLATE_SELECT_OPENING
 (default on).
+
+18 Dec 2026, a pasted case with the request at its end («... rediga l'atto di appello», «l'atto opportuno»): the
+whole request finds nothing and it has no opening. The caller then has the model name the act asked
+(document_generation.asked_act) and searches that name with as_list: a list of two to five, never one template alone.
 """
 import json
 import logging
@@ -190,13 +194,17 @@ def decide(scores, floor: float = FLOOR, margin: float = MARGIN,
 
 
 def select_templates(message: str, catalog: Sequence[Dict[str, Any]],
-                     exclude_codici: Optional[Set[str]] = None) -> Optional[List[Tuple[int, float]]]:
+                     exclude_codici: Optional[Set[str]] = None,
+                     as_list: bool = False) -> Optional[List[Tuple[int, float]]]:
     """Catalog indices (with scores) to offer for this request, [] when the
     catalog has nothing close enough, or None when selection by meaning is not
     available and the caller should fall back.
 
     exclude_codici: areas the request rules out (e.g. civil procedure when it
     names the c.p.p.). Dropped only if something above the floor remains.
+
+    as_list: the text is not the user's own words (the act the model read in the request): what it finds is offered
+    as a list of two to five, never one template alone, and no opening is searched.
     """
     loaded = _load(catalog)
     if loaded is None:
@@ -205,10 +213,21 @@ def select_templates(message: str, catalog: Sequence[Dict[str, Any]],
     q = _embed(message, matrix.shape[1])
     if q is None:
         return None
-    picked = decide(_without(matrix @ q, catalog, rows, exclude_codici))
-    if not picked and OPENING:
-        picked = _on_opening(message, catalog, matrix, rows, exclude_codici)
+    scores = _without(matrix @ q, catalog, rows, exclude_codici)
+    if as_list:
+        picked = _list(scores)
+    else:
+        picked = decide(scores)
+        if not picked and OPENING:
+            picked = _on_opening(message, catalog, matrix, rows, exclude_codici)
     return [(rows[p], s) for p, s in picked]
+
+
+def _list(scores) -> List[Tuple[int, float]]:
+    """Two to five templates to choose from, never one alone: [] when none reaches the floor or fewer than two are
+    left."""
+    picked = [(p, s) for p, s in decide(scores, margin=float("inf")) if s > -1.0]
+    return picked if len(picked) >= 2 else []
 
 
 def _without(scores, catalog, rows, exclude_codici):
