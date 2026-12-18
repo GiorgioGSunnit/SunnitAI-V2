@@ -17,12 +17,24 @@ scripts/template_selection/calibrate_v2.py.
 select_templates() returns None whenever it cannot decide - vectors missing or
 out of step with the catalog, embedding server down, numpy/httpx unavailable -
 and the caller then uses the keyword method it always had.
+
+17 Dec 2026, a request that tells its story: the whole message is what gets
+embedded, so the offence and the facts pull a request under FLOOR against a
+template's short text («scrivi una querela per ... da parte di ... che ha ...»
+found nothing while «scrivi una querela» found the template). When the whole
+request finds nothing the search runs once more on the request's opening - its
+first words as far as some template NAME covers them together, the act asked
+without the story (opening) - and what that finds is offered as a list of two
+to five, never one template alone. Switch TEMPLATE_SELECT_OPENING (default on).
 """
 import json
 import logging
 import os
+import re
 import threading
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+
+from .italian_stem import stem_word
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +57,21 @@ _MAX_MISSING_SHARE = 0.02
 INSTRUCT = ("Instruct: Data la richiesta di un avvocato, trova il modello di atto giuridico "
             "italiano che corrisponde al documento richiesto\nQuery: ")
 
+OPENING = os.getenv("TEMPLATE_SELECT_OPENING", "true").strip().lower() not in ("false", "0", "no", "off")
+_WORD = re.compile(r"[a-zàèéìòù]+", re.I)
+_STOP = frozenset(
+    "il lo la i gli le l un uno una di a da in con su per tra fra e o ed del dello della dei degli delle dell al "
+    "allo alla ai agli alle all dal dallo dalla dai dagli dalle dall nel nello nella nei negli nelle nell sul sullo "
+    "sulla sui sugli sulle sull che non si ex art artt".split())
+# words a request starts with before it names its document
+_REQUEST = frozenset(
+    "scrivi scrivimi scrivere scriva redigi redigimi redigere rediga prepara preparami preparare prepari "
+    "predisponi predisporre genera generami generare crea creami creare fammi fai fare serve servirebbe occorre "
+    "bisogno vorrei voglio puoi potresti può devo dovrei ho avrei mi me ci favore cortesemente buongiorno "
+    "buonasera salve ciao bozza modello documento aiutami stendere compila compilare".split())
+
 _lock = threading.Lock()
+_names: Dict[str, Any] = {"key": None, "sets": None}
 _cache: Dict[str, Any] = {"key": None, "matrix": None, "rows": None}
 
 
@@ -84,6 +110,43 @@ def _load(catalog: Sequence[Dict[str, Any]]):
         _cache.update(matrix=m, rows=[i for i, _ in pos])
         logger.info("template selection by meaning on: %d templates, %d dims", m.shape[0], m.shape[1])
         return m, _cache["rows"]
+
+
+def name_sets(catalog: Sequence[Dict[str, Any]]) -> List[frozenset]:
+    """Per template, the stems of the words of its name (bracketed references such as «(art. 336)» left out)."""
+    return [frozenset(stem_word(w) for w in _WORD.findall(re.sub(r"\([^)]*\)", " ", e.get("label") or "").lower())
+                      if w not in _STOP and len(w) > 2) for e in catalog]
+
+
+def _name_sets(catalog: Sequence[Dict[str, Any]]) -> List[frozenset]:
+    key = (len(catalog), catalog[0].get("filename") if catalog else None,
+           catalog[-1].get("filename") if catalog else None)
+    with _lock:
+        if _names["key"] != key:
+            _names.update(key=key, sets=name_sets(catalog))
+        return _names["sets"]
+
+
+def opening(message: str, sets: Sequence[frozenset], limit: int = 12) -> Optional[str]:
+    """The request from its start to the last word that some template name still covers together with the words
+    before it - the act asked, without the story. None when its first word that is no request word is in no name."""
+    got: Set[str] = set()
+    end, live = 0, sets
+    for m in _WORD.finditer(message or ""):
+        w = m.group().lower()
+        if w in _STOP or len(w) <= 2 or (not got and w in _REQUEST):
+            continue
+        s = stem_word(w)
+        if s in got:
+            end = m.end()
+            continue
+        nxt = [k for k in live if s in k]
+        if not nxt or len(got) >= limit:
+            break
+        got.add(s)
+        live = nxt
+        end = m.end()
+    return " ".join(message[:end].split()) if got else None
 
 
 def _embed(text: str, dims: int):
@@ -139,11 +202,40 @@ def select_templates(message: str, catalog: Sequence[Dict[str, Any]],
     q = _embed(message, matrix.shape[1])
     if q is None:
         return None
-    scores = matrix @ q
+    picked = decide(_without(matrix @ q, catalog, rows, exclude_codici))
+    if not picked and OPENING:
+        picked = _on_opening(message, catalog, matrix, rows, exclude_codici)
+    return [(rows[p], s) for p, s in picked]
+
+
+def _without(scores, catalog, rows, exclude_codici):
+    """The scores with the excluded areas' templates at -1, as long as something above the floor remains."""
     if exclude_codici:
         keep = [catalog[i].get("codice") not in exclude_codici for i in rows]
         masked = scores.copy()
         masked[[not k for k in keep]] = -1.0
         if masked.max() >= FLOOR:
-            scores = masked
-    return [(rows[p], s) for p, s in decide(scores)]
+            return masked
+    return scores
+
+
+def _on_opening(message, catalog, matrix, rows, exclude_codici) -> List[Tuple[int, float]]:
+    """The whole request found nothing: its opening searched alone, as a list of two to five matrix positions. []
+    when the request has no opening shorter than itself, the call fails or fewer than two templates are left."""
+    sets = _name_sets(catalog)
+    phrase = opening(message, [sets[i] for i in rows])
+    if not phrase or phrase == " ".join(message.split()):
+        return []
+    q = _embed(phrase, matrix.shape[1])
+    if q is None:
+        return []
+    picked = [(p, s) for p, s in decide(_without(matrix @ q, catalog, rows, exclude_codici), margin=float("inf"))
+              if s > -1.0]
+    # 79.19.40.33 (part 0b), the one change to the live file: decide fills a list of one up to two with the next
+    # template whatever its score (0.0 on a synthetic catalogue: an unrelated template offered); only the templates
+    # within WINDOW of the best count, so an opening that finds one offers nothing, as the docstring says
+    picked = [(p, s) for p, s in picked if s >= picked[0][1] - WINDOW] if picked else []
+    picked = picked if len(picked) >= 2 else []
+    logger.info("template selection by meaning: nothing on the whole request (%d characters), %d offered on its "
+                "opening (%d characters)", len(message), len(picked), len(phrase))
+    return picked

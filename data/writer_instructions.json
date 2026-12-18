@@ -1,0 +1,5 @@
+{
+  "_doc": "79.19.40.33 (part 2, WRITER_LINE_MATCH, default false; src/rag/opinion_writer.py:line_match): the writer's instructions kept as data. «line_match_retry»: the one closing line of the writer's second call when its main-line section does not argue the plan's «linea» -- {line} the article as the writer's message names it (corpus_laws.cited_label). A draft: «status» says so until the lawyer approves it (docs/copy_review.md lists it «bozza»).",
+  "status": "bozza",
+  "line_match_retry": "La linea principale del parere è l'art. {line}: nella sezione sulla linea principale argomenta questo articolo come linea principale e non presentare come linea principale un altro articolo."
+}

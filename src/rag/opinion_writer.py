@@ -281,6 +281,22 @@ CLAIM_JUDGE_TEXT = (
 _CLARIFY_RE = re.compile(r"\bpunt[oi]\s+(?:ancora\s+)?(?:da|di)\s+(?:chiarire|verificare|approfondire|precisare|accertare)|"
                          r"\bdomande\s+(?:per|al|da\s+porre)|\bchiarimenti\b|\binformazioni\s+da\s+(?:acquisire|chiedere)",
                          re.IGNORECASE)
+# 79.19.40.33 (part 2): WRITER_LINE_MATCH (default false) -- after the writer and before the checks, a rule reads the
+# opinion's main-line section: it must name the plan's «linea» and present no other article as the line; else the
+# writer called once more, the same material and one closing line (data/writer_instructions.json «line_match_retry»,
+# a draft); the second draft kept whatever it says. Logged writer_line_match {line, found, outcome, s}. Off: .32
+LINE_MATCH_FLAG = "WRITER_LINE_MATCH"
+WRITER_DATA_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data",
+                                "writer_instructions.json")
+_MAIN_LINE_RE = re.compile(r"\b(?:linea\s+(?:difensiva\s+)?principale|in\s+via\s+principale|tesi\s+principale|"
+                           r"difesa\s+principale)\b", re.IGNORECASE)
+# 79.19.40.33 (part 3): UNSOURCED_CASELAW (default false) -- a sentence of the prose reporting what a court or the case
+# law says (data/caselaw_markers.json) stays only when it, or a bracketed citation right after its full stop, names a
+# ruling handed to the writer; any other removed whole (caselaw_removed). Off: .32
+CASELAW_FLAG = "UNSOURCED_CASELAW"
+CASELAW_WHY = "nessuna pronuncia data al redattore nominata"
+CASELAW_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data",
+                            "caselaw_markers.json")
 SYSTEM = (SYSTEM_ROW_112 + "\n" + SYSTEM_RAILS + "\n" + DATES_RULE + "\n" + VERDICTS_RULE + "\n" + QUALIFICATION_RULE
           + "\n" + CONTRACT_TYPE_RULE + "\n" + RESOLUTION_RULE + "\n" + TIERS_RULE)
 # v79.19.28: the register's contract-type map (data); the road's name; the frame's penal riti (no contract type read)
@@ -1453,14 +1469,23 @@ def annotate(texts: Sequence[Dict[str, Any]], given: Dict[str, Any], verified: O
     by_key = {_key(k): v for k, v in passages.items()}
     said = sentence_texts(state) if by_key else {}
     sources = rulings.reasoning()           # v79.19.33: the passages as sources, with their estremi
-    rule = on_rule_passages(state, verified) if sources else {}        # 79.19.40.30 (part 3b): RULINGS_ON_LINES
+    fixed = line_fixed_passages(state, verified)        # 79.19.40.33 (part 1): RULINGS_LINE_FIXED, the line's articles
+    # 79.19.40.30 (part 3b): RULINGS_ON_LINES -- 79.19.40.33 (part 1): not on the line's articles with the fixed set on
+    rule = on_rule_passages(state, verified) if sources and fixed is None else {}
+    if fixed:
+        said = said or sentence_texts(state)
     out = []
     for t in texts:
         label = t["label"]
         extra = {"status": status_line(label, given, verified, state), "tier": tier_of(label, given)}
         if label in (given.get("lines") or []):
             extra["elements"] = element_lines(verified, label)
-        if by_key.get(_key(label)):         # 79.19.38 (C1): each with its case sentence («fatto»), not its S-id
+        if fixed and fixed.get(_key(label)) is not None:      # 79.19.40.33 (part 1): the fixed set, whatever was asked
+            if fixed[_key(label)]:
+                extra["passages"] = [{**p, "fatto": said.get(str(p.get("frase") or "").strip("[] "), "")}
+                                     for p in fixed[_key(label)]]
+                extra["sources"] = bool(sources)
+        elif by_key.get(_key(label)):         # 79.19.38 (C1): each with its case sentence («fatto»), not its S-id
             extra["passages"] = [{**p, "fatto": said.get(str(p.get("frase") or "").strip("[] "), "")}
                                  for p in by_key[_key(label)]]
             if sources:
@@ -1469,6 +1494,97 @@ def annotate(texts: Sequence[Dict[str, Any]], given: Dict[str, Any], verified: O
             extra["passages"] = list(extra.get("passages") or []) + rule[_key(label)]
             extra["sources"] = True
         out.append({**t, **extra})
+    return out
+
+
+def line_roles(verified: Optional[Dict[str, Any]]) -> List[Tuple[str, str]]:
+    """79.19.40.33 (part 1): (article, «linea» | «subordinata») of the step's view (each matter part's too), the
+    «linea difensiva» left out, each article once, the lead first."""
+    from .analysis_step import DEFENCE_LINE, LINE_KINDS, line_entries
+    out: List[Tuple[str, str]] = []
+    for _, a in _analyses(verified):
+        for kind, x in line_entries(a):
+            if kind != DEFENCE_LINE and str(x["articolo"]) not in [y for y, _ in out]:
+                out.append((str(x["articolo"]), "linea" if kind == LINE_KINDS[0] else "subordinata"))
+    return out
+
+
+def line_fixed_passages(state: Dict[str, Any], verified: Optional[Dict[str, Any]]
+                        ) -> Optional[Dict[Tuple[str, str], List[Dict[str, Any]]]]:
+    """79.19.40.33 (part 1): {article key: its passages} of each line article -- RULINGS_LINE_FIXED on and a record
+    built with it (its «line_pool»); None otherwise (the rulings as before). Each passage the ruling's rule-chosen
+    sentences, with its estremi, «fixed» its place in the order, «norma» True under the norm heading (any answer but
+    kept «sul caso»), else its case sentence («frase»). State «line_fixed» {label: {role, set}} for write (the context
+    fit and the log) and «rulings_on_rule» the norm-heading ones (the closing block prints them)."""
+    from . import rulings
+    record = state.get("rulings_record") or {}
+    if not rulings.line_fixed() or state.get("rulings_check") is None or "line_pool" not in record:
+        return None
+    out: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+    sets: Dict[str, Dict[str, Any]] = {}
+    for label, role in line_roles(verified):
+        got = rulings.line_fixed_set(record, label, lambda a, b: _key(a) == _key(b))
+        sets[label] = {"role": role, **got}
+        out[_key(label)] = [{"text": e["sentence"], "frase": e["frase"] if e["heading"] == rulings.ON_CASE else "",
+                             "estremi": rulings.reference(e), "fixed": i, "id": e["id"],
+                             **({"norma": True} if e["heading"] == rulings.ON_NORM else {})}
+                            for i, e in enumerate(got["handed"])]
+    state["line_fixed"] = sets
+    state["rulings_on_rule"] = norm_rulings(sets)
+    return out
+
+
+def norm_rulings(sets: Dict[str, Dict[str, Any]], gone: Sequence[Tuple[str, Any]] = ()) -> List[Dict[str, Any]]:
+    """79.19.40.33 (part 1): the fixed rulings handed under the norm heading, as the closing block prints them ({id,
+    article, estremi, passage, on_rule}); gone -- (label, id) cut for the context."""
+    from . import rulings
+    cut = set(gone)
+    return [{"id": e["id"], "article": e["article"], "estremi": e["estremi"], "passage": e["sentence"], "on_rule": True}
+            for label, x in sets.items() for e in x["handed"]
+            if e["heading"] == rulings.ON_NORM and (label, e["id"]) not in cut]
+
+
+def fit_line_fixed(texts: List[Dict[str, Any]], sets: Dict[str, Dict[str, Any]], measure: Callable[[List[Dict]], int],
+                   budget: int) -> Tuple[List[Dict[str, Any]], List[Tuple[str, Any]]]:
+    """79.19.40.33 (part 1): while the writer's message (measure: its tokens) is over budget, the fixed rulings cut
+    from the end of the order -- the subordinate articles' (the last subordinate first) before the line's; (the texts,
+    [(label, id) cut]). Nothing else is cut here."""
+    cut: List[Tuple[str, Any]] = []
+    order = [lab for lab, x in reversed(list(sets.items())) if x["role"] == "subordinata"] + \
+        [lab for lab, x in sets.items() if x["role"] == "linea"]
+    texts = [dict(t) for t in texts]
+    for label in order:
+        while measure(texts) > budget:
+            t = next((t for t in texts if t["label"] == label or _key(t["label"]) == _key(label)), None)
+            mine = [p for p in (t or {}).get("passages") or [] if "fixed" in p]
+            if not mine:
+                break
+            last = max(mine, key=lambda p: p["fixed"])
+            t["passages"] = [p for p in t["passages"] if p is not last]
+            cut.append((label, last["id"]))
+        if measure(texts) <= budget:
+            break
+    return texts, cut
+
+
+def log_line_fixed(sets: Dict[str, Dict[str, Any]], gone: Sequence[Tuple[str, Any]], budget: int) -> List[Dict]:
+    """79.19.40.33 (part 1): one «rulings_line_fixed» line per line article -- {article, role, handed [{id, estremi,
+    heading}] in order, labels {heading: n}, cut [ids], why_cut {id: «RULINGS_LINE_MAX» | «contesto»}, set_sig}."""
+    from .verbose_logger import vlog
+    out = []
+    for label, x in sets.items():
+        ctx = [i for lab, i in gone if lab == label]
+        handed = [e for e in x["handed"] if e["id"] not in ctx]
+        why = {**{i: "RULINGS_LINE_MAX" for i in x["cut"]}, **{i: "contesto" for i in ctx}}
+        got = {"article": label, "role": x["role"],
+               "handed": [{"id": e["id"], "estremi": e["estremi"], "heading": e["heading"]} for e in handed],
+               "labels": {h: sum(1 for e in handed if e["heading"] == h) for h in dict.fromkeys(
+                   e["heading"] for e in handed)},
+               "cut": list(x["cut"]) + ctx, "why_cut": why, "set_sig": x["set_sig"]}
+        if ctx:
+            got["budget"] = budget
+        vlog("rulings_line_fixed", got)
+        out.append(got)
     return out
 
 
@@ -2124,6 +2240,7 @@ REMOVAL_REASONS = {
     "label_only_removed": "punto d'elenco rimasto con la sola etichetta dopo la pronuncia tolta",    # 79.19.40.31 (6b)
     "letter_body_removed": "testo di un punto letterato il cui titolo è stato tolto",              # 79.19.40.31 (6c)
     "claim_removed": "frase che il testo dell'articolo non sostiene (controllo delle affermazioni)",   # .31 (3b)
+    "caselaw_removed": "frase sulla giurisprudenza senza una pronuncia data al redattore",           # .33 (part 3)
     "figure_removed": "cifra (pena, riduzione, termine, prescrizione) che il blocco processuale non contiene: {figures}",
 }
 
@@ -2620,7 +2737,7 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
            dated: str = "", rulings: Sequence[str] = (), passages: Optional[Dict[str, str]] = None,
            rites: Sequence[Dict[str, Any]] = (), offences: Optional[Dict[str, Dict[str, Any]]] = None,
            no_terms: bool = False, figures: Optional[Dict[str, Any]] = None,
-           drop: Sequence[str] = ()) -> Tuple[str, Dict[str, Any]]:
+           drop: Sequence[str] = (), caselaw: bool = False) -> Tuple[str, Dict[str, Any]]:
     """The four code checks on the prose: (the text as printed, {"articles_removed": [...], "rulings_stripped": [...],
     "terms_flagged": [...], "terms_unmarked_by_known": [...], "facts_contested": [...]}). v79.19.10 (item 1):
     terms_unmarked_by_known {terms, sentence} -- the terms absent from the rendered section that the known text (the
@@ -2647,6 +2764,8 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
     log: Dict[str, Any] = empty_log()
     if rulings:
         log["rulings_cited"] = []
+    if caselaw:                         # 79.19.40.33 (part 3): UNSOURCED_CASELAW
+        log["caselaw_removed"], log["caselaw_kept"] = [], []
     facts = proven_facts(verified)
     out_paragraphs: List[str] = []
     touched: List[bool] = []        # 79.19.40.14 (item 4b): the paragraphs a removal changed (tidy_lists)
@@ -2686,7 +2805,8 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
             mark = _LIST_MARK_RE.match(sentence)
             if not kept and mark and reopen is None and not carry:
                 carry = mark.group(0)
-        for sentence in _sentences(paragraph):
+        sents = _sentences(paragraph)
+        for at, sentence in enumerate(sents):
             # v79.19.35.1 (row 138): a citation standing alone on its line («- Cass. …;», «(Cass. …).») belongs to the
             # sentence before it -- grounded on that sentence's content
             alone = not content_stems(_RULING_RE.sub(" ", sentence))
@@ -2754,6 +2874,23 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                     log["ruling_clause_removed"].append({"clause": _clause_diff(body, clean), "sentence": sentence[:200],
                                                          "now": clean[:200]})
                 stripped = (mark.group(0) if mark else "") + clean
+            if caselaw and reports_caselaw(stripped):     # 79.19.40.33 (part 3): what the courts say, with its source
+                after = sents[at + 1] if at + 1 < len(sents) else ""
+                named = any(cites_ruling(stripped, e) for e in rulings or ()) or (
+                    after.lstrip().startswith("(") and not content_stems(_RULING_RE.sub(" ", after))
+                    and any(cites_ruling(after, e) for e in rulings or ()))
+                if named:
+                    log["caselaw_kept"].append({"sentence": stripped[:200]})
+                elif len(log["rulings_stripped"]) + len(log["rulings_ungrounded"]) > n_stripped:
+                    # a ruling not handed over named in it: the existing check's removal, logged once, there
+                    log["ruling_sentence_removed"].append({"sentence": sentence[:200], "now": stripped[:200],
+                                                           "caselaw": True})
+                    dropped(sentence)
+                    continue
+                else:
+                    log["caselaw_removed"].append({"sentence": sentence[:200], "why": CASELAW_WHY})
+                    dropped(sentence)
+                    continue
             # v79.19.31: a date neither the case nor the block nor the reference date has is removed -- the sentence
             # rewritten without it, or dropped (without_dates) -- and counted; the writer's instruction stays
             invented = invented_dates(stripped, ctx)
@@ -3072,6 +3209,164 @@ def limiting_material(state: Dict[str, Any], given: Dict[str, Any], rows: Sequen
     return out_rows
 
 
+def rematch_line(raw: str, cut: Any, seen: Dict[str, Any], line: str, labels: Sequence[str], messages: List[Any],
+                 limit: int, call: Optional[Callable[[List[Any], int], str]] = None) -> Tuple[str, Any, Dict, Dict]:
+    """79.19.40.33 (part 2): (the draft kept, its cut, its call's reply, the log). The first draft's main-line section
+    read (line_match); when it fails, the writer called once more with the same messages and one closing line
+    (writer_instructions «line_match_retry»), the second draft kept whatever it says (a failed or empty second call:
+    the first). Logged writer_line_match {line, found, outcome «ok» / «rewritten_ok» / «rewritten_mismatch», s}."""
+    from langchain_core.messages import HumanMessage
+    from . import corpus_laws
+    from .verbose_logger import vlog
+    t0 = time.time()
+    first = line_match(raw, line, labels)
+    got = {"line": line, "found": first["found"], "outcome": "ok", "section": first["section"]}
+    if not first["ok"]:
+        closing = writer_data()["line_match_retry"].format(line=corpus_laws.cited_label(line))
+        again = ""
+        reply_reset()
+        try:
+            again = str((call or _default_call)(list(messages[:-1]) + [HumanMessage(
+                content=f"{messages[-1].content}\n\n{closing}")], limit) or "")
+        except Exception as exc:        # noqa: BLE001 -- the first draft stands
+            logger.warning("opinion_writer: the line-match call failed: %s", exc)
+            got["error"] = f"{type(exc).__name__}: {exc}"[:200]
+        if again.strip():
+            seen = reply_seen()
+            raw, cut = cut_closed(again, seen)
+            second = line_match(raw, line, labels)
+            got.update(found=second["found"], section=second["section"],
+                       outcome="rewritten_ok" if second["ok"] else "rewritten_mismatch")
+        else:
+            got["outcome"] = "rewritten_mismatch"
+    got["s"] = round(time.time() - t0, 1)
+    vlog("writer_line_match", got)
+    return raw, cut, seen, got
+
+
+def line_match_on() -> bool:
+    """79.19.40.33 (part 2): WRITER_LINE_MATCH, default false."""
+    return feature_flags.enabled(LINE_MATCH_FLAG)
+
+
+_WRITER_DATA: Dict[str, Any] = {}
+
+
+def writer_data() -> Dict[str, Any]:
+    """79.19.40.33 (part 2): data/writer_instructions.json, read once."""
+    if not _WRITER_DATA:
+        with open(WRITER_DATA_FILE, encoding="utf-8") as fh:
+            _WRITER_DATA.update(json.load(fh))
+    return _WRITER_DATA
+
+
+def plan_line(verified: Optional[Dict[str, Any]]) -> str:
+    """79.19.40.33 (part 2): the plan's «linea» article (line_roles' first «linea»), "" when none."""
+    return next((label for label, role in line_roles(verified) if role == "linea"), "")
+
+
+def main_line_section(text: str) -> str:
+    """79.19.40.33 (part 2): the opinion's main-line section -- from a heading naming the main line (_MAIN_LINE_RE) to
+    the next heading; with no such heading, the paragraphs that name it. "" when the opinion has neither."""
+    paragraphs = (text or "").split("\n")
+    out: List[str] = []
+    inside = False
+    for p in paragraphs:
+        if heading_line(p):
+            if inside:
+                break
+            inside = bool(_MAIN_LINE_RE.search(p))
+            continue
+        if inside:
+            out.append(p)
+    if out:
+        return "\n".join(out).strip()
+    return "\n".join(p for p in paragraphs if p.strip() and not heading_line(p) and _MAIN_LINE_RE.search(p)).strip()
+
+
+def _cites(sentence: str, label: str) -> bool:
+    """The sentence cites the article -- a code's by key (citations.article_refs), a special law's by law_cited."""
+    from . import citations
+    return any(_key(citations.label(r)) == _key(label) for r in citations.article_refs(sentence or "")) or \
+        law_cited(sentence, label)
+
+
+def line_match(text: str, line: str, labels: Sequence[str]) -> Dict[str, Any]:
+    """79.19.40.33 (part 2): {"ok", "section" (found), "found": the articles the section presents as the line} -- the
+    articles cited in its sentences naming the main line (_MAIN_LINE_RE; none: the first article the section cites).
+    ok: the section cites the plan's line and presents no other article as the line. labels: the given articles (a
+    special law's read by law_cited); a code article cited and not given counts too (citations.article_refs)."""
+    from . import citations
+    section = main_line_section(text)
+    if not section:
+        return {"ok": False, "section": False, "found": []}
+    sents = [s for p in section.split("\n") if p.strip() for s in _sentences(p)]
+    marked = [s for s in sents if _MAIN_LINE_RE.search(s)]
+    citing = [s for s in sents if citations.article_refs(s) or any(law_cited(s, x) for x in labels)]
+    said = [s for s in marked if s in citing] or citing[:1]
+    found: List[str] = []
+    for s in said:
+        found += [citations.label(r) for r in citations.article_refs(s)]
+        found += [x for x in labels if law_cited(s, x)]
+    found = list(dict.fromkeys(found))
+    if not [s for s in marked if s in citing]:
+        found = found[:1]                       # no sentence names the line: the first article the section argues
+    named = any(_cites(s, line) for s in sents)
+    others = [x for x in found if x != line and _key(x) != _key(line)]
+    return {"ok": named and not others, "section": True, "found": found}
+
+
+def caselaw_on() -> bool:
+    """79.19.40.33 (part 3): UNSOURCED_CASELAW, default false."""
+    return feature_flags.enabled(CASELAW_FLAG)
+
+
+_CASELAW: Dict[str, Any] = {}
+
+
+def caselaw_markers() -> Dict[str, List["re.Pattern[str]"]]:
+    """79.19.40.33 (part 3): data/caselaw_markers.json's patterns, compiled once."""
+    if not _CASELAW:
+        with open(CASELAW_FILE, encoding="utf-8") as fh:
+            data = json.load(fh)
+        _CASELAW.update({k: [re.compile(x, re.IGNORECASE) for x in data.get(k) or []]
+                         for k in ("frames", "courts", "reporting")})
+    return _CASELAW
+
+
+def reports_caselaw(sentence: str) -> bool:
+    """79.19.40.33 (part 3): the sentence reports what a court or the case law says -- a «frames» pattern, or a «courts»
+    and a «reporting» pattern (data/caselaw_markers.json), its ruling citations taken out first."""
+    plain = _RULING_RE.sub(" ", sentence or "")
+    m = caselaw_markers()
+    return any(x.search(plain) for x in m["frames"]) or \
+        (any(x.search(plain) for x in m["courts"]) and any(x.search(plain) for x in m["reporting"]))
+
+
+def rulings_line_fixed_on(state: Dict[str, Any]) -> bool:
+    """79.19.40.33 (part 1): the fixed set was built for this answer (annotate: state «line_fixed»)."""
+    from . import rulings
+    return rulings.line_fixed() and isinstance((state or {}).get("line_fixed"), dict)
+
+
+def estimate_tokens(text: str) -> int:
+    """79.19.40.33 (part 1): a text's tokens as the section fit counts them (section_fit._estimate)."""
+    from . import section_fit
+    return section_fit._estimate(text or "")
+
+
+def fixed_budget() -> int:
+    """79.19.40.33 (part 1): what the writer's message may take -- the model's context (MODEL_CONTEXT_TOKENS) less the
+    reply's cap (WRITER_MAX_TOKENS, and the thinking's extra when the writer's thinking is asked) and the margin."""
+    from . import section_fit
+    from .lawyer_method import thinking_supported
+    extra = 0
+    if thinking_supported() and writer_thinking():
+        from .ai_chat import THINKING_EXTRA_TOKENS
+        extra = THINKING_EXTRA_TOKENS
+    return section_fit.context_tokens() - max_tokens() - extra - section_fit.MARGIN_TOKENS
+
+
 def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Sequence[Dict[str, Any]], case: str,
           rendered: str, call: Optional[Callable[[List[Any], int], str]] = None,
           fetch: Optional[Callable[[List[Tuple[str, str]]], List[Dict[str, Any]]]] = None,
@@ -3085,6 +3380,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     t0 = time.time()
     records = state.get("records") or {}
     state.pop("rulings_on_rule", None)                  # 79.19.40.30 (part 3b): on_rule_passages sets it, when on
+    state.pop("line_fixed", None)                       # 79.19.40.33 (part 1): annotate sets it, when on
     given_material = material(state, verified)          # v79.19.12 (item 2): lines + grade 3, grade 2 withheld
     # 79.19.37.1 (addendum, «B»): the same unit's articles that limit a line or a «Confermato», under «Confermati»
     limiting_rows = limiting_material(state, given_material, list(rows or []) + reserve_rows(state), limits, fetch)
@@ -3121,14 +3417,16 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     # 79.19.40.31 (part 2): with BODY_FIGURES_FROM_BLOCK and a block rendered, its figures given and checked
     fixed = block_figures(rendered) if body_figures() and (rendered or "").strip() else []
     asked = engine_questions(state)                       # v79.19.35 (row 128)
-    human = human_message(case, texts, rendered, questions_line(state) or asked_line(state), reference,   # v79.19.16:
-                          asked,        # «Domande poste»; 79.19.40.14 (item 3): the questions numbered, in their order
-                          note=note,    # 79.19.40.23 (DISTINCTION_NOTES): before the material, never a source
-                          cover=cover,  # 79.19.40.30 (part 2, WRITER_COVER_GIVEN)
-                          figures=fixed)    # 79.19.40.31 (part 2, BODY_FIGURES_FROM_BLOCK)
     no_procedure = procedure_unavailable(state) if not (rendered or "").strip() else ""     # 79.19.40.12 (F)
-    if no_procedure:
-        human += f"\n\n{PROCEDURE_HEADING}:\n{PROCEDURE_NONE_WRITER}"
+
+    def make_human(ts: Sequence[Dict[str, Any]]) -> str:      # 79.19.40.33 (part 1): rebuilt after a context cut
+        out = human_message(case, ts, rendered, questions_line(state) or asked_line(state), reference,   # v79.19.16:
+                            asked,      # «Domande poste»; 79.19.40.14 (item 3): the questions numbered, in their order
+                            note=note,  # 79.19.40.23 (DISTINCTION_NOTES): before the material, never a source
+                            cover=cover,    # 79.19.40.30 (part 2, WRITER_COVER_GIVEN)
+                            figures=fixed)  # 79.19.40.31 (part 2, BODY_FIGURES_FROM_BLOCK)
+        return out + (f"\n\n{PROCEDURE_HEADING}:\n{PROCEDURE_NONE_WRITER}" if no_procedure else "")
+    human = make_human(texts)
     sources = given_rulings(texts)                 # v79.19.33: the checked rulings given as sources
     on_rule_given = [p["estremi"] for t in texts if t.get("text") for p in t.get("passages") or [] if p.get("norma")]
     parts = civil_parts(verified)                  # v79.19.34: a civil matter beside the penal one
@@ -3138,6 +3436,25 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                          on_rule=bool(on_rule_given),       # 79.19.40.30 (parts 2 and 3b)
                          case_rulings=must_cite() and bool(case_given),         # 79.19.40.31 (part 4)
                          figures=bool(fixed))                                   # 79.19.40.31 (part 2)
+    fixed_sets = state.get("line_fixed") if rulings_line_fixed_on(state) else None     # 79.19.40.33 (part 1)
+    fixed_log: List[Dict[str, Any]] = []
+    if fixed_sets:
+        budget = fixed_budget()
+
+        def measure(ts: List[Dict[str, Any]]) -> int:
+            return estimate_tokens(system) + estimate_tokens(make_human(ts))
+        texts, gone = fit_line_fixed(texts, fixed_sets, measure, budget)
+        if gone:                        # the message rebuilt with what is left, and what depends on it
+            human = make_human(texts)
+            sources = given_rulings(texts)
+            on_rule_given = [p["estremi"] for t in texts if t.get("text") for p in t.get("passages") or []
+                             if p.get("norma")]
+            case_given = case_rulings(texts)
+            system = system_text(bool(sources), two_parts=bool(parts), questions=not unasked, cover=bool(cover),
+                                 on_rule=bool(on_rule_given), case_rulings=must_cite() and bool(case_given),
+                                 figures=bool(fixed))
+            state["rulings_on_rule"] = norm_rulings(fixed_sets, gone)
+        fixed_log = log_line_fixed(fixed_sets, gone, budget)
     messages = [SystemMessage(content=system), HumanMessage(content=human)]
     raw, error = "", ""
     material_chars = sum(int(t.get("chars") or 0) for t in texts)
@@ -3171,6 +3488,9 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     call_s = round(time.time() - t_call, 1)
     seen = reply_seen()                 # 79.19.40.30 (part 1): the last call's finish, cap and tokens (this thread's)
     raw, cut = cut_closed(raw, seen)    # 79.19.40.30 (part 1b): a reply cut at its cap closed at its last sentence
+    line_check: Optional[Dict[str, Any]] = None     # 79.19.40.33 (part 2): WRITER_LINE_MATCH, the single call's draft
+    if line_match_on() and claims is None and raw.strip() and not state.get("no_lead_exposure") and plan_line(verified):
+        raw, cut, seen, line_check = rematch_line(raw, cut, seen, plan_line(verified), given, messages, limit, call)
     flagged: List[str] = []
     srcs_of_claims = claims.pop("_srcs", []) if claims is not None else []
     if claims is not None and raw.strip():      # v79.19.30: a legal statement no kept claim holds, marked
@@ -3184,7 +3504,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                        passages=source_passages(texts), rites=state.get("rites") or (),        # v79.19.37 (A)
                        offences=state.get("offence_procedure"), no_terms=bool(no_procedure),
                        figures=figures_context(rendered, case, "\n".join([case, rendered] + list(sources)))
-                       if fixed else None, drop=(claimed or {}).get("remove") or ()) \
+                       if fixed else None, drop=(claimed or {}).get("remove") or (),
+                       caselaw=caselaw_on()) \
         if raw.strip() else ("", empty_log())
     # 79.19.40.24 (item 2): with a distinction note shown, a phrase pointing at it (an orientation indicated, the
     # guidance given, the note) taken out -- logged note_refs_removed
@@ -3242,6 +3563,16 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         out["rulings_on_rule"] = on_rule_given
     if fixed:                           # 79.19.40.31 (part 2): the block's figures given
         out["block_figures"] = fixed
+    if fixed_log:                       # 79.19.40.33 (part 1): RULINGS_LINE_FIXED, per line article
+        out["rulings_line_fixed"] = fixed_log
+    if line_check is not None:          # 79.19.40.33 (part 2): WRITER_LINE_MATCH
+        out["writer_line_match"] = line_check
+        out["line_mismatch"] = line_check["outcome"] != "ok" and line_check["outcome"] != "rewritten_ok"
+    if "caselaw_removed" in log:        # 79.19.40.33 (part 3): UNSOURCED_CASELAW
+        from .verbose_logger import vlog
+        vlog("caselaw_unsourced", {"removed": [x["sentence"] for x in log["caselaw_removed"]],
+                                   "kept": [x["sentence"] for x in log["caselaw_kept"]],
+                                   "why": [x["why"] for x in log["caselaw_removed"]]})
     if claimed is not None:             # 79.19.40.31 (part 3b): CLAIM_CHECK
         out["claim_check"] = {**{k: v for k, v in claimed.items() if k != "verdicts"},
                               "removed": len(log.get("claim_removed") or [])}

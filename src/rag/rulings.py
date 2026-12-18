@@ -88,6 +88,18 @@ NO_RULINGS_LINE = "Nessuna pronuncia del corpus cita le norme applicate."
 ON_LINES_FLAG = "RULINGS_ON_LINES"
 PER_LINE_SETTING = "RULINGS_PER_LINE"
 PER_LINE_DEFAULT = 3
+# 79.19.40.33 (part 1): RULINGS_LINE_FIXED (default false) -- for each article holding the role «linea» or «subordinata»
+# after the line step, every ruling linked to it that passes the rule filters and has a rule-chosen sentence (build's
+# «with_sentences»: the read rulings with candidate sentences, the criminal ones on a civil record not naming its
+# institution left out) is handed to the writer, whatever the linking call or the check answered; the passage handed
+# is its rule-chosen sentences, the order Sezioni Unite first, then the newest date, then the number; at most
+# RULINGS_LINE_MAX (default 12) an article. The check's answer is a label only: kept «sul caso» -> on the case, any
+# other answer (or none, or a failed call) -> on the norm. Build keeps them in the record («line_pool», every record
+# article: the line is not known yet); the writer chooses the line's after the step (opinion_writer.line_fixed_texts)
+LINE_FIXED_FLAG = "RULINGS_LINE_FIXED"
+LINE_MAX_SETTING = "RULINGS_LINE_MAX"
+LINE_MAX_DEFAULT = 12
+ON_CASE, ON_NORM = "sul caso", "sulla norma"
 ON_RULE_TITLE = "**Pronunce sulla norma (principi non riferiti ai fatti del caso)**"
 SECTION_TITLES["on_rule"] = ON_RULE_TITLE
 PREVALENT = ("orientamento prevalente: elemento {side} ({n} pronunce su {tot}); orientamento minoritario: elemento "
@@ -178,6 +190,68 @@ def enabled() -> bool:
 def on_lines() -> bool:
     """79.19.40.30 (part 3b): RULINGS_ON_LINES, default false."""
     return feature_flags.enabled(ON_LINES_FLAG)
+
+
+def line_fixed() -> bool:
+    """79.19.40.33 (part 1): RULINGS_LINE_FIXED, default false."""
+    return feature_flags.enabled(LINE_FIXED_FLAG)
+
+
+def line_max() -> int:
+    """79.19.40.33 (part 1): RULINGS_LINE_MAX (default 12); not a number, 0 or below: 12."""
+    raw = os.getenv(LINE_MAX_SETTING)
+    if raw is None or not str(raw).strip():
+        return LINE_MAX_DEFAULT
+    try:
+        n = int(str(raw).strip())
+    except ValueError:
+        logger.warning("%s=%r is not a number: %d", LINE_MAX_SETTING, raw, LINE_MAX_DEFAULT)
+        return LINE_MAX_DEFAULT
+    return n if n > 0 else LINE_MAX_DEFAULT
+
+
+def fixed_entry(r: Dict[str, Any]) -> Dict[str, Any]:
+    """79.19.40.33 (part 1): a ruling of the fixed set as build reads it before any model call -- its id, article,
+    estremi, Sezioni Unite, date (ISO), number, and «sentence»: its rule-chosen sentences (candidate_sentences, in the
+    text's order) joined."""
+    when = r.get("date")
+    return {"id": r.get("id"), "article": r.get("article"), "estremi": r.get("estremi"), "su": bool(r.get("su")),
+            "date": when.isoformat() if hasattr(when, "isoformat") else (str(when) if when else None),
+            "number": int(((r.get("parsed") or {}).get("number")) or 0),
+            "sentence": " ".join(str(x).strip() for x in r.get("candidates") or [] if str(x).strip()),
+            "in_map": bool(r.get("in_map"))}
+
+
+def fixed_order(e: Dict[str, Any]) -> Tuple:
+    """79.19.40.33 (part 1): Sezioni Unite first, then the newest date (none last), then the ruling's number, then its
+    id -- no model output."""
+    try:
+        day = date.fromisoformat(str(e.get("date"))[:10]).toordinal() if e.get("date") else 0
+    except ValueError:
+        day = 0
+    return (0 if e.get("su") else 1, 0 if day else 1, -day, int(e.get("number") or 0), str(e.get("id") or ""))
+
+
+def line_fixed_set(record: Optional[Dict[str, Any]], label: str, same: Callable[[str, str], bool],
+                   cap: Optional[int] = None) -> Dict[str, Any]:
+    """79.19.40.33 (part 1): one line article's fixed set -- {"handed": [entries in order, each with «heading» (ON_CASE
+    when the check kept it «sul caso», with its «frase»; else ON_NORM)], "cut": [ids past the cap], "set_sig": a short
+    hash of the ordered list (ids and sentences)}; the record's «line_pool» for the article (matched by same)."""
+    pool = next((v for k, v in ((record or {}).get("line_pool") or {}).items() if same(k, label)), [])
+    ordered = sorted([dict(e) for e in pool if e.get("sentence")], key=fixed_order)
+    n = line_max() if cap is None else cap
+    kept = {(r.get("id"), r.get("article")): r for r in (record or {}).get("kept") or []}
+    handed = []
+    for e in ordered[:n]:
+        hit = kept.get((e.get("id"), e.get("article")))
+        handed.append({**e, "heading": ON_CASE if hit else ON_NORM, "frase": (hit or {}).get("frase") or ""})
+    return {"handed": handed, "cut": [e["id"] for e in ordered[n:]], "set_sig": set_sig(ordered[:n])}
+
+
+def set_sig(entries: Sequence[Dict[str, Any]]) -> str:
+    """79.19.40.33 (part 1): the short hash of an ordered fixed list (ids and sentences)."""
+    import hashlib
+    return hashlib.sha1("\n".join(f"{e['id']}\t{e['sentence']}" for e in entries).encode("utf-8")).hexdigest()[:12]
 
 
 def per_line() -> int:
@@ -1532,6 +1606,8 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
     body = texts(session, [x for ranked, _ in preselected.values() for r in ranked[:PRESELECT_PER_ARTICLE]
                            for x in r["sections"]])
     log["signatures_stripped"] = sum(len(SIGNATURE_RE.findall(t or "")) for t in body.values())     # v79.8
+    fixing = line_fixed()                       # 79.19.40.33 (part 1)
+    line_pool: Dict[str, List[Dict[str, Any]]] = {}
     for ranked, _ in preselected.values():      # v79.12.5 (item 9): no date yet -- the ruling's own, in its text read
         for r in ranked[:PRESELECT_PER_ARTICLE]:
             if r.get("date") is None:
@@ -1563,6 +1639,8 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
         tail = [r for r in ranked[PRESELECT_PER_ARTICLE:] if not r.get("penal_off")]
         ordered = [r for r in head if r["candidates"]] + [r for r in head if not r["candidates"]] + tail
         log["articles"][label]["with_sentences"] = sum(1 for r in head if r["candidates"])
+        if fixing:                  # 79.19.40.33 (part 1): before any model call, the set each line article may get
+            line_pool[label] = [fixed_entry(r) for r in head if r["candidates"]]
         shortlist[label] = ordered[:GRADED_PER_ARTICLE]
         counts["rank_demoted"] += sum(1 for r in ordered[GRADED_PER_ARTICLE:] if demoted(r.get("parsed")))
         counts["shortlist_cut"] += sum(1 for r in ordered[GRADED_PER_ARTICLE:] if not demoted(r.get("parsed")))
@@ -1639,6 +1717,8 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
                                                                      if e["id"] == r.get("element_id")), "")}
     out = {"kept": [entry(r) for r in kept],
            "orientations": orientations, "landmarks": landmarks or {}, "log": log}
+    if fixing:              # 79.19.40.33 (part 1): the rule-chosen set, every record article
+        out["line_pool"] = line_pool
     if on_lines():          # 79.19.40.30 (part 3b): each article's rulings with a quoted passage, in the kept's order
         out["on_rule_pool"] = {k: [entry(r) for r in sorted(graded[k], key=kept_order) if r.get("passage")]
                                for k in records if k in graded}

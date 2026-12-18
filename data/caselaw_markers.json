@@ -1,0 +1,33 @@
+{
+  "_doc": "79.19.40.33 (part 3, UNSOURCED_CASELAW, default false; src/rag/opinion_writer.py:reports_caselaw): the words that mark a sentence of the opinion's prose as reporting what a court or the case law says. A sentence reports case law when it holds a «frames» pattern, or a «courts» pattern and a «reporting» pattern. Each a regular expression, case ignored, matched on the sentence with its ruling citations taken out. A sentence on what a judge will have to assess holds no court's statement and is not marked: «giudice» alone is in no list.",
+  "frames": [
+    "\\bsecondo\\s+(?:la|una|costante|consolidata)\\s+(?:\\w+\\s+)?giurisprudenza\\b",
+    "\\bper\\s+(?:la|costante|consolidata)\\s+(?:\\w+\\s+)?giurisprudenza\\b",
+    "\\bgiurisprudenza\\s+(?:costante|consolidata|maggioritaria|prevalente|ormai\\s+pacifica|di\\s+legittimità|di\\s+merito)\\b",
+    "\\borientamento\\s+(?:consolidato|costante|prevalente|maggioritario|giurisprudenziale)\\b",
+    "\\b(?:è|costituisce)\\s+(?:ormai\\s+)?(?:principio|ius\\s+receptum)\\s+(?:consolidato|pacifico)\\b",
+    "\\bdiritto\\s+vivente\\b",
+    "\\bin\\s+giurisprudenza\\b",
+    "\\bla\\s+giurisprudenza\\b"
+  ],
+  "courts": [
+    "\\b(?:la\\s+)?(?:suprema\\s+)?(?:corte\\s+di\\s+)?cassazione\\b",
+    "\\bsezioni\\s+unite\\b",
+    "\\bla\\s+corte\\b",
+    "\\bcorte\\s+(?:costituzionale|suprema|d['’]appello|di\\s+appello|europea|di\\s+giustizia)\\b",
+    "\\bconsiglio\\s+di\\s+stato\\b",
+    "\\bsupremo\\s+collegio\\b",
+    "\\bgiudici\\s+di\\s+(?:legittimità|merito)\\b",
+    "\\b(?:i|alcuni)\\s+giudici\\b",
+    "\\ble\\s+corti\\b",
+    "\\bgiurisprudenza\\b"
+  ],
+  "reporting": [
+    "\\bha(?:nno)?\\s+(?:più\\s+volte\\s+|ripetutamente\\s+|da\\s+tempo\\s+|costantemente\\s+)?(?:chiarito|ribadito|affermato|precisato|stabilito|statuito|riconosciuto|escluso|ritenuto|sancito|osservato|evidenziato|sottolineato|affermato|deciso|qualificato|negato|ammesso|confermato|spiegato)\\b",
+    "\\b(?:afferma|affermano|ritiene|ritengono|esclude|escludono|riconosce|riconoscono|chiarisce|precisa|ribadisce|insegna|insegnano|sostiene|sostengono|richiede|richiedono|qualifica|nega|ammette|considera|considerano)\\b",
+    "\\bha(?:nno)?\\s+avuto\\s+modo\\s+di\\b",
+    "\\bsi\\s+(?:è|sono)\\s+(?:pronunciat[aoei]|espress[aoei]|orientat[aoei])\\b",
+    "\\bè\\s+(?:costante|consolidata|pacifica)\\b",
+    "\\bsecondo\\s+(?:la|le|i)\\b"
+  ]
+}

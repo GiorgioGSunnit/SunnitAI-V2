@@ -107,6 +107,10 @@ EXTRA = (
     # 79.19.40.32 (part 2b): the rulings check's instruction with the third answer «sulla norma»
     ("rulings", "CHECK_SYSTEM_ON_RULE", "Pronunce: istruzione al modello che verifica i passaggi sul caso, con la terza "
                                         "risposta «sulla norma» (RULINGS_ON_LINES, 79.19.40.32, parte 2b)"),
+    # 79.19.40.32.1: the notes' facts check
+    ("distinction_notes", "FACTS_SYSTEM", "Note di distinzione: istruzione al modello che verifica se il caso "
+                                          "racconta la situazione di ciascuna nota (NOTE_FACTS_CHECK, "
+                                          "79.19.40.32.1)"),
     ("opinion_writer", "MUST_CITE_RULE", "Parere: istruzione al redattore sull'uso delle pronunce sul caso "
                                          "(RULINGS_MUST_CITE, 79.19.40.31, parte 4)"),
     ("article_answer", "EXPLAIN_SYSTEM", "Domanda su un articolo: istruzione al modello per la breve spiegazione del "
@@ -407,6 +411,9 @@ DATA = (
     # date line and the warning on a law the corpus marks as replaced, repealed or not yet in force
     ("sources_block.json", "Parere e approfondimento (SOURCES_CURRENCY): il blocco «Fonti normative e aggiornamento dei "
                            "testi» — bozza da approvare dall'avvocato"),
+    # 79.19.40.33 (part 2, WRITER_LINE_MATCH): the closing line of the writer's second call (an instruction, a draft)
+    ("writer_instructions.json", "Redattore (WRITER_LINE_MATCH): la riga in coda alla seconda chiamata quando la "
+                                 "sezione sulla linea principale non argomenta la linea del piano — bozza"),
 )
 # 79.19.40.1: the keys of a data file that are printed to the user (the rest: prompts, patterns, settings)
 PRINTED_KEYS = {"opinion_note": ("note", "closing", "line_names", "line_item", "article_item", "rubrica", "party",
@@ -415,6 +422,7 @@ PRINTED_KEYS = {"opinion_note": ("note", "closing", "line_names", "line_item", "
                 "followup": ("answers", "ask_side_names", "ask_side_names_by_view"),     # 79.19.40.12 (E)
                 "other_side": ("title",),
                 "out_of_corpus_matters": ("matters", "limits"),
+                "writer_instructions": ("line_match_retry",),                          # 79.19.40.33 (part 2)
                 "sources_block": ("title", "as_of", "loaded_on", "no_date", "warning", "warning_from", "warning_by",
                                   "warning_loaded", "end",
                                   "warning_future", "warning_not_yet", "facts_before")}     # 79.19.40.13 (item 1)

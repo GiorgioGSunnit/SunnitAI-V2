@@ -9871,6 +9871,8 @@ def writer_rulings_after_step(state: Dict[str, Any], verified: Optional[Dict[str
               "checked_dropped": int(before.get("checked_dropped") or 0) + int(after.get("checked_dropped") or 0)}
     if "on_rule_pool" in before or "on_rule_pool" in after:       # 79.19.40.30 (part 3b): both checks' pools
         record["on_rule_pool"] = {**(before.get("on_rule_pool") or {}), **(after.get("on_rule_pool") or {})}
+    if "line_pool" in before or "line_pool" in after:             # 79.19.40.33 (part 1): both builds' fixed sets
+        record["line_pool"] = {**(before.get("line_pool") or {}), **(after.get("line_pool") or {})}
     if before.get("on_rule_checked") or after.get("on_rule_checked"):   # 79.19.40.32 (part 2b): both checks' third
         record["on_rule_checked"] = True                                # answers
         record["on_rule_ok"] = list(before.get("on_rule_ok") or []) + list(after.get("on_rule_ok") or [])
