@@ -700,6 +700,27 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   fact counts as stated when the model names a sentence of the case for it: the sentence is not checked against the
   fact's words, so a wrong sentence the case holds passes. The reply grows by 12 tokens a listed fact. A note the file
   does not list is judged on its title and text alone, as before. Not measured on a run.
+- **The fit by numbers (79.19.40.36, FIT_BY_NUMBERS, off).** The reply names ids only: a sentence or a period cited
+  that does not support the verdict passes (the ids exist); the free reason is never read. A «sì» must cite a sentence
+  of the case, which the old form did not ask: on the suite's fixtures, written for the old form, 33 of 460 «sì»
+  items cite none and are refused. The JSON-object mode constrains the reply to JSON, not to the schema (a schema
+  constraint was not used: the server's support for it cannot be checked offline). The figures in the report are on
+  fixtures (cl100k tokens), not on the served model. Not measured on a run.
+- **The procedural search (79.19.40.36, PROCEDURAL_SEARCH, off).** One embedding and one rerank call per event
+  searched (at most 6), so the first turn grows by those calls. An event whose sentence is worded far from the code's
+  text finds a wrong article or none; the article still has to pass the grade and the fit. Only the rito's procedural
+  code is searched (c.p.p., c.p.c., c.p.a.): an institute of a special law is not found. Not measured on a run.
+- **Repairs (79.19.40.36, part 3, no switch).** 3a: the notice block reads «notificato / ricevuto … avviso di
+  conclusione delle indagini» (or «415 bis») in a stated sentence; another wording («gli è giunto l'avviso») does not
+  print it. 3b: a title is looked for in the first 30 lines only; a reference line longer than 60 characters is not
+  read; the general-sentence pattern «avvisa che» (79.19.40.35, «bozza») still removes a notice's own stated
+  sentence. 3c: any rito the rules read on the text settles a verified role of that rito, even when another rule
+  reads another rito. 3d: whose lawyer the reader is is read from the request's words (a lead word before the
+  lawyer's noun in the same sentence); a form with no lead («L'avvocato di Alfa, cioè tu, …») is not read; the older
+  pattern still reads «Come il difensore di X ha sostenuto» as the client (as before). 3e: a subject is judged gone
+  by the opening word only (a finite verb of the listed ones); another verb opening what is left stays. 3f: the way
+  question is asked only for a possession that is the use of a way (`fact_signals._WAY`); a usucapione of a house or
+  a field gets no question about when its possession began. Not measured on a run.
 - **The procedural reading (79.19.40.35, READ_PROCEDURAL, off).** One more model call a first turn (1200 tokens of
   reply). It adds candidates only: an institute the reading names in words no rubric of the rito's procedural code
   resolves is logged `unresolved` and lost; a rito with no procedural code listed (`CODES`) adds nothing. The wait is

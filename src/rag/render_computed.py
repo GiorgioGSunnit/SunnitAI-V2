@@ -432,6 +432,37 @@ def _flag_on(name: str) -> bool:
     return enabled(str(name), False)
 
 
+def _article_key(label: Any) -> str:
+    return re.sub(r"[\s.\-]", "", str(label or "")).lower()
+
+
+def when_met(posture: Dict[str, Any], case: str) -> List[str]:
+    """79.19.40.36 (3a): the titles of the stage list's blocks (the posture's family, every stage) with a «when» that
+    holds -- the act's title names one of its «title_article» (posture «stage_reading» «titles»), or a sentence the case
+    states (stage_title.stated: never a general or conditional one) matches one of its «stated» patterns. A block with
+    a «when» is printed only when its title is listed here (stage_blocks)."""
+    from . import stage_title
+    titles = {_article_key(x) for x in ((posture or {}).get("stage_reading") or {}).get("titles") or []}
+    stated_text: Optional[List[str]] = None
+    out: List[str] = []
+    for blocks in (stage_list().get(_stage_family(posture or {})) or {}).values():
+        for block in blocks if isinstance(blocks, list) else []:
+            when = block.get("when") if isinstance(block, dict) else None
+            if not isinstance(when, dict) or block.get("title") in out:
+                continue
+            if titles & {_article_key(x) for x in when.get("title_article") or []}:
+                out.append(block["title"])
+                continue
+            if when.get("stated"):
+                if stated_text is None:     # sentence by sentence: an abbreviation's dot («sig.») stops no pattern
+                    from . import intake
+                    stated_text = [s for line in stage_title.unwrapped(stage_title.stated(case or "")[0]).split("\n")
+                                   for s in intake.sentences(line)]
+                if any(re.search(p, s, re.IGNORECASE) for p in when["stated"] for s in stated_text):
+                    out.append(block["title"])
+    return out
+
+
 def stage_blocks(posture: Dict[str, Any], store: Optional[Dict[str, Dict[str, Any]]] = None, rendered: str = "",
                  rites: Optional[Sequence[Dict[str, Any]]] = None, no_lead: bool = False) -> List[Tuple[str, str]]:
     """[(title, body)] of the stage's closed list for the posture's family, stage and role: each block's lines, the
@@ -460,6 +491,9 @@ def stage_blocks(posture: Dict[str, Any], store: Optional[Dict[str, Dict[str, An
         if no_lead and block.get("rites"):          # 79.19.40.28 (part 3)
             continue
         if block.get("flag") and not _flag_on(block["flag"]):     # 79.19.40.35 (part 5): a row behind its switch
+            continue
+        if block.get("when") and block.get("title") not in \
+                ((posture.get("stage_reading") or {}).get("when_met") or []):     # 79.19.40.36 (3a): its condition
             continue
         lines = []
         store_log: List[Dict[str, Any]] = []

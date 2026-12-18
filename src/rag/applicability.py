@@ -129,6 +129,74 @@ REASK_NOTE = ("Le tue risposte per le norme che seguono sono state rifiutate per
               "forma: non cambiare il giudizio per il solo fatto che ti viene chiesto di nuovo.")
 
 
+# 79.19.40.36 (part 1, FIT_BY_NUMBERS, default false): the fit answers with numbers. Every call of the fit form -- the
+# calls of judge(): the applicability step (APPLICABILITY_FIT), its retries and re-asks, the co-cited anchors' judge,
+# the charged records' top-up; the writer's second judge reads their records (verdict_state, second_judge) -- gives the
+# case as its numbered sentences (the note facts check's split and ids: the system's own assumptions left out) and each
+# article as its numbered periods (article_ids, «A<token>.<n>», the units of 79.15.0), and the reply, per article, is
+# {articolo, giudizio, frasi, periodi, domanda, motivo} (BY_NUMBERS_SYSTEM, «bozza»). What is validated
+# (verify_numbers): the verdict in the closed set; every id given; a «si» with at least one sentence and one period; a
+# «dipende» with its question (non-empty; a «?» added). The «motivo» is logged, never checked. The record's quoted
+# fields are the cited ids' text: «passage» the cited periods, «fact_quotes» the cited sentences, «perche» the cited
+# sentences (else the periods) -- the later steps read the same fields. An invalid reply (and, here, a reply leaving
+# the norm out or no JSON) is asked once more with the reason whether or not FIT_FORM_REASK is on; still invalid: kept,
+# «fit_unverified». A «no» citing no sentence is in form but removes nothing (verdict_state: verified_weak; effects).
+# The request asks for a JSON object (response_format json_object, the json_mode the client already uses); the model,
+# the server and their settings unchanged. Logged: applicability_fit gains {by_numbers, verdicts, form_refused, reasked,
+# unverified}; applicability_fit_discard keeps «kind» and gains «motivo». Off: 79.19.40.35.1.
+BY_NUMBERS_FLAG = "FIT_BY_NUMBERS"
+BY_NUMBERS_KEY = "_by_numbers"
+BY_NUMBERS_FORMAT = {"type": "json_object"}
+BY_NUMBERS_REASK_ALSO = ("giudizio mancante nella risposta", "risposta non JSON")
+BY_NUMBERS_SYSTEM = (
+    "Sei un avvocato italiano. Per ogni norma candidata giudichi se la disposizione governa i fatti del caso: se i fatti "
+    "narrati rientrano in ciò che il testo dell'articolo regola. I tre giudizi possibili valgono allo stesso modo: "
+    "scegli quello che il testo dell'articolo e i fatti sostengono, senza preferirne uno.\n\n"
+    "Ricevi le frasi del caso numerate (S1, S2, …) e, per ogni norma, il suo testo diviso in periodi numerati (nella "
+    "forma A<numero><codice>.<n>). Rispondi con i numeri: non copiare il testo delle frasi o dei periodi.\n\n"
+    "Per ogni norma rispondi con:\n"
+    "- \"articolo\": l'articolo esattamente come ti è dato;\n"
+    "- \"giudizio\": \"si\" (la disposizione governa i fatti), \"no\" (non li governa) o \"dipende\" (un solo "
+    "fatto, che il caso non dice, decide);\n"
+    "- \"frasi\": gli id delle frasi del caso su cui il giudizio si fonda; con \"si\" almeno uno;\n"
+    "- \"periodi\": gli id dei periodi di questo articolo su cui il giudizio si fonda; con \"si\" almeno uno;\n"
+    "- \"domanda\": solo con \"dipende\": il fatto che manca, come una domanda all'utente; altrimenti \"\";\n"
+    "- \"motivo\": una breve spiegazione del giudizio, con parole tue.\n\n"
+    "Regole:\n"
+    "- Le frasi «certo» sono accertate; le «allegazione» sono solo affermate da una parte.\n"
+    "- Il tipo e il rapporto dello schema, quando ci sono, sono solo contesto: non sono il giudizio.\n"
+    "- Il ruolo del cliente orienta la lettura, non cambia il testo della norma.\n"
+    "- Giudica ogni norma per sé, sul suo testo; usa solo gli id che ricevi.\n\n"
+    "Rispondi SOLO con un oggetto JSON, senza testo prima o dopo:\n"
+    "{\"giudizi\": [{\"articolo\": \"...\", \"giudizio\": \"si|no|dipende\", \"frasi\": [\"S1\"], "
+    "\"periodi\": [\"...\"], \"domanda\": \"\", \"motivo\": \"...\"}]}")
+
+
+def by_numbers_on() -> bool:
+    from .feature_flags import enabled as _enabled
+    return _enabled(BY_NUMBERS_FLAG, False)
+
+
+def numbers_item(item: Any) -> Any:
+    """79.19.40.36 (part 1): a by-numbers reply item in the fit's own keys (giudizio -> fit, frasi -> cita_fatti, periodi
+    -> cita_norma, domanda -> condizione), marked BY_NUMBERS_KEY; «motivo» kept apart (never the perché)."""
+    if not isinstance(item, dict):
+        return item
+    pick = lambda *keys: next((item[k] for k in keys if k in item), None)      # noqa: E731
+    return {"articolo": pick("articolo", "article"), "fit": pick("giudizio", "fit"),
+            "cita_fatti": pick("frasi", "cita_fatti"), "cita_norma": pick("periodi", "cita_norma"),
+            "condizione": pick("domanda", "condizione"), "motivo": " ".join(str(pick("motivo") or "").split()),
+            BY_NUMBERS_KEY: True}
+
+
+def discard_kind(reason: Any) -> str:
+    """«form» (form_refusal; by numbers, a reply leaving the norm out or no JSON too) or «verdict»."""
+    r = str(reason or "")
+    if form_refusal(r) or (by_numbers_on() and any(r.startswith(x) for x in BY_NUMBERS_REASK_ALSO)):
+        return "form"
+    return "verdict"
+
+
 def form_reask_on() -> bool:
     from .feature_flags import enabled as _enabled
     return _enabled(FORM_REASK_FLAG, False)
@@ -155,6 +223,8 @@ def config() -> Dict[str, Any]:
 
 
 def prompt_system() -> str:
+    if by_numbers_on():         # 79.19.40.36 (part 1)
+        return BY_NUMBERS_SYSTEM
     return "\n".join(config()["prompt_system"])
 
 
@@ -555,6 +625,8 @@ def verify(item: Any, norm: Dict[str, Any], facts: Sequence[Dict[str, Any]], cas
     a grounded question and the elements it touches. rec["passage"]: the cited periods' text (the article's own words,
     what the contest prints); rec["fact_quotes"]: the cited facts' text; rec["facts"]: the cited, then the named ids.
     case_text: unused (kept for the callers)."""
+    if isinstance(item, dict) and item.get(BY_NUMBERS_KEY):        # 79.19.40.36 (part 1)
+        return verify_numbers(item, norm, facts)
     rec = _record(norm, item if isinstance(item, dict) else None)
     if not isinstance(item, dict):
         rec["reason"] = "giudizio non è un oggetto"
@@ -657,6 +729,57 @@ def verify(item: Any, norm: Dict[str, Any], facts: Sequence[Dict[str, Any]], cas
 
 
 
+def verify_numbers(item: Dict[str, Any], norm: Dict[str, Any], facts: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """79.19.40.36 (part 1, FIT_BY_NUMBERS): a by-numbers item checked -- the verdict in the set, every id given (the
+    case's sentences the call was given, the article's periods), a «si» with at least one of each, a «dipende» with its
+    question. No word of the «motivo» or of the question is checked. The quoted fields are the cited ids' text."""
+    rec = _record(norm)
+    rec.update(by_numbers=True, motivo=str(item.get("motivo") or ""))
+    if item.get(CONFLICT):
+        rec["reason"] = f"giudizi contrastanti per la stessa norma: {', '.join(str(f) for f in item.get('fits') or [])}"
+        return rec
+    fit = _canon_fit(item.get("fit"))
+    rec["fit"] = fit or (str(item.get("fit")) if item.get("fit") is not None else None)
+    if fit is None:
+        rec["reason"] = f"fit fuori schema: {item.get('fit')!r}"
+        return rec
+    label = str(norm.get("article") or "")
+    by_id = {str(f.get("id")): f for f in facts if isinstance(f, dict) and f.get("id")
+             and f.get("certainty") != ASSUMED}
+    periods = {p["id"]: p for p in article_ids(label, str(norm.get("text") or ""))}
+    cited_f, cited_n = id_list(item.get("cita_fatti")), id_list(item.get("cita_norma"))
+    rec["cita_fatti"], rec["cita_norma"] = cited_f, cited_n
+    bad_f = [i for i in cited_f if i not in by_id]
+    bad_n = [i for i in cited_n if i not in periods]
+    if bad_f:
+        rec["reason"], rec["ids_failed"] = f"cita_fatti: fatto inesistente: {', '.join(bad_f[:6])}", True
+        return rec
+    if bad_n:
+        rec["reason"], rec["ids_failed"] = f"cita_norma: periodo non dell'articolo: {', '.join(bad_n[:6])}", True
+        return rec
+    if fit == SI and not cited_f:
+        rec["reason"], rec["ids_failed"] = "cita_fatti mancante", True
+        return rec
+    if fit == SI and not cited_n:
+        rec["reason"], rec["ids_failed"] = "cita_norma mancante", True
+        return rec
+    passage = [periods[i]["text"] for i in cited_n]
+    rec["passage"] = " … ".join(passage)
+    rec["comma"] = periods[cited_n[0]]["comma"] if cited_n else ""
+    rec["fact_quotes"] = [str(by_id[i].get("text") or "") for i in cited_f]
+    rec["facts"] = list(cited_f)
+    rec["perche"] = " ".join(" ".join(q.split()) for q in rec["fact_quotes"]) or rec["passage"]
+    if fit == DIPENDE:
+        cond = " ".join(str(item.get("condizione") or "").split())
+        if not cond:
+            rec["reason"] = "dipende senza condizione"
+            return rec
+        rec["condizione"] = cond if cond.endswith("?") else cond.rstrip(".;:, ") + "?"
+        rec["touches"] = touches(rec["condizione"], norm)                       # (e): what it marks, not a check
+    rec["verified"] = True
+    return rec
+
+
 # --- v79.19.15 (Part B): the verdict's state, by id -------------------------------------------------------------------
 # The fit as the writer's second judge (interactive_flow.fit_second_judge, opinion_writer.material). A verdict is
 #   verified       its «articolo» is a candidate by id (article_id: the article's token, as its period ids spell it --
@@ -752,6 +875,10 @@ def verdict_state(item: Any, norm: Dict[str, Any], facts: Sequence[Dict[str, Any
     cited = [i for i in id_list(item.get("cita_fatti")) if i in given and given[i].get("certainty") != ASSUMED]
     if cited:
         return {"state": STATE_VERIFIED, "failing": "", "why": f"cita_fatti: {', '.join(cited[:6])}", "quote": False}
+    if item.get(BY_NUMBERS_KEY):        # 79.19.40.36 (part 1): by ids alone -- the «motivo» is never read
+        unknown = [i for i in id_list(item.get("cita_fatti")) if i not in given]
+        why = f"cita_fatti: fatto inesistente: {', '.join(unknown[:6])}" if unknown else "cita_fatti mancante"
+        return {"state": STATE_WEAK, "failing": "cita_fatti", "why": why, "quote": False}
     perche = str(item.get("perche") or item.get("perché") or "")
     texts = [norm.get("text") or "", case_text or " ".join(str(f.get("text") or "") for f in facts or []
                                                             if isinstance(f, dict))]
@@ -817,7 +944,8 @@ def request_kwargs() -> Dict[str, Any]:
     enable_thinking=False -- ai_chat's no-reasoning body). v79.19.24: under DETERMINISTIC_CALLS the seed too
     (deterministic_calls.sampling)."""
     return {"temperature": 0, "max_tokens": int(config().get("max_tokens") or 1800),
-            "extra_body": {"chat_template_kwargs": {"enable_thinking": False}}, **deterministic_calls.sampling(0)}
+            "extra_body": {"chat_template_kwargs": {"enable_thinking": False}}, **deterministic_calls.sampling(0),
+            **({"response_format": dict(BY_NUMBERS_FORMAT)} if by_numbers_on() else {})}     # 79.19.40.36 (part 1)
 
 
 def _default_call(messages: List[Any], kwargs: Dict[str, Any]) -> str:
@@ -910,6 +1038,8 @@ def build_messages(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, An
     max_article_chars each."""
     from langchain_core.messages import HumanMessage, SystemMessage
     with_schema = _es().enabled()
+    if by_numbers_on():         # 79.19.40.36 (part 1): the note facts check's sentences -- no system assumption
+        facts = [f for f in facts if f.get("certainty") != ASSUMED]
     facts_txt = "\n".join(f"{f.get('id')} [{fact_label(f)}] {' '.join(str(f.get('text') or '').split())}"
                           for f in facts)
     human = (f"RUOLO DEL CLIENTE: {role or 'non indicato'}\n\nFATTI:\n{facts_txt}\n\nNORME CANDIDATE:\n\n"
@@ -1012,6 +1142,8 @@ def call_batch(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, Any]],
     except Exception as exc:    # noqa: BLE001
         return {"status": "malformed", "seconds": time.time() - started, "items": {}, "error": str(exc)[:300],
                 "chars": chars}
+    if by_numbers_on():         # 79.19.40.36 (part 1): the by-numbers keys read as the fit's own
+        items = [numbers_item(x) for x in items]
     return {"status": "ok", "seconds": time.time() - started, "items": _match(items, norms), "error": "",
             "chars": chars}
 
@@ -1059,7 +1191,7 @@ def reask_form(norms, facts, role, call, frame_context, records, sendable, cfg, 
     («reasked»); refused too or not back: the first record kept, marked «fit_unverified», state unverified (no effect).
     records changed in place; {"calls": the calls' log lines, "asked": the norms' indices}."""
     asked = [i for i in sendable if records[i] is not None and not records[i].get("verified")
-             and form_refusal(records[i].get("reason"))]
+             and discard_kind(records[i].get("reason")) == "form"]
     groups = batches(asked, cfg.get("batch_size") or 8)
     jobs = [(lambda g=g: call_batch([norms[i] for i in g], facts, role, call, frame_context,
                                     call_caps([norms[i] for i in g]), [records[i]["reason"] for i in g]))
@@ -1194,10 +1326,15 @@ def judge(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, Any]], role
                         rec.update(failed)
                 records[i] = rec
         calls += retried_calls                     # v79.19.34: the retries after the calls they repeat
-        if form_reask_on():                         # 79.19.40.35 (part 7): a form refusal asked once more
+        numbers = by_numbers_on()                   # 79.19.40.36 (part 1): the first replies refused for their form
+        form_refused = [i for i in sendable if numbers and records[i] is not None and not records[i].get("verified")
+                        and discard_kind(records[i].get("reason")) == "form"]
+        if form_reask_on() or numbers:              # 79.19.40.35 (part 7): a form refusal asked once more
             reask = reask_form(norms, facts, role, call, frame_context, records, sendable, cfg, deadline, workers,
                                case_text)
             calls += reask["calls"]
+    if not groups:
+        form_refused = []
     sent = set(sendable)
     states: List[Dict[str, Any]] = []
     by_failing: Dict[str, int] = {}
@@ -1227,8 +1364,10 @@ def judge(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, Any]], role
             logger.info("applicability: %s unverified: %s", rec["article"], rec["reason"])
             _log("applicability_fit_discard", {"article": rec["article"], "reason": rec["reason"],
                                                "fit": rec["fit"], "perche": rec["perche"][:300],
-                                               **({"kind": "form" if form_refusal(rec["reason"]) else "verdict"}
-                                                  if form_reask_on() else {})})
+                                               **({"kind": discard_kind(rec["reason"])}
+                                                  if form_reask_on() or by_numbers_on() else {}),
+                                               **({"motivo": str(rec.get("motivo") or "")[:300]}
+                                                  if by_numbers_on() else {})})
     total = time.time() - t0
     result = {"prompt_hash": prompt_hash(), "judgments": records,
               "by_article": {str(r["article"]): r for r in records if r is not None},
@@ -1236,13 +1375,22 @@ def judge(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, Any]], role
               "log": log,
               "by_failing": by_failing}
     _log("applicability_fit_states", {"states": states, "by_failing": by_failing})      # v79.19.15 (Part B)
-    if form_reask_on():         # 79.19.40.35 (part 7)
+    if form_reask_on() or by_numbers_on():         # 79.19.40.35 (part 7); 79.19.40.36 (part 1)
         result["reasked"] = sum(1 for r in records if r is not None and r.get("reasked"))
         result["unverified"] = sum(1 for r in records if r is not None and r.get("fit_unverified"))
+    numbers_log: Dict[str, Any] = {}
+    if by_numbers_on():         # 79.19.40.36 (part 1): the verdicts in form, by value
+        verdicts: Dict[str, int] = {}
+        for r in records:
+            if r is not None and r.get("verified"):
+                verdicts[str(r.get("fit"))] = verdicts.get(str(r.get("fit")), 0) + 1
+        numbers_log = {"by_numbers": True, "verdicts": verdicts, "form_refused": len(form_refused)}
+        result.update(numbers_log)
     _log("applicability_fit", {"prompt_hash": result["prompt_hash"], "counters": counters,
                                "total_s": result["timing"]["total_s"], "calls": calls, "call_cap": capped,
+                               **numbers_log,
                                **({"reasked": result["reasked"], "unverified": result["unverified"]}
-                                  if form_reask_on() else {})})
+                                  if form_reask_on() or by_numbers_on() else {})})
     return result
 
 
@@ -1371,6 +1519,8 @@ def effects(result: Dict[str, Any], protected: Iterable[str]) -> Dict[str, List[
     for rec in result.get("judgments") or []:
         if not rec or not rec.get("verified"):
             continue
+        if rec.get("by_numbers") and rec.get("fit") == NO and not rec.get("cita_fatti"):
+            continue            # 79.19.40.36 (part 1): a «no» citing no sentence of the case has no effect
         entry = {k: rec.get(k) for k in ("article", "fit", "perche", "passage", "comma", "facts", "condizione",
                                          "ambito", "touches", "added_content", "fact_quotes", "cita_fatti",
                                          "cita_norma")}

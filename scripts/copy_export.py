@@ -135,6 +135,10 @@ EXTRA = (
                                            "richiesti da una nota — bozza (79.19.40.35.1)"),
     ("distinction_notes", "REQUIRED_HEAD", "Note di distinzione (NOTE_REQUIRED_FACTS): la riga che apre i fatti "
                                            "richiesti di una nota nel messaggio al modello — bozza (79.19.40.35.1)"),
+    # 79.19.40.36 (FIT_BY_NUMBERS, part 1): the fit's instruction when it answers by numbers
+    ("applicability", "BY_NUMBERS_SYSTEM", "Giudizio di applicabilità (FIT_BY_NUMBERS): istruzione al modello che "
+                                           "risponde con gli id delle frasi del caso e dei periodi dell'articolo — bozza "
+                                           "(79.19.40.36, parte 1)"),
     ("article_answer", "EXPLAIN_SYSTEM", "Domanda su un articolo: istruzione al modello per la breve spiegazione del "
                                          "testo (79.19.40.17, parte A)"),
     ("render_computed", "_fact_lines", "Risposta, «Profili processuali»: «Procedibilità e competenza»"),
@@ -721,8 +725,8 @@ def data_rows():
                     rows.append((f"data/{stem}[{nid}].F{i}", str(fact), where))
             continue
         if "no_counsel_roles" in data:                    # 79.19.40.35 (part 8f): the roles with no lawyer of their own
-            rows += [(f"data/{stem}.no_counsel_roles.{i}", str(p), where)
-                     for i, p in enumerate(data.get("no_counsel_roles") or [], 1)]
+            for key in ("no_counsel_roles", "lawyer_roles", "lawyer_names"):     # 79.19.40.36 (3d): the lawyers too
+                rows += [(f"data/{stem}.{key}.{i}", str(p), where) for i, p in enumerate(data.get(key) or [], 1)]
             continue
         if "schema" in data and "rows" in data:            # 79.19.40.35 (part 6): article_succession -- its rows
             for r in data.get("rows") or []:
@@ -747,6 +751,11 @@ def data_rows():
                     for key in ("date_flag", "date_line"):
                         if block.get(key):
                             rows.append((f"{base}.{key}", block[key], where))
+                    when = block.get("when") if isinstance(block.get("when"), dict) else {}
+                    if when.get("_about"):                  # 79.19.40.36 (3a): the condition a block is printed on
+                        rows.append((f"{base}.when", when["_about"], where))
+                    for i, pattern in enumerate(when.get("stated") or [], 1):
+                        rows.append((f"{base}.when.stated.{i}", pattern, where))
     return rows
 
 

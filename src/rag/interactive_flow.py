@@ -2236,9 +2236,19 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             stage_meter.mark("read_procedural")
             from . import read_procedural, rito_procedure
             rito = rito_procedure.rito_of(frame_matter, case)[0]
-            proc_rows, _ = _isolated("read_procedural", lambda: read_procedural.pool_rows(
-                procedural, case, rito, lambda insts, codes: first_read_search(
-                    graph, NEO4J_DATABASE, documents, insts, codes, session, user_text=case)), ([], {})) or ([], {})
+            if read_procedural.search_on():     # 79.19.40.36 (part 2): by the event's sentence, not by title
+                have_keys = {_key(r["_article"]) for r in article_rows if r.get("_article")}
+                from . import issue_records, reranker
+                proc_rows, _ = _isolated("procedural_search", lambda: read_procedural.search_rows(
+                    procedural, case, rito, issue_records.sentences(case), have_keys,
+                    lambda q, code, n: procedural_nearest(session, q, code, n),
+                    lambda refs: dg._fetch_any(session, documents, refs, store_),
+                    lambda q, docs: reranker.score(q, docs), key_of=_key), ([], {})) or ([], {})
+            else:
+                proc_rows, _ = _isolated("read_procedural", lambda: read_procedural.pool_rows(
+                    procedural, case, rito, lambda insts, codes: first_read_search(
+                        graph, NEO4J_DATABASE, documents, insts, codes, session, user_text=case)), ([], {})) \
+                    or ([], {})
             added = read_procedural.merged(article_rows, proc_rows, must)
             if added:
                 _isolated("read_procedural_texts", lambda: article_text.fill_texts(session, added, store_))
@@ -3178,6 +3188,31 @@ def rules_in_area(analysis: Dict[str, Any]) -> List[str]:
     return [r["id"] for r in out]
 
 
+def procedural_nearest(session, query: str, code: str, n: int) -> List[Dict[str, Any]]:
+    """79.19.40.36 (part 2, PROCEDURAL_SEARCH): the procedural code's sections nearest the query -- the query embedded
+    (embed_query, as the article searches), the primary index asked for its n nearest primary Sections, only those of
+    the document the code's name opens kept (defensive_generation._CODE_PREFIXES), one per article: [{ref, score}] best
+    first."""
+    from . import defensive_generation as dg
+    prefix = dg._CODE_PREFIXES.get(code)
+    if not prefix:
+        return []
+    embedding = list(dg.embedding_model.embed_query(query))
+    found = session.run(
+        "CALL db.index.vector.queryNodes($index, $fetch, $embedding) YIELD node, score "
+        "WHERE 'Section' IN labels(node) AND node.plain_text IS NOT NULL AND node.plain_text <> '' "
+        "MATCH (d:Document)-[:CONTAINS]->(node) WHERE d.document_type = 'primary' AND d.name STARTS WITH $prefix "
+        "RETURN node.name AS name, d.name AS doc_name, score ORDER BY score DESC, doc_name, name",
+        index=(dg._CASE_POOL_PRIMARY_INDEX or "").strip(), fetch=int(n), embedding=embedding, prefix=prefix).data()
+    out, seen = [], set()
+    for row in dg.one_per_article(found)[0]:
+        ref = dg._row_to_fusion_ref({"s": {"name": row.get("name")}, "d": {"name": row.get("doc_name")}})
+        if ref and ref[1] == code and ref not in seen:
+            seen.add(ref)
+            out.append({"ref": ref, "score": float(row.get("score") or 0.0)})
+    return out
+
+
 def _analysed_and_retrieved(text: str, request: str, lang: str, analysis: Dict[str, Any], t0: float, meter,
                             pending=None, frame_matter: str = "", accused: bool = False,
                             frame_queries: Sequence[Tuple[str, str]] = (), co_cited_lead: str = "",
@@ -3582,8 +3617,12 @@ def _family_questions(family: str, facts: Dict[str, Any], signals: Dict[str, Any
                 continue
             if not _client_side(who, facts) and not other_side:       # the other side's possession: not asked
                 continue
-            if _low(who) in owners and not re.search(fact_signals._WAY, _low(f"{p.get('asset')} {p.get('use')}")):
-                continue            # an owner's possession of its own land is no usucapione
+            if not re.search(fact_signals._WAY, _low(f"{p.get('asset')} {p.get('use')}")):
+                # 79.19.40.36 (3f): the question asks since when a way is used to reach the land -- its own matter, a
+                # right of way: never for a possession that is no use of a way (a house, a field, a car), owner or not
+                _log("question_not_asked", {"family": "possesso_inizio", "entry": i, "why": "nessun passaggio",
+                                            "asset": str(p.get("asset") or "")[:80], "use": str(p.get("use") or "")[:80]})
+                continue
             if re.search(_DETENTION_RE, _low(f"{who} {p.get('use')} {p.get('how')}")):
                 continue            # a tenant detains
             since = str(p.get("since") or "")
@@ -4041,14 +4080,15 @@ ASSISTED_ROLES_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirna
                                    "data", "assisted_party_roles.json")      # 79.19.40.35 (part 8f)
 
 
-def no_counsel_patterns() -> List["re.Pattern"]:
-    """79.19.40.35 (part 8f): data/assisted_party_roles.json's «no_counsel_roles», compiled ([] without the file)."""
+def no_counsel_patterns(key: str = "no_counsel_roles") -> List["re.Pattern"]:
+    """79.19.40.35 (part 8f): data/assisted_party_roles.json's «no_counsel_roles», compiled ([] without the file).
+    79.19.40.36 (3d): key -- «lawyer_roles» / «lawyer_names» likewise."""
     try:
         with open(ASSISTED_ROLES_FILE, encoding="utf-8") as fh:
             data = json.load(fh)
     except (OSError, ValueError):
         return []
-    return [re.compile(str(p), re.IGNORECASE) for p in data.get("no_counsel_roles") or [] if str(p).strip()]
+    return [re.compile(str(p), re.IGNORECASE) for p in data.get(key) or [] if str(p).strip()]
 
 
 def counsel_parties(names: Sequence[str], parties: Sequence[Dict[str, Any]]) -> Tuple[List[str], List[Dict[str, str]]]:
@@ -4056,12 +4096,13 @@ def counsel_parties(names: Sequence[str], parties: Sequence[Dict[str, Any]]) -> 
     role) -- a party whose role matches a no_counsel_patterns entry (a witness, the prosecutor, the judge, the court's
     expert, the police) is never an option of the question about who is assisted, in any rito; a name with no party
     record (or no role) stays."""
-    rx = no_counsel_patterns()
+    rx = no_counsel_patterns() + no_counsel_patterns("lawyer_roles")    # 79.19.40.36 (3d): never a lawyer either
+    by_name = no_counsel_patterns("lawyer_names")
     role_of = {str(p.get("name") or ""): _low(p.get("role")) for p in parties or [] if isinstance(p, dict)}
     kept, out = [], []
     for n in names or []:
         role = role_of.get(n, "")
-        if role and any(r.search(role) for r in rx):
+        if (role and any(r.search(role) for r in rx)) or any(r.search(str(n)) for r in by_name):
             out.append({"name": n, "role": role})
         else:
             kept.append(n)
@@ -12608,6 +12649,7 @@ _ROLE_WORDS = (r"imputat[oa]|indagat[oa]|persona offesa|vittima|querelante|denun
                r"vicin[oa]|consumator[ea]|fornitore|professionista|dipendente|compratore|compratrice|comodatari[oa]|"
                r"comodante|usufruttuari[oa]|mutuatari[oa]|legittimari[oa]|paziente|struttura|banca|"
                r"assicurazione|compagnia|condominio|comune|ente")
+_ROLE_WORDS_LATE = _ROLE_WORDS          # 79.19.40.36 (3d): read by _READER_LAWYER_RE
 # v60i (8): the lawyer of a role -- «sono l'avvocato dell'inquilino», «come legale del proprietario» -- or, at the start
 # of the message (a reply to «Chi assisti?»), «l'avvocato dell'inquilino» alone; inside a narrative («il legale del
 # proprietario ha scritto») it is the other side's lawyer, never the client
@@ -12648,22 +12690,73 @@ def role_party(role: str, parties: Sequence[Dict[str, Any]], exclude: Sequence[s
 _QUESTION_RE = re.compile(r"[^.?!\n]*\?")
 
 
+# 79.19.40.36 (3d): the request tells the reader whose lawyer or defender they are -- a lawyer's noun (avvocato,
+# difensore, legale, patrocinatore, procuratore legale) with «di fiducia» optional, then the party (a role word and/or a
+# name: «dell'indagato Beta Bianchi», «della società Alfa S.r.l.») or «incaricato / nominato da» the party; told to the
+# reader by a lead before it in the same sentence (READER_LEAD: «sei», «fai», «agisci come», «in qualità di», «nel
+# ruolo di», «vesti i panni del», «immedesimati nel», «immagina di essere», «ti chiedo di essere» …); or «Rappresenta X»
+# opening a sentence. In a narrative with no lead («il legale di Tizio ha scritto») it is the other side's lawyer.
+_LAWYER_NOUN = r"(?:avvocat[oa]|difensor[ea]|legale(?!\s+rappresentant)|patrocinatore|procuratore\s+legale)"
+_READER_LEAD = re.compile(
+    r"\b(?:sei|sarai|sono|siamo|essere|fai|fare|agisci|agire|interpreta(?:re)?|ricopri(?:re)?|svolgi|svolgere|assumi|"
+    r"assumere|immedesimati|immedesimarti|immagina|vesti|vestire|veste|vesti|qualit[àa]|ruolo|panni|come|quale|"
+    r"nominat[oa]|incaricat[oa])\b", re.IGNORECASE)
+_READER_LAWYER_RE = re.compile(
+    r"(?i:\b(?:l['’]\s*|il\s+|la\s+|lo\s+|un\s+|una\s+|uno\s+|nel\s+|nella\s+|del\s+|della\s+|dell['’]\s*)?)"
+    r"(?i:" + _LAWYER_NOUN + r")(?i:\s+di\s+fiducia)?\s+"
+    r"(?:(?i:incaricat[oa]|nominat[oa]|scelt[oa])\s+(?i:da|dal|dalla|dallo|dall['’])\s*|"
+    r"(?i:di|del|della|dello|dei|degli|delle)\s+|(?i:dell['’])\s*)"
+    r"(?:(?P<role>(?i:" + _ROLE_WORDS_LATE + r"))\b\s*)?(?:" + _TITLE + r"(?P<name>[A-ZÀ-Ü][\w'’-]+(?:\s+(?!" + _FORM
+    + r")[A-ZÀ-Ü][\w'’-]+)?(?:\s+" + _FORM + r")?))?")
+_REPRESENT_RE = re.compile(r"(?:^|[.;:!?\n]\s*)(?i:rappresenta|difendi|assisti|agisci\s+per\s+conto\s+di|"
+                           r"agisci\s+nell['’]interesse\s+di)\s+" + _TITLE + _NAME)
+
+
+def reader_lawyer_of(text: str) -> Dict[str, str]:
+    """79.19.40.36 (3d): {"name", "role" (the role word), "phrase"} of the party the request tells the reader to act
+    as the lawyer or defender of; {} when it says none."""
+    for m in _READER_LAWYER_RE.finditer(text or ""):
+        if not (m.group("name") or m.group("role")):
+            continue
+        start = max((text or "").rfind(x, 0, m.start()) for x in ".;!?\n") + 1
+        before = (text or "")[start:m.start()]
+        leads = [x.group(0).lower() for x in _READER_LEAD.finditer(before[-60:])]
+        if not leads:
+            continue
+        if set(leads) <= {"come", "quale"} and re.match(r"(?i:l['’]|il\s|la\s|lo\s)", m.group(0)):
+            continue            # «come il legale di Tizio ha sostenuto»: a comparison, not the reader's role
+        return {"name": (m.group("name") or "").strip(), "role": (m.group("role") or "").lower(),
+                "phrase": " ".join((before[-40:] + m.group(0)).split())}
+    m = _REPRESENT_RE.search(text or "")
+    if m:
+        return {"name": m.group(1).strip(), "role": "", "phrase": " ".join(m.group(0).split())}
+    return {}
+
+
 def stated(text: str) -> Dict[str, str]:
     """{"client": the name the user says they assist, "client_role": the role word when they name it by its role,
     "angle": the last question the text asks, "date": a relative date resolved (fact_signals.relative_date)} (each ""
-    if none)."""
+    if none). 79.19.40.36 (3d): with none of the forms below, whose lawyer the request tells the reader to be
+    (reader_lawyer_of)."""
     from . import fact_signals
     m = _CLIENT_STATED_RE.search(text or "")
     client = next((g for g in m.groups() if g), "") if m else ""
     role = ""
-    if not client:
+    reader = reader_lawyer_of(text or "")
+    if not client and reader.get("name"):
+        client = reader["name"]
+    elif not client and reader.get("role"):
+        role = reader["role"]
+    told = reader.get("phrase", "") if reader.get("name") and client and \
+        (_low(reader["name"]) in _low(client) or _low(client) in _low(reader["name"])) else ""
+    if not client and not role:
         r = _CLIENT_ROLE_RE.search(text or "") or _CLIENT_ROLE_BARE_RE.search((text or "").strip()) \
             or _CLIENT_NOUN_RE.search(text or "")
         role = r.group(1).lower() if r else ""
     questions = [" ".join(q.split()) for q in _QUESTION_RE.findall(text or "") if len(q.split()) >= 3]
     angle = re.sub(r"^(?:e|ma|quindi|dunque|allora)\s+", "", questions[-1], flags=re.IGNORECASE) if questions else ""
     return {"client": client, "client_role": role, "angle": angle[:1].upper() + angle[1:] if angle else "",
-            "date": fact_signals.relative_date(text or "")}
+            "date": fact_signals.relative_date(text or ""), **({"told": told} if told else {})}
 
 
 _DECEASED_RE = re.compile(r"defunt|decedut|de cuius|\bmort[oa]\b|scompars[oa]\b|venut[oa] a mancare|ereditand",
@@ -12854,6 +12947,10 @@ def bound_said(state: Dict[str, Any], said: Dict[str, str]) -> Dict[str, str]:
     from . import case_frame
     framed = case_frame.bound(state, "cliente")
     if not framed:
+        return said
+    # 79.19.40.36 (3d): whose lawyer the request tells the reader to be is the client, by rule -- over the frame's
+    if said.get("client") and said.get("told") and not case_frame.same_party(said["client"], framed):
+        _log("client_by_request", {"client": said["client"], "frame": framed, "phrase": said["told"][:160]})
         return said
     case_frame.defer(state, "cliente", "interactive_flow.stated", said.get("client") or "")
     return {**said, "client": framed, "client_role": ""}

@@ -1,5 +1,5 @@
 {
-  "_about": "79.19.40.35 (part 8f): the roles that take no lawyer of their own in the proceeding -- a party whose role (the reading's words) matches one is never an option of the question about who is assisted, in any rito. Patterns are case-insensitive regular expressions on the party's role. Status «bozza»: to be approved by the lawyer.",
+  "_about": "79.19.40.35 (part 8f): the roles that take no lawyer of their own in the proceeding -- a party whose role (the reading's words) matches one is never an option of the question about who is assisted, in any rito. Patterns are case-insensitive regular expressions on the party's role. Status «bozza»: to be approved by the lawyer. 79.19.40.36 (3d): «lawyer_roles» (on the party's role) and «lawyer_names» (on its name) -- a lawyer, a defender, a legal counsel is never an option of that question either; «legale rappresentante» (a company's representative) is no lawyer.",
   "status": "bozza",
   "no_counsel_roles": [
     "\\btestimon\\w*",
@@ -20,5 +20,19 @@
     "\\bagent\\w* di polizia\\b",
     "\\bcancellier\\w*",
     "\\binterpret\\w*"
+  ],
+  "lawyer_roles": [
+    "\\bavvocat\\w*",
+    "\\bdifensor\\w*",
+    "\\blegale\\b(?!\\s+rappresentant)",
+    "\\bpatrocinat\\w*",
+    "\\bprocurator\\w* legal\\w*",
+    "\\bconsulente legale\\b"
+  ],
+  "lawyer_names": [
+    "^\\s*avv\\.?(?:\\s|$)",
+    "^\\s*(?:l['’]\\s*|il\\s+|la\\s+)?avvocat[oa]\\b",
+    "^\\s*(?:il\\s+|la\\s+)?difensor[ea]\\b",
+    "^\\s*(?:il\\s+|la\\s+)?legale\\b(?!\\s+rappresentant)"
   ]
 }

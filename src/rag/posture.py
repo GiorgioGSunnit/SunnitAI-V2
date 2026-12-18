@@ -141,6 +141,10 @@ def of(state: Dict[str, Any], analysis: Dict[str, Any]) -> Dict[str, Any]:
     if stage_title.enabled():       # 79.19.40.35 (part 5, STAGE_FROM_TITLE): the act's title, else the sentences
         out["stage"], out["stage_reading"] = stage_reading(state, case, stage)
         stage = out["stage"]
+        # 79.19.40.36 (3b): every title the document carries; (3a) the stage list's blocks whose condition holds
+        out["stage_reading"]["titles"] = [t["article"] for t in stage_title.titles(case)]
+        from . import render_computed
+        out["stage_reading"]["when_met"] = render_computed.when_met(out, case)
     out["entry"] = entry_for(rito, role, stage)
     return out
 

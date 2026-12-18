@@ -505,13 +505,16 @@ def settle_side(state: Dict[str, Any], read: Optional[Callable[[Dict[str, Any]],
     legacy = str((held(state) or {}).get("side") or "")
     cs = {"role": "", "source": "", "frame": raw, "unfit": "", "views": views(state), "asked": False}
     if not legacy:              # 79.19.40.35 (part 8f): a verified role of the case's own rito settles the side
-        own = own_rito_view(state)
+        # 79.19.40.36 (3c): the case's rito however it was established -- the frame's verified one, else any the rules
+        # read (the posture's, the intake's, the rito rule on the case's text): the role's own among them settles it
+        own, sources = own_rito_views(state)
         role = in_view(raw, cs["views"])
-        if verified_role(state, raw) and role in SIDE_VIEW and (not own or own in views_of(role)):
+        if verified_role(state, raw) and role in SIDE_VIEW and (not own or set(own) & set(views_of(role))):
             added = [v for v in views_of(role)[:1] if v not in cs["views"]]
             cs["views"] = [v for v in VIEWS if v in set(cs["views"]) | set(added)]
             if added:
-                cs["by_role"] = {"role": role, "rito_view": own, "added": added}
+                cs["by_role"] = {"role": role, "rito_view": [v for v in own if v in views_of(role)][:1] or own,
+                                 "rito_from": sources, "added": added}
     _take(cs, legacy or raw, "user" if legacy else "frame")
     state[SIDE_KEY] = cs
     _log("conversation_side", {"event": "read", **cs})
@@ -546,6 +549,37 @@ def own_rito_view(state: Dict[str, Any]) -> str:
             rito = str(source.get("family") or source.get("rito") or "")
     rito = "" if rito in ("", "sconosciuto", "unknown") else rito
     return _view_of("penale" if rito.startswith("penale") else rito) if rito else ""
+
+
+def own_rito_views(state: Dict[str, Any]) -> Tuple[List[str], Dict[str, str]]:
+    """79.19.40.36 (3c): (the views of the case's rito, {source: rito}) -- the frame's verified rito alone when it binds
+    one; else every rito the rules established: the posture's (its rito, else its family), the intake's, the rito rule
+    (intake.rito_rule) on the case's text. ([], {}) when none says."""
+    unknown = ("", "sconosciuto", "unknown")
+    try:
+        from . import case_frame
+        framed = str(case_frame.bound(state, "rito") or "")
+    except Exception:           # noqa: BLE001 -- no frame: the rules' rito
+        framed = ""
+    view = lambda r: _view_of("penale" if r.startswith("penale") else r)      # noqa: E731
+    if framed not in unknown:
+        return [view(framed)], {"frame": framed}
+    sources: Dict[str, str] = {}
+    for name, source in (("posture", state.get("posture")), ("intake", state.get("intake"))):
+        if isinstance(source, dict):
+            got = str(source.get("rito") or "")
+            got = got if got not in unknown else str(source.get("family") or "")
+            if got not in unknown:
+                sources[name] = got
+    try:
+        from . import defensive_generation as dg, intake
+        ruled = intake.rito_rule(dg._case_text(str(state.get("text") or ""), str(state.get("request") or "")))[0]
+    except Exception:           # noqa: BLE001 -- no rule read
+        ruled = ""
+    if ruled not in unknown:
+        sources["rule"] = ruled
+    out = [v for v in VIEWS if v in {view(r) for r in sources.values()}]
+    return out, sources
 
 
 def restate(state: Dict[str, Any], role: str) -> Dict[str, Any]:

@@ -399,7 +399,9 @@ def test_part5_no_title_today_s_reading_with_rule_2(monkeypatch):
 
 
 def test_part5_the_stage_s_rows_are_printed_and_the_draft_row_needs_the_switch(monkeypatch):
-    posture = {"rito": "penale", "family": "penale", "role": "imputato", "stage": "indagini", "entry": {}}
+    posture = {"rito": "penale", "family": "penale", "role": "imputato", "stage": "indagini", "entry": {},
+               # 79.19.40.36 (3a): the block is printed only when its condition holds (render_computed.when_met)
+               "stage_reading": {"when_met": ["Avviso di conclusione delle indagini"]}}
     titles = lambda: [t for t, _ in RC.stage_blocks(posture)]
     assert "Avviso di conclusione delle indagini" not in titles()
     monkeypatch.setenv("STAGE_FROM_TITLE", "true")

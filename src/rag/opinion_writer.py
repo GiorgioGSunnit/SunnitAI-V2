@@ -2270,6 +2270,28 @@ def unbounded(before: str, after: str, rulings: Sequence[str] = ()) -> str:
     return ""
 
 
+# 79.19.40.36 (3e): a sentence a removal left opening on its verb -- «<Cass. …> ha chiarito che …» -> «Ha chiarito che
+# …»: the subject went with the citation. A finite verb opening what is left (an auxiliary and a participle, or a verb
+# a court's holding is reported with, third person) where the sentence did not open on it.
+_VERB_OPENING_RE = re.compile(
+    r"^\W*(?:(?:ha|hanno|aveva|avevano|avrebbe|avrebbero)\s+(?:\w+\s+){0,2}?\w+(?:at|it|ut|ss|st|tt|rt|ns|lt|nt)[oaie]\b"
+    r"|(?:afferma|affermano|ritiene|ritengono|precisa|precisano|chiarisce|chiariscono|stabilisce|stabiliscono|"
+    r"osserva|osservano|evidenzia|evidenziano|sottolinea|sottolineano|ribadisce|ribadiscono|conferma|confermano|"
+    r"statuisce|statuiscono|rileva|rilevano|riconosce|riconoscono|esclude|escludono|sostiene|sostengono|"
+    r"richiede|richiedono|ammette|ammettono|nega|negano|specifica|specificano|individua|individuano|qualifica|"
+    r"qualificano|considera|considerano|ritenne|affermò|chiarì|stabilì|precisò|escluse|riconobbe)\b)", re.IGNORECASE)
+SUBJECT_GONE = "soggetto rimosso"
+
+
+def subject_gone(before: str, after: str) -> bool:
+    """79.19.40.36 (3e): the removal that made after from before took the sentence's opening words and what is left
+    opens on a finite verb (_VERB_OPENING_RE) -- the sentence lost its subject; the caller drops it."""
+    b = _LIST_MARK_RE.sub("", before or "", count=1).lstrip(" *_")
+    a = _LIST_MARK_RE.sub("", after or "", count=1).lstrip(" *_")
+    first = lambda t: (re.findall(r"\w+", t) or [""])[0].lower()       # noqa: E731
+    return bool(a) and first(a) != first(b) and bool(_VERB_OPENING_RE.match(a)) and not _VERB_OPENING_RE.match(b)
+
+
 def ruling_clause_out(sentence: str) -> str:
     """79.19.40.14 (item 4b, c): the sentence a stripped citation left, without the clause that pointed to the ruling
     (_RULING_CLAUSE_RE); "" when what is left still leans on a ruling (_RULING_LEAN_RE) or holds no content of its own --
@@ -2295,6 +2317,10 @@ _ONLY_BRACKET_RE = re.compile(r"^\s*(?:[-*•]\s+)?\([^()]*\)\s*[.;:,]?\s*$")
 _EMPTY_POINT_RE = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)])\s*(?:\*\*[^*\n]{0,120}\*\*|[^.;()\n]{0,80}:)?\s*:?\s*"
                              r"(?:\([^()\n]{0,200}\)\s*[.;,:]?)?\s*$")
 _NUMBERED_RE = re.compile(r"^(\s*)(\d{1,2})([.)])(\s+)")
+# 79.19.40.36 (3e): a list item with nothing but an article's abbreviations left («- Art.», «- artt. co.», «1. Art.:»)
+_HOLLOW_POINT_RE = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)])\s*(?:\*\*)?\s*(?:(?:artt?|articol[oi]|co|comma|n|lett|"
+                              r"c\.\s?p\.\s?p|c\.\s?p\.\s?c|c\.\s?p|c\.\s?c)\.?[\s,]*)*(?:\*\*)?\s*[.;,:]?\s*$",
+                              re.IGNORECASE)
 
 
 def tidy_lists(paragraphs: Sequence[str], touched: Sequence[bool], log: Dict[str, Any], removed: bool = False
@@ -2310,7 +2336,7 @@ def tidy_lists(paragraphs: Sequence[str], touched: Sequence[bool], log: Dict[str
             kept.append(p)
             gone = True
             continue
-        if t and p.strip() and _EMPTY_POINT_RE.match(p):
+        if p.strip() and ((t and _EMPTY_POINT_RE.match(p)) or _HOLLOW_POINT_RE.match(p)):     # .36 (3e): «- Art.»
             log["empty_point_removed"].append(p.strip()[:200])
             gone = True
             m = _NUMBERED_RE.match(p + " ")
@@ -3076,7 +3102,8 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                     log["ruling_clause_removed"].append({"clause": _clause_diff(body, clean), "sentence": sentence[:200],
                                                          "now": clean[:200]})
                 stripped = (mark.group(0) if mark else "") + clean
-                why = unbounded(sentence, stripped, rulings)
+                why = unbounded(sentence, stripped, rulings) or (SUBJECT_GONE if subject_gone(sentence, stripped)
+                                                                 else "")     # 79.19.40.36 (3e): nor one with no subject
                 if why:                     # 79.19.40.35 (part 8b): never a half sentence, never words joined
                     log["unbounded_removed"].append({"sentence": sentence[:200], "now": stripped[:200], "why": why})
                     dropped(sentence)
@@ -3190,8 +3217,8 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
     if letters_gone:                    # 79.19.40.31 (part 6c): the letters left, A) B) … in order
         out_paragraphs = renumber_letters(out_paragraphs, log)
     out_paragraphs = renumber_sections(out_paragraphs, log)       # 79.19.40.15 (item 5): unique, in order
-    if not removed_any:
-        return "\n".join(out_paragraphs).strip(), log
+    if not removed_any and not any(p.strip() and _HOLLOW_POINT_RE.match(p) for p in out_paragraphs):
+        return "\n".join(out_paragraphs).strip(), log      # 79.19.40.36 (3e): a hollow item («- Art.») goes even so
     out_paragraphs = tidy_lists(out_paragraphs, touched, log, True)       # 79.19.40.14 (item 4b)
     if log["empty_list_removed"]:           # 79.19.40.27 (part 4c): a section heading may have gone with its list
         out_paragraphs = renumber_sections(out_paragraphs, log)

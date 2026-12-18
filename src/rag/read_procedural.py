@@ -196,6 +196,149 @@ def pool_rows(pending: Pending, case: str, rito: str,
     return rows, log
 
 
+# --- 79.19.40.36 (part 2, PROCEDURAL_SEARCH, default false; with READ_PROCEDURAL on, else nothing) ------------------
+# The institutes' names resolved by title (first_read_search) brought articles that only share a word with the event.
+# On: no title resolution. For each event with a verified quote, in the order of the text, at most
+# PROCEDURAL_SEARCH_EVENTS (6): the query is the case's quoted sentence with the name the model gave (and its rubric
+# wording when another) appended; the primary vector index is asked for the nearest sections of the rito's procedural
+# code only (the document the code's name opens -- a section of any other document never taken), the reranker orders
+# them (reranker.score, the case's instruction; it failing: the vector's order, logged), the first PROCEDURAL_SEARCH_K
+# (3) are taken. The rows enter the pool as the reading's (merged: graded and fit-checked like any article, nothing
+# promoted), tagged _procedural_search (the sentence id) and channel SEARCH_CHANNEL. Logged procedural_search
+# {events: [{sentence, name, top: [[article, score]], added}], code, k, max_events, skipped}. Off: 79.19.40.35.1.
+SEARCH_FLAG = "PROCEDURAL_SEARCH"
+SEARCH_EVENT = "procedural_search"
+SEARCH_CHANNEL = "ricerca procedurale"
+K_SETTING, K_DEFAULT = "PROCEDURAL_SEARCH_K", 3
+EVENTS_SETTING, EVENTS_DEFAULT = "PROCEDURAL_SEARCH_EVENTS", 6
+OVERFETCH = 200                 # the nearest sections asked of the index before the code's own are kept
+RERANK_POOL = 12                # the code's nearest sections the reranker orders, per event
+
+
+def search_on() -> bool:
+    """PROCEDURAL_SEARCH on and READ_PROCEDURAL on (alone it does nothing)."""
+    from .feature_flags import enabled as _enabled
+    return _enabled(SEARCH_FLAG, False) and enabled()
+
+
+def _setting(name: str, default: int) -> int:
+    import os
+    raw = os.getenv(name)
+    try:
+        n = int(str(raw).strip()) if raw is not None and str(raw).strip() else default
+    except ValueError:
+        logger.warning("%s=%r is not a number: %d", name, raw, default)
+        return default
+    return n if n >= 0 else default
+
+
+def search_k() -> int:
+    return _setting(K_SETTING, K_DEFAULT)
+
+
+def search_events() -> int:
+    return _setting(EVENTS_SETTING, EVENTS_DEFAULT)
+
+
+def in_text_order(kept: Sequence[Dict[str, str]], case: str) -> List[Dict[str, str]]:
+    """The events in the order their quotes occur in the case (case_frame.found_at; one not placed after, as given)."""
+    from . import case_frame
+    placed = []
+    for i, e in enumerate(kept):
+        at = case_frame.found_at(case, e.get("quote") or "")
+        placed.append((at if at is not None else len(case) + i, i, e))
+    return [e for _, _, e in sorted(placed, key=lambda x: (x[0], x[1]))]
+
+
+def sentence_id(quote: str, sentences: Sequence[Dict[str, Any]]) -> str:
+    """The id of the case's sentence that holds the quote (or that the quote holds); "" when none."""
+    from . import case_frame
+    for s in sentences or []:
+        if not isinstance(s, dict) or not s.get("id") or s.get("source") == "sistema":
+            continue
+        text = str(s.get("text") or "")
+        if case_frame.found_at(text, quote) is not None or (text.strip() and case_frame.found_at(quote, text) is not None):
+            return str(s["id"])
+    return ""
+
+
+def query_of(event: Dict[str, str]) -> str:
+    """The event's search: its quoted sentence, the name the model gave appended (and its rubric wording when another)."""
+    names = [event.get("institute") or ""]
+    if (event.get("rubricated") or "").strip() and event["rubricated"].lower() != names[0].lower():
+        names.append(event["rubricated"])
+    return " ".join(x for x in [event.get("quote") or ""] + names if x.strip())
+
+
+def search_rows(pending: "Pending", case: str, rito: str, sentences: Sequence[Dict[str, Any]], have: set,
+                nearest: Callable[[str, str, int], List[Dict[str, Any]]],
+                fetch: Callable[[List[tuple]], List[Dict[str, Any]]],
+                score: Callable[[str, List[str]], List[float]],
+                key_of: Callable[[Any], Any] = None) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """(the rows to add, the log): PROCEDURAL_SEARCH's search, per event with a verified quote. nearest(query, code, n):
+    the code's nearest sections [{ref: (number, code), score}] best first (the vector index); fetch(refs): their rows;
+    score(query, documents): the reranker's scores. have: the pool's keys (key_of(ref)) -- a row already there is not
+    added again (its event lists it under top, not added)."""
+    from . import reranker
+    key_of = key_of or (lambda ref: (str(ref[0]), str(ref[1])))
+    raw = pending.result()
+    kept, dropped = items(raw, case)
+    code = code_of(rito)
+    k, cap = search_k(), search_events()
+    ordered = in_text_order(kept, case)
+    log: Dict[str, Any] = {"events": [], "code": code, "k": k, "max_events": cap, "rito": rito,
+                           "dropped_no_quote": [d["event"] or d["institute"] for d in dropped],
+                           "skipped": [e["institute"] for e in ordered[cap:]], "seconds": pending.seconds,
+                           **({"error": pending.error} if pending.error else {})}
+    rows: List[Dict[str, Any]] = []
+    if not code:
+        log["why"] = "nessun codice di procedura per il rito"
+    seen = set(have or ())
+    for e in ordered[:cap] if code and k else []:
+        query = query_of(e)
+        entry: Dict[str, Any] = {"sentence": sentence_id(e["quote"], sentences), "name": e["institute"], "top": [],
+                                 "added": []}
+        try:
+            near = [h for h in nearest(query, code, OVERFETCH) or [] if tuple(h.get("ref") or ())[1:] == (code,)]
+            refs = list(dict.fromkeys(tuple(h["ref"]) for h in near))[:RERANK_POOL]
+            vscore = {tuple(h["ref"]): float(h.get("score") or 0.0) for h in reversed(near)}
+            got = {}
+            for row in (fetch(refs) or []) if refs else []:
+                ref = tuple(row.get("_article") or ())
+                if len(ref) == 2 and ref[1] == code and ref not in got:
+                    got[ref] = row
+            refs = [r for r in refs if r in got]
+            scored: List[Tuple[tuple, float]] = []
+            try:
+                vals = score(query, [reranker._format_for_reranker(got[r]) for r in refs]) if refs else []
+                scored = sorted(zip(refs, vals), key=lambda x: -x[1])
+                entry["by"] = "reranker"
+            except Exception as exc:        # noqa: BLE001 -- the vector's order then
+                scored = [(r, vscore.get(r, 0.0)) for r in refs]
+                entry["by"], entry["rerank_error"] = "vettore", f"{type(exc).__name__}: {exc}"[:160]
+        except Exception as exc:            # noqa: BLE001 -- this event adds nothing
+            entry["error"] = f"{type(exc).__name__}: {exc}"[:160]
+            log["events"].append(entry)
+            continue
+        for ref, val in scored[:k]:
+            label = f"{ref[0]} {ref[1]}"
+            entry["top"].append([label, round(float(val), 4)])
+            if key_of(ref) in seen:
+                continue
+            seen.add(key_of(ref))
+            rows.append({**got[ref], "_read_procedural": True, "_procedural_search": entry["sentence"] or True,
+                         "_first_read": e["institute"], "_first_read_code": code,
+                         "_first_read_channel": SEARCH_CHANNEL})
+            entry["added"].append(label)
+        log["events"].append(entry)
+    try:
+        from .verbose_logger import vlog
+        vlog(SEARCH_EVENT, log)
+    except Exception:           # noqa: BLE001
+        pass
+    return rows, log
+
+
 def merged(article_rows: Sequence[Dict[str, Any]], rows: Sequence[Dict[str, Any]], must: List[str]
            ) -> List[Dict[str, Any]]:
     """The rows not yet in the pool (to add), as the first reading's are merged (interactive_flow._retrieve): one
