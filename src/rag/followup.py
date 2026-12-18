@@ -504,10 +504,48 @@ def settle_side(state: Dict[str, Any], read: Optional[Callable[[Dict[str, Any]],
         logger.warning("followup: the client's side could not be read: %s", exc)
     legacy = str((held(state) or {}).get("side") or "")
     cs = {"role": "", "source": "", "frame": raw, "unfit": "", "views": views(state), "asked": False}
+    if not legacy:              # 79.19.40.35 (part 8f): a verified role of the case's own rito settles the side
+        own = own_rito_view(state)
+        role = in_view(raw, cs["views"])
+        if verified_role(state, raw) and role in SIDE_VIEW and (not own or own in views_of(role)):
+            added = [v for v in views_of(role)[:1] if v not in cs["views"]]
+            cs["views"] = [v for v in VIEWS if v in set(cs["views"]) | set(added)]
+            if added:
+                cs["by_role"] = {"role": role, "rito_view": own, "added": added}
     _take(cs, legacy or raw, "user" if legacy else "frame")
     state[SIDE_KEY] = cs
     _log("conversation_side", {"event": "read", **cs})
     return cs
+
+
+def verified_role(state: Dict[str, Any], role: str) -> bool:
+    """79.19.40.35 (part 8f): the role is the case frame's verified «ruolo» (case_frame.bound: a field the frame read
+    with a verified quote; an administrative side as the frame's civil word: SAME_SIDE), not a rule's guess."""
+    try:
+        from . import case_frame
+        got = str(case_frame.bound(state, "ruolo") or "")
+    except Exception:           # noqa: BLE001 -- no frame read: not verified
+        return False
+    unknown = "sconosciuto"
+    return bool(role) and got not in ("", unknown) and (got == role or SAME_SIDE.get(role) == got)
+
+
+def own_rito_view(state: Dict[str, Any]) -> str:
+    """79.19.40.35 (part 8f): the view of the case's own rito -- the frame's verified rito, else the posture's family,
+    else the intake's rito (_view_of); "" when none says."""
+    rito = ""
+    try:
+        from . import case_frame
+        rito = str(case_frame.bound(state, "rito") or "")
+    except Exception:           # noqa: BLE001 -- no frame: the rules' rito
+        rito = ""
+    for source in (state.get("posture"), state.get("intake")):
+        if rito:
+            break
+        if isinstance(source, dict):
+            rito = str(source.get("family") or source.get("rito") or "")
+    rito = "" if rito in ("", "sconosciuto", "unknown") else rito
+    return _view_of("penale" if rito.startswith("penale") else rito) if rito else ""
 
 
 def restate(state: Dict[str, Any], role: str) -> Dict[str, Any]:

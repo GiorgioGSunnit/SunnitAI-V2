@@ -388,7 +388,8 @@ def sources(texts: Sequence[Dict[str, Any]], rendered: str, sentences: Sequence[
 def _block(src: Dict[str, str]) -> str:
     if src["kind"] == "A":
         head = f"[{src['id']}] ARTICOLO: {src['label']}" + (f" — {src['rubrica']}" if src.get("rubrica") else "")
-        return head + (f"\nSTATO: {src['status']}" if src.get("status") else "") + f"\n{src['text']}"
+        from .opinion_writer import writer_status       # 79.19.40.35 (part 8a): no grade word
+        return head + (f"\nSTATO: {writer_status(src['status'])}" if src.get("status") else "") + f"\n{src['text']}"
     if src["kind"] == "R":
         return f"[{src['id']}] (su {src['label']}) «{src['text']}»" + (f" (riguarda {src['frase']})"
                                                                        if src.get("frase") else "")

@@ -427,6 +427,11 @@ def _stage_family(posture: Dict[str, Any]) -> str:
     return "civile" if rito in ("civile", "lavoro", "famiglia", "esecuzione") else ""
 
 
+def _flag_on(name: str) -> bool:
+    from .feature_flags import enabled
+    return enabled(str(name), False)
+
+
 def stage_blocks(posture: Dict[str, Any], store: Optional[Dict[str, Dict[str, Any]]] = None, rendered: str = "",
                  rites: Optional[Sequence[Dict[str, Any]]] = None, no_lead: bool = False) -> List[Tuple[str, str]]:
     """[(title, body)] of the stage's closed list for the posture's family, stage and role: each block's lines, the
@@ -453,6 +458,8 @@ def stage_blocks(posture: Dict[str, Any], store: Optional[Dict[str, Dict[str, An
         if block.get("unless") and rendered and re.search(block["unless"], rendered):
             continue
         if no_lead and block.get("rites"):          # 79.19.40.28 (part 3)
+            continue
+        if block.get("flag") and not _flag_on(block["flag"]):     # 79.19.40.35 (part 5): a row behind its switch
             continue
         lines = []
         store_log: List[Dict[str, Any]] = []
@@ -1222,7 +1229,8 @@ def _stage_log(posture: Dict[str, Any], titles: Sequence[str], how: str) -> None
         from .verbose_logger import vlog
         vlog("procedure_stage", {"rito": posture.get("rito"), "role": posture.get("role"),
                                  "stage": posture.get("stage"), "querela_stated": posture.get("querela_stated"),
-                                 "blocks": list(titles), "how": how})
+                                 "blocks": list(titles), "how": how,
+                                 **dict(posture.get("stage_reading") or {})})     # 79.19.40.35 (part 5)
     except Exception:           # noqa: BLE001 -- logging never fails the render
         pass
 

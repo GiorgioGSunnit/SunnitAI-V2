@@ -2752,11 +2752,21 @@ def view(result: Optional[Dict[str, Any]], inp: Optional[Dict[str, Any]]) -> Dic
         # v79.19.0 (item 6): the step not run or failed -- still never «da determinare» while a fitted article exists;
         # v79.19.34: the settled charge first (settled_line), the graded articles only without one
         lead = settled_line(inp) if result.get("status") not in (None, NO_INPUT, OFF) else None
+        lead = lead or fitted_fallback(inp)
+        # 79.19.40.35 (part 8e): after the line step ran on candidates, an article that is not one is never the line --
+        # its own fallback (line_step.fallback_candidate) left none (every candidate a verified «no»): «da determinare»
+        cands = [str(c.get("article") or "") for c in (result.get("line_step") or {}).get("candidates") or []]
+        outside = bool(cands and lead and not any(same_article(lead.get("articolo"), a) for a in cands))
         if result.get("status") not in (None, NO_INPUT, OFF):
-            _log("analysis_step_fallback", {"status": result.get("status"), "by": SETTLED_RULE if lead else "fitted",
+            _log("analysis_step_fallback", {"status": result.get("status"),
+                                            "by": SETTLED_RULE if lead and lead.get("regola") == SETTLED_RULE
+                                            else "fitted",
                                             "settled_charge": str(inp.get("settled_charge") or ""),
-                                            "article": (lead or fitted_fallback(inp) or {}).get("articolo") or ""})
-        analysis = {"linea_principale": lead or fitted_fallback(inp) or undetermined_line(), "linea_subordinata": None,
+                                            "article": (lead or {}).get("articolo") or "",
+                                            **({"not_a_candidate": True, "candidates": cands} if outside else {})})
+        if outside:
+            lead = None
+        analysis = {"linea_principale": lead or undetermined_line(), "linea_subordinata": None,
                     "elementi": {},
                     "affermazioni_di_diritto": [], "rimedi": [n["article"] for n in inp.get("norms") or []
                                                               if n.get("remedy")],

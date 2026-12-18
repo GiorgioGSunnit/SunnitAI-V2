@@ -493,15 +493,17 @@ class _Report:
         self.log: List[Dict[str, Any]] = []
         self.corrections: List[Dict[str, Any]] = []      # v79.19.0 (item 2): the reading's corrections, old -> new
 
-    def fail(self, field: str, reason: str, value: Any = None, count: bool = True) -> None:
-        """A field (or a part of it, «field.part») dropped: logged, counted frame_unverified.<field>."""
+    def fail(self, field: str, reason: str, value: Any = None, count: bool = True, **more: Any) -> None:
+        """A field (or a part of it, «field.part») dropped: logged, counted frame_unverified.<field>. 79.19.40.35:
+        more -- extra keys of the log line (numbers_ok)."""
         key = f"frame_unverified.{field}"
         if count:
             self.counters[key] = int(self.counters.get(key) or 0) + 1
         top = field.split(".")[0]
         self.unverified.setdefault(top, []).append(reason if top == field else f"{field.split('.', 1)[1]}: {reason}")
         entry = {"field": field, "reason": reason, "value": _flat(json.dumps(value, ensure_ascii=False)
-                                                                   if not isinstance(value, str) else value)[:300]}
+                                                                   if not isinstance(value, str) else value)[:300],
+                 **more}
         self.log.append(entry)
         logger.info("case_frame: %s unverified: %s", field, reason)
         _log("case_frame_unverified", entry)
@@ -734,9 +736,9 @@ def _verify_addebito(rep: _Report, raw: Any, rito: str) -> None:
     kept: List[Dict[str, Any]] = []
     for item in items:
         got = _verify_one_addebito(rep, item, rito)
-        if got is not None and not any(got["frase"] == k["frase"] and got.get("articolo") == k.get("articolo")
-                                       for k in kept):
-            kept.append(got)
+        for one in (got.pop("_more", None) or [got]) if got is not None else []:     # .35 (part 4): one per article
+            if not any(one["frase"] == k["frase"] and one.get("articolo") == k.get("articolo") for k in kept):
+                kept.append(one)
     if not kept:
         return
     rep.frame["addebito_o_domanda"] = kept[0]
@@ -814,6 +816,10 @@ def _verify_one_addebito(rep: _Report, raw: Any, rito: str) -> Optional[Dict[str
     frase = _get(raw, "frase", "perche", "perché")
     ok, quoted, reason = quote_check(rep.text, frase)
     if not ok:
+        if charge_numbers_on():         # 79.19.40.35 (part 4): the numbers and the law, exactly, from the text
+            kept = charge_numbers(rep, raw, rito)
+            rep.fail("addebito_o_domanda", reason, raw, numbers_ok=bool(kept))
+            return kept
         rep.fail("addebito_o_domanda", reason, raw)
         return None
     descr = _flat(_get(raw, "descrizione", "description"))
@@ -869,6 +875,134 @@ def _verify_one_addebito(rep: _Report, raw: Any, rito: str) -> Optional[Dict[str
             _log("frame_article_disputed", {"articolo": out["articolo"], "articolo_fatti": out["articolo_fatti"],
                                             "frase": out["frase"][:160]})
     return out
+
+
+# --- 79.19.40.35 (part 4, CHARGE_NUMBERS_CHECK, default false): a charge read from a scanned document ----------------
+# A scan's text carries a space inside a number and wrong letters in the words: the charge's sentence is not found and
+# the charge was dropped («citazione non nel testo»), one of its articles never reaching any step. On, for the field that
+# holds the charge or the claim, when its quote is not found: (1) its articles' numbers and law are verified exactly on
+# the text -- only where they follow «art.», «artt.», «articolo» (or a scan-damaged spelling recognised by rule:
+# NUMBER_MARK_RE, «a1t.», «arl.», «att.»), the number's digits as written with the spaces inside it removed, and the law
+# (a code's sigla or name, a law's number and year) in the same passage (the sentence, PASSAGE_CHARS at most around the
+# mark); (2) the wording is verified as before, never loosened; (3) numbers verified, wording not: the charge kept with
+# its articles (one entry each), «wording_unverified», no model wording passed on (descrizione kept only when its words
+# are the text's), its «frase» the document's own passage. Nothing fuzzy: no edit distance, no similarity. Logged:
+# case_frame_unverified gains numbers_ok; charge_numbers_kept {articles, law, wording_unverified}.
+CHARGE_NUMBERS_FLAG = "CHARGE_NUMBERS_CHECK"
+CHARGE_NUMBERS_EVENT = "charge_numbers_kept"
+PASSAGE_CHARS = 220
+NUMBER_MARK_RE = re.compile(r"(?<![^\W\d_])(?:articol[oi]|[aA][rRnNlLiI1][tTlLiIfF1]{1,2})\s*[.,:;]?\s*(?=\d)")
+_SUFFIXES = r"bis|ter|quater|quinquies|sexies|septies|octies|novies|decies"
+_NUMBER_RUN_RE = re.compile(rf"\d(?: ?\d)*(?:\s*-?\s*(?:{_SUFFIXES})\b)?", re.IGNORECASE)
+_NUMBER_SEP_RE = re.compile(r"\s*(?:,|;|\be\b|\bed\b)\s*(?=\d)", re.IGNORECASE)
+_CODE_LETTERS = {"cp": "cp", "cpp": "cpp", "cc": "cc", "cpc": "cpc", "cpa": "cpa", "cost": "cost"}
+_CODE_NAMES = {"cp": r"codice\s+penale", "cpp": r"codice\s+di\s+procedura\s+penale", "cc": r"codice\s+civile",
+               "cpc": r"codice\s+di\s+procedura\s+civile", "cpa": r"codice\s+del\s+processo\s+amministrativo",
+               "cost": r"costituzione"}
+
+
+def charge_numbers_on() -> bool:
+    from .feature_flags import enabled
+    return enabled(CHARGE_NUMBERS_FLAG, False)
+
+
+def _digits(number: str) -> str:
+    """An article number as compared: its digits and suffix, spaces and hyphens out, lower case («6 40-bis» ->
+    «640bis»)."""
+    return re.sub(r"[\s\-]", "", str(number or "")).lower()
+
+
+def marked_numbers(text: str) -> List[Tuple[str, int, int]]:
+    """[(number compared, start of its mark, end of the run)] -- every number that follows an «art.» mark (one or a run
+    joined by «,», «;», «e»)."""
+    out: List[Tuple[str, int, int]] = []
+    for m in NUMBER_MARK_RE.finditer(text or ""):
+        at = m.end()
+        while True:
+            n = _NUMBER_RUN_RE.match(text, at)
+            if not n:
+                break
+            out.append((_digits(n.group(0)), m.start(), n.end()))
+            sep = _NUMBER_SEP_RE.match(text, n.end())
+            if not sep:
+                break
+            at = sep.end()
+    return out
+
+
+def _law_pattern(art: Dict[str, str]) -> Optional["re.Pattern"]:
+    """The law of a parsed article as it must stand in the passage: a code by its sigla (letters, dots and spaces
+    between them) or its name; a law by its number and year, each digit as written (a space inside allowed)."""
+    code = str(art.get("code") or "")
+    lead = lead_code(art.get("rest") or "") or (code if code in _CODE_LETTERS else "")
+    if lead:
+        sig = r"[\s.]{0,2}".join(re.escape(c) for c in _CODE_LETTERS[lead])
+        return re.compile(rf"(?<![a-z]){sig}\.?(?![\s.]{{0,2}}[a-z])|{_CODE_NAMES[lead]}", re.IGNORECASE)
+    m = re.search(r"(\d+)\s*(?:/|del|,)?\s*(?:\d{1,2}\s+[a-z]+\s+)?(\d{4}|\d{2})\b", str(art.get("rest") or ""),
+                  re.IGNORECASE)
+    if not m:
+        return None
+    spaced = lambda d: r" ?".join(re.escape(c) for c in d)
+    return re.compile(rf"(?<!\d){spaced(m.group(1))}(?!\d)\D{{0,25}}?(?<!\d){spaced(m.group(2))}(?!\d)",
+                      re.IGNORECASE)
+
+
+def _passage(text: str, start: int, end: int) -> Tuple[int, int]:
+    """The sentence around a mark, PASSAGE_CHARS at most each side: from the last full stop followed by a capital
+    letter (or a new line) before it, to the next one after."""
+    lo, hi = max(0, start - PASSAGE_CHARS), min(len(text), end + PASSAGE_CHARS)
+    before = [m.end() for m in re.finditer(r"(?:\.\s+(?=[A-ZÀ-Ý])|\n)", text[lo:start])]
+    after = re.search(r"\.\s+(?=[A-ZÀ-Ý])|\.$|\n", text[end:hi])
+    return (lo + before[-1] if before else lo), (end + after.start() + 1 if after else hi)
+
+
+def charge_numbers(rep: "_Report", raw: Dict[str, Any], rito: str) -> Optional[Dict[str, Any]]:
+    """The charge kept by its numbers (see above), or None when no article of the reply is verified. The articles: the
+    reply's «articolo» and the ones its «frase» cites after an «art.» mark, each with its law."""
+    wanted: List[Dict[str, str]] = []
+    article_raw = _get(raw, "articolo", "article")
+    if not _blank(article_raw):
+        wanted.append(parse_article(article_raw))
+    frase = _flat(_get(raw, "frase", "perche", "perché"))
+    runs = marked_numbers(frase)
+    for number, start, _ in runs:
+        last = max(e for _, s_, e in runs if s_ == start)        # the law follows the run's last number
+        law = parse_article(f"{number} {frase[last:last + 60]}")
+        if law["code"]:
+            wanted.append(law)
+    text = rep.text
+    marks = marked_numbers(text)
+    verified: List[Tuple[Dict[str, str], Tuple[int, int]]] = []
+    for art in wanted:
+        pattern = _law_pattern(art) if art.get("number") and art.get("code") else None
+        if pattern is None or any(v[0]["number"] == art["number"] and v[0]["code"] == art["code"] for v in verified):
+            continue
+        for number, start, end in marks:
+            if number != _digits(art["number"]):
+                continue
+            lo, hi = _passage(text, start, end)
+            if pattern.search(text[lo:hi]):
+                verified.append((art, (lo, hi)))
+                break
+    if not verified:
+        return None
+    entries: List[Dict[str, Any]] = []
+    descr = _flat(_get(raw, "descrizione", "description"))
+    descr = descr if descr and not ungrounded(descr, text) else ""
+    for art, (lo, hi) in verified:
+        got = _parse_charge_article(rep, _article_text(art), rito, "articolo", raw)
+        if got is None:
+            continue
+        passage = _flat(text[lo:hi])
+        entries.append({"articolo": _article_text(got), "numero": got["number"], "codice": got["code"],
+                        "descrizione": descr, "frase": passage, "citazione": [passage], "wording_unverified": True})
+    if not entries:
+        return None
+    _log(CHARGE_NUMBERS_EVENT, {"articles": [e["articolo"] for e in entries],
+                                "law": list({a.get("code"): a.get("rest") or "" for a, _ in reversed(verified)}
+                                            .values())[::-1],
+                                "wording_unverified": True})
+    return {**entries[0], "_more": entries}
 
 
 def _correct(rep: _Report, field: str, old: Any, new: Any, why: str, step: str) -> None:

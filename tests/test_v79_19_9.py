@@ -263,7 +263,8 @@ def test_the_checks_alone():
                                               "orphan_removed": [], "empty_list_removed": [],       # 79.19.40.27
                                               "label_only_removed": [], "letter_body_removed": [],   # 79.19.40.31
                                               "letters_renumbered": [],
-                                              "figure_removed": [], "claim_removed": []})   # 79.19.40.31 (2, 3b)
+                                              "figure_removed": [], "claim_removed": [],   # 79.19.40.31 (2, 3b)
+                                              "unbounded_removed": []})                # 79.19.40.35 (8b)
     text, log = O.checks("Lo dice la sent. n. 44/2019 della Corte.", [], "", None)
     assert text == "Lo dice la della Corte." or text == "Lo dice la  della Corte." or "44/2019" not in text
     assert log["rulings_stripped"] == ["sent. n. 44/2019"]

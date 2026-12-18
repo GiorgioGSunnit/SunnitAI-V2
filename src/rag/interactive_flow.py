@@ -2231,6 +2231,19 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                 _log("first_read_search", {"documents": {k: v for k, v in order.items() if k != "laws"} | {
                     "laws": [d.get("name") for d in order.get("laws") or []]},
                     "hits": search_log.get("hits") or {}, "seconds": search_log["s"]})
+        procedural = getattr(pending, "procedural", None) if case_first and pending is not None else None
+        if procedural is not None:          # 79.19.40.35 (part 2, READ_PROCEDURAL): its institutes, the rito's code
+            stage_meter.mark("read_procedural")
+            from . import read_procedural, rito_procedure
+            rito = rito_procedure.rito_of(frame_matter, case)[0]
+            proc_rows, _ = _isolated("read_procedural", lambda: read_procedural.pool_rows(
+                procedural, case, rito, lambda insts, codes: first_read_search(
+                    graph, NEO4J_DATABASE, documents, insts, codes, session, user_text=case)), ([], {})) or ([], {})
+            added = read_procedural.merged(article_rows, proc_rows, must)
+            if added:
+                _isolated("read_procedural_texts", lambda: article_text.fill_texts(session, added, store_))
+            article_rows = list(article_rows) + added
+            _isolated("retrieved_by", lambda: note_found(retrieved_by, proc_rows, every))
         if case_first and frame_queries:    # v79.19.15 (item 5): the frame's own queries, gated like every hit
             stage_meter.mark("frame_query")
             article_rows = _isolated("frame_query", lambda: frame_query_rows(
@@ -3216,6 +3229,9 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
     if reserve:                                                             # reserved before retrieval runs
         _log("step_reserve", reserve)
     pending = case_read.start(text, request, lang) if case_first_enabled() else None     # v60 (A): beside the rest
+    if pending is not None:     # 79.19.40.35 (part 2, READ_PROCEDURAL): the procedural reading beside the first
+        from . import read_procedural
+        pending.procedural = _isolated("read_procedural_start", lambda: read_procedural.start(text, request))
     framed_client = str((((frame or {}).get("frame") or {}).get("cliente") or {}).get("nome") or "")
     if pending is not None and frame_institution(frame):
         pending = _FramedRead(pending, frame_institution(frame))
@@ -4021,6 +4037,37 @@ def party_names_of(state: Dict[str, Any]) -> List[str]:
     return [str(p.get("name")) for p in facts.get("parties") or [] if isinstance(p, dict) and p.get("name")]
 
 
+ASSISTED_ROLES_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                                   "data", "assisted_party_roles.json")      # 79.19.40.35 (part 8f)
+
+
+def no_counsel_patterns() -> List["re.Pattern"]:
+    """79.19.40.35 (part 8f): data/assisted_party_roles.json's «no_counsel_roles», compiled ([] without the file)."""
+    try:
+        with open(ASSISTED_ROLES_FILE, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    return [re.compile(str(p), re.IGNORECASE) for p in data.get("no_counsel_roles") or [] if str(p).strip()]
+
+
+def counsel_parties(names: Sequence[str], parties: Sequence[Dict[str, Any]]) -> Tuple[List[str], List[Dict[str, str]]]:
+    """79.19.40.35 (part 8f): (the names of parties who can have a lawyer in the proceeding, those left out with their
+    role) -- a party whose role matches a no_counsel_patterns entry (a witness, the prosecutor, the judge, the court's
+    expert, the police) is never an option of the question about who is assisted, in any rito; a name with no party
+    record (or no role) stays."""
+    rx = no_counsel_patterns()
+    role_of = {str(p.get("name") or ""): _low(p.get("role")) for p in parties or [] if isinstance(p, dict)}
+    kept, out = [], []
+    for n in names or []:
+        role = role_of.get(n, "")
+        if role and any(r.search(role) for r in rx):
+            out.append({"name": n, "role": role})
+        else:
+            kept.append(n)
+    return kept, out
+
+
 def client_question(facts: Dict[str, Any], answered: Sequence[str] = (), case: str = "") -> List[Dict[str, Any]]:
     """v57 (H): the parties the extraction left as possible clients (fact_signals.one_client: client_ambiguous) -- asked
     first, "Chi assisti …?"; v58: also whenever no party is the client (the parties named, no public body); [] when the
@@ -4032,6 +4079,9 @@ def client_question(facts: Dict[str, Any], answered: Sequence[str] = (), case: s
     if not any("cliente" in _low(p.get("role")).split(", ") for p in parties):
         # v58 (v57-l3, p2, h7: no party tagged cliente, no question): every time, the parties the case names
         names = names or [p["name"] for p in parties if not re.search(r"pubblica amministrazione|autorit", _low(p.get("role")))]
+    names, no_counsel = counsel_parties(names, parties)     # 79.19.40.35 (part 8f): only who can have a lawyer
+    if no_counsel:
+        _log("assisted_party_options", {"offered": names, "left_out": no_counsel})
     if not names or "parte_assistita" in answered:
         return []
     from . import party_names               # v60h (9): the options by role where the case names no one
@@ -10830,7 +10880,9 @@ def applicability_fit(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequ
         dead.add(key)
         # v79.14.2 (A): the removal's log line -- the discard line's event, its reason the removal's
         applicability._log("applicability_fit_discard", {"article": label, "reason": applicability.REMOVED_REASON,
-                                                         "fit": e.get("fit"), "perche": str(e.get("perche") or "")[:300]})
+                                                         "fit": e.get("fit"), "perche": str(e.get("perche") or "")[:300],
+                                                         **({"kind": "verdict"} if applicability.form_reask_on()
+                                                            else {})})      # 79.19.40.35 (part 7)
         # (review) what the removal took, to put back when the user names it or the facts change (fit_readmit)
         entries[key] = {"article": label, "passage": e.get("passage") or "", "perche": e.get("perche") or "",
                         "facts": list(e.get("facts") or []), "ambito": e.get("ambito"), "facts_sig": sig,

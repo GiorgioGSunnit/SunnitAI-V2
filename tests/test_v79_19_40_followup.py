@@ -251,7 +251,7 @@ def test_inside_the_set_the_writer_receives_only_the_subset_and_nothing_is_retri
                  reread=_no_call)
     assert len(seen) == 1 and seen[0][1] == F.config()["max_tokens"]
     human = seen[0][0][1].content
-    assert T903 in human and "ARTICOLO: 903 c.c. — Scioglimento della fornitura" in human and "STATO: grado 3" in human
+    assert T903 in human and "ARTICOLO: 903 c.c. — Scioglimento della fornitura" in human and "STATO: applicabile" in human
     for other in (T901, T902, T904, RENDERED, "Cass. civ."):
         assert other not in human
     assert human.startswith("CASO:\n" + CASE) and human.endswith(        # 79.19.40.5: the side on every kind

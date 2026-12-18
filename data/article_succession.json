@@ -1,0 +1,5 @@
+{
+  "_about": "79.19.40.35 (part 6, RULINGS_SUCCESSION): an article another article has replaced -- with the switch on, the rulings linked to the old article join the new one's fixed set (RULINGS_LINE_FIXED), after its own, each marked as given on the old article (src/rag/rulings.py). Rows are supplied separately and are drafts until the lawyer approves them; scripts/succession_report.py counts each row's rulings (read-only).",
+  "schema": {"old": {"article": "the old article's number («2», «640-bis»)", "law": "its law as the corpus names it (a code's sigla «c.p.», a special law's citation or archive name)"}, "new": {"article": "the new article's number", "law": "its law, the same way"}, "status": "«draft» until approved, then «approved»"},
+  "rows": []
+}

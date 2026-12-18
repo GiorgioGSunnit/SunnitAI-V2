@@ -119,6 +119,17 @@ EXTRA = (
                                             "parte 1)"),
     ("opinion_writer", "LINE_RULINGS_RULE", "Parere: istruzione al redattore sull'uso delle pronunce sugli articoli "
                                             "della linea (RULINGS_LINE_FIXED, 79.19.40.34, parte 1)"),
+    # 79.19.40.35: the drafts of parts 2, 6, 7 and 8a (instructions and printed lines, «bozza»)
+    ("read_procedural", "SYSTEM", "Lettura procedurale (READ_PROCEDURAL): istruzione al modello per gli eventi "
+                                  "processuali e gli istituti che sollevano — bozza (79.19.40.35, parte 2)"),
+    ("rulings", "SUCCESSION_LINE", "Parere, pronunce della linea (RULINGS_SUCCESSION): la riga che apre il passaggio "
+                                   "di una pronuncia resa sull'articolo precedente — bozza (79.19.40.35, parte 6)"),
+    ("applicability", "REASK_NOTE", "Giudizio di applicabilità (FIT_FORM_REASK): la nota della seconda chiamata dopo "
+                                    "una risposta rifiutata per la forma — bozza (79.19.40.35, parte 7)"),
+    ("opinion_writer", "VERDICTS_RULE", "Parere: istruzione al redattore sullo stato delle norme («applicabile», "
+                                        "«ipotesi possibile», senza gradi) — bozza (79.19.40.35, parte 8a)"),
+    ("opinion_writer", "GRADE_STATUS_WORDS", "Parere: le parole di stato date al redattore al posto del grado — bozza "
+                                             "(79.19.40.35, parte 8a)"),
     ("article_answer", "EXPLAIN_SYSTEM", "Domanda su un articolo: istruzione al modello per la breve spiegazione del "
                                          "testo (79.19.40.17, parte A)"),
     ("render_computed", "_fact_lines", "Risposta, «Profili processuali»: «Procedibilità e competenza»"),
@@ -420,6 +431,14 @@ DATA = (
     # 79.19.40.33 (part 2, WRITER_LINE_MATCH): the closing line of the writer's second call (an instruction, a draft)
     ("writer_instructions.json", "Redattore (WRITER_LINE_MATCH): la riga in coda alla seconda chiamata quando la "
                                  "sezione sulla linea principale non argomenta la linea del piano — bozza"),
+    # 79.19.40.35: the stage by the title's article (part 5), the article successions (part 6, no rows), the roles that
+    # take no lawyer of their own (part 8f) -- drafts for the lawyer
+    ("stage_by_unit.json", "Fase del procedimento (STAGE_FROM_TITLE): la fase per libro e titolo del codice di "
+                           "procedura e le frasi generali che non fissano la fase — bozza (79.19.40.35, parte 5)"),
+    ("article_succession.json", "Pronunce della linea (RULINGS_SUCCESSION): le successioni di articoli (nessuna riga "
+                                "in questa versione) — bozza (79.19.40.35, parte 6)"),
+    ("assisted_party_roles.json", "Domanda «Chi assisti»: i ruoli che non hanno un difensore proprio nel "
+                                  "procedimento, mai tra le opzioni — bozza (79.19.40.35, parte 8f)"),
 )
 # 79.19.40.1: the keys of a data file that are printed to the user (the rest: prompts, patterns, settings)
 PRINTED_KEYS = {"opinion_note": ("note", "closing", "line_names", "line_item", "article_item", "rubrica", "party",
@@ -678,6 +697,27 @@ def data_rows():
             rows.append((f"data/{stem}.accusatory", ", ".join(data["accusatory"]), where))
         if "matters" in data or "classes" in data:
             continue
+        if isinstance(data.get("codes"), dict):          # 79.19.40.35 (part 5): stage_by_unit -- a unit's stage
+            for code, units in data["codes"].items():
+                for u in units if isinstance(units, list) else []:
+                    rows.append((f"data/{stem}[{code}/{u.get('unit')}]",
+                                 f"artt. {u.get('from')}-{u.get('to')} {code}: {u.get('stage')}", where))
+            for i, pattern in enumerate(data.get("general_passage") or [], 1):
+                rows.append((f"data/{stem}.general_passage.{i}", str(pattern), where))
+            if data.get("title_start"):
+                rows.append((f"data/{stem}.title_start", str(data["title_start"]), where))
+            continue
+        if "no_counsel_roles" in data:                    # 79.19.40.35 (part 8f): the roles with no lawyer of their own
+            rows += [(f"data/{stem}.no_counsel_roles.{i}", str(p), where)
+                     for i, p in enumerate(data.get("no_counsel_roles") or [], 1)]
+            continue
+        if "schema" in data and "rows" in data:            # 79.19.40.35 (part 6): article_succession -- its rows
+            for r in data.get("rows") or []:
+                rows.append((f"data/{stem}[{(r.get('old') or {}).get('article')} -> "
+                             f"{(r.get('new') or {}).get('article')}]", json.dumps(r, ensure_ascii=False), where))
+            if not data.get("rows"):
+                rows.append((f"data/{stem}.rows", "(nessuna riga: lo schema soltanto)", where))
+            continue
         if "sections" in data:                           # v70: lawyer_method -- his method's texts, all of them
             rows += method_rows(data, stem, where)
             continue
@@ -723,6 +763,11 @@ def method_rows(data, stem, where):
                  for k in ("listed_line", "to_verify", "possible_line", "possible_pecuniary_line", "provisional",
                            "computed_line")                                  # v79.12.7 (item 6)
                  if r.get(k)]
+        ev = r.get("excluded_by_event") or {}               # 79.19.40.35 (part 8g): the exclusion by the event
+        if ev:
+            rows.append((f"data/{stem}.riti_alternativi[{r['id']}].excluded_by_event",
+                         f"artt. {', '.join(ev.get('offences') or [])} c.p.: {ev.get('event')} ({ev.get('source')}) "
+                         f"-- {ev.get('note') or ''}".strip(" -"), where))
     return rows
 
 

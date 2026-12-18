@@ -202,12 +202,16 @@ def aliases_of(name: Any) -> List[str]:
 def cited_label(label: Any) -> str:
     """v79.12.5 (item 8): an article label («73 Testo Unico sugli Stupefacenti 2026», «2 Codice del Consumo 2026 co.
     1») with its document title in its legal citation («73 d.P.R. 309/1990»); unchanged when the code is no mapped
-    title."""
+    title. 79.19.40.35 (part 8d): a code no table maps, without its trailing edition year (without_edition: «12 Legge
+    sulle Cose Antiche 2026» -> «12 Legge sulle Cose Antiche»; a date's year, or a name that is only a year, kept as it is)."""
     text = norm(label)
     number, _, rest = text.partition(" ")
     tail = re.search(r"\s+co(?:mma|\.)\s*\d+.*$", rest, re.IGNORECASE)
     code = rest[:tail.start()] if tail else rest
     cited = citation_of(code)
+    if not cited and code:
+        bare = without_edition(code)
+        cited = bare if bare != code else ""
     return f"{number} {cited}{tail.group(0) if tail else ''}" if cited else text
 
 

@@ -1280,10 +1280,18 @@ _STAGE_MARKERS = (
 _STAGE_ORDER = ("esecuzione", "impugnazione", "primo_grado", "indagini", "pre_filing")   # the latest posture wins
 
 
+def _stated(text: str) -> str:
+    """79.19.40.35 (part 5, STAGE_FROM_TITLE): the text a stage or a decision word is read in -- without the sentences
+    that list rights or faculties in general or are conditional or about the future; the text as it is when off."""
+    from . import stage_title
+    return stage_title.stated(text)[0] if stage_title.enabled() else text
+
+
 def stage_rule(message: str, upload: str = "") -> Tuple[str, str]:
     """(stage, the words) from the text's markers, the latest posture first (esecuzione, impugnazione, primo_grado,
-    indagini, pre_filing); ("", "") with none."""
-    text = f"{message or ''}\n{upload or ''}"
+    indagini, pre_filing); ("", "") with none. 79.19.40.35 (part 5, STAGE_FROM_TITLE): the text without its general or
+    conditional sentences (stage_title.stated)."""
+    text = _stated(f"{message or ''}\n{upload or ''}")
     for where in (current_text(text), text):         # v65: the current-status sentences first
         for stage in _STAGE_ORDER:
             pattern = dict(_STAGE_MARKERS)[stage]
@@ -1369,8 +1377,8 @@ APPEAL_STAGE = "impugnazione"
 
 def judgment_given(text: str) -> str:
     """79.19.40.14 (item 2): the words of the first sentence stating a first-instance judgment as given (the module's
-    rule above), "" with none."""
-    for sentence in sentences(text or ""):
+    rule above), "" with none. 79.19.40.35 (part 5): the stated sentences only (STAGE_FROM_TITLE)."""
+    for sentence in sentences(_stated(text or "")):
         if _NOT_THIS_JUDGMENT_RE.search(sentence):
             continue
         m = _actual(_JUDGMENT_GIVEN_RE, sentence)
@@ -1596,10 +1604,11 @@ def act_of(answer: Dict[str, Any], asked: bool) -> Dict[str, Any]:
 def prior_decisions(text: str) -> List[Dict[str, Any]]:
     """[{court, outcome, date}] the decisions the text states as given («il Tribunale di Alfa con sentenza del 3 marzo
     2021 ha condannato …», «vengono condannati»), one per sentence; a decision asked for or feared is not one. v71: a
-    charge sentence naming its articles is a «contestazione» entry with them ({court, outcome, date, articles})."""
+    charge sentence naming its articles is a «contestazione» entry with them ({court, outcome, date, articles}).
+    79.19.40.35 (part 5, STAGE_FROM_TITLE): a decision only in a sentence stating it happened (stage_title.stated)."""
     from . import posture as posture_mod
     out = []
-    for sentence in sentences(text):
+    for sentence in sentences(_stated(text)):
         if _CHARGE_SENTENCE_RE.search(sentence):
             articles = posture_mod.sentence_articles(sentence)
             if articles:

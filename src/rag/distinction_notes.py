@@ -46,6 +46,9 @@ a candidate whatever the fit says and lets it be the «linea» (line_step.line_c
 situation the case tells apply -- facts_check, one batched call a case (FACTS_SYSTEM), asked by prefetch and read
 by apply through match's «facts»; logged distinction_notes_facts, the note's «why» «controllo dei fatti: …».
 
+79.19.40.35 (part 1, NOTES_FACTS_FIRST, default false, with NOTE_FACTS_CHECK): every note of the case's rito is judged,
+whatever its groups; one answered «sì» applies (its articles fetched by prefetch), logged «by» «facts_first».
+
 With the switch off nothing is read, nothing changes.
 """
 from __future__ import annotations
@@ -386,6 +389,7 @@ def match(labels: Iterable[str], rito: str, limit: Optional[int] = MAX_APPLIED,
     why: Dict[str, str] = {}
     hits: Dict[str, int] = {}
     lost: Dict[str, List[str]] = {}
+    low: List[Tuple[int, int, int, Dict[str, Any]]] = []      # 79.19.40.35 (part 1): of the rito, short of groups
     best_id = identity(best) if best else ""
     for i, note in enumerate(notes()):
         nid = str(note["id"])
@@ -405,11 +409,32 @@ def match(labels: Iterable[str], rito: str, limit: Optional[int] = MAX_APPLIED,
         if n < need:
             why[nid] = f"{n} gruppi di {need}" + (f" (leggi non risolte dalla tabella del corpus: {', '.join(bad)})"
                                                     if bad else "")
+            low.append((n, 0 if best_id and best_id in note_articles(note) else 1, i, note))
             continue
         fits.append((n, 0 if best_id and best_id in note_articles(note) else 1, i, note))
     # 79.19.40.32.1 (NOTE_FACTS_CHECK): of the notes that fit by their articles, only the ones whose situation the
     # case tells -- before «yields_to» and the limit: a refused note takes no place and nothing yields to it
-    told: Dict[str, str] = facts([f[3] for f in fits]) if facts is not None and fits else {}
+    # 79.19.40.35 (part 1, NOTES_FACTS_FIRST): every note of the case's rito judged in the same call, whatever its
+    # groups; a «sì» applies it (by «facts_first»); a failed or unreadable call: 79.19.40.34 for the request
+    first = facts is not None and facts_first_on()
+    by: Dict[str, str] = {str(f[3]["id"]): "groups" for f in fits}
+    fallback = ""
+    if first and low:
+        judged = [f[3] for f in fits] + [f[3] for f in low]
+        told = facts(judged, [str(f[3]["id"]) for f in low])
+        if all(told.get(str(n["id"]), FACTS_UNSEEN) in FACTS_NO_REPLY for n in judged):
+            fallback = "chiamata fallita" if any(told.get(str(n["id"])) == FACTS_FAILED for n in judged) else \
+                "nessuna frase del caso" if any(told.get(str(n["id"])) == FACTS_NO_CASE for n in judged) else \
+                "risposta non leggibile"
+            _log(FACTS_FIRST_EVENT, {"fallback": fallback, "without_groups": [str(f[3]["id"]) for f in low]})
+        else:
+            for f in low:
+                nid = str(f[3]["id"])
+                why.pop(nid, None)
+                by[nid] = "facts_first"
+                fits.append(f)
+    else:
+        told = facts([f[3] for f in fits]) if facts is not None and fits else {}
     if facts is not None:
         for f in fits:
             if told.get(str(f[3]["id"]), FACTS_UNSEEN):
@@ -430,6 +455,10 @@ def match(labels: Iterable[str], rito: str, limit: Optional[int] = MAX_APPLIED,
            "rito": fam, **({"best": best} if best else {}), **({"unresolved": lost} if lost else {}),
            **({"yielded": {k: v for k, v in yielded.items() if v}} if any(yielded.values()) else {}),
            **({"facts": {k: v or "sì" for k, v in told.items()}} if told else {})}
+    if first:                   # 79.19.40.35 (part 1): how each applied note came to apply
+        log["by"] = {str(n["id"]): by.get(str(n["id"]), "groups") for n in applied}
+        if fallback:
+            log["facts_first_fallback"] = fallback
     return applied, log
 
 
@@ -454,6 +483,25 @@ FACTS_SYSTEM = (
 FACTS_TOKENS = (120, 45)        # the rulings check's (rulings.CHECK_TOKENS): a base and so much a note
 FACTS_WHY = "controllo dei fatti: "
 FACTS_UNSEEN = "non risposto"
+FACTS_FAILED = "chiamata fallita"
+FACTS_NO_CASE = "nessuna frase del caso"
+FACTS_NO_REPLY = (FACTS_UNSEEN, FACTS_FAILED, FACTS_NO_CASE)
+
+# --- 79.19.40.35 (part 1, NOTES_FACTS_FIRST, default false; with NOTE_FACTS_CHECK on, else nothing) -------------------
+# A note was judged only when one of its groups was among the graded records -- which depends on the first reading.
+# On: every note of the case's rito (and of the status the switch takes) is judged in the one call, whatever its
+# groups; a «sì» applies it (prefetch fetches its «fetch» and «lead»; apply as any applied note, log «by»
+# «facts_first»); a «no» skips it. min_groups and the groups are still computed and logged and decide nothing else
+# then. The call failed, no case sentence, or a reply answering none of the notes: 79.19.40.34 for the request (the
+# notes short of groups not applied, logged distinction_notes_facts_first {fallback}).
+FACTS_FIRST_FLAG = "NOTES_FACTS_FIRST"
+FACTS_FIRST_EVENT = "distinction_notes_facts_first"
+
+
+def facts_first_on() -> bool:
+    """NOTES_FACTS_FIRST on and NOTE_FACTS_CHECK on (alone it does nothing)."""
+    from . import feature_flags
+    return feature_flags.enabled(FACTS_FIRST_FLAG) and facts_check_on()
 
 
 def facts_check_on() -> bool:
@@ -492,11 +540,14 @@ def _facts_call(messages: List[Any], max_tokens: int) -> str:
     return _chat(messages, max_tokens=max_tokens, temperature=0)
 
 
-def facts_check(state: Dict[str, Any], found: Sequence[Dict[str, Any]]) -> Dict[str, str]:
+def facts_check(state: Dict[str, Any], found: Sequence[Dict[str, Any]],
+                without: Optional[Sequence[str]] = None) -> Dict[str, str]:
     """{note id: "" (a sentence of the case tells its situation) | why not} for each note of «found». One call a case:
     the answers are kept in state «distinction_facts» {case: the sentences' signature, said} -- the prefetch asks, the
     choice (apply) reads them, and asks only for a note not yet judged or when the case's sentences changed. A failed
-    call is not tried again for that case. Logged distinction_notes_facts per call."""
+    call is not tried again for that case. Logged distinction_notes_facts per call. 79.19.40.35 (part 1): without --
+    the ids of the notes judged with none of their groups among the records (NOTES_FACTS_FIRST); the log gains
+    {judged_without_groups, yes_without_groups}."""
     from langchain_core.messages import HumanMessage, SystemMessage
     from . import interactive_flow as flow
     sents = [(str(x["id"]), str(x.get("text") or "")) for x in state.get("sentences") or flow.case_sentences(state)
@@ -520,7 +571,7 @@ def facts_check(state: Dict[str, Any], found: Sequence[Dict[str, Any]]) -> Dict[
         for key, nid in ids.items():
             got = read.get(key)
             if got is None:
-                why = "nessuna frase del caso" if not sents else "chiamata fallita" if error else FACTS_UNSEEN
+                why = FACTS_NO_CASE if not sents else FACTS_FAILED if error else FACTS_UNSEEN
             else:
                 why = "no" if not got[0] else "" if got[1] else "frase non valida"
             said[nid] = {"why": why, "frase": got[1] if got and not why else ""}
@@ -528,7 +579,10 @@ def facts_check(state: Dict[str, Any], found: Sequence[Dict[str, Any]]) -> Dict[
         _log(FACTS_EVENT, {"judged": list(ids.values()),
                            "yes": {n: said[n]["frase"] for n in ids.values() if not said[n]["why"]},
                            "no": {n: said[n]["why"] for n in ids.values() if said[n]["why"]},
-                           "calls": 1 if sents else 0, "s": round(time.time() - t0, 2), "error": error})
+                           "calls": 1 if sents else 0, "s": round(time.time() - t0, 2), "error": error,
+                           **({"judged_without_groups": [n for n in ids.values() if n in set(without)],
+                               "yes_without_groups": [n for n in ids.values() if n in set(without)
+                                                      and not said[n]["why"]]} if without is not None else {})})
     return {str(n["id"]): said[str(n["id"])]["why"] for n in found}
 
 
@@ -649,14 +703,16 @@ def prefetch(state: Dict[str, Any], wanted: Sequence[str]) -> List[str]:
         return []
     rito = case_rito(state)
     have = live_records(state) + [str(x) for x in wanted]
-    judge = (lambda fit: facts_check(state, fit)) if facts_check_on() else None       # 79.19.40.32.1
-    found, _ = match(have, rito, limit=None, facts=judge)
+    judge = (lambda fit, without=None: facts_check(state, fit, without)) if facts_check_on() else None   # .32.1
+    found, plog = match(have, rito, limit=None, facts=judge)
     # 79.19.40.25 (part 1b): a «fetch» article a record or a wanted label already is (by identity) under that label,
     # else under the label the graph reads it by (fetch_form: a special law's archive name)
     by_id = {identity(x): x for x in have}
     wanted_ = fetch_labels(found) + (lead_labels(found) if note_lead() else [])     # 79.19.40.28: read the lead too
     labels = list(dict.fromkeys(by_id.get(identity(x)) or fetch_form(x) for x in wanted_))
-    state["distinction_prefetch"] = {"notes": [str(n["id"]) for n in found], "articles": labels, "rito": rito}
+    state["distinction_prefetch"] = {"notes": [str(n["id"]) for n in found], "articles": labels, "rito": rito,
+                                     **({"facts_first": [k for k, v in plog["by"].items() if v == "facts_first"]}
+                                        if plog.get("by") else {})}
     if found:
         _log(PREFETCH_EVENT, state["distinction_prefetch"])
     return labels
@@ -678,8 +734,11 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
     rito = case_rito(state)
     graded = [c for c in cands if isinstance(c.get("grade"), int)]
     best = str(min(graded, key=lambda c: (-c["grade"], cands.index(c)))["article"]) if graded else ""   # .25 (3)
-    judge = (lambda fit: facts_check(state, fit)) if facts_check_on() else None       # 79.19.40.32.1
+    judge = (lambda fit, without=None: facts_check(state, fit, without)) if facts_check_on() else None   # .32.1
     applied, log = match(labels, rito, best=best, facts=judge)
+    if log.get("by"):           # 79.19.40.35 (part 1): a note the prefetch brought in by its facts stays «facts_first»
+        early = set((state.get("distinction_prefetch") or {}).get("facts_first") or [])
+        log["by"] = {k: "facts_first" if k in early else v for k, v in log["by"].items()}
     wanted = fetch_labels(applied)
     by_norm = {identity(n.get("article")): n for n in inp.get("norms") or [] if isinstance(n, dict)}   # .25 (1b)
     candidates: List[str] = []

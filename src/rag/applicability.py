@@ -110,6 +110,36 @@ COUNTERS = ("fit_judged", "fit_si", "fit_no", "fit_dipende", "fit_unverified", "
             "fit_retried_calls", "fit_retry_recovered", "fit_retry_timeouts",    # v79.19.34: a timed-out call retried
             "fit_no_check_failed")                  # v79.19.34: a «no» failing its own check -- unverified
 REMOVED_REASON = "removed: fit no (verified)"         # v79.14.2 (A): the removal's «applicability_fit_discard» reason
+# 79.19.40.35 (part 7, FIT_FORM_REASK, default false): a fit reply refused for its form (verify's reasons below) is
+# asked once more, the reason closing the message (REASK_NOTE, «bozza»); the second reply verified: its verdict; refused
+# too (or not back): the record keeps its grade, marked «fit_unverified» (state unverified: no effect, never a removal).
+# A well-formed «no» discards as before. Logged: applicability_fit_discard gains «kind» («form» / «verdict»),
+# applicability_fit gains {reasked, unverified}. The verdict-kind reasons -- the perché against the fact it names
+# (CONTRADICTS), conflicting judgments for one norm -- and a reply missing the norm, a failed call, a timeout are not
+# asked again.
+FORM_REASK_FLAG = "FIT_FORM_REASK"
+FORM_REASONS = ("giudizio non è un oggetto", "fit fuori schema", "ambito fuori schema", "perché mancante",
+                "cita_fatti mancante", "cita_fatti: fatto inesistente", "cita_fatti: assunzione del sistema",
+                "cita_norma mancante", "cita_norma: periodo non dell'articolo", "perché di più frasi",
+                "fatto inesistente", "contenuto non nei periodi citati", "dipende senza condizione",
+                "condizione non è una domanda", "condizione con fatto inesistente",
+                "condizione con contenuto non nel testo")
+REASK_NOTE = ("Le tue risposte per le norme che seguono sono state rifiutate per la loro forma, per il motivo indicato "
+              "accanto a ciascuna. Rispondi di nuovo, solo per queste norme, con lo stesso schema JSON, correggendo la "
+              "forma: non cambiare il giudizio per il solo fatto che ti viene chiesto di nuovo.")
+
+
+def form_reask_on() -> bool:
+    from .feature_flags import enabled as _enabled
+    return _enabled(FORM_REASK_FLAG, False)
+
+
+def form_refusal(reason: Any) -> bool:
+    """79.19.40.35 (part 7): a verify reason that refuses the reply's form (FORM_REASONS), not its verdict."""
+    r = str(reason or "")
+    return any(r.startswith(x) for x in FORM_REASONS)
+
+
 SI, NO, DIPENDE = "si", "no", "dipende"
 ASSUMED = "assunto"     # v79.15.0 (item 3): issue_records.ASSUNTO -- the system's assumption, never a fact cited
 
@@ -960,11 +990,17 @@ def _match(items: List[Any], norms: Sequence[Dict[str, Any]]) -> Dict[int, Any]:
 
 def call_batch(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, Any]], role: str,
                call: Optional[Callable[[List[Any], Dict[str, Any]], str]] = None,
-               frame_context: str = "", caps: Optional[Sequence[int]] = None) -> Dict[str, Any]:
+               frame_context: str = "", caps: Optional[Sequence[int]] = None,
+               refusals: Optional[Sequence[str]] = None) -> Dict[str, Any]:
     """One call: {"status": ok | failed | malformed, "seconds", "items": {norm index: item}, "error", "chars" (v79.19.15
-    release: the prompt's characters)}. caps: each norm's bound (call_caps)."""
+    release: the prompt's characters)}. caps: each norm's bound (call_caps). 79.19.40.35 (part 7): refusals -- each
+    norm's first reply refused for its form, the reason closing the message (REASK_NOTE)."""
     started = time.time()
     messages = build_messages(norms, facts, role, frame_context, caps)
+    if refusals:
+        from langchain_core.messages import HumanMessage
+        messages.append(HumanMessage(content=REASK_NOTE + "\n" + "\n".join(
+            f"- art. {n.get('article')}: {why}" for n, why in zip(norms, refusals))))
     chars = sum(len(str(getattr(m, "content", "") or "")) for m in messages)
     try:
         reply = (call or _default_call)(messages, request_kwargs())
@@ -1014,6 +1050,44 @@ def calls_each_timed(jobs: Sequence[Callable[[], Dict[str, Any]]], workers: int,
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
     return results
+
+
+def reask_form(norms, facts, role, call, frame_context, records, sendable, cfg, deadline, workers, case_text
+               ) -> Dict[str, Any]:
+    """79.19.40.35 (part 7): the norms whose reply verify refused for its form asked once more (batches of the config's
+    size, each call within the deadline), the reason closing the message; a second reply verified replaces the record
+    («reasked»); refused too or not back: the first record kept, marked «fit_unverified», state unverified (no effect).
+    records changed in place; {"calls": the calls' log lines, "asked": the norms' indices}."""
+    asked = [i for i in sendable if records[i] is not None and not records[i].get("verified")
+             and form_refusal(records[i].get("reason"))]
+    groups = batches(asked, cfg.get("batch_size") or 8)
+    jobs = [(lambda g=g: call_batch([norms[i] for i in g], facts, role, call, frame_context,
+                                    call_caps([norms[i] for i in g]), [records[i]["reason"] for i in g]))
+            for g in groups]
+    results = calls_each_timed(jobs, workers, deadline) if jobs else []
+    calls = []
+    for j, (g, res) in enumerate(zip(groups, results)):
+        calls.append({"batch": j, "reask": True, "norms": len(g), "seconds": round(res["seconds"], 3),
+                      "status": res["status"], "error": res["error"], "deadline_s": deadline, "chars": res.get("chars")})
+        for k, i in enumerate(g):
+            first = records[i]
+            item = res["items"].get(k) if res["status"] == "ok" else None
+            second = None
+            if item is not None:
+                second = verify(item, norms[i], facts, case_text)
+                second.update(verdict_state(item, norms[i], facts, case_text))
+                failed = no_check_failed(second)
+                if failed and second.get("state") != STATE_UNVERIFIED:
+                    second.update(failed)
+            if second is not None and second.get("verified"):
+                records[i] = {**second, "reasked": True, "first_reason": first.get("reason")}
+                continue
+            why = (second or {}).get("reason") or {"ok": "giudizio mancante nella risposta", "malformed":
+                                                   "risposta non JSON", "failed": "chiamata fallita",
+                                                   "timeout": "chiamata oltre il tempo"}.get(res["status"], "")
+            first.update(reasked=True, fit_unverified=True, second_reason=why, state=STATE_UNVERIFIED,
+                         failing="forma", why=f"rifiutato per la forma due volte: {first.get('reason')}; {why}")
+    return {"calls": calls, "asked": asked}
 
 
 def judge(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, Any]], role: str = "",
@@ -1120,6 +1194,10 @@ def judge(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, Any]], role
                         rec.update(failed)
                 records[i] = rec
         calls += retried_calls                     # v79.19.34: the retries after the calls they repeat
+        if form_reask_on():                         # 79.19.40.35 (part 7): a form refusal asked once more
+            reask = reask_form(norms, facts, role, call, frame_context, records, sendable, cfg, deadline, workers,
+                               case_text)
+            calls += reask["calls"]
     sent = set(sendable)
     states: List[Dict[str, Any]] = []
     by_failing: Dict[str, int] = {}
@@ -1148,7 +1226,9 @@ def judge(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, Any]], role
             log.append({"article": rec["article"], "reason": rec["reason"]})
             logger.info("applicability: %s unverified: %s", rec["article"], rec["reason"])
             _log("applicability_fit_discard", {"article": rec["article"], "reason": rec["reason"],
-                                               "fit": rec["fit"], "perche": rec["perche"][:300]})
+                                               "fit": rec["fit"], "perche": rec["perche"][:300],
+                                               **({"kind": "form" if form_refusal(rec["reason"]) else "verdict"}
+                                                  if form_reask_on() else {})})
     total = time.time() - t0
     result = {"prompt_hash": prompt_hash(), "judgments": records,
               "by_article": {str(r["article"]): r for r in records if r is not None},
@@ -1156,8 +1236,13 @@ def judge(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, Any]], role
               "log": log,
               "by_failing": by_failing}
     _log("applicability_fit_states", {"states": states, "by_failing": by_failing})      # v79.19.15 (Part B)
+    if form_reask_on():         # 79.19.40.35 (part 7)
+        result["reasked"] = sum(1 for r in records if r is not None and r.get("reasked"))
+        result["unverified"] = sum(1 for r in records if r is not None and r.get("fit_unverified"))
     _log("applicability_fit", {"prompt_hash": result["prompt_hash"], "counters": counters,
-                               "total_s": result["timing"]["total_s"], "calls": calls, "call_cap": capped})
+                               "total_s": result["timing"]["total_s"], "calls": calls, "call_cap": capped,
+                               **({"reasked": result["reasked"], "unverified": result["unverified"]}
+                                  if form_reask_on() else {})})
     return result
 
 

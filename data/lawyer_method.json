@@ -794,6 +794,13 @@
         "648-ter"
       ],
       "listed_source": "art. 131-bis, co. 3, c.p.",
+      "excluded_by_event": {
+        "offences": ["575", "578", "579", "580", "583-quinquies", "584", "586", "589", "589-bis"],
+        "source": "art. 131-bis, co. 2, c.p.",
+        "event": "la morte o le lesioni gravissime di una persona",
+        "note": "79.19.40.35 (part 8g): i reati il cui evento è la morte o lesioni gravissime di una persona, cagionate dalla condotta o derivate come conseguenza non voluta; per articolo intero. Non elencati, perché l'evento è in un comma o in un'aggravante: 572 co. 3, 583 co. 2, 588 co. 2, 590 co. 2-3, 590-bis, 593 co. 3.",
+        "status": "bozza — da approvare dall'avvocato"
+      },
       "precluded_word": "esclusa",
       "possible_line": "Particolare tenuità del fatto (art. 131-bis c.p.): possibile, il minimo edittale del reato contestato non supera due anni; dipende dalle modalità della condotta, dall'esiguità del danno o del pericolo e dalla non abitualità del comportamento.",
       "possible_pecuniary_line": "Particolare tenuità del fatto (art. 131-bis c.p.): possibile, il reato contestato è punito con la sola pena pecuniaria; dipende dalle modalità della condotta, dall'esiguità del danno o del pericolo e dalla non abitualità del comportamento.",

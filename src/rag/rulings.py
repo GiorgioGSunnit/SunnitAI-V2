@@ -38,7 +38,7 @@ import re
 import time
 from datetime import date
 from functools import lru_cache
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from . import feature_flags
 
@@ -229,8 +229,119 @@ def line_print_n() -> int:
 
 def line_passage(e: Dict[str, Any]) -> str:
     """79.19.40.34 (part 1): a fixed ruling's passage as the writer gets it and the answer prints it -- its rule-chosen
-    sentence (no stamp, no party's name: printed), at most PRINCIPIO_CHARS (principio)."""
-    return principio(printed(e.get("sentence") or ""))
+    sentence (no stamp, no party's name: printed), at most PRINCIPIO_CHARS (principio). 79.19.40.35 (part 6): a ruling
+    given on an article another one replaced opens with SUCCESSION_LINE."""
+    text = principio(printed(e.get("sentence") or ""))
+    succ = e.get("succession") if isinstance(e.get("succession"), dict) else None
+    return f"{SUCCESSION_LINE.format(old=succ['old'], new=succ['new'])} {text}" if succ else text
+
+
+# --- 79.19.40.35 (part 6, RULINGS_SUCCESSION, default false; with RULINGS_LINE_FIXED) ---------------------------------
+# A line article of a recent law had no linked ruling (found 0): the rulings on the same rule cite the article of the
+# law it replaced. data/article_succession.json {old: {article, law}, new: {article, law}, status} -- shipped with no
+# rows, rows supplied separately, drafts until approved (a draft row is used, logged as such). On: build reads the old
+# article's linked rulings (FETCH_BY_NAME_QUERY: its law's Document by name) through the same rule filters and the same
+# sentence choice as the article's own, and adds those with a rule-chosen sentence to its «line_pool» after its own
+# (line_fixed_set: the article's own in the fixed order, then the old article's in the fixed order); each carries
+# «succession» {old, new, status}, and where it is handed to the writer or printed its passage opens with
+# SUCCESSION_LINE («bozza»). Logged rulings_succession per article {article, old, own, added, status}.
+SUCCESSION_FLAG = "RULINGS_SUCCESSION"
+SUCCESSION_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data",
+                               "article_succession.json")
+SUCCESSION_EVENT = "rulings_succession"
+SUCCESSION_LINE = "(Pronuncia resa sull'art. {old}, la cui disciplina è ora nell'art. {new}.)"
+FETCH_BY_NAME_QUERY = (
+    "MATCH (law:Document) WHERE law.name = $law OR law.name STARTS WITH $law + ' ' "
+    "MATCH (law)-[:CONTAINS]->(t:Section) "
+    "WHERE t.name = $num OR t.name = $num + '.0.0' OR t.name STARTS WITH $num + '.' "
+    "MATCH (rs:Section)-[:CITES]->(t) MATCH (d:Document)-[:CONTAINS]->(rs) WHERE d.document_type = 'interpretation' "
+    "RETURN d.id AS ruling, d.file_name AS file_name, d.name AS name, d.document_number AS document_number, "
+    "toString(d.date_enacted) AS date_enacted, d.cites_linked_at IS NOT NULL AS linked, rs.id AS section, "
+    "rs.abstract AS abstract ORDER BY coalesce(d.file_name, '') =~ $su DESC, coalesce(toString(d.date_enacted), '') DESC "
+    "LIMIT $limit")
+
+
+def succession_on() -> bool:
+    from .feature_flags import enabled as _enabled
+    return _enabled(SUCCESSION_FLAG, False)
+
+
+def successions() -> List[Dict[str, Any]]:
+    """The rows of data/article_succession.json ([] when missing or unreadable, logged)."""
+    try:
+        with open(SUCCESSION_FILE, encoding="utf-8") as f:
+            rows = json.load(f).get("rows") or []
+    except (OSError, ValueError, AttributeError) as exc:
+        logger.warning("rulings: %s not read: %s", SUCCESSION_FILE, exc)
+        return []
+    return [r for r in rows if isinstance(r, dict) and isinstance(r.get("old"), dict) and isinstance(r.get("new"), dict)
+            and r["old"].get("article") and r["old"].get("law") and r["new"].get("article") and r["new"].get("law")]
+
+
+def side_label(side: Dict[str, Any]) -> str:
+    return f"{side['article']} {side['law']}"
+
+
+def succession_of(label: str, rows: Optional[Sequence[Dict[str, Any]]] = None) -> Optional[Dict[str, Any]]:
+    """The row whose «new» is the article (compared as the distinction notes compare articles: number and the law's
+    identity); None."""
+    from .distinction_notes import identity
+    want = identity(label)
+    return next((r for r in (successions() if rows is None else rows) if identity(side_label(r["new"])) == want), None)
+
+
+def law_document(side: Dict[str, Any]) -> str:
+    """The name of the Document the old article's law is read by: a code's (defensive_generation._CODE_PREFIXES), else
+    the law's first archive name (distinction_notes.fetch_form), else the law as written."""
+    from .defensive_generation import _CODE_PREFIXES
+    law = " ".join(str(side.get("law") or "").split())
+    code = next((name for sigla, name in _CODE_PREFIXES.items() if law.lower().replace(" ", "") == sigla), "")
+    if code:
+        return code
+    from .distinction_notes import fetch_form
+    got = fetch_form(side_label(side))
+    number = str(side.get("article") or "")
+    return got[len(number):].strip() if got.startswith(number + " ") else law
+
+
+def fetch_old(session, side: Dict[str, Any], limit: int = FETCH_PER_ARTICLE) -> Dict[str, Dict[str, Any]]:
+    rows = session.run(FETCH_BY_NAME_QUERY, law=law_document(side), num=str(side["article"]), limit=limit,
+                       su=su_pattern()).data()
+    return group(rows)
+
+
+def succession_entries(session, label: str, row: Dict[str, Any], rubrica: str, elements: Sequence[Dict[str, Any]],
+                       article_text: str, own_ids: Iterable[str], counts: Dict[str, int]) -> List[Dict[str, Any]]:
+    """The old article's rulings past the same filters as the article's own (linked, estremi parsed, on the article's
+    rubrica, a penal ruling on a civil article only naming its institution) with a rule-chosen sentence, as fixed
+    entries marked «succession»; none already the article's own."""
+    found = fetch_old(session, row["old"])
+    cands = []
+    for g in found.values():
+        p = parse_estremi(g["file_name"]) if g["linked"] else None
+        if p is None or not on_rubrica(g["abstract"], rubrica) or str(g["id"]) in set(own_ids):
+            continue
+        when = dated(g, p)
+        cands.append({"id": g["id"], "article": label, "estremi": render_estremi(p, when), "su": sezioni_unite(p),
+                      "date": when, "score": overlap(g["abstract"], elements), "sections": g["sections"],
+                      "elements": elements, "parsed": p})
+    head = sorted(cands, key=_order_key)[:PRESELECT_PER_ARTICLE]
+    body = texts(session, [x for r in head for x in r["sections"]])
+    civil = civil_label(label)
+    out = []
+    mark = {"old": side_label(row["old"]), "new": label, "status": str(row.get("status") or "draft")}
+    for r in head:
+        if r.get("date") is None:
+            when = own_date(" ".join(body.get(x) or "" for x in r["sections"]), r["parsed"]["year"])
+            if when:
+                r["date"], r["estremi"] = when, render_estremi(r["parsed"], when)
+        r["candidates"] = candidate_sentences(" ".join(body.get(x) or "" for x in r["sections"]), elements, label,
+                                              counts, article_text)
+        if civil and penal_ruling(r):
+            r["candidates"] = [x for x in r["candidates"] if names_institution(x, rubrica)]
+        if r["candidates"]:
+            out.append({**fixed_entry(r), "succession": dict(mark)})
+    return out
 
 
 def line_printed(record: Dict[str, Any], sets: Dict[str, Dict[str, Any]], text: str, used: Sequence[str],
@@ -291,7 +402,8 @@ def line_fixed_set(record: Optional[Dict[str, Any]], label: str, same: Callable[
     when the check kept it «sul caso», with its «frase»; else ON_NORM)], "cut": [ids past the cap], "set_sig": a short
     hash of the ordered list (ids and sentences)}; the record's «line_pool» for the article (matched by same)."""
     pool = next((v for k, v in ((record or {}).get("line_pool") or {}).items() if same(k, label)), [])
-    ordered = sorted([dict(e) for e in pool if e.get("sentence")], key=fixed_order)
+    ordered = sorted([dict(e) for e in pool if e.get("sentence")],          # .35 (part 6): the old article's last
+                     key=lambda e: (bool(e.get("succession")),) + fixed_order(e))
     n = line_max() if cap is None else cap
     kept = {(r.get("id"), r.get("article")): r for r in (record or {}).get("kept") or []}
     handed = []
@@ -1613,6 +1725,7 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
     shortlist: Dict[str, List[Dict[str, Any]]] = {}
     preselected: Dict[str, Tuple[List[Dict[str, Any]], str]] = {}
     article_texts: Dict[str, str] = {}          # v79.19.35 (row 139): each record's own text
+    elements_of: Dict[str, List[Dict[str, Any]]] = {}
     for label, rec in records.items():
         row = by_label_rows.get(_key(_parse_label(label)))
         art_log = log["articles"].setdefault(label, {"found": 0, "linked": 0, "unparsed": 0, "off_rubrica": 0,
@@ -1627,6 +1740,7 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
         art_log["found"] = len(found)
         elements = [{**r, "article": label} for r in _live(rec)]
         mine = [e for e in disputed if e["article"] == label] or elements
+        elements_of[label] = mine           # 79.19.40.35 (part 6): the old article's rulings read on the same
         article_texts[label] = str((row.get("s") or {}).get("plain_text") or row.get("_passage") or "")    # row 139
         cands = []
         for g in found.values():
@@ -1697,6 +1811,25 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
         shortlist[label] = ordered[:GRADED_PER_ARTICLE]
         counts["rank_demoted"] += sum(1 for r in ordered[GRADED_PER_ARTICLE:] if demoted(r.get("parsed")))
         counts["shortlist_cut"] += sum(1 for r in ordered[GRADED_PER_ARTICLE:] if not demoted(r.get("parsed")))
+    if fixing and succession_on():          # 79.19.40.35 (part 6): the replaced article's rulings, after the own
+        rows_ = successions()
+        for label in list(line_pool):
+            row = succession_of(label, rows_)
+            if row is None:
+                continue
+            own = line_pool[label]
+            try:
+                added = succession_entries(session, label, row, str((records.get(label) or {}).get("rubrica") or ""),
+                                           elements_of.get(label) or [], article_texts.get(label, ""),
+                                           [str(e.get("id")) for e in own], log["articles"][label]["filters"])
+                error = ""
+            except Exception as exc:        # noqa: BLE001 -- the old article's rulings never fail the record
+                added, error = [], f"{type(exc).__name__}: {exc}"[:200]
+            line_pool[label] = own + added
+            entry_log = {"article": label, "old": side_label(row["old"]), "own": len(own), "added": len(added),
+                         "status": str(row.get("status") or "draft"), **({"error": error} if error else {})}
+            log.setdefault("succession", []).append(entry_log)
+            _log(SUCCESSION_EVENT, entry_log)
     short = round_robin(shortlist, SHORTLIST_MAX)
     for label, v in shortlist.items():          # v79.7: past the answer's shortlist, by rank or by the cap
         for r in v:

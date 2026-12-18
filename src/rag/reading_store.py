@@ -69,7 +69,8 @@ HIT, MISS, PARTIAL, FOLLOW_UP, OFF = "hit", "miss", "partial", "follow_up", "off
 REFUSED = "refused"             # 79.19.40.22: another build's entry, a step's prompt changed
 # the steps stored (their names in the entry and the log)
 STEPS = ("intake", "case_frame", "frame", "first_read", "first_read_topup", "fact_signals", "fact_issues",
-         "fact_issues_rename", "case_analysis", "structured_facts", "structured_grid", "distill")
+         "fact_issues_rename", "case_analysis", "structured_facts", "structured_grid", "distill",
+         "read_procedural")     # 79.19.40.35 (part 2, READ_PROCEDURAL)
 
 _DOUBLE = "“”„‟«»″〝〞"
 _SINGLE = "‘’‚‛‹›′´`"

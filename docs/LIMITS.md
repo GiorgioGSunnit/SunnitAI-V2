@@ -692,6 +692,39 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   space, and only in the sentence a removal inside `checks()` (a citation, a clause, a date, a figure) or the
   distinction note's references touched. A removal leaving a sentence that ends on «;» or «,» with no stop, or «,,»,
   is not repaired (as before).
+- **Notes judged on the facts first (79.19.40.35, NOTES_FACTS_FIRST, off).** Every note of the case's rito is sent
+  to the one facts call, so the call grows with the notes of that rito (45 tokens of reply a note). A note judged
+  «sì» whose articles are not in the store is applied with what the prefetch found. Not measured on a run.
+- **The procedural reading (79.19.40.35, READ_PROCEDURAL, off).** One more model call a first turn (1200 tokens of
+  reply). It adds candidates only: an institute the reading names in words no rubric of the rito's procedural code
+  resolves is logged `unresolved` and lost; a rito with no procedural code listed (`CODES`) adds nothing. The wait is
+  at most 60 s from its start. Not measured on a run.
+- **Request types (79.19.40.35, REQUEST_TYPES).** Not built: a message narrating a case and asking for an act still
+  goes to template selection whole, as in 79.19.40.34.
+- **Charge numbers (79.19.40.35, CHARGE_NUMBERS_CHECK, off).** Only numbers after an «art.» mark are read; a charge
+  the document gives as «il reato previsto dal codice penale al numero …» is not found. The law must be in the same
+  passage. The wording stays unverified (`wording_unverified`). Not measured on a run.
+- **Stage from the title (79.19.40.35, STAGE_FROM_TITLE, off).** Only c.p.p. and c.p.c. units are listed; an act
+  governed by another procedural law (c.p.a., a special law) gives no title stage. A title in lower case not opening
+  with a listed act name is not read as a title. The general-sentence patterns are a closed list (`general_passage`).
+- **Rulings on a replaced article (79.19.40.35, RULINGS_SUCCESSION, off).** The table ships with no rows: nothing
+  changes until rows are supplied and approved. The old article's rulings count against `RULINGS_LINE_MAX` after the
+  line's own.
+- **Fit asked again for its form (79.19.40.35, FIT_FORM_REASK, off).** One more call a batch with a form refusal. In
+  the synthetic suite 78 of 80 refusals (97.5%) were for form; that share is of test material, not of runs.
+- **Grade words (79.19.40.35, no switch).** The writer's message has no «grado N»; after the draft only a bracket
+  opening on «grado N» and «grado N» right after an article reference are removed. A grade written otherwise
+  («di terzo grado», «grado elevato») stays.
+- **A removal that damages a sentence (79.19.40.35, no switch).** The boundary test is on citations only: a run of
+  words removed with a word on both sides and no punctuation at its edges drops the whole sentence, and a word joined
+  from two drops it too. A date or a figure removed inside a sentence is not tested this way.
+- **Half citations (79.19.40.35, no switch).** Only brackets with items separated by «;» are repaired; a bare number
+  alone in a bracket is never touched (it may be a law's).
+- **The assisted party (79.19.40.35, no switch).** The roles that take no lawyer are a closed list of words
+  (`data/assisted_party_roles.json`, «bozza»); a party whose role is written otherwise stays an option.
+- **Tenuità and a death (79.19.40.35, no switch).** The exclusion is by article: an offence whose death or very
+  serious injuries are in a comma or an aggravating circumstance (572 co. 3, 583 co. 2, 588 co. 2, 590, 590-bis,
+  593 co. 3) is not excluded; the row is a draft for the lawyer.
 - **Unsourced case law (79.19.40.33, UNSOURCED_CASELAW, off).** The markers are a closed list (`data/caselaw_markers.json`):
   a report of case law worded otherwise stays, and a sentence that uses a marker for something else («secondo la
   sentenza di primo grado», a court of the case named with «ha affermato») goes unless it names a given ruling. The

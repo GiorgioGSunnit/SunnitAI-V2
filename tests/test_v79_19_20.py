@@ -207,7 +207,7 @@ def test_the_writer_message_carries_the_verdicts_and_the_checked_passages(monkey
     assert f"{O.PASSAGES_LEAD}:\n- «Il condomino assente può impugnare la delibera entro trenta giorni dalla " \
            "comunicazione.» (riguarda la frase del caso «Marta Bellini non era presente all'assemblea.»)" in block
     assert "1001/2025" not in human                                # the writer gets the principle, not the estremi
-    assert "ARTICOLO: 1136 c.c. — Costituzione dell'assemblea\nSTATO: grado 3\nL'assemblea" in human
+    assert "ARTICOLO: 1136 c.c. — Costituzione dell'assemblea\nSTATO: applicabile\nL'assemblea" in human
     assert [t["status"] for t in out["texts"]] == ["linea verificata (principale); giudizio di applicabilità: contestato",
                                                    "grado 3"] and "passages" not in out["texts"][0]
     state.pop("rulings_check")                                      # unchecked: no passage in the message

@@ -1,0 +1,32 @@
+{
+  "_about": "79.19.40.35 (part 5, STAGE_FROM_TITLE): a procedural code's units (book, title) and the stage of the proceeding an act governed by one of their articles belongs to -- src/rag/stage_title.py. Rows drafted by Code from the structure of the codes alone (status «bozza», to be approved by the lawyer); a code or a range not listed gives no stage (today's reading). «general_passage»: the patterns of a sentence that lists rights or faculties in general, or that is conditional or about the future -- a stage or a decision word in such a sentence sets nothing («bozza»). «title_start»: the words an act's title may open with when it is not written in capitals («bozza»).",
+  "codes": {
+    "c.p.p.": [
+      {"unit": "Libro V, Titoli I-VIII (indagini preliminari, chiusura delle indagini, archiviazione)", "from": "326", "to": "415-bis", "stage": "indagini", "status": "bozza"},
+      {"unit": "Libro V, Titolo IX (udienza preliminare)", "from": "416", "to": "437", "stage": "primo_grado", "status": "bozza"},
+      {"unit": "Libro VI (procedimenti speciali)", "from": "438", "to": "464", "stage": "primo_grado", "status": "bozza"},
+      {"unit": "Libro VII (giudizio)", "from": "465", "to": "548", "stage": "primo_grado", "status": "bozza"},
+      {"unit": "Libro VIII (procedimento davanti al tribunale in composizione monocratica)", "from": "549", "to": "567", "stage": "primo_grado", "status": "bozza"},
+      {"unit": "Libro IX (impugnazioni)", "from": "568", "to": "647", "stage": "impugnazione", "status": "bozza"},
+      {"unit": "Libro X (esecuzione)", "from": "648", "to": "695", "stage": "esecuzione", "status": "bozza"}
+    ],
+    "c.p.c.": [
+      {"unit": "Libro II, Titoli I-II (processo di cognizione davanti al tribunale e al giudice di pace)", "from": "163", "to": "322", "stage": "primo_grado", "status": "bozza"},
+      {"unit": "Libro II, Titolo III (impugnazioni)", "from": "323", "to": "408", "stage": "impugnazione", "status": "bozza"},
+      {"unit": "Libro II, Titolo IV (controversie in materia di lavoro)", "from": "409", "to": "473", "stage": "primo_grado", "status": "bozza"},
+      {"unit": "Libro III (processo di esecuzione)", "from": "474", "to": "632", "stage": "esecuzione", "status": "bozza"},
+      {"unit": "Libro IV, Titolo I, Capi I-II (procedimento d'ingiunzione e di convalida di sfratto)", "from": "633", "to": "669", "stage": "primo_grado", "status": "bozza"}
+    ]
+  },
+  "general_passage": [
+    "\\b(?:ha|hanno|avrà|avranno)\\s+(?:il\\s+|la\\s+)?(?:diritto|facoltà)\\b",
+    "\\b(?:diritto|facoltà)\\s+(?:di|a|ad)\\b",
+    "\\b(?:può|possono|potrà|potranno|potrebbe|potrebbero|dovrà|dovranno)\\b",
+    "\\b(?:qualora|ove|laddove|se)\\b",
+    "\\bnel\\s+caso\\s+(?:in\\s+cui|di|che)\\b|\\bin\\s+caso\\s+di\\b|\\bin\\s+ipotesi\\s+di\\b",
+    "\\beventual\\w*",
+    "\\b(?:avvert\\w*|avvis\\w*|inform\\w*)\\s+(?:\\w+\\s+){0,3}che\\b",
+    "\\b\\w+(?:erà|eranno|irà|iranno|rà|ranno)\\b"
+  ],
+  "title_start": "^(?:avviso|decreto|ordinanza|richiesta|verbale|informazione|invito|atto|notifica|notificazione|citazione|sentenza|provvedimento|comunicazione)\\b"
+}

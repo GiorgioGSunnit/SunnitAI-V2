@@ -1,0 +1,24 @@
+{
+  "_about": "79.19.40.35 (part 8f): the roles that take no lawyer of their own in the proceeding -- a party whose role (the reading's words) matches one is never an option of the question about who is assisted, in any rito. Patterns are case-insensitive regular expressions on the party's role. Status «bozza»: to be approved by the lawyer.",
+  "status": "bozza",
+  "no_counsel_roles": [
+    "\\btestimon\\w*",
+    "\\bpubblico ministero\\b",
+    "\\bp\\.\\s?m\\.(?!\\w)",
+    "\\bprocura\\b",
+    "\\bprocurator\\w* della repubblica\\b",
+    "\\bgiudic\\w*",
+    "\\bmagistrat\\w*",
+    "\\bconsulente tecnico d['’]ufficio\\b",
+    "\\bc\\.?t\\.?u\\.?(?!\\w)",
+    "\\bperit\\w*",
+    "\\bpolizia\\b",
+    "\\bcarabinier\\w*",
+    "\\bguardia di finanza\\b",
+    "\\bufficial\\w* giudiziari\\w*",
+    "\\bufficial\\w* di polizia giudiziaria\\b",
+    "\\bagent\\w* di polizia\\b",
+    "\\bcancellier\\w*",
+    "\\binterpret\\w*"
+  ]
+}

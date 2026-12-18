@@ -39,6 +39,8 @@ import os
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from . import stage_title           # 79.19.40.35 (part 5, STAGE_FROM_TITLE)
+
 logger = logging.getLogger(__name__)
 
 ACTS_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data",
@@ -136,8 +138,32 @@ def of(state: Dict[str, Any], analysis: Dict[str, Any]) -> Dict[str, Any]:
         out["challenged_act"] = dict(resolved["challenged_act"])
     elif family(rito) == "amministrativo":      # 79.19.40.15 (item 2): why none was recorded (act_fixed logs it)
         out["challenged_act_why"] = str(resolved.get("challenged_act_why") or intake_mod.ACT_WHY_NOT_ASKED)
+    if stage_title.enabled():       # 79.19.40.35 (part 5, STAGE_FROM_TITLE): the act's title, else the sentences
+        out["stage"], out["stage_reading"] = stage_reading(state, case, stage)
+        stage = out["stage"]
     out["entry"] = entry_for(rito, role, stage)
     return out
+
+
+def stage_reading(state: Optional[Dict[str, Any]], case: str, stage: str) -> Tuple[str, Dict[str, Any]]:
+    """79.19.40.35 (part 5): (the stage, {from, title_article, ignored}) -- the stage of the act's title when the case
+    is or holds an authority's act with a title (stage_title.title); else the stage read so far: «frame» when the
+    frame's verified stage stands (and its quote is no general or conditional sentence -- then the rules' reading on the
+    stated sentences), «sentence» otherwise."""
+    from . import case_frame, intake as intake_mod
+    ignored = stage_title.ignored(case)
+    got = stage_title.title(case)
+    if got and got.get("stage"):
+        return got["stage"], {"from": "title", "title_article": got["article"], "unit": got["unit"],
+                              "status": got["status"], "ignored": ignored}
+    framed = case_frame.bound(state, "stadio") if case_frame.held(state) is not None else None
+    if framed:
+        quote = " ".join((case_frame._frame(case_frame.held(state)).get("stadio") or {}).get("citazione") or [])
+        if quote and stage_title.general(quote):
+            ruled = intake_mod.stage_rule(case)[0] or UNKNOWN
+            return ruled, {"from": "sentence", "title_article": "", "ignored": ignored, "frame_quote_general": quote[:160]}
+        return stage, {"from": "frame", "title_article": "", "ignored": ignored}
+    return stage, {"from": "sentence", "title_article": "", "ignored": ignored}
 
 
 def apply_plan(plan: Dict[str, Any], posture: Optional[Dict[str, Any]],

@@ -1449,7 +1449,9 @@ RITE_PRECLUDED = {"max": "{name}: {word}, il massimo edittale del reato contesta
                   "ergastolo": "{name}: {word}, il reato contestato è punito con l'ergastolo{source_paren}.",
                   # v79.19.37 (A, my draft): art. 131-bis c.p. -- the minimum, and the offences its co. 3 excludes
                   "min_edittale": "{name}: {word}, il minimo edittale del reato contestato supera {n} anni.",
-                  "excluded_listed": "{name}: {word}, il reato contestato è tra quelli per cui l'{source} la esclude."}
+                  "excluded_listed": "{name}: {word}, il reato contestato è tra quelli per cui l'{source} la esclude.",
+                  # 79.19.40.35 (part 8g, «bozza — da approvare dall'avvocato»): the event a death or grave injuries
+                  "excluded_event": "{name}: {word}, l'evento del reato contestato è {event} ({event_source})."}
 # v79.10.7 (my draft): the best case's words -- the minimum, the attenuanti held, the rite's third, the result
 BEST_CASE = "il minimo edittale di {low}, {attenuanti} di un terzo per il rito, scende a {best}"
 BEST_CASE_ATTENUANTI = "diminuito per {which} e"
@@ -1726,6 +1728,9 @@ def _rite_gate(r: Dict[str, Any], p: Dict[str, Any], number: str, attenuanti: Se
     if r.get("max_minimum_years") is not None:      # v79.19.37 (A): art. 131-bis c.p., on the minimum
         if number and number in {str(x) for x in r.get("excluded_offences") or []}:
             return PRECLUDED, "excluded_listed"
+        # 79.19.40.35 (part 8g): an offence whose event is a death or very serious injuries (art. 131-bis, co. 2)
+        if number and number in {str(x) for x in (r.get("excluded_by_event") or {}).get("offences") or []}:
+            return PRECLUDED, "excluded_event"
         if not p.get("known"):
             return TO_VERIFY_RITE, "unknown"
         if p.get("ergastolo"):
@@ -1811,6 +1816,8 @@ def rite_statuses(pena_text: str = "", number: str = "", attenuanti: Sequence[st
             text = RITE_PRECLUDED[why].format(
                 name=name, word=str(r.get("precluded_word") or "preclusa"), n=int(n) if n is not None else "",
                 source=r.get("listed_source") or "", provisional=str(r.get("provisional") or "").strip(),
+                event=str((r.get("excluded_by_event") or {}).get("event") or ""),               # .35 (part 8g)
+                event_source=str((r.get("excluded_by_event") or {}).get("source") or ""),
                 source_paren=f" ({src})" if src else "",
                 best=best_case_text(p["low"], attenuanti) if why == "min" else "",
                 computation=comp["text"] if comp else "").replace(" .", ".")

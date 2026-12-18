@@ -202,8 +202,10 @@ SYSTEM_RAILS = (
     "Non citare sentenze né numeri di sentenze.\n"
     f"Per termini e riti usa esclusivamente il blocco \"{PROCEDURE_HEADING}\" riportato sotto, senza aggiungerne altri.")
 # v79.19.20: the writer argues verdicts, not candidates -- two rules; each article's status line in the message
-VERDICTS_RULE = ("Argomenta sulle norme segnate come linea o grado 3; presenta quelle di grado 2 come ipotesi possibili, "
-                 "mai come applicabili; non dare per accertato un elemento segnato da provare o contestato.")
+# 79.19.40.35 (part 8a): no grade word in the writer's message -- the statuses as writer_status gives them («bozza»)
+VERDICTS_RULE = ("Argomenta sulle norme segnate come linea o «applicabile»; presenta quelle segnate «ipotesi possibile» "
+                 "come ipotesi possibili, mai come applicabili; non dare per accertato un elemento segnato da provare o "
+                 "contestato.")
 QUALIFICATION_RULE = ("La qualificazione va esposta come la più probabile sui fatti dati; se il giudizio di applicabilità "
                       "sulla linea principale era debole o contestato, mantieni la linea subordinata come alternativa "
                       "reale, non come ripiego.")
@@ -1770,6 +1772,46 @@ def writer_cited_tiers(text: str, given: Dict[str, Any]) -> Dict[str, str]:
     return out
 
 
+# 79.19.40.35 (part 8a): the status words the writer's message gives in place of a grade («bozza»)
+GRADE_STATUS_WORDS = ((r"\bgrado\s+3\b", "applicabile"), (r"\bgrado\s+[0-2]\b", "ipotesi possibile"),
+                      (r"\bnon\s+graduato\b", "non valutato"))
+
+
+def writer_status(status: Any) -> str:
+    """79.19.40.35 (part 8a): an article's status as the writer's message shows it -- status_line's (kept as it is in
+    the logs and the trace) with no grade word: «grado 3» -> «applicabile», «grado 2» (or 1, 0) -> «ipotesi
+    possibile», «non graduato» -> «non valutato»; the rest unchanged."""
+    out = str(status or "")
+    for pattern, word in GRADE_STATUS_WORDS:
+        out = re.sub(pattern, word, out)
+    return out
+
+
+_ARTICLE_REF = (r"\b(?:artt?\.|articol[oi])\s*\d+(?:[-\s]?(?:bis|ter|quater|quinquies|sexies|septies|octies|novies|"
+                r"decies))?(?:\s*,?\s*(?:co\.|comma)\s*\d+)?(?:\s+(?:c\.p\.p\.|c\.p\.c\.|c\.p\.a\.|c\.p\.|c\.c\.|"
+                r"cost\.|[A-Za-z][\w.]*\s*(?:n\.\s*)?\d+/\d{4}))?")
+GRADE_BRACKET_RE = re.compile(r"[ \t]*\((?:di\s+)?grado\s+\d\b[^()\n]*\)", re.I)
+GRADE_AFTER_ARTICLE_RE = re.compile(r"(" + _ARTICLE_REF + r")[ \t]*(?:,|—|–|-)?[ \t]*(?:di\s+)?grado\s+\d\b", re.I)
+
+
+def grade_words_out(text: str) -> Tuple[str, List[str]]:
+    """79.19.40.35 (part 8a): after the draft, a grade the prose attaches to an article taken out -- a bracket opening on
+    «grado N» («(grado 2)», «(grado 3, …)») anywhere, and «grado N» right after an article reference («art. 640 c.p.
+    grado 3», «art. 640 c.p., grado 2»); the touched sentences tidied (tidy_touched). (the text, the removed spans)."""
+    removed: List[str] = []
+
+    def bracket(m: "re.Match[str]") -> str:
+        removed.append(m.group(0).strip())
+        return ""
+
+    def after(m: "re.Match[str]") -> str:
+        removed.append(m.group(0)[len(m.group(1)):].strip())
+        return m.group(1)
+
+    out = GRADE_AFTER_ARTICLE_RE.sub(after, GRADE_BRACKET_RE.sub(bracket, text or ""))
+    return (tidy_touched(text, out) if removed else text), removed
+
+
 def article_block(t: Dict[str, Any]) -> str:
     """One article in the writer's message: its heading, its status line (v79.19.20), a line's elements, the text, the
     checked rulings' passages."""
@@ -1777,7 +1819,7 @@ def article_block(t: Dict[str, Any]) -> str:
     rubrica = rule_quote.clean_rubrica(t.get("rubrica"))      # name and loading year; the rubrica without its markers
     out = f"ARTICOLO: {corpus_laws.cited_label(t['label'])}" + (f" — {rubrica}" if rubrica else "")
     if t.get("status"):
-        out += f"\n{STATUS_LEAD}: {t['status']}"
+        out += f"\n{STATUS_LEAD}: {writer_status(t['status'])}"
     if t.get("elements"):
         out += f"\n{ELEMENTS_LEAD}:\n" + "\n".join(t["elements"])
     out += f"\n{t['text']}"
@@ -2018,7 +2060,8 @@ def empty_log() -> Dict[str, Any]:
             # heading left with no point
             "orphan_removed": [], "empty_list_removed": [],
             "label_only_removed": [], "letter_body_removed": [], "letters_renumbered": [],      # 79.19.40.31 (6b, 6c)
-            "figure_removed": [], "claim_removed": []}                                     # 79.19.40.31 (2, 3b)
+            "figure_removed": [], "claim_removed": [],                                     # 79.19.40.31 (2, 3b)
+            "unbounded_removed": []}                                                       # 79.19.40.35 (part 8b)
 
 
 # 79.19.40.14 (item 4b, c): a citation stripped from a sentence (rulings_stripped, rulings_ungrounded) takes its clause
@@ -2036,7 +2079,11 @@ _RULING_CLAUSE_RE = re.compile(
     r"(?:\s+(?:citat|richiamat|menzionat|sopra\s+citat|indicat)\w*)?[^,.;:()]*\)?"
     rf"|^\s*(?:secondo|per|come\s+(?:afferma|chiarisce|insegna|ricorda))\s+(?:\w+\s+){{0,3}}?{_RULING_WORDS}"
     r"(?:\s+(?:citat|richiamat)\w*)?[^,.;:]*,\s*"
-    r"|[,;]?\s*\(?\s*(?:in\s+(?:tal|questo|senso\s+conforme)\s+senso|cfr\.?|si\s+veda|v\.)\s*\)?\s*(?=[,.;:]|$)",
+    r"|[,;]?\s*\(?\s*(?:in\s+(?:tal|questo|senso\s+conforme)\s+senso|cfr\.?|si\s+veda|v\.)\s*\)?\s*(?=[,.;:]|$)"
+    # 79.19.40.35 (part 8b): the clause left with nothing after it once its citation went («…, come affermato da.»)
+    r"|[,;]?\s*(?:come|così\s+come)\s+(?:\w+\s+){0,2}?(?:confermat|affermat|chiarit|ribadit|precisat|stabilit|"
+    r"riconosciut|statuit|ritenut|sostenut|enunciat)\w*(?:\s+(?:anche\s+)?(?:da|dalla|dalle|dal|dai|dagli|nella|"
+    r"nelle|nel|in))?\s*(?=[.;:]?\s*$)",
     re.IGNORECASE)
 # one ruling (never «la giurisprudenza», a body of case law: the sentence stands without the estremi, as before)
 _ONE_RULING_WORDS = (r"(?:pronunc\w*|sentenz\w*|cassazion\w*|suprema\s+corte|corte\s+di\s+cassazione|corte\s+suprema|"
@@ -2114,6 +2161,50 @@ def filler_brackets_out(text: str) -> str:
     return _GONE_BRACKET_RE.sub(sub, text or "")
 
 
+# 79.19.40.35 (part 8c): a bracket of citations a strip left in halves («(n. 12345/2025)», «(Sez. V; n. …)»)
+_BARE_NUMBER_RE = re.compile(r"^(?:n\.?\s*)?\d+\s*/\s*\d{2,4}$", re.IGNORECASE)
+_QUALIFIER_ONLY_RE = re.compile(r"^(?:(?:sez(?:ione|ioni)?\.?|pen\.?|civ\.?|lav\.?|trib\.?|un\.?|unite|sent\.?|"
+                                r"ord\.?|[IVX]{1,4}|\d{1,2})[\s,]*)+$", re.IGNORECASE)
+_ANY_BRACKET_RE = re.compile(r"\(([^()]*)\)")
+
+
+def ruling_brackets(text: str, rulings: Sequence[str] = (), log: Optional[Dict[str, Any]] = None) -> str:
+    """79.19.40.35 (part 8c): each bracket of citations («;»-separated) that holds a stripped one (RULING_GONE), or a
+    bare number «n. X/YYYY» beside a full citation, rebuilt -- the stripped ones out, with a section or a filler word left of them; a bare
+    number that is a handed ruling's (rulings.cites_ruling) given its full estremi (logged rulings_relabelled); a bare
+    number no handed ruling has out (logged rulings_stripped); the items kept joined by «; »; the bracket out when none
+    is left. A bracket with neither is untouched."""
+    from .rulings import cites_ruling
+
+    def sub(m: "re.Match[str]") -> str:
+        items = [x.strip() for x in m.group(1).split(";")]
+        if not any(RULING_GONE in x for x in items) and not (
+                any(_BARE_NUMBER_RE.match(x) for x in items) and any(_RULING_RE.search(x) for x in items)):
+            return m.group(0)       # a bare number alone may be a law's: only beside a citation or a stripped one
+        kept: List[str] = []
+        for item in items:
+            if RULING_GONE in item:
+                rest = item.replace(RULING_GONE, " ").strip(" ,")
+                if not rest or _QUALIFIER_ONLY_RE.match(rest) or all(
+                        w.lower() in _FILLER_WORDS for w in re.findall(r"[^\W\d_]+", rest)):
+                    continue
+                kept.append(item)       # an article or a word of its own beside it: connective_out reads it
+            elif _BARE_NUMBER_RE.match(item):
+                hit = next((e for e in rulings or () if cites_ruling(item, e)), "")
+                if hit:
+                    if log is not None:
+                        log.setdefault("rulings_relabelled", []).append({"was": item, "now": hit})
+                    kept.append(hit)
+                elif log is not None:
+                    log["rulings_stripped"].append(item)
+            elif not item or _QUALIFIER_ONLY_RE.match(item):
+                continue
+            else:
+                kept.append(item)
+        return f"({'; '.join(kept)})" if kept else ""
+    return _ANY_BRACKET_RE.sub(sub, text or "")
+
+
 def gone_ruling(match: str) -> str:
     """What a stripped citation leaves: RULING_GONE, with the bracket it took when it took only one of a pair."""
     text = match or ""
@@ -2144,6 +2235,39 @@ def connective_out(text: str, heading: bool = False) -> str:
         out = before + join + after
     out = re.sub(r"([(\[])\s+", r"\1", out)
     return re.sub(r"\s+([)\]])", r"\1", out)
+
+
+_TOKEN_RE = re.compile(r"\w+|[^\w\s]")
+UNBOUNDED_JOINED = "parole unite"
+UNBOUNDED_MIDDLE = "rimozione dentro un inciso"
+
+
+def unbounded(before: str, after: str, rulings: Sequence[str] = ()) -> str:
+    """79.19.40.35 (part 8b): why the removal that made after from before is not a whole clause -- "" when it is. A
+    word of after that before does not hold (nor a handed ruling's estremi, which a relabel writes) is two words joined
+    (UNBOUNDED_JOINED); a run of words taken out with a word of before on both sides, opening and closing on no
+    punctuation or bracket, the sentence's edge on neither side (UNBOUNDED_MIDDLE: «La Corte di <citazione> ha confermato» -> «La Corte di ha
+    confermato», a sentence with no subject). The caller drops the whole sentence then."""
+    was = _TOKEN_RE.findall(before or "")
+    now = _TOKEN_RE.findall(after or "")
+    known = {w.lower() for w in was} | {w.lower() for e in rulings or () for w in _TOKEN_RE.findall(e)}
+    if any(w[0].isalnum() and w.lower() not in known for w in now if w):
+        return UNBOUNDED_JOINED
+    words = lambda xs: [x.lower() for x in xs]          # noqa: E731
+    import difflib
+    ops = difflib.SequenceMatcher(None, words(was), words(now), autojunk=False).get_opcodes()
+    punct = lambda t: not t[0].isalnum()                 # noqa: E731
+    for op, i1, i2, j1, j2 in ops:
+        if op not in ("delete", "replace") or i1 == i2:
+            continue
+        if op == "replace" and any(not punct(t) for t in now[j1:j2]):
+            continue                                    # a relabel (the estremi rewritten): no removal
+        run = was[i1:i2]
+        left = i1 == 0 or punct(was[i1 - 1]) or punct(run[0])
+        right = i2 == len(was) or punct(was[i2]) or punct(run[-1])
+        if not (left or right):
+            return UNBOUNDED_MIDDLE
+    return ""
 
 
 def ruling_clause_out(sentence: str) -> str:
@@ -2284,6 +2408,7 @@ REMOVAL_REASONS = {
     "claim_removed": "frase che il testo dell'articolo non sostiene (controllo delle affermazioni)",   # .31 (3b)
     "caselaw_removed": "frase sulla giurisprudenza senza una pronuncia data al redattore",           # .33 (part 3)
     "figure_removed": "cifra (pena, riduzione, termine, prescrizione) che il blocco processuale non contiene: {figures}",
+    "unbounded_removed": "frase che una rimozione avrebbe lasciato monca ({why})",                  # .35 (part 8b)
 }
 
 
@@ -2780,6 +2905,7 @@ def after_removal(sentence: str) -> str:
     «,.» become «.» (after an abbreviation's own full stop, «c.c.,.», the stop it has), a space before a full stop
     goes, a doubled space becomes one (the indentation before the first word kept). Nothing else changes."""
     out = re.sub(r"(?<=\S)[ \t]{2,}", " ", sentence)
+    out = re.sub(r"(?<=[^\W\d_]\.)\.(?![.\w])", "", out)       # 79.19.40.35 (part 8a): «c.p..» -> «c.p.»
     out = re.sub(r"(?<=\.)[ \t]*[;,][ \t]*\.(?!\.)", "", out)
     out = re.sub(r"[ \t]*[;,][ \t]*\.(?!\.)", ".", out)
     out = re.sub(r"(?<=\.)[ \t]+\.(?=\s|$|[»\"')\]])", "", out)
@@ -2912,14 +3038,19 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                 claim = (f"{prior} " if alone else "") + sentence.replace(m.group(0), " ")     # v79.19.35.1
                 if hit and (passages or {}).get(hit) and not grounded(claim, passages[hit]):
                     log["rulings_ungrounded"].append({"estremi": hit, "sentence": sentence[:200]})   # row 138
-                    return ""
+                    return gone_ruling(m.group(0))      # 79.19.40.35 (part 8b): "" joined the words around it
                 if hit:                     # v79.19.33: a ruling given as a source stays
                     return relabel(m.group(0), hit, log)        # 79.19.40.27 (4b): as the source names it
                 log["rulings_stripped"].append(m.group(0).strip())
-                return gone_ruling(m.group(0))
+                # 79.19.40.35 (part 8b): the sentence's own full stop, when the citation's number took it, given back
+                # (after a word only: a label's «:» or a bracket's opening is no sentence of its own)
+                stop = "." if m.group(0).rstrip().endswith(".") and not sentence[m.end():].strip() and re.search(
+                    r"\w$", sentence[:m.start()].rstrip()) else ""
+                return gone_ruling(m.group(0)) + stop
             stripped = _RULING_RE.sub(ruling, stripped)
             stripped = _PREPOSITION_GONE_RE.sub("", stripped)     # 79.19.40.26 (1c): «da Corte cost. …» -- «da» too
             stripped = filler_brackets_out(stripped)                # 79.19.40.27 (4c): «(prima )» never left
+            stripped = ruling_brackets(stripped, rulings, log)      # 79.19.40.35 (8c): no half citation left
             if RULING_GONE in stripped:     # 79.19.40.15 (item 3): in a heading or a bracket, its connective with it
                 stripped = connective_out(stripped, heading_line(paragraph))
             for e in rulings or ():
@@ -2945,6 +3076,14 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                     log["ruling_clause_removed"].append({"clause": _clause_diff(body, clean), "sentence": sentence[:200],
                                                          "now": clean[:200]})
                 stripped = (mark.group(0) if mark else "") + clean
+                why = unbounded(sentence, stripped, rulings)
+                if why:                     # 79.19.40.35 (part 8b): never a half sentence, never words joined
+                    log["unbounded_removed"].append({"sentence": sentence[:200], "now": stripped[:200], "why": why})
+                    dropped(sentence)
+                    continue
+                first = (_LIST_MARK_RE.sub("", sentence, count=1).lstrip() or " ")[0]
+                if first.isupper() and clean[:1].islower():     # .35 (8b): an opening clause gone, the capital kept
+                    stripped = (mark.group(0) if mark else "") + clean[0].upper() + clean[1:]
             if caselaw and reports_caselaw(stripped):     # 79.19.40.33 (part 3): what the courts say, with its source
                 after = sents[at + 1] if at + 1 < len(sents) else ""
                 named = any(cites_ruling(stripped, e) for e in rulings or ()) or (
@@ -3666,6 +3805,11 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         if log["note_refs_removed"]:
             from .verbose_logger import vlog
             vlog("note_refs_removed", {"removed": log["note_refs_removed"]})
+    # 79.19.40.35 (part 8a): a grade attached to an article taken out (logged grade_words_removed)
+    text, log["grade_words_removed"] = grade_words_out(text)
+    if log["grade_words_removed"]:
+        from .verbose_logger import vlog
+        vlog("grade_words_removed", {"removed": log["grade_words_removed"]})
     # 79.19.40.12 (H): no section answering the points to verify (nor the request's questions when it poses none)
     text, log["points_answers_removed"] = points_answers_out(text, asked=not unasked)
     if log["points_answers_removed"]:
