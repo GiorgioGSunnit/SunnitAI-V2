@@ -3677,6 +3677,63 @@ def fixed_budget() -> int:
     return section_fit.context_tokens() - max_tokens() - extra - section_fit.MARGIN_TOKENS
 
 
+# 79.19.40.37 (REQUEST_TYPES, step 2): the institutes form -- its own instruction («bozza»), two sections, no side; a
+# closing section for the client when the request also asks for an initiative or a line (blueprint also [parere])
+ISTITUTI_FORM = "istituti"
+ISTITUTI_SECTIONS = ("Istituti di diritto sostanziale", "Istituti di diritto processuale")
+ISTITUTI_NONE = "Il materiale dato non solleva istituti di questo tipo."
+ISTITUTI_SYSTEM = (
+    "Sei un avvocato italiano. Ti sono dati un caso, il testo delle norme che l'analisi del caso ha trovato e, quando "
+    "c'è, la sezione procedurale calcolata. Individua gli istituti giuridici che il caso solleva.\n\n"
+    "Non prendi le parti di nessuno: non scrivi un parere né una strategia per una parte e non dici chi ha ragione.\n\n"
+    "Scrivi due sezioni, con questi titoli esatti, ciascuno su una riga propria preceduto da «## »:\n"
+    "## Istituti di diritto sostanziale\n## Istituti di diritto processuale\n"
+    "Per ogni istituto un paragrafo: il nome dell'istituto e la sua norma (l'articolo e la fonte, tra quelli dati); "
+    "la frase del caso che lo solleva, tra virgolette; che cosa ne segue nel caso.\n\n"
+    "Regole: usa solo le norme date nel materiale; una pronuncia solo se è data, con i suoi estremi esatti; non "
+    "aggiungere fatti, date o importi che il caso non riporta; non fare domande all'utente e non chiedere quale parte "
+    "assiste.")
+ISTITUTI_CLOSING = (
+    "\n\nInfine una terza sezione, con il titolo «## Iniziative per {client}»: per {client} soltanto, l'iniziativa o "
+    "la linea da seguire, fondata sugli istituti e sulle norme individuati sopra.")
+
+
+def istituti_form(state: Dict[str, Any]) -> bool:
+    return str((state or {}).get("request_form") or "") == ISTITUTI_FORM
+
+
+def istituti_client(state: Dict[str, Any]) -> str:
+    """The client the closing section is for: the request names one and also asks for an initiative or a line
+    (blueprint also [parere]); "" otherwise."""
+    bp = ((state or {}).get("intake") or {}).get("blueprint") or {}
+    if "parere" not in (bp.get("also") or []):
+        return ""
+    return str(((state or {}).get("answered") or {}).get("parte_assistita") or "")
+
+
+def istituti_system(client: str = "") -> str:
+    return ISTITUTI_SYSTEM + (ISTITUTI_CLOSING.format(client=client) if client else "")
+
+
+def istituti_sections(text: str) -> str:
+    """Both sections in the text: a heading the writer left out added with ISTITUTI_NONE (the substantive one first,
+    the procedural one after it)."""
+    if not (text or "").strip():
+        return text
+    out = text
+    for i, title in enumerate(ISTITUTI_SECTIONS):
+        if re.search(r"^\s*#{1,6}\s*\**\s*" + re.escape(title), out, re.IGNORECASE | re.MULTILINE):
+            continue
+        block = f"## {title}\n\n{ISTITUTI_NONE}"
+        if i == 0:
+            out = f"{block}\n\n{out.strip()}"
+        else:
+            closing = re.search(r"^\s*#{1,6}\s*\**\s*Iniziative per\b", out, re.IGNORECASE | re.MULTILINE)
+            out = (f"{out[:closing.start()].rstrip()}\n\n{block}\n\n{out[closing.start():].lstrip()}" if closing
+                   else f"{out.strip()}\n\n{block}")
+    return out
+
+
 def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Sequence[Dict[str, Any]], case: str,
           rendered: str, call: Optional[Callable[[List[Any], int], str]] = None,
           fetch: Optional[Callable[[List[Tuple[str, str]]], List[Dict[str, Any]]]] = None,
@@ -3767,6 +3824,9 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         for label, x in fixed_sets.items():         # 79.19.40.34 (part 1): what reached the writer, for the print
             x["given"] = [e for e in x["handed"] if (label, e["id"]) not in set(gone)]
         fixed_log = line_fixed_entries(fixed_sets, gone, budget)
+    form = istituti_form(state)         # 79.19.40.37 (REQUEST_TYPES): the institutes form's own instruction
+    if form:
+        system = istituti_system(istituti_client(state))
     messages = [SystemMessage(content=system), HumanMessage(content=human)]
     raw, error = "", ""
     material_chars = sum(int(t.get("chars") or 0) for t in texts)
@@ -3788,7 +3848,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     fell_back: Dict[str, Any] = {}
     claims = (claims_path(state, case, texts, rendered, call, fell_back=fell_back, reference=reference,  # v79.19.30
                           note=note)
-              if claims_first.enabled() else None)
+              if claims_first.enabled() and not form else None)
     if claims is not None:
         raw, error = claims.pop("raw"), claims.pop("error")
     else:
@@ -3802,7 +3862,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     returned = raw                      # 79.19.40.34 (part 2): the draft as the writer returned it
     raw, cut = cut_closed(raw, seen)    # 79.19.40.30 (part 1b): a reply cut at its cap closed at its last sentence
     line_check: Optional[Dict[str, Any]] = None     # 79.19.40.33 (part 2): WRITER_LINE_MATCH, the single call's draft
-    if line_match_on() and claims is None and raw.strip() and not state.get("no_lead_exposure") and plan_line(verified):
+    if line_match_on() and claims is None and raw.strip() and not state.get("no_lead_exposure") and plan_line(verified) \
+            and not form:
         raw, cut, seen, line_check = rematch_line(returned, raw, cut, seen, plan_line(verified), given, messages,
                                                   limit, call)
     flagged: List[str] = []
@@ -3821,6 +3882,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                        if fixed else None, drop=(claimed or {}).get("remove") or (),
                        caselaw=caselaw_on()) \
         if raw.strip() else ("", empty_log())
+    if form and text:                   # 79.19.40.37: both sections of the institutes form
+        text = istituti_sections(text)
     # 79.19.40.24 (item 2): with a distinction note shown, a phrase pointing at it (an orientation indicated, the
     # guidance given, the note) taken out -- logged note_refs_removed
     log["note_refs_removed"] = []

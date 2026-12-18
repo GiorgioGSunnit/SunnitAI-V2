@@ -725,8 +725,23 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   reply). It adds candidates only: an institute the reading names in words no rubric of the rito's procedural code
   resolves is logged `unresolved` and lost; a rito with no procedural code listed (`CODES`) adds nothing. The wait is
   at most 60 s from its start. Not measured on a run.
-- **Request types (79.19.40.35, REQUEST_TYPES).** Not built: a message narrating a case and asking for an act still
-  goes to template selection whole, as in 79.19.40.34.
+- **Request types (79.19.40.37, REQUEST_TYPES, off).** The rules are a closed list (`data/request_kinds.json`,
+  «bozza»): a request worded outside them goes to one model call, and a reply that names no request sentence falls back
+  to the intake's deliverable. The request is looked for in the message's last three sentences only. The sentence ids
+  number the whole message (the facts check's splitter before its case-only filter), so they match the facts check's
+  ids only up to the request. The client keeps the existing reading: «nell'interesse di X» or «in favore di X» alone
+  names no client. The act's name is the words after the act noun up to a stop word, at most eight. The institutes
+  form needs the case-first flow on.
+- **The act (79.19.40.37, REQUEST_TYPES, off).** `act_by_stage.json`'s ten rows are drafts as supplied; a stage or
+  role the intake leaves unknown matches no row and the user is asked. The brief holds only what the analysis kept:
+  a ground's facts are the line's cited sentence ids, its rulings the rulings check's kept ones (no rulings check: none);
+  the parties come from the first read. The text act's checks are the opinion's; on the variants turn the grounds were
+  written on the first turn (with the analysis' material), the template's text has no checks beyond today's
+  generation's. The catalogue template's selection reads the act's name; the generator reads the brief, and its own
+  prompt and field extraction are unchanged. The variants list was lost in two places, both fixed only under the
+  switch: the stored assistant message held the bare question (now the numbered list), and the frontend's pick posts
+  the narrated request to `/api/generate/download`, which refused it as «Not a generation request» (now the kept
+  brief, when the picked key is one of the kept candidates). Token counts measured only on synthetic briefs.
 - **Charge numbers (79.19.40.35, CHARGE_NUMBERS_CHECK, off).** Only numbers after an «art.» mark are read; a charge
   the document gives as «il reato previsto dal codice penale al numero …» is not found. The law must be in the same
   passage. The wording stays unverified (`wording_unverified`). Not measured on a run.

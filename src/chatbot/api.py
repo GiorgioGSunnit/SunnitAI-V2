@@ -1615,7 +1615,15 @@ async def generate_download(request: GenerateRequest, current_user: Optional[dic
         request.message, re.IGNORECASE
     )) or request.doc_type == "comparison"
 
-    if not is_comparison_request and not is_generation_request(request.message):
+    # 79.19.40.37 (4.3): the act's variants picked in the frontend's picker -- it posts the narrated request, which
+    # is no generation request by its words (400 before); the session's kept brief is the generator's input instead
+    _act_pend = None
+    if not is_comparison_request and request.session_id and request.doc_type:
+        _act_pend = _act_pending(chatbot.get_session(request.session_id,
+                                                     user_id=current_user["sub"] if current_user else None, db=db))
+        if _act_pend and request.doc_type not in {c.get("key") for c in _act_pend.get("candidates") or []}:
+            _act_pend = None
+    if not is_comparison_request and not _act_pend and not is_generation_request(request.message):
         raise HTTPException(status_code=400, detail="Not a generation request")
 
     if current_user:
@@ -1666,6 +1674,13 @@ async def generate_download(request: GenerateRequest, current_user: Optional[dic
     try:
         if request.draft:
             result = {"draft": request.draft, "doc_type": doc_type, "sources": []}
+        elif _act_pend:
+            from ..rag import act_drafting as _act_drafting
+            _act_step = await loop.run_in_executor(None, partial(
+                _act_drafting.from_pending, _act_pend, doc_type,
+                _act_generator(session_lang, cached, request.studio_name), SYSTEM_TEMPLATES_BY_KEY))
+            result = {"draft": _act_step["draft"], "doc_type": doc_type, "sources": _act_step["sources"],
+                      "case_details": _act_step["case_details"]}
         else:
             result = await loop.run_in_executor(
                 None, partial(_run_generation_sync, request.message, session_lang, doc_type, cached, "", request.section_hint)
@@ -2451,7 +2466,8 @@ async def _interactive_start(session, session_id: str, message: str, lang: str, 
                          "session_id": session_id, "case_source": source,
                          "case_chars": len(text or "") + (len(message or "") if case is not None else 0),
                          "message_length": len(message or "")})
-    if interactive_flow.single_shot_enabled():
+    if interactive_flow.single_shot_enabled() or interactive_flow.request_form({"intake": intake or {}}) \
+            == interactive_flow.FORM_ISTITUTI:          # 79.19.40.37: the institutes form is one answer, no rounds
         try:
             loop = asyncio.get_event_loop()
             result = await loop.run_in_executor(
@@ -2484,6 +2500,120 @@ async def _interactive_upload_case(session, session_id: str, message: str, lang:
                                       "case_chars": len(upload) + len(message or "")})
     return await _interactive_start(session, session_id, message, lang, case=upload, intake=intake, user_meta={
         "document_id": str(doc.id), "document_name": doc.original_filename, "document_role": doc.document_role})
+
+
+# --- 79.19.40.37 (REQUEST_TYPES): an act asked on a case or a document (route «act_case»), steps 3 and 4 ------------
+
+_ACT_FAILED = "Si è verificato un errore nella redazione dell'atto. Riprova."     # 79.19.40.37: «bozza»
+
+
+def _act_pending(session) -> Optional[dict]:
+    """The act's variants question still open: the last assistant message's «act_pending» (the brief, the premise, the
+    choice, the candidates, the grounds already written), with REQUEST_TYPES on; None otherwise."""
+    from ..rag import request_blueprint
+    if session is None or not request_blueprint.enabled():
+        return None
+    last = next((m for m in reversed(session.messages or []) if m.role == "assistant"), None)
+    pending = (last.metadata or {}).get("act_pending") if last is not None else None
+    return pending if isinstance(pending, dict) and pending.get("brief") else None
+
+
+def _act_generator(lang: str, cached: Optional[list], studio_name: str = ""):
+    """generate(message, key) for act_drafting: today's generation (_run_generation_sync), given the brief."""
+    def generate(message: str, key: str) -> dict:
+        return _run_generation_sync(message, lang, key, cached, studio_name)
+    return generate
+
+
+def _act_record(session, session_id: str, message: str, answer: str, status: str, step: dict, prep: dict,
+                uid: Optional[str], tid: Optional[str], user_meta: Optional[dict]) -> "ChatResponse":
+    """The act's turn in the session and its reply: the docx saved when there is a draft and a user; a template's
+    variants kept in the assistant message («act_pending»), listed in the answer's text and in generation_candidates."""
+    draft = str(step.get("draft") or "")
+    doc_id, doc_name = None, None
+    if draft and uid and tid:
+        doc_id, doc_name = _persist_generated_docx(_strip_markdown(draft), step.get("doc_type") or
+                                                   str((prep.get("brief") or {}).get("atto") or "atto"), uid, tid,
+                                                   case_details=step.get("case_details") or None)
+    if draft and status == "act_mode" and doc_id:
+        status = "generation_mode"      # the FE shows this answer's text with the file (no second request)
+    session.add_message("user", message, metadata=user_meta or None)
+    if len(session.messages) == 1:
+        session.title = _generate_session_title(message)
+    choice = prep.get("choice") or {}
+    session.add_message("assistant", answer, metadata={
+        "type": "act", "act_used": step.get("used") or "", "act_choice": {
+            "source": choice.get("source"), "acts": [a.get("name") for a in choice.get("acts") or []]},
+        **({"act_pending": step["pending"]} if step.get("pending") else {}),
+        **({"sources": step["sources"]} if step.get("sources") else {}),
+        **({"generated_document_id": doc_id, "generated_document_name": doc_name} if doc_id else {})})
+    session._dirty = True
+    chatbot._save_sessions()
+    return ChatResponse(session_id=session_id, answer=answer, original_query=message, resolved_query=message,
+                        session_language=session.session_language, status_messages=[status], title=session.title,
+                        draft=draft, generated_document_id=doc_id, generated_document_name=doc_name,
+                        generation_candidates=list(step.get("candidates") or []))
+
+
+async def _act_case(session, session_id: str, message: str, lang: str, intake: dict, case: Optional[str] = None,
+                    uid: Optional[str] = None, tid: Optional[str] = None,
+                    user_meta: Optional[dict] = None) -> Optional["ChatResponse"]:
+    """Route «act_case»: the analysis as for an opinion (interactive_flow.single_shot, the «atto» form), the brief and
+    the act chosen (act_drafting.prepared), then the act on a catalogue template or on the skeleton (on_template).
+    None on a failure (logged): the caller answers with _ACT_FAILED (the document branch first goes on with its
+    own paths)."""
+    from ..rag import act_drafting, interactive_flow
+    from ..rag import intake as intake_mod
+    user_meta = {**(user_meta or {}), "intake": intake_mod.log_view(intake)}
+    text, req = interactive_flow.entry_args(message, case)
+    vlog("act_case", {"session_id": session_id, "case_source": "upload+message" if case is not None else "message",
+                      "case_chars": len(text or "")})
+    loop = asyncio.get_event_loop()
+    try:
+        prep = await loop.run_in_executor(None, partial(interactive_flow.single_shot, text, lang, req, intake=intake))
+    except Exception as exc:
+        logger.error("chat: the act's analysis failed, today's generation route answers: %s", exc, exc_info=True)
+        return None
+    if not isinstance(prep, dict) or prep.get("kind") != "act":
+        # the analysis stopped before its answer (a question, a refusal): its reply, as for an opinion
+        return _interactive_reply(session, session_id, message, prep, "single_shot", user_meta, case)
+    if prep.get("answer"):              # no act chosen: the premise, the candidates, the question
+        return _act_record(session, session_id, message, prep["answer"], "act_question", {"used": ""}, prep,
+                           uid, tid, user_meta)
+    try:
+        step = await loop.run_in_executor(None, partial(
+            act_drafting.on_template, prep, lambda q: classify_system_template(q, lang, top_k=5),
+            _act_generator(lang, _get_cached_sections(session)), SYSTEM_TEMPLATES_BY_KEY))
+    except Exception as exc:
+        logger.error("chat: the act's drafting failed: %s", exc, exc_info=True)
+        return None
+    answer = act_drafting.compose(prep, step["body"], step["line"])
+    return _act_record(session, session_id, message, answer, "act_variants" if step.get("pending") else "act_mode",
+                       step, prep, uid, tid, user_meta)
+
+
+async def _act_variant_turn(session, session_id: str, message: str, uid: Optional[str],
+                            tid: Optional[str]) -> Optional["ChatResponse"]:
+    """4.3: the answer to the act's variants question -- the template picked by its number or name, generated from the
+    brief kept with the conversation; no analysis again. None: no question open, or the message picks none."""
+    from ..rag import act_drafting
+    pending = _act_pending(session)
+    pick = act_drafting.picked(pending, message) if pending else None
+    if pick is None:
+        return None
+    lang = session.session_language
+    loop = asyncio.get_event_loop()
+    try:
+        step = await loop.run_in_executor(None, partial(
+            act_drafting.from_pending, pending, pick["key"], _act_generator(lang, _get_cached_sections(session)),
+            SYSTEM_TEMPLATES_BY_KEY))
+    except Exception as exc:
+        logger.error("chat: the act's variant failed: %s", exc, exc_info=True)
+        return None
+    prep = {"choice": pending.get("choice") or {}, "premise": pending.get("premise") or "",
+            "brief": pending["brief"]}
+    answer = act_drafting.compose(prep, step["body"], step["line"])
+    return _act_record(session, session_id, message, answer, "act_mode", step, prep, uid, tid, None)
 
 
 # INTERACTIVE_FLOW: the document asked for after a topic answer ("genera il documento", "bozza") -- a short message
@@ -2702,6 +2832,13 @@ async def _chat_answer(request: ChatRequest, current_user: Optional[dict], db: S
     from ..rag import intake as _intake_mod
     _intake_box: dict = {}          # v61: the request's intake, read once (_request_intake)
     _case_first_tried = False       # v61: the case-first flow already ran on this request (and failed)
+    from ..rag.request_blueprint import ROUTE_ACT as _ROUTE_ACT, enabled as _request_types_on
+    if _request_types_on():
+        # 79.19.40.37 (4.3): the act's variants question answered -- generated from the kept brief, no analysis
+        _act_reply = await _act_variant_turn(chatbot.get_session(session_id, user_id=_uid, db=db), session_id,
+                                             request.message, _uid, _tid)
+        if _act_reply is not None:
+            return _act_reply
     # ── INTERACTIVE_FLOW: a reply within an open interactive case (a topic, an answer, "procedi") ──
     # Only a session holding a live interactive state; anything it does not hold falls through unchanged.
     # v60k: CASE_FIRST_SINGLE_SHOT too -- the case answered in one parere, its follow-ups updating it
@@ -2730,6 +2867,12 @@ async def _chat_answer(request: ChatRequest, current_user: Optional[dict], db: S
                                                             _int_session.session_language, intake=_intake)
                     if _interactive is not None:
                         return _interactive
+                elif _intake["route"] == _ROUTE_ACT:        # 79.19.40.37 (REQUEST_TYPES): an act on the case
+                    _case_first_tried = True
+                    _act_reply = await _act_case(_int_session, session_id, request.message,
+                                                 _int_session.session_language, _intake, uid=_uid, tid=_tid)
+                    if _act_reply is not None:
+                        return _act_reply
 
     # ── Deepdive: user clicked a deepdive link from a defensive draft ──────
     # Checked on the raw request.message, ahead of every other branch
@@ -3479,6 +3622,16 @@ async def _chat_answer(request: ChatRequest, current_user: Optional[dict], db: S
                 if feature_flags.enabled("ROUTER_ENABLED"):     # tagged only: a document keeps its path
                     logger.info("chat: route=document intent=%s", doc_intent)
                     vlog("chat_route", {"route": "document", "intent": doc_intent})
+                if _intake["route"] == _ROUTE_ACT and not _case_first_tried:     # 79.19.40.37: an act on the file
+                    _case_first_tried = True
+                    _act_reply = await _act_case(
+                        _session, session_id, request.message, _session_lang, _intake,
+                        case=_upload if _intake.get("case_in") == "upload" and (_upload or "").strip() else None,
+                        uid=_uid, tid=_tid, user_meta={"document_id": str(_matched_doc.id),
+                                                       "document_name": _matched_doc.original_filename,
+                                                       "document_role": _matched_doc.document_role})
+                    if _act_reply is not None:
+                        return _act_reply
                 if _interactive_on() and _intake["route"] == _intake_mod.CASE_FIRST:
                     _case_first_tried = True
                     if _intake.get("case_in") == "upload":
@@ -3937,6 +4090,17 @@ async def _chat_answer(request: ChatRequest, current_user: Optional[dict], db: S
     _session_lang = _session.session_language
     _intake = await _request_intake(_intake_box, request.message, _session)
     _route = _intake["route"]
+    if _route == _ROUTE_ACT:
+        # 79.19.40.37 (REQUEST_TYPES): an act on a narrated case -- the analysis, the brief, the act; a failure (here or
+        # above) answers with the error line, never today's generation route (whose «no template» copy is never given
+        # when a case or a document is)
+        if not _case_first_tried:
+            _act_reply = await _act_case(_session, session_id, request.message, _session_lang, _intake,
+                                         uid=_uid, tid=_tid)
+            if _act_reply is not None:
+                return _act_reply
+        return _act_record(_session, session_id, request.message, _ACT_FAILED, "act_error", {"used": ""}, {},
+                           _uid, _tid, {"intake": _intake_mod.log_view(_intake)})
     if _route == _intake_mod.CASE_FIRST and _interactive_on() and not _case_first_tried:
         # INTERACTIVE_FLOW: a case in rounds or single shot; only a failure keeps the single-shot pipeline below.
         _interactive = await _interactive_start(_session, session_id, request.message, _session_lang, intake=_intake)

@@ -150,6 +150,9 @@ def apply(text: str, state: Dict[str, Any], log: Optional[Dict[str, Any]] = None
     rubriche = names(state, [a for _, a in lines] + articles)
     end = closing(lines, articles, rubriche)
     side, named = party(state)
+    if str(state.get("request_form") or "") == "istituti" and \
+            not (state.get("answered") or {}).get("parte_assistita"):
+        side, named = "", ""            # 79.19.40.37 (REQUEST_TYPES): the institutes form names no party
     top = " ".join(x for x in (note(), named) if x)
     missing, gap = missing_line(state)              # 79.19.40.6 (item 3)
     only = str(state.get("matter_limits") or "").strip()   # 79.19.40.11: out_of_corpus.limits' block

@@ -2357,6 +2357,12 @@ def request_intake(message: str, upload: str = "", history: Sequence[Dict[str, A
                          upload_role=upload_role or "", **extra)
     if frame is not None:                       # a failed detect's defaults carry the frame too
         result.setdefault("case_frame", frame)
+    from . import request_blueprint            # 79.19.40.37 (REQUEST_TYPES): the blueprint, and the route from its recipe
+    if request_blueprint.enabled():
+        try:
+            result = request_blueprint.applied(result, message, upload or "", refers_to_upload)
+        except Exception as exc:                # noqa: BLE001 -- no blueprint: the intake's own route
+            logger.error("intake: the request's blueprint failed, the intake's route: %s", exc, exc_info=True)
     vlog("intake", log_view(result), (time.time() - t0) * 1000)
     return result
 
@@ -2365,7 +2371,7 @@ def log_view(result: Dict[str, Any]) -> Dict[str, Any]:
     """The [VERBOSE:intake] line: the fields, their confidence and reasons, the blocks, the route."""
     out = {k: result.get(k) for k in ("deliverable", "route", "rito", "role", "stage", "requested_blocks",
                                        "named_articles", "prior_decisions", "client", "facts", "upload", "case_in", "confidence", "why",
-                                       "act_reading", "error")
+                                       "act_reading", "error", "blueprint", "form", "recipe")
            if k in result}
     frame = result.get("case_frame")
     if isinstance(frame, dict):                 # v79.14.0: the frame's outcome, with CASE_FRAME only

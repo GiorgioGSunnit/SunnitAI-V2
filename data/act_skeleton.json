@@ -1,0 +1,72 @@
+{
+  "_about": "79.19.40.37 (REQUEST_TYPES, step 3): the generic skeleton of an act written as text from the brief -- its sections in order, each with the brief's parts it is written from and what it holds. «grounds» is the section that carries the argument (step 4 appends it after a template that has no place for it); «grounds_headings»: the headings of a catalogue template's sections that are such a place. Status «bozza»: drafts by Code, to be approved.",
+  "status": "bozza",
+  "grounds": "diritto",
+  "sections": [
+    {
+      "id": "intestazione",
+      "title": "Intestazione",
+      "from": [
+        "autorita",
+        "stadio",
+        "atto"
+      ],
+      "holds": "l'autorità a cui l'atto è diretto, il numero del procedimento se il caso lo dice (altrimenti [DA COMPILARE]), il nome dell'atto"
+    },
+    {
+      "id": "parti",
+      "title": "Parti",
+      "from": [
+        "parti"
+      ],
+      "holds": "la parte per cui l'atto è scritto e il suo difensore ([DA COMPILARE]), le altre parti con il loro ruolo"
+    },
+    {
+      "id": "fatto",
+      "title": "In fatto",
+      "from": [
+        "fatti"
+      ],
+      "holds": "i fatti nell'ordine in cui il caso li dà, solo quelli del caso"
+    },
+    {
+      "id": "diritto",
+      "title": "In diritto",
+      "from": [
+        "linea",
+        "subordinata",
+        "motivi",
+        "pronunce",
+        "fatti"
+      ],
+      "holds": "i motivi: per ciascuno la norma, i fatti su cui poggia e le pronunce date per esso, con i loro estremi"
+    },
+    {
+      "id": "conclusioni",
+      "title": "Conclusioni",
+      "from": [
+        "richieste",
+        "termini"
+      ],
+      "holds": "ciò che si chiede all'autorità, nell'ordine: in via principale, in via subordinata"
+    },
+    {
+      "id": "chiusura",
+      "title": "Luogo, data e firma",
+      "from": [],
+      "holds": "luogo e data ([DA COMPILARE]) e la firma del difensore ([DA COMPILARE])"
+    }
+  ],
+  "grounds_headings": [
+    "\\bmotiv\\w*\\b",
+    "\\bin\\s+diritto\\b",
+    "\\bdiritto\\b",
+    "\\bragioni\\b",
+    "\\bdeduzion\\w*\\b",
+    "\\bcensur\\w*\\b",
+    "\\beccezion\\w*\\b",
+    "\\bargoment\\w*\\b",
+    "\\bin\\s+fatto\\s+e\\s+in\\s+diritto\\b",
+    "\\bfondatezza\\b"
+  ]
+}

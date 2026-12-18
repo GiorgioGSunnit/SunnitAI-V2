@@ -8196,7 +8196,10 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     _isolated("grade_chosen", lambda: grade_chosen(state, topics))         # v60 (G): the chosen topics' rest graded
     state.setdefault("timings", {})["answer_grading_s"] = round(time.time() - t_grade, 1)
     mark("settle_client")
-    client, assumption = _isolated("settle_client", lambda: settle_client(state, analysis), ("", "")) or ("", "")   # D
+    if state.get("request_form") == FORM_ISTITUTI and not (state.get("answered") or {}).get("parte_assistita"):
+        client, assumption = "", ""     # 79.19.40.37 (REQUEST_TYPES): the institutes form takes no side -- none assumed
+    else:
+        client, assumption = _isolated("settle_client", lambda: settle_client(state, analysis), ("", "")) or ("", "")
     # v79.14.1 (item 1): the client on the intake's side -- never the counterparty (a party the case reads on the other
     # side: its role word, its own threat to sue) unless the user named it (logged: which wins and why)
     moved = _isolated("client_side_check", lambda: client_on_intake_side(state, analysis, client, assumption), None)
@@ -8487,6 +8490,19 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     state.pop("opinion_text", None)
     state.pop("page_text", None)
     state.pop("co_cited_lines", None)
+    if state.get("request_form") == FORM_ATTO:
+        # 79.19.40.37 (REQUEST_TYPES, step 3.1): an act asked -- the analysis to the line, the notes and the rulings
+        # exactly as for an opinion (the co-cited anchors and the rulings check too), then its material kept for the
+        # act's brief (act_drafting): no opinion written
+        if opinion_flag():
+            mark("co_cited_lines")
+            all_rows = list(all_rows) + list(_isolated("co_cited_lines", lambda: line_anchors(
+                state, verified, posture, all_rows, dead), []) or [])
+            mark("rulings_check")
+            _isolated("rulings_check", lambda: writer_rulings_after_step(state, verified, all_rows, case))
+        state["act_material"] = {"verified": verified, "rows": list(all_rows), "case": case,
+                                 "rendered": rendered or ""}
+        return "", []
     if opinion_flag():
         from . import opinion_writer
         mark("co_cited_lines")      # v79.19.20 (item 4): each verified line's co-cited anchors, graded and judged
@@ -13276,6 +13292,19 @@ def covered_topics(state: Dict[str, Any]) -> List[int]:
     return chosen
 
 
+FORM_ISTITUTI, FORM_ATTO = "istituti", "atto"      # 79.19.40.37 (REQUEST_TYPES): the recipe's forms the flow reads
+
+
+def request_form(state: Dict[str, Any]) -> str:
+    """79.19.40.37 (REQUEST_TYPES): the form the request's recipe gave (intake «form»: «istituti», «atto»), "" for the
+    opinion as today -- and always "" with the switch off."""
+    from . import request_blueprint
+    if not request_blueprint.enabled():
+        return ""
+    form = str((state.get("intake") or {}).get("form") or "")
+    return form if form in (FORM_ISTITUTI, FORM_ATTO) else ""
+
+
 def single_shot(message: str, lang: str = "it", request: str = "", intake: Optional[Dict[str, Any]] = None,
                 case_id: str = "") -> Dict[str, Any]:
     """v60k: the complete parere for a narrative case -- {"answer", "interaction", "state", "citations", "kind"}, as
@@ -13289,16 +13318,23 @@ def single_shot(message: str, lang: str = "it", request: str = "", intake: Optio
     if case_id:                 # v71: the run's id, for the thesis log (logs/thesis_<case>.json)
         state["case_id"] = case_id
     _isolated("intake", lambda: take_intake(state, intake, message, request))
+    form = request_form(state)          # 79.19.40.37 (REQUEST_TYPES): «istituti» / «atto» from the recipe, else ""
+    if form:
+        state["request_form"] = form
+        state["questions"] = [q for q in state.get("questions") or [] if q.get("id") != "parte_assistita"]
     said = bound_said(state, stated(request or message))        # v79.14.0: the frame's client, when it holds one
     _isolated("stated", lambda: apply_stated(state, said))
     _isolated("intake_client", lambda: apply_intake_client(state, said))     # v79.14.1 (item 1)
-    if not (state.get("answered") or {}).get("parte_assistita"):
+    if not (state.get("answered") or {}).get("parte_assistita") and form != FORM_ISTITUTI:
         _isolated("prepare_side", lambda: prepare_side(state))       # the assumed client's lines order the topics
     numbers = covered_topics(state)
     state["chosen"] = numbers
     t1 = time.time()
     state["state"] = FRAME_CONFIRMED
     text, citations = write_answer(state, numbers)
+    if state.get("request_form") == FORM_ATTO and "act_material" in state:
+        from . import act_drafting       # 79.19.40.37 (REQUEST_TYPES, step 3): the brief and the act chosen, no opinion
+        return act_drafting.prepared(state, time.time() - t0)
     state["state"] = ANSWERED
     state["last_answer"], state["last_snapshot"] = text, _snapshot(state)
     touch(state, "single shot")

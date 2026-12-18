@@ -139,6 +139,31 @@ EXTRA = (
     ("applicability", "BY_NUMBERS_SYSTEM", "Giudizio di applicabilità (FIT_BY_NUMBERS): istruzione al modello che "
                                            "risponde con gli id delle frasi del caso e dei periodi dell'articolo — bozza "
                                            "(79.19.40.36, parte 1)"),
+    # 79.19.40.37 (REQUEST_TYPES): the request's reading, the institutes form, the act -- drafts
+    ("request_blueprint", "MODEL_SYSTEM", "Richiesta: istruzione al modello che legge che cosa chiede la richiesta quando le regole non bastano — bozza (79.19.40.37, REQUEST_TYPES)"),
+    ("opinion_writer", "ISTITUTI_SYSTEM", "Istituti: istruzione al redattore per la forma degli istituti (due sezioni, nessuna parte) — bozza (79.19.40.37, REQUEST_TYPES)"),
+    ("opinion_writer", "ISTITUTI_CLOSING", "Istituti: la sezione finale per il cliente quando la richiesta chiede anche un parere — bozza (79.19.40.37, REQUEST_TYPES)"),
+    ("opinion_writer", "ISTITUTI_SECTIONS", "Istituti: i titoli delle due sezioni — bozza (79.19.40.37, REQUEST_TYPES)"),
+    ("opinion_writer", "ISTITUTI_NONE", "Istituti: la riga di una sezione che il redattore ha lasciato vuota — bozza (79.19.40.37, REQUEST_TYPES)"),
+    ("act_drafting", "ACT_SYSTEM", "Atto: istruzione al redattore per l'atto intero dalla scheda — bozza (79.19.40.37, REQUEST_TYPES)"),
+    ("act_drafting", "SECTION_SYSTEM", "Atto: istruzione al redattore per una sezione dell'atto — bozza (79.19.40.37, REQUEST_TYPES)"),
+    ("act_drafting", "PREMISE_HEAD", "Atto: titolo della premessa — bozza (79.19.40.37, REQUEST_TYPES)"),
+    ("act_drafting", "PREMISE_LINE", "Atto, premessa: la linea scelta — bozza (79.19.40.37, REQUEST_TYPES)"),
+    ("act_drafting", "PREMISE_LINE_BARE", "Atto, premessa: la linea scelta senza tesi — bozza (79.19.40.37, REQUEST_TYPES)"),
+    ("act_drafting", "PREMISE_NO_LINE", "Atto, premessa: nessuna linea verificata — bozza (79.19.40.37, REQUEST_TYPES)"),
+    ("act_drafting", "PREMISE_BASIS", "Atto, premessa: fatti e norme della linea — bozza (79.19.40.37, REQUEST_TYPES)"),
+    ("act_drafting", "PREMISE_SUBORDINATE", "Atto, premessa: le linee subordinate — bozza (79.19.40.37, REQUEST_TYPES)"),
+    ("act_drafting", "PREMISE_ISTITUTI", "Atto, premessa: gli istituti in breve (richiesta anche di istituti) — bozza (79.19.40.37, REQUEST_TYPES)"),
+    ("act_drafting", "ACT_FROM_TABLE", "Atto: la riga in testa che dice quale atto e perché (dalla tabella) — bozza (79.19.40.37, REQUEST_TYPES)"),
+    ("act_drafting", "ACT_FROM_REQUEST", "Atto: la riga in testa per l'atto nominato nella richiesta — bozza (79.19.40.37, REQUEST_TYPES)"),
+    ("act_drafting", "ASK_SEVERAL", "Atto: la domanda quando il caso indica più atti — bozza (79.19.40.37, REQUEST_TYPES)"),
+    ("act_drafting", "ASK_NONE", "Atto: la domanda quando il caso non indica un atto — bozza (79.19.40.37, REQUEST_TYPES)"),
+    ("act_drafting", "CANDIDATE_LINE", "Atto: la riga di ciascun atto possibile — bozza (79.19.40.37, REQUEST_TYPES)"),
+    ("act_drafting", "NO_TEMPLATE_LINE", "Atto: la riga dell'atto redatto senza un modello del catalogo — bozza (79.19.40.37, REQUEST_TYPES)"),
+    ("act_drafting", "GROUNDS_HEADING", "Atto: il titolo dei motivi aggiunti a un modello che non ha un posto per essi — bozza (79.19.40.37, REQUEST_TYPES)"),
+    ("act_drafting", "VARIANTS_HEAD", "Atto: la domanda sulle varianti del catalogo — bozza (79.19.40.37, REQUEST_TYPES)"),
+    ("chatbot/api", "_ACT_FAILED", "Atto: la risposta quando la redazione dell'atto fallisce — bozza (79.19.40.37, REQUEST_TYPES)"),
+    ("act_drafting", "VARIANT_LINE", "Atto: la riga di ciascuna variante — bozza (79.19.40.37, REQUEST_TYPES)"),
     ("article_answer", "EXPLAIN_SYSTEM", "Domanda su un articolo: istruzione al modello per la breve spiegazione del "
                                          "testo (79.19.40.17, parte A)"),
     ("render_computed", "_fact_lines", "Risposta, «Profili processuali»: «Procedibilità e competenza»"),
@@ -451,6 +476,15 @@ DATA = (
     # 79.19.40.35.1 (NOTE_REQUIRED_FACTS): the facts each distinction note requires, as supplied
     ("distinction_note_facts.json", "Note di distinzione (NOTE_REQUIRED_FACTS): i fatti che il caso deve enunciare "
                                     "perché una nota si applichi — bozza da approvare dall'avvocato (79.19.40.35.1)"),
+    # 79.19.40.37 (REQUEST_TYPES): the request kinds' rules, the recipes, the act's skeleton -- drafts by Code; the act
+    # table as supplied (its rows drafts)
+    ("request_kinds.json", "Richiesta (REQUEST_TYPES): le regole che leggono che cosa chiede la richiesta, l'ordine "
+                           "di precedenza e la lettura dell'atto nominato — bozza (79.19.40.37)"),
+    ("request_recipes.json", "Richiesta (REQUEST_TYPES): che cosa esegue ogni tipo di richiesta — bozza (79.19.40.37)"),
+    ("act_skeleton.json", "Atto (REQUEST_TYPES): lo scheletro generico dell'atto redatto come testo e i titoli che "
+                          "valgono come posto per i motivi in un modello — bozza (79.19.40.37)"),
+    ("act_by_stage.json", "Atto (REQUEST_TYPES): quale atto per rito, ruolo e fase, come fornito — righe in bozza "
+                          "(79.19.40.37)"),
 )
 # 79.19.40.1: the keys of a data file that are printed to the user (the rest: prompts, patterns, settings)
 PRINTED_KEYS = {"opinion_note": ("note", "closing", "line_names", "line_item", "article_item", "rubrica", "party",
@@ -734,6 +768,41 @@ def data_rows():
                              f"{(r.get('new') or {}).get('article')}]", json.dumps(r, ensure_ascii=False), where))
             if not data.get("rows"):
                 rows.append((f"data/{stem}.rows", "(nessuna riga: lo schema soltanto)", where))
+            continue
+        if stem == "request_kinds":                      # 79.19.40.37: the request's rules, each pattern a row
+            for key, value in data.items():
+                if key.startswith("_") or key == "status":
+                    continue
+                if isinstance(value, dict):
+                    for kind, pats in value.items():
+                        rows += [(f"data/{stem}.{key}.{kind}.{i}", str(p), where)
+                                 for i, p in enumerate(pats if isinstance(pats, list) else [pats], 1)]
+                elif isinstance(value, list):
+                    rows += [(f"data/{stem}.{key}.{i}", str(p), where) for i, p in enumerate(value, 1)]
+                else:
+                    rows.append((f"data/{stem}.{key}", str(value), where))
+            continue
+        if stem == "request_recipes":                    # 79.19.40.37: a row per kind of request
+            for r in data.get("rows") or []:
+                given = f"/{','.join(r['given'])}" if r.get("given") else ""
+                rows.append((f"data/{stem}[{r.get('asked')}{given}]",
+                             f"via {r.get('route')}, forma {r.get('form')}"
+                             + (f", deliverable {r['deliverable']}" if r.get("deliverable") else "")
+                             + (f" -- {r['out']}" if r.get("out") else ""), where))
+            continue
+        if stem == "act_skeleton":                       # 79.19.40.37: the act's sections and the grounds' headings
+            for sec in data.get("sections") or []:
+                rows.append((f"data/{stem}[{sec.get('id')}]", f"## {sec.get('title')}: {sec.get('holds')}", where))
+            rows += [(f"data/{stem}.grounds_headings.{i}", str(p), where)
+                     for i, p in enumerate(data.get("grounds_headings") or [], 1)]
+            continue
+        if stem == "act_by_stage":                       # 79.19.40.37: the supplied table, a row per act
+            for i, r in enumerate(data.get("rows") or []):
+                stage = ",".join(r["stage"]) if isinstance(r.get("stage"), list) else str(r.get("stage"))
+                when = f" se: {', '.join(r['when_any'])}" if r.get("when_any") else ""
+                for a in r.get("acts") or []:
+                    rows.append((f"data/{stem}[{i}:{r.get('rito')}/{r.get('role')}/{stage}]",
+                                 f"{a.get('name')} ({a.get('article')}): {a.get('why')}{when}", where))
             continue
         if "sections" in data:                           # v70: lawyer_method -- his method's texts, all of them
             rows += method_rows(data, stem, where)
