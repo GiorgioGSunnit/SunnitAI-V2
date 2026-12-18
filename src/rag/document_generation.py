@@ -16,6 +16,7 @@ from . import protected_sources
 from .ai_chat import _call_chat
 from .llm_reply import clean_json_text, parse_json_reply
 from .template_selection import select_templates
+from .verbose_logger import vlog
 
 try:
     from pypdf import PdfReader as _PdfReader
@@ -2004,6 +2005,39 @@ def _derive_sublabel(key: str, label: str) -> str:
     return sublabel
 
 
+# 18 Dec 2026: a pasted case with the request at its end, or one asking «l'atto opportuno», names no act the search
+# by meaning can find (the whole message is under the floor and it has no opening). The model names the act in one
+# line and the search runs on that name, offered as a list. One short call, only where the answer was «no template».
+ASKED_ACT = os.getenv("TEMPLATE_ASKED_ACT", "true").strip().lower() not in ("false", "0", "no", "off")
+ASKED_ACT_SYSTEM = (
+    "Sei l'assistente di uno studio legale italiano. L'utente chiede di redigere un documento e racconta il caso. "
+    "Di' QUALE documento va redatto, con il nome breve che ha nell'indice di un formulario: il tipo di atto, senza i "
+    "fatti del caso e senza i nomi delle parti; per un atto processuale aggiungi tra parentesi la procedura: "
+    "(procedura civile), (procedura penale) oppure (processo amministrativo). Indica UN SOLO atto: se più atti sono "
+    "possibili, quello da proporre per primo. Se il messaggio nomina l'atto, usa quel nome. Se chiede l'atto "
+    "«opportuno» o «più idoneo» senza nominarlo, indica l'atto che la fase del procedimento raccontata richiede. "
+    "Rispondi con una sola riga, al massimo dieci parole, senza spiegazioni. Se il messaggio non chiede di redigere "
+    "alcun documento rispondi soltanto: NESSUNO."
+)
+_ASKED_ACT_CHARS = 6000   # a longer message is read at its two ends: the request is at the start or at the end
+
+
+def asked_act(message: str) -> Optional[str]:
+    """The document the request asks for, named by the model in one line; None when it asks for none, the reply is
+    empty or the call fails."""
+    text = message if len(message) <= _ASKED_ACT_CHARS else (
+        message[:_ASKED_ACT_CHARS // 2] + "\n[…]\n" + message[-_ASKED_ACT_CHARS // 2:])
+    try:
+        raw = _call_chat([SystemMessage(content=ASKED_ACT_SYSTEM), HumanMessage(content=text)], max_tokens=60)
+    except Exception as exc:
+        logger.warning("asked_act: the model call failed (%s)", exc)
+        return None
+    line = next((x.strip(" \t\"'«»*-.") for x in (raw or "").splitlines() if x.strip()), "")
+    if len(line) < 4 or "NESSUNO" in line.upper():
+        return None
+    return line[:160]
+
+
 def classify_system_template(
     message: str, lang: str, top_k: int = 1
 ) -> str | List[Dict[str, Any]]:
@@ -2040,6 +2074,13 @@ def classify_system_template(
         _named = _detect_procedural_code(message)
         _excluded = ({c for _, c in _CODICE_MARKERS} - {_named}) if _named else None
         _picked = select_templates(message, SYSTEM_TEMPLATES_CATALOG, _excluded)
+        if _picked == [] and ASKED_ACT:
+            _act = asked_act(message)
+            if _act:
+                _named = _detect_procedural_code(_act) or _named
+                _excluded = ({c for _, c in _CODICE_MARKERS} - {_named}) if _named else None
+                _picked = select_templates(_act, SYSTEM_TEMPLATES_CATALOG, _excluded, as_list=True) or []
+            vlog("template_asked_act", {"chars": len(message), "act": _act, "offered": len(_picked)})
         if _picked is not None:
             results = []
             for i, score in _picked[:top_k]:
