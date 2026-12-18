@@ -130,6 +130,11 @@ EXTRA = (
                                         "«ipotesi possibile», senza gradi) — bozza (79.19.40.35, parte 8a)"),
     ("opinion_writer", "GRADE_STATUS_WORDS", "Parere: le parole di stato date al redattore al posto del grado — bozza "
                                              "(79.19.40.35, parte 8a)"),
+    # 79.19.40.35.1 (NOTE_REQUIRED_FACTS): the facts call's rule for a note's required facts
+    ("distinction_notes", "REQUIRED_RULE", "Note di distinzione (NOTE_REQUIRED_FACTS): istruzione al modello sui fatti "
+                                           "richiesti da una nota — bozza (79.19.40.35.1)"),
+    ("distinction_notes", "REQUIRED_HEAD", "Note di distinzione (NOTE_REQUIRED_FACTS): la riga che apre i fatti "
+                                           "richiesti di una nota nel messaggio al modello — bozza (79.19.40.35.1)"),
     ("article_answer", "EXPLAIN_SYSTEM", "Domanda su un articolo: istruzione al modello per la breve spiegazione del "
                                          "testo (79.19.40.17, parte A)"),
     ("render_computed", "_fact_lines", "Risposta, «Profili processuali»: «Procedibilità e competenza»"),
@@ -439,6 +444,9 @@ DATA = (
                                 "in questa versione) — bozza (79.19.40.35, parte 6)"),
     ("assisted_party_roles.json", "Domanda «Chi assisti»: i ruoli che non hanno un difensore proprio nel "
                                   "procedimento, mai tra le opzioni — bozza (79.19.40.35, parte 8f)"),
+    # 79.19.40.35.1 (NOTE_REQUIRED_FACTS): the facts each distinction note requires, as supplied
+    ("distinction_note_facts.json", "Note di distinzione (NOTE_REQUIRED_FACTS): i fatti che il caso deve enunciare "
+                                    "perché una nota si applichi — bozza da approvare dall'avvocato (79.19.40.35.1)"),
 )
 # 79.19.40.1: the keys of a data file that are printed to the user (the rest: prompts, patterns, settings)
 PRINTED_KEYS = {"opinion_note": ("note", "closing", "line_names", "line_item", "article_item", "rubrica", "party",
@@ -706,6 +714,11 @@ def data_rows():
                 rows.append((f"data/{stem}.general_passage.{i}", str(pattern), where))
             if data.get("title_start"):
                 rows.append((f"data/{stem}.title_start", str(data["title_start"]), where))
+            continue
+        if stem == "distinction_note_facts":             # 79.19.40.35.1: each note's required facts
+            for nid, entry in (data.get("notes") or {}).items():
+                for i, fact in enumerate((entry or {}).get("facts") or [], 1):
+                    rows.append((f"data/{stem}[{nid}].F{i}", str(fact), where))
             continue
         if "no_counsel_roles" in data:                    # 79.19.40.35 (part 8f): the roles with no lawyer of their own
             rows += [(f"data/{stem}.no_counsel_roles.{i}", str(p), where)

@@ -223,7 +223,9 @@ def test_a_no_is_removed_an_in_part_kept_and_logged():
     call, asked = _judge({"penale": "no", "colpa grave": "no", "in parte": "in parte"})
     got = O.run_claim_check(OPINION, TEXTS, call)
     assert got["calls"] == 2 and got["judged"] == 4 and got["missing"] == 0
-    assert "[999 c.c.] Il debitore" in asked[0] and "998 c.c." in asked[0] and "(testi: tutti)" in asked[1]
+    # the two calls run in parallel: their order is not fixed (79.19.40.35.1: the check made order-free)
+    assert all("[999 c.c.] Il debitore" in a and "998 c.c." in a for a in asked)
+    assert any("(testi: tutti)" in a for a in asked)
     assert len(got["remove"]) == 2 and len(got["partial"]) == 1
     text, log = O.checks(OPINION, ["999 c.c.", "998 c.c."], "", None, drop=got["remove"])
     assert "penale" not in text and "colpa grave" not in text and "in parte" in text

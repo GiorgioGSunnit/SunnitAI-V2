@@ -695,6 +695,11 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
 - **Notes judged on the facts first (79.19.40.35, NOTES_FACTS_FIRST, off).** Every note of the case's rito is sent
   to the one facts call, so the call grows with the notes of that rito (45 tokens of reply a note). A note judged
   «sì» whose articles are not in the store is applied with what the prefetch found. Not measured on a run.
+- **Required facts of a note (79.19.40.35.1, NOTE_REQUIRED_FACTS, off).** The facts are those of
+  `data/distinction_note_facts.json` as supplied, a draft not yet approved by the lawyer; the code never edits them. A
+  fact counts as stated when the model names a sentence of the case for it: the sentence is not checked against the
+  fact's words, so a wrong sentence the case holds passes. The reply grows by 12 tokens a listed fact. A note the file
+  does not list is judged on its title and text alone, as before. Not measured on a run.
 - **The procedural reading (79.19.40.35, READ_PROCEDURAL, off).** One more model call a first turn (1200 tokens of
   reply). It adds candidates only: an institute the reading names in words no rubric of the rito's procedural code
   resolves is logged `unresolved` and lost; a rito with no procedural code listed (`CODES`) adds nothing. The wait is

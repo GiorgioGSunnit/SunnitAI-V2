@@ -1,0 +1,108 @@
+{
+ "_about": "Fatti richiesti per ciascuna nota di distinzione. Bozza — da approvare dall'avvocato. Una nota si applica solo se il caso enuncia ciascuno dei fatti elencati.",
+ "status": "bozza",
+ "notes": {
+  "interposizione_acquisto": {
+   "facts": [
+    "Una persona compra, o ha comprato, un bene da un terzo.",
+    "L'acquisto è fatto per conto o nell'interesse di un'altra persona, che non compare come acquirente."
+   ]
+  },
+  "furto_esercizio_commerciale": {
+   "facts": [
+    "Qualcuno prende merce esposta in un negozio, in un supermercato o in un altro esercizio commerciale senza pagarla.",
+    "È scoperto, controllato o fermato dentro l'esercizio o all'uscita."
+   ]
+  },
+  "furto_e_violenza_per_fuggire": {
+   "facts": [
+    "Qualcuno compie atti diretti a sottrarre cose altrui, riusciti o no.",
+    "Dopo quegli atti usa violenza o minaccia contro una persona.",
+    "La violenza o la minaccia serve a fuggire, a non farsi fermare o a tenere la cosa."
+   ]
+  },
+  "annullamento_autotutela": {
+   "facts": [
+    "Un'amministrazione aveva adottato un atto favorevole a un privato (aggiudicazione, concessione, autorizzazione, nomina, titolo).",
+    "La stessa amministrazione lo annulla d'ufficio perché lo ritiene illegittimo."
+   ]
+  },
+  "donazione_trasferimento_denaro": {
+   "facts": [
+    "Una persona trasferisce denaro a un'altra, o paga per lei (bonifico, assegno, consegna, pagamento di un prezzo).",
+    "Il trasferimento è fatto, o si sostiene che sia stato fatto, per liberalità: come regalo o donazione."
+   ]
+  },
+  "appalto_privato_compenso": {
+   "facts": [
+    "Un committente privato affida a un'impresa o a un artigiano l'esecuzione di un'opera o di lavori.",
+    "Le parti discutono del compenso per opere ulteriori o varianti, dei vizi dell'opera, della sua accettazione o della penale per il ritardo."
+   ]
+  },
+  "locazione_commerciale_fine_rapporto": {
+   "facts": [
+    "C'è una locazione di un immobile usato per un'attività commerciale, artigianale o professionale.",
+    "Il rapporto è cessato o sta per cessare (scadenza, disdetta, recesso, risoluzione)."
+   ]
+  },
+  "titolo_edilizio_e_concessione": {
+   "facts": [
+    "Un privato realizza o mantiene un'opera o un manufatto.",
+    "L'amministrazione contesta che manchi il titolo edilizio corretto, oppure ritira o non rinnova la concessione o l'autorizzazione che consente di usare il bene."
+   ]
+  },
+  "ricorso_tar_rimedi": {
+   "facts": [
+    "Un'amministrazione pubblica ha adottato un provvedimento, oppure è rimasta inerte su un'istanza.",
+    "Un privato vuole contestarlo o reagire."
+   ]
+  },
+  "schema_di_atto_tributario": {
+   "facts": [
+    "L'amministrazione finanziaria ha comunicato al contribuente uno schema di atto o un invito al contraddittorio prima dell'atto impositivo."
+   ]
+  },
+  "querela_mancanza_rinuncia_remissione": {
+   "facts": [
+    "Il caso dice che una querela è stata proposta, oppure che manca, oppure che è stata rinunciata o rimessa."
+   ]
+  },
+  "infortunio_alunno_scuola": {
+   "facts": [
+    "Un alunno si fa male, o viene ferito, a scuola o durante un'attività scolastica.",
+    "Il fatto avviene mentre l'alunno è affidato alla scuola o agli insegnanti."
+   ]
+  },
+  "maltrattamenti_o_atti_persecutori": {
+   "facts": [
+    "Tra chi agisce e la vittima c'è, o c'è stata, una relazione di coppia o familiare.",
+    "Le condotte moleste, minacciose o violente sono ripetute nel tempo.",
+    "Almeno una parte delle condotte avviene dopo la fine della convivenza o della relazione."
+   ]
+  },
+  "licenziamento_disciplinare_tutele": {
+   "facts": [
+    "Un lavoratore subordinato è stato licenziato.",
+    "Il licenziamento è motivato da una condotta o da un inadempimento addebitato al lavoratore."
+   ]
+  },
+  "assegno_mantenimento_o_divorzile": {
+   "facts": [
+    "Due coniugi sono separati o divorziati, o si stanno separando o divorziando.",
+    "Uno dei due chiede, o si discute di, un assegno periodico in suo favore."
+   ]
+  },
+  "opposizioni_esecutive": {
+   "facts": [
+    "Un creditore ha iniziato o minaccia un'esecuzione forzata (precetto, pignoramento).",
+    "Il debitore o un terzo vuole contestare l'esecuzione o un suo atto."
+   ]
+  },
+  "revocatoria_ordinaria_o_concorsuale": {
+   "facts": [
+    "Un debitore ha compiuto un atto di disposizione del proprio patrimonio (vendita, donazione, pagamento, garanzia).",
+    "Un creditore, o il curatore della procedura, sostiene che quell'atto pregiudica la soddisfazione dei crediti."
+   ]
+  }
+ }
+}

@@ -498,6 +498,75 @@ FACTS_FIRST_FLAG = "NOTES_FACTS_FIRST"
 FACTS_FIRST_EVENT = "distinction_notes_facts_first"
 
 
+# --- 79.19.40.35.1 (NOTE_REQUIRED_FACTS, default false; with NOTE_FACTS_CHECK on, else nothing) ----------------------
+# The situation a note treats was judged from its title and text alone. On: a note listed in data/distinction_note_
+# facts.json (the facts each note requires, «bozza — da approvare dall'avvocato», as supplied, never edited by code) is
+# sent to the same call with its facts (F1, F2, …); the model names, for each, the case's sentence that states it. The
+# note applies only when the answer is «sì» with a sentence of the case and every listed fact has a sentence of the case
+# (an unknown S-id is no sentence); else why «fatto non enunciato: F…». A note the file does not list: judged as today.
+# The file missing or unreadable: as off (logged required_file «illeggibile»). Off: 79.19.40.35, the same call.
+REQUIRED_FLAG = "NOTE_REQUIRED_FACTS"
+REQUIRED_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data",
+                             "distinction_note_facts.json")
+REQUIRED_RULE = (
+    "Alcune note elencano i «Fatti richiesti» (F1, F2, …). Per una di queste note indica, per ciascun fatto, la frase S "
+    "del caso che lo enuncia, oppure null se nessuna frase lo enuncia: un fatto simile, possibile o dedotto non basta. "
+    "Rispondi «sì» solo se ogni fatto richiesto ha la sua frase; nell'oggetto di quella nota aggiungi "
+    "\"fatti\": {\"F1\": \"S2\", \"F2\": null, …}, una chiave per ciascun fatto.")
+REQUIRED_TOKENS = 12            # so much more a listed fact (its key and S-id)
+REQUIRED_WHY = "fatto non enunciato: "
+REQUIRED_HEAD = "Fatti richiesti (la nota riguarda il caso solo se il caso enuncia ciascuno):"
+
+
+def required_on() -> bool:
+    """NOTE_REQUIRED_FACTS on and NOTE_FACTS_CHECK on (alone it does nothing)."""
+    from . import feature_flags
+    return feature_flags.enabled(REQUIRED_FLAG) and facts_check_on()
+
+
+def required_facts() -> Tuple[Dict[str, List[str]], str]:
+    """({note id: its required facts}, the file's signature) -- ({}, "") when the file is missing or unreadable."""
+    try:
+        with open(REQUIRED_FILE, "rb") as fh:
+            raw = fh.read()
+        data = json.loads(raw.decode("utf-8"))
+        notes = data.get("notes") if isinstance(data, dict) else None
+        if not isinstance(notes, dict):
+            return {}, ""
+    except (OSError, ValueError):
+        return {}, ""
+    out = {str(k): [" ".join(str(x).split()) for x in (v or {}).get("facts") or [] if str(x).strip()]
+           for k, v in notes.items() if isinstance(v, dict)}
+    return {k: v for k, v in out.items() if v}, hashlib.sha1(raw).hexdigest()[:12]
+
+
+def required_reply(raw: str, ids: Dict[str, int], known: set) -> Dict[str, Dict[str, str]]:
+    """{N-id: {F-id: the S-id the case holds, else ""}} for each note of ids (N-id: its count of facts) the reply
+    answers; «fatti» read as an object {"F1": "S2"} or a list [{"id"|"fatto": "F1", "frase": "S2"}]."""
+    from .defensive_generation import _json_objects
+    out: Dict[str, Dict[str, str]] = {}
+    for obj in _json_objects(raw or ""):
+        m = re.match(r"\[?\s*(N\d+)\b", str(obj.get("id") or ""), re.IGNORECASE)
+        nid = m.group(1).upper() if m else ""
+        if nid not in ids or nid in out:
+            continue
+        got = obj.get("fatti")
+        pairs: List[Tuple[Any, Any]] = []
+        if isinstance(got, dict):
+            pairs = list(got.items())
+        elif isinstance(got, list):
+            pairs = [(x.get("id") or x.get("fatto"), x.get("frase")) for x in got if isinstance(x, dict)]
+        read: Dict[str, str] = {f"F{i}": "" for i in range(1, ids[nid] + 1)}
+        for key, frase in pairs:
+            fm = re.match(r"\s*F(\d+)\s*$", str(key or ""), re.IGNORECASE)
+            fid = f"F{int(fm.group(1))}" if fm else ""
+            sids = re.findall(r"\b[Ss]\d+\b", str(frase or ""))
+            if fid in read and not read[fid] and sids and sids[0].upper() in known:
+                read[fid] = sids[0].upper()
+        out[nid] = read
+    return out
+
+
 def facts_first_on() -> bool:
     """NOTES_FACTS_FIRST on and NOTE_FACTS_CHECK on (alone it does nothing)."""
     from . import feature_flags
@@ -509,10 +578,16 @@ def facts_check_on() -> bool:
     return feature_flags.enabled(FACTS_FLAG)
 
 
-def facts_message(found: Sequence[Dict[str, Any]], sentences: Sequence[Tuple[str, str]]) -> str:
+def facts_message(found: Sequence[Dict[str, Any]], sentences: Sequence[Tuple[str, str]],
+                  required: Optional[Dict[str, List[str]]] = None) -> str:
+    """79.19.40.35.1: required -- {note id: its facts}; a listed note's block gains REQUIRED_HEAD and F1, F2, …"""
     case = "\n".join(f"{sid} {text}" for sid, text in sentences)
     ids = [f"N{i}" for i in range(1, len(found) + 1)]
-    blocks = [f"[{nid}] «{str(n.get('title') or '').strip()}»\n{str(n.get('text') or '').strip()}"
+
+    def listed(n: Dict[str, Any]) -> str:
+        got = (required or {}).get(str(n.get("id")))
+        return ("\n" + REQUIRED_HEAD + "".join(f"\nF{i} {f}" for i, f in enumerate(got, 1))) if got else ""
+    blocks = [f"[{nid}] «{str(n.get('title') or '').strip()}»\n{str(n.get('text') or '').strip()}{listed(n)}"
               for nid, n in zip(ids, found)]
     return (f"Frasi del caso:\n{case}\n\nNote da valutare, {len(found)}: un oggetto per ciascuno degli identificativi "
             f"{', '.join(ids)}.\n\n" + "\n\n".join(blocks))
@@ -553,6 +628,11 @@ def facts_check(state: Dict[str, Any], found: Sequence[Dict[str, Any]],
     sents = [(str(x["id"]), str(x.get("text") or "")) for x in state.get("sentences") or flow.case_sentences(state)
              if isinstance(x, dict) and x.get("id") and x.get("source") != "sistema"]
     case = hashlib.sha1("\n".join(text for _, text in sents).encode("utf-8")).hexdigest()[:12]
+    # 79.19.40.35.1 (NOTE_REQUIRED_FACTS): the facts each listed note requires; the answers kept apart from .35's
+    required, rsig = required_facts() if required_on() else ({}, "")
+    unreadable = required_on() and not rsig
+    if rsig:
+        case += ":r" + rsig
     kept = state.get("distinction_facts")
     said: Dict[str, Dict[str, str]] = dict(kept["said"]) if isinstance(kept, dict) and kept.get("case") == case else {}
     new = [n for n in found if str(n["id"]) not in said]
@@ -560,12 +640,18 @@ def facts_check(state: Dict[str, Any], found: Sequence[Dict[str, Any]],
         t0 = time.time()
         ids = {f"N{i}": str(n["id"]) for i, n in enumerate(new, 1)}
         read: Dict[str, Tuple[bool, str]] = {}
+        listed = {key: len(required[nid]) for key, nid in ids.items() if nid in required}
+        stated: Dict[str, Dict[str, str]] = {}
         error = ""
         if sents:
+            system = FACTS_SYSTEM + ("\n" + REQUIRED_RULE if listed else "")
             try:
-                raw = _facts_call([SystemMessage(content=FACTS_SYSTEM), HumanMessage(content=facts_message(new, sents))],
-                                  FACTS_TOKENS[0] + FACTS_TOKENS[1] * len(new))
-                read = facts_reply(str(raw or ""), list(ids), {sid for sid, _ in sents})
+                raw = _facts_call([SystemMessage(content=system),
+                                   HumanMessage(content=facts_message(new, sents, required if listed else None))],
+                                  FACTS_TOKENS[0] + FACTS_TOKENS[1] * len(new) + REQUIRED_TOKENS * sum(listed.values()))
+                known = {sid for sid, _ in sents}
+                read = facts_reply(str(raw or ""), list(ids), known)
+                stated = required_reply(str(raw or ""), listed, known) if listed else {}
             except Exception as exc:        # noqa: BLE001 -- a note the check has not passed does not apply
                 error = f"{type(exc).__name__}: {exc}"[:200]
         for key, nid in ids.items():
@@ -574,12 +660,20 @@ def facts_check(state: Dict[str, Any], found: Sequence[Dict[str, Any]],
                 why = FACTS_NO_CASE if not sents else FACTS_FAILED if error else FACTS_UNSEEN
             else:
                 why = "no" if not got[0] else "" if got[1] else "frase non valida"
-            said[nid] = {"why": why, "frase": got[1] if got and not why else ""}
+            facts_said = stated.get(key, {f"F{i}": "" for i in range(1, listed[key] + 1)}) if key in listed else None
+            if not why and facts_said is not None and not all(facts_said.values()):
+                why = REQUIRED_WHY + ", ".join(f for f, sid in facts_said.items() if not sid)
+            said[nid] = {"why": why, "frase": got[1] if got and not why else "",
+                         **({"fatti": facts_said} if facts_said is not None and got is not None else {})}
         state["distinction_facts"] = {"case": case, "said": said}
         _log(FACTS_EVENT, {"judged": list(ids.values()),
                            "yes": {n: said[n]["frase"] for n in ids.values() if not said[n]["why"]},
                            "no": {n: said[n]["why"] for n in ids.values() if said[n]["why"]},
                            "calls": 1 if sents else 0, "s": round(time.time() - t0, 2), "error": error,
+                           **({"required": {nid: said[nid]["fatti"] for nid in ids.values() if "fatti" in said[nid]},
+                               "not_listed": [nid for key, nid in ids.items() if key not in listed]}
+                              if required else {}),
+                           **({"required_file": "illeggibile"} if unreadable else {}),
                            **({"judged_without_groups": [n for n in ids.values() if n in set(without)],
                                "yes_without_groups": [n for n in ids.values() if n in set(without)
                                                       and not said[n]["why"]]} if without is not None else {})})
