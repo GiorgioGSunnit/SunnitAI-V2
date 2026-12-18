@@ -25,7 +25,10 @@ found nothing while «scrivi una querela» found the template). When the whole
 request finds nothing the search runs once more on the request's opening - its
 first words as far as some template NAME covers them together, the act asked
 without the story (opening) - and what that finds is offered as a list of two
-to five, never one template alone. Switch TEMPLATE_SELECT_OPENING (default on).
+to five, never one template alone: when its best template is above FLOOR, the
+ones within WINDOW of it, and the next one even outside WINDOW when it is
+alone there (decide with no auto-select). Switch TEMPLATE_SELECT_OPENING
+(default on).
 """
 import json
 import logging
@@ -220,8 +223,12 @@ def _without(scores, catalog, rows, exclude_codici):
 
 
 def _on_opening(message, catalog, matrix, rows, exclude_codici) -> List[Tuple[int, float]]:
-    """The whole request found nothing: its opening searched alone, as a list of two to five matrix positions. []
-    when the request has no opening shorter than itself, the call fails or fewer than two templates are left."""
+    """The whole request found nothing: its opening searched alone, as a list of two to five matrix positions --
+    decide with no auto-select (margin=inf): the best template above FLOOR, the others within WINDOW of it, and, when
+    none is, the next one whatever its score (so an opening whose best template is above the floor always offers two).
+    [] when the request has no opening shorter than itself, the call fails, the best is below FLOOR, or fewer than two
+    templates are left after the excluded areas' (scored -1). 79.19.40.34: as on the live server (79.19.40.33 offered
+    nothing when only the best was within WINDOW)."""
     sets = _name_sets(catalog)
     phrase = opening(message, [sets[i] for i in rows])
     if not phrase or phrase == " ".join(message.split()):
@@ -231,10 +238,6 @@ def _on_opening(message, catalog, matrix, rows, exclude_codici) -> List[Tuple[in
         return []
     picked = [(p, s) for p, s in decide(_without(matrix @ q, catalog, rows, exclude_codici), margin=float("inf"))
               if s > -1.0]
-    # 79.19.40.33 (part 0b), the one change to the live file: decide fills a list of one up to two with the next
-    # template whatever its score (0.0 on a synthetic catalogue: an unrelated template offered); only the templates
-    # within WINDOW of the best count, so an opening that finds one offers nothing, as the docstring says
-    picked = [(p, s) for p, s in picked if s >= picked[0][1] - WINDOW] if picked else []
     picked = picked if len(picked) >= 2 else []
     logger.info("template selection by meaning: nothing on the whole request (%d characters), %d offered on its "
                 "opening (%d characters)", len(message), len(picked), len(phrase))

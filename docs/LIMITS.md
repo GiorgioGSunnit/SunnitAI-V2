@@ -670,17 +670,28 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   («sì») is not given «sul caso» (build did not keep it) nor «sulla norma» (it did not get the third answer); it is
   only logged. With the call failed, nothing is given «sulla norma». The new instruction changes the call for the
   rulings «sul caso» too, so their «sì» / «no» may differ from a run with the switch off.
-- **The line's rulings fixed (79.19.40.33, RULINGS_LINE_FIXED, off).** The set is the rule's: whatever passed the
-  filters and has a rule-chosen sentence. A ruling a lawyer would call off-point is handed over all the same, under the
-  norm heading unless the check said «sì»; the set is as good as the filters. The rule-chosen sentence may be a weaker
-  passage than the model's quote. The context fit uses the token estimate (`_estimate_tokens`), not the model's
-  tokenizer; the budget leaves the reply cap, the thinking allowance and 300 tokens. `set_sig` covers ids and sentences
-  of the handed list after the cap and before the context cut. The record's `line_pool` grows the state by the pool of
-  every record article (the line is chosen after the rulings are computed: the least invasive place to keep them).
-- **Line match (79.19.40.33, WRITER_LINE_MATCH, off).** The check reads words: a main-line section is found by its
-  heading or by the phrases in `_MAIN_LINE_RE`; an opinion that argues the line without naming it as such is read by its
-  first cited article, and one with no such section is rewritten. A second call costs one more writer call (same
-  tokens). The second draft is kept even when it still differs (`line_mismatch` true). The claims path is not checked.
+- **The line's rulings fixed (79.19.40.33, RULINGS_LINE_FIXED, off; repaired 79.19.40.34).** The set is the rule's:
+  whatever passed the filters and has a rule-chosen sentence; a ruling a lawyer would call off-point is handed over all
+  the same, and the writer is only asked to leave it out. The rule-chosen sentence may be a weaker passage than the
+  model's quote. «Cited» (what is printed first) is read by number and year in the answer (`cites_ruling`); a ruling the
+  prose names otherwise counts as not cited. An uncited ruling past `RULINGS_LINE_PRINT` reached the writer and is not
+  shown to the reader. The heading says «della Cassazione»: the corpus's rulings are the Cassazione's; another court's
+  would be headed so too. The context fit uses the token estimate (`_estimate_tokens`), not the model's tokenizer; the
+  budget leaves the reply cap, the thinking allowance and 300 tokens. `set_sig` covers ids and sentences of the handed
+  list after the cap and before the context cut. The record's `line_pool` grows the state by the pool of every record
+  article (the line is chosen after the rulings are computed: the least invasive place to keep them). The
+  `rulings_line_fixed` line is written at the print; an answer that reaches no print (the page's path after a failed
+  writer) logs it at the writer with nothing printed. With `RULINGS_REASONING` off the switch does nothing.
+- **Line match (79.19.40.33, WRITER_LINE_MATCH, off; repaired 79.19.40.34).** The check reads the draft's forms: a
+  heading's level is read from its marks («#», a number, bold); a draft mixing styles may be bounded wider or narrower
+  than a reader would. Any other article named in the section is accepted, so a section arguing the wrong article that
+  also names the line passes; only a heading or sentence announcing the line with another article fails. A second call
+  costs one more writer call (same tokens). The second draft is kept even when it still differs (`line_mismatch`
+  true). The claims path is not checked.
+- **Punctuation after a removal (79.19.40.34, no switch).** Only «;.», «,.», a space before a full stop and a doubled
+  space, and only in the sentence a removal inside `checks()` (a citation, a clause, a date, a figure) or the
+  distinction note's references touched. A removal leaving a sentence that ends on «;» or «,» with no stop, or «,,»,
+  is not repaired (as before).
 - **Unsourced case law (79.19.40.33, UNSOURCED_CASELAW, off).** The markers are a closed list (`data/caselaw_markers.json`):
   a report of case law worded otherwise stays, and a sentence that uses a marker for something else («secondo la
   sentenza di primo grado», a court of the case named with «ha affermato») goes unless it names a given ruling. The

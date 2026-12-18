@@ -99,6 +99,10 @@ PER_LINE_DEFAULT = 3
 LINE_FIXED_FLAG = "RULINGS_LINE_FIXED"
 LINE_MAX_SETTING = "RULINGS_LINE_MAX"
 LINE_MAX_DEFAULT = 12
+# 79.19.40.34 (part 1): with RULINGS_LINE_FIXED, per line article the rulings printed under the answer that the
+# opinion does not cite (after those it cites, under «Altre pronunce», in the fixed order) -- RULINGS_LINE_PRINT
+LINE_PRINT_SETTING = "RULINGS_LINE_PRINT"
+LINE_PRINT_DEFAULT = 3
 ON_CASE, ON_NORM = "sul caso", "sulla norma"
 ON_RULE_TITLE = "**Pronunce sulla norma (principi non riferiti ai fatti del caso)**"
 SECTION_TITLES["on_rule"] = ON_RULE_TITLE
@@ -208,6 +212,55 @@ def line_max() -> int:
         logger.warning("%s=%r is not a number: %d", LINE_MAX_SETTING, raw, LINE_MAX_DEFAULT)
         return LINE_MAX_DEFAULT
     return n if n > 0 else LINE_MAX_DEFAULT
+
+
+def line_print_n() -> int:
+    """79.19.40.34 (part 1): RULINGS_LINE_PRINT (default 3); not a number or below 0: 3; 0: none uncited printed."""
+    raw = os.getenv(LINE_PRINT_SETTING)
+    if raw is None or not str(raw).strip():
+        return LINE_PRINT_DEFAULT
+    try:
+        n = int(str(raw).strip())
+    except ValueError:
+        logger.warning("%s=%r is not a number: %d", LINE_PRINT_SETTING, raw, LINE_PRINT_DEFAULT)
+        return LINE_PRINT_DEFAULT
+    return n if n >= 0 else LINE_PRINT_DEFAULT
+
+
+def line_passage(e: Dict[str, Any]) -> str:
+    """79.19.40.34 (part 1): a fixed ruling's passage as the writer gets it and the answer prints it -- its rule-chosen
+    sentence (no stamp, no party's name: printed), at most PRINCIPIO_CHARS (principio)."""
+    return principio(printed(e.get("sentence") or ""))
+
+
+def line_printed(record: Dict[str, Any], sets: Dict[str, Dict[str, Any]], text: str, used: Sequence[str],
+                 same: Callable[[str, str], bool], n: Optional[int] = None
+                 ) -> Tuple[Dict[str, Any], List[str], Dict[str, Dict[str, List[Any]]]]:
+    """79.19.40.34 (part 1): the rulings section's record with the line's articles' rulings as RULINGS_LINE_FIXED
+    prints them -- (the record, used, {article: {printed, not_printed, cited}}). For each line article (sets: the
+    writer's «line_fixed», «given» what reached the writer) the rulings the text cites (cites_ruling) first, under the
+    first title (their estremi added to used), then at most n (RULINGS_LINE_PRINT) of the others in the fixed order,
+    under «Altre pronunce»; the rest not printed. Each with its passage as handed (line_passage), never the model's
+    quote. The record's own kept rulings on those articles are not printed (the set holds the rulings the writer had);
+    the other articles' as before."""
+    n = line_print_n() if n is None else n
+    labels = list(sets)
+    kept = [r for r in record.get("kept") or [] if not any(same(str(r.get("article") or ""), x) for x in labels)]
+    cited_rows: List[Dict[str, Any]] = []
+    other_rows: List[Dict[str, Any]] = []
+    log: Dict[str, Dict[str, List[Any]]] = {}
+    for label, x in sets.items():
+        given = x.get("given", x["handed"])
+        cited = [e for e in given if text and cites_ruling(text, e["estremi"])]
+        rest = [e for e in given if e not in cited]
+        row = lambda e: {"id": e["id"], "article": e.get("article") or label, "estremi": e["estremi"],   # noqa: E731
+                         "passage": line_passage(e), "line": True}
+        cited_rows += [row(e) for e in cited]
+        other_rows += [row(e) for e in rest[:n]]
+        log[label] = {"cited": [e["id"] for e in cited], "printed": [e["id"] for e in cited + rest[:n]],
+                      "not_printed": [e["id"] for e in rest[n:]]}
+    used = list(dict.fromkeys(list(used or []) + [r["estremi"] for r in cited_rows]))
+    return {**record, "kept": cited_rows + kept + other_rows}, used, log
 
 
 def fixed_entry(r: Dict[str, Any]) -> Dict[str, Any]:

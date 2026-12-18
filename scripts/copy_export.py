@@ -113,6 +113,12 @@ EXTRA = (
                                           "79.19.40.32.1)"),
     ("opinion_writer", "MUST_CITE_RULE", "Parere: istruzione al redattore sull'uso delle pronunce sul caso "
                                          "(RULINGS_MUST_CITE, 79.19.40.31, parte 4)"),
+    # 79.19.40.34 (part 1, RULINGS_LINE_FIXED): the line's rulings, one group per article, and the writer's instruction
+    ("opinion_writer", "LINE_RULINGS_LEAD", "Parere: intestazione, nel messaggio al redattore, delle pronunce della "
+                                            "Cassazione su un articolo della linea (RULINGS_LINE_FIXED, 79.19.40.34, "
+                                            "parte 1)"),
+    ("opinion_writer", "LINE_RULINGS_RULE", "Parere: istruzione al redattore sull'uso delle pronunce sugli articoli "
+                                            "della linea (RULINGS_LINE_FIXED, 79.19.40.34, parte 1)"),
     ("article_answer", "EXPLAIN_SYSTEM", "Domanda su un articolo: istruzione al modello per la breve spiegazione del "
                                          "testo (79.19.40.17, parte A)"),
     ("render_computed", "_fact_lines", "Risposta, «Profili processuali»: «Procedibilità e competenza»"),

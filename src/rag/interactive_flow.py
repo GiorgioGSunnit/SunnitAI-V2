@@ -10307,6 +10307,14 @@ def step_aside_answer(state: Dict[str, Any], draft: str, rows: Sequence[Dict[str
         ctx = {"records": {k: records[k] for k in cited}, "circumstances": {}, "case": case,
                "candidates": [dict(STEP_ASIDE_NO_CANDIDATE)], "assessment": {}}
         record = _isolated("rulings_for_record", lambda: (build or rulings_record)(ctx, rows), None)
+    if checked is not None and used is not None and state.get("line_fixed") and rulings_mod.line_fixed():
+        # 79.19.40.34 (part 1): the line's articles' rulings -- those the prose cites, then RULINGS_LINE_PRINT others
+        from . import opinion_writer
+        record, used, line_print = rulings_mod.line_printed(
+            record or rulings_mod.cited_part(checked, []), state["line_fixed"], draft, used,
+            lambda a, b: opinion_writer._key(a) == opinion_writer._key(b))
+        state["rulings_record"] = record
+        opinion_writer.log_line_printed(state, line_print)
     if checked is not None and state.get("rulings_on_rule"):     # 79.19.40.30 (part 3c): the rulings given on the
         record = {**(record or rulings_mod.cited_part(checked, [])), "on_rule": list(state["rulings_on_rule"])}  # rule
     if record is not None:

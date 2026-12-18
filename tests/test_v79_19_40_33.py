@@ -196,20 +196,20 @@ def _write(monkeypatch, prose, state, verified=None, replies=None):
     return out, seen
 
 
-def test_the_writer_gets_the_fixed_set_with_its_headings(off, logged):
+def test_the_writer_gets_the_fixed_set_in_order(off, logged):
+    # 79.19.40.34 (part 1): one group per article, no heading by the model's label (tests/test_v79_19_40_34.py)
     off.setenv("RULINGS_LINE_FIXED", "true")
     state = _fixed_state()
     out, seen = _write(off, "La servitù è sorta (art. 1062 c.c.).", state)
     human = seen[0]["human"]
-    case_block = human.split(f"{O.SOURCES_LEAD}:\n")[1].split("\n\n")[0]
-    rule_block = human.split(f"{O.RULE_SOURCES_LEAD}:\n")[1].split("\n\n")[0]
-    assert "n. 7101/2025" in case_block and "la citazione del modello" not in human     # the rule-chosen sentence
-    assert "n. 7102/2025" in rule_block and "n. 7103/2025" in rule_block
-    log = [d for e, d in logged if e == "rulings_line_fixed"]
+    group = human.split(O.LINE_RULINGS_LEAD.format(article="1062 c.c.") + ":\n")[1].split("\n\n")[0]
+    assert [x.split("n. ")[1][:4] for x in group.splitlines()] == ["7102", "7103", "7101"]   # SU first, then newest
+    assert "la citazione del modello" not in human                    # the rule-chosen sentence, not the quote
+    log = out["rulings_line_fixed"]
     assert [x["article"] for x in log] == ["1062 c.c."] and log[0]["role"] == "linea"
-    assert [h["id"] for h in log[0]["handed"]] == ["f2", "f3", "f1"]            # SU first, then the newest
+    assert [h["id"] for h in log[0]["handed"]] == ["f2", "f3", "f1"]
     assert log[0]["labels"] == {rulings.ON_NORM: 2, rulings.ON_CASE: 1} and log[0]["cut"] == []
-    assert [r["id"] for r in state["rulings_on_rule"]] == ["f2", "f3"]           # the closing block's «sulla norma»
+    assert "rulings_on_rule" not in state
 
 
 def test_an_article_not_of_the_line_is_unchanged(off):
@@ -319,10 +319,11 @@ def test_off_no_check(off):
 @pytest.mark.parametrize("text, ok, found", [
     (GOOD, True, ["1062 c.c."]),
     (OTHER, False, ["1051 c.c."]),
+    # 79.19.40.34 (part 2): another article named in the section beside the line is no mismatch
     ("**Linea principale**\n\nIn via principale si invoca l'art. 1062 c.c., richiamando anche l'art. 1051 c.c. come "
-     "linea alternativa.", False, ["1062 c.c.", "1051 c.c."]),
+     "linea alternativa.", True, ["1062 c.c.", "1051 c.c."]),
     ("**Linea principale**\n\nLa servitù è sorta per destinazione (art. 1062 c.c.); il fondo non è intercluso (art. "
-     "1051 c.c.).", True, ["1062 c.c."]),
+     "1051 c.c.).", True, ["1062 c.c.", "1051 c.c."]),
     ("Il parere non ha sezioni. Il passaggio coattivo (art. 1051 c.c.) basta.", False, []),
 ])
 def test_the_main_line_section_is_read_by_rule(text, ok, found):

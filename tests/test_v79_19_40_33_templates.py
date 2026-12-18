@@ -1,6 +1,7 @@
 """79.19.40.33 (part 0b): the live template selection merged -- TEMPLATE_SELECT_OPENING (default on, as on live): when
 the whole request finds no template, its opening (the act asked, without the story) is searched alone and two to five
-templates are offered; one found: nothing offered; off: the whole request alone. A synthetic catalogue (invented
+templates are offered (79.19.40.34: as on live, the next one with the best even outside WINDOW); off: the whole
+request alone. A synthetic catalogue (invented
 template names, hand-made vectors); no embedding server, no catalogue file.
 """
 
@@ -63,11 +64,27 @@ def test_the_opening_is_the_act_without_the_story():
     assert T.opening("Buongiorno, mi serve aiuto con un vicino rumoroso", sets) is None
 
 
-def test_the_opening_finds_one_only_and_nothing_is_offered(monkeypatch):
+def test_the_opening_finds_one_within_the_window_and_two_are_offered(monkeypatch):
+    # 79.19.40.34 (part 3): as on live -- the best above the floor, the next one offered with it even outside WINDOW
     seen = []
     labels = ["Querela per diffamazione", "Atto di citazione per danni", "Contratto di locazione abitativa"]
     cat = _catalogue(monkeypatch, labels, [_unit(3 * E[0] + E[1]), E[4], E[5]], seen)
+    got = T.select_templates(REQUEST, cat)
+    assert len(got) == 2 and got[0][0] == 0 and got[0][1] >= T.FLOOR and got[1][1] < got[0][1] - T.WINDOW
+    assert seen == [REQUEST, OPENING]
+
+
+def test_the_opening_below_the_floor_offers_nothing(monkeypatch):
+    seen = []
+    labels = ["Querela per diffamazione", "Atto di citazione per danni"]     # the name covers it, the vector not
+    cat = _catalogue(monkeypatch, labels, [E[4], E[5]], seen)
     assert T.select_templates(REQUEST, cat) == [] and seen == [REQUEST, OPENING]
+
+
+def test_one_template_left_after_the_excluded_areas_offers_nothing(monkeypatch):
+    labels = ["Querela per diffamazione", "Atto di citazione per danni"]
+    cat = _catalogue(monkeypatch, labels, [_unit(3 * E[0] + E[1]), E[4]], [])
+    assert T.select_templates(REQUEST, cat, exclude_codici={"CIV"}) == []
 
 
 def test_the_opening_offers_at_most_five(monkeypatch):
