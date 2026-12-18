@@ -548,6 +548,24 @@ def _no_template_response(lang: str) -> JSONResponse:
     )
 
 
+def _file_request(request: "GenerateRequest") -> bool:
+    """What the two file endpoints accept besides a comparison: a template picked
+    from the chat's list (a catalog key), or a message that asks for a document
+    - by the keyword check, or by the chat's own reading of a drafting request
+    (intake.act_requested, which knows «rediga»).
+
+    18 Dec 2026: the keyword check alone refused the file of a request the chat
+    had just offered templates for («Il candidato ... rediga l'atto ...»).
+    """
+    from ..rag.intake import act_requested
+    if (request.doc_type in SYSTEM_TEMPLATES_BY_KEY or is_generation_request(request.message)
+            or act_requested(request.message)):
+        return True
+    logger.warning("file request refused: not a generation request (chars=%d, doc_type=%r)",
+                   len(request.message), request.doc_type)
+    return False
+
+
 def _pick_catalog_template(message: str, lang: str) -> str:
     """Catalog key for a generation request that arrives without a chosen
     template, or "unknown" when the catalog has nothing close enough.
@@ -1525,7 +1543,7 @@ async def generate(request: GenerateRequest, current_user: Optional[dict] = Depe
         request.message, re.IGNORECASE
     )) or request.doc_type == "comparison"
 
-    if not is_comparison_request and not is_generation_request(request.message):
+    if not is_comparison_request and not _file_request(request):
         raise HTTPException(status_code=400, detail="Not a generation request")
 
     if current_user:
@@ -1615,7 +1633,7 @@ async def generate_download(request: GenerateRequest, current_user: Optional[dic
         request.message, re.IGNORECASE
     )) or request.doc_type == "comparison"
 
-    if not is_comparison_request and not is_generation_request(request.message):
+    if not is_comparison_request and not _file_request(request):
         raise HTTPException(status_code=400, detail="Not a generation request")
 
     if current_user:

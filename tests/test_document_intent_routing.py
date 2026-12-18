@@ -318,6 +318,63 @@ def test_file_endpoints_use_the_chats_template_selection(chat_api, monkeypatch):
     assert chat_api._pick_catalog_template(NO_TEMPLATE_REQUEST, "it") == "unknown"
 
 
+# --- 0c. The file endpoints accept what the chat accepted -------------------
+# 18 Dec 2026: the chat offered templates for an exam-style request («Il
+# candidato ... rediga l'atto ...»), the user picked one, and the file was
+# refused with "Not a generation request": the endpoints' keyword check does
+# not know the verb, and a picked template did not count.
+EXAM_REQUEST = (
+    "Alfa entra nel magazzino di Beta e ne porta via la merce. Il tribunale lo "
+    "condanna a due anni. Il candidato, assunte le vesti del difensore di Alfa, "
+    "rediga l'atto ritenuto opportuno."
+)
+PICKED = "penale__atto-di-appello"
+
+
+@pytest.fixture
+def drafting(chat_api, monkeypatch):
+    """The catalog holds the picked template; retrieval and drafting are stubbed."""
+    monkeypatch.setitem(chat_api.SYSTEM_TEMPLATES_BY_KEY, PICKED, {"label": "Atto di appello"})
+    monkeypatch.setattr(chat_api, "rag_run", lambda query, **kwargs: {"raw_result": []})
+    monkeypatch.setattr(
+        chat_api,
+        "generate_document",
+        lambda message, doc_type, *a, **k: {"draft": "ATTO DI APPELLO", "case_details": {}, "doc_type": doc_type},
+    )
+
+
+def test_download_writes_the_file_of_a_picked_template(chat_api, chat_client, drafting):
+    assert not chat_api.is_generation_request(EXAM_REQUEST)  # the keyword check alone refuses it
+
+    response = chat_client.post(
+        "/api/generate/download", json={"message": EXAM_REQUEST, "doc_type": PICKED}
+    )
+
+    assert response.status_code == 200
+    assert "wordprocessingml" in response.headers["content-type"]
+
+
+def test_file_endpoints_accept_the_request_the_chat_reads_as_drafting(
+    chat_api, chat_client, drafting, monkeypatch
+):
+    """No pick sent: the chat's own reading of a drafting request (intake.act_requested) counts."""
+    monkeypatch.setattr(chat_api, "classify_system_template", lambda *a, **k: [{"key": PICKED}])
+
+    for path in ("/api/generate", "/api/generate/download"):
+        assert chat_client.post(path, json={"message": EXAM_REQUEST}).status_code == 200, path
+
+
+@pytest.mark.parametrize("body", [
+    {"message": "Che cos'è l'appello incidentale?"},
+    {"message": "Che cos'è l'appello incidentale?", "doc_type": "not-a-catalog-key"},
+])
+def test_file_endpoints_still_refuse_what_asks_for_no_document(chat_api, chat_client, drafting, body):
+    for path in ("/api/generate", "/api/generate/download"):
+        response = chat_client.post(path, json=body)
+        assert response.status_code == 400, path
+        assert response.json() == {"detail": "Not a generation request"}
+
+
 # --- 1. Document requests reach the generation branch ----------------------
 # Predicate-level: these exercise the routing decision itself, not the endpoint
 # around it. The endpoint is covered in section 0.
