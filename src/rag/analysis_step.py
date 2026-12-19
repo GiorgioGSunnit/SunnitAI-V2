@@ -1133,6 +1133,15 @@ def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
     out["settled_charge"] = str((state.get("charge") or {}).get("article") or "") if isinstance(state.get("charge"),
                                                                                               dict) else ""
     out["settled_charge_rule"] = settled_charge_rule(state)        # 4 Dec review (row 176)
+    # 79.19.40.42 (part 1, FRAME_BY_NUMBERS): the verified charge's articles (interactive_flow.charge_fetch), in the
+    # charge's order -- with the client on the defence side all of them the line step's fixed charge; never subject to a
+    # fit verdict (an earlier answer's cleared on their norms)
+    charged = [x for x in flow.frame_charged(state) if any(n.get("article") == x for n in out.get("norms") or [])]
+    out["frame_charged"] = charged
+    for n in out.get("norms") or []:
+        if n.get("article") in charged:
+            n["fit_no_verified"], n["fit"] = False, ""
+            n.pop("fit_check", None)
     # 79.19.40.1 (row 200): the articles the user names (interactive_flow.user_named: intake's, the case text's) -- the
     # line step's any-«no» rule does not apply to them
     try:

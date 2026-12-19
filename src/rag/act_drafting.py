@@ -742,6 +742,51 @@ def _kept_lines(lines: Sequence[str]) -> List[bool]:
     return [i < body or i == first or bool(_KEEP_LINE_RE.search(x)) for i, x in enumerate(lines)]
 
 
+def drop_empty_headings(lines: List[str], keep: List[bool], colon: bool = False) -> List[str]:
+    """A heading with no text under it (the next line with text a heading of its level or above, or the end) removed
+    from lines in place, a kept line (keep) never; the removed headings returned. 79.19.40.42 (part 3c): colon -- a
+    short line of its own ending in «:» (at most COLON_HEADING_WORDS words) is a heading too (the opinion's
+    «Rischi per la tesi …:» with nothing under it)."""
+    def level(x: str) -> int:
+        got = _heading_level(x)
+        if got or not colon:
+            return got
+        t = x.strip().strip("*_ ")
+        return 9 if t.endswith(":") and 0 < len(t.split()) <= COLON_HEADING_WORDS and not re.match(
+            r"^(?:[-*•]|\d+[.)])\s", x.strip()) else 0
+    removed: List[str] = []
+    changed = True
+    while changed:
+        changed = False
+        for i, line in enumerate(lines):
+            own = level(line)
+            if not own or keep[i]:
+                continue
+            nxt = next((x for x in lines[i + 1:] if x.strip()), None)
+            if nxt is None or (level(nxt) and level(nxt) <= own):
+                removed.append(line.strip()[:120])
+                del lines[i]
+                del keep[i]
+                changed = True
+                break
+    return removed
+
+
+COLON_HEADING_WORDS = 12
+
+
+def heading_tidy(text: str, log: Optional[Dict[str, Any]] = None) -> str:
+    """79.19.40.42 (part 3c): an opinion's text with no heading left empty -- act_tidy's removal (drop_empty_headings,
+    the same protections: _kept_lines), a short «…:» line alone a heading too; log gains «empty_headings_removed»."""
+    lines = (text or "").split("\n")
+    removed = drop_empty_headings(lines, _kept_lines(lines), colon=True)
+    if log is not None:
+        log["empty_headings_removed"] = removed
+    if removed:
+        _vlog("opinion_empty_headings", {"removed": removed})
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)) if removed else text
+
+
 def act_tidy(text: str, log: Optional[Dict[str, Any]] = None) -> str:
     """79.19.40.39.1 (part 4b): an act's text with no placeholder printed -- a field with nothing («*Fatti:*
     [NESSUNO]», «**Pronunce:** nessuna», «; pronunce: nessuna») out; a heading with no text under it (the next line with
@@ -762,21 +807,7 @@ def act_tidy(text: str, log: Optional[Dict[str, Any]] = None) -> str:
             if not new.strip(" -*•:;,."):
                 continue
         lines.append(new.rstrip())
-    keep = _kept_lines(lines)
-    changed = True
-    while changed:
-        changed = False
-        for i, line in enumerate(lines):
-            level = _heading_level(line)
-            if not level or keep[i]:
-                continue
-            nxt = next((x for x in lines[i + 1:] if x.strip()), None)
-            if nxt is None or (_heading_level(nxt) and _heading_level(nxt) <= level):
-                headings.append(line.strip()[:120])
-                del lines[i]
-                del keep[i]
-                changed = True
-                break
+    headings += drop_empty_headings(lines, _kept_lines(lines))
     out: List[str] = []
     expect = None
     prev_text = ""

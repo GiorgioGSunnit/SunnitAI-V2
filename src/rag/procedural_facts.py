@@ -1287,6 +1287,55 @@ def prescription(number: str, pena_text: Any) -> str:
             f"(art. 161, co. 2, c.p., salvo recidiva)")
 
 
+def offence_head(name: str, number: str) -> str:
+    """79.19.40.42 (part 3b): «Name (art. N c.p.)» for a c.p. number; an article of another law (its whole label, as
+    interactive_flow.offence_id keeps it) named with its own law -- «Name (art. 323 d.lgs. 14/2019)»
+    (corpus_laws.cited_label: a store document's name as its legal citation)."""
+    from . import interaction_copy as C
+    if " " in str(number or "").strip():
+        from . import corpus_laws
+        return C.fill(C.PROCEDURE_HEAD_LAW, name=name, number=corpus_laws.cited_label(str(number)))
+    return C.fill(C.PROCEDURE_HEAD, name=name, number=number)
+
+
+def law_facts(label: str, rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """79.19.40.42 (part 3b): a penal law's article's procedural facts from its own row (the same act by
+    case_frame.parse_article's law key) -- procedibile a querela when its text provides for one (_QUERELA_RE), else by
+    the general rule d'ufficio (UFFICIO_DEFAULT), as for the code's articles; the pena from its sanction formula
+    (lawyer_method._sanction_text), the competenza by art. 5, 33-bis, 33-ter c.p.p. on it. {} with no row."""
+    from . import case_frame
+    from .lawyer_method import _sanction_text
+    want = case_frame.parse_article(label)
+    if not want.get("number") or not want.get("code"):
+        return {}
+    for row in rows or []:
+        ref = row.get("_article")
+        if not ref or len(ref) != 2:
+            continue
+        got = case_frame.parse_article(f"{ref[0]} {ref[1]}")
+        if got.get("number") != want["number"] or got.get("code") != want["code"]:
+            continue
+        s = row.get("s") or {}
+        text = " ".join(str(s.get("plain_text") or s.get("abstract") or "").split())
+        if not text:
+            return {}
+        out: Dict[str, Any] = {"version": VERSION, "law_article": True}
+        if _QUERELA_RE.search(text):
+            out.update(procedibilita="a querela della persona offesa", querela=True, querela_termine=QUERELA_DEFAULT,
+                       remissione=REMISSIONE_DEFAULT)
+        else:
+            out.update(procedibilita=UFFICIO_DEFAULT, querela=False)
+        sanction = _sanction_text(row)
+        stated, max_years, ergastolo = pena(sanction or text)
+        if stated:
+            out["pena"] = stated
+        court_ = competenza(str(label), max_years, ergastolo)
+        if court_:
+            out["competenza"] = court_
+        return out
+    return {}
+
+
 def line(number: str, rubrica: str, facts: Dict[str, Any], procedibilita: bool = True) -> str:
     """The «Procedibilità e competenza» line of one offence, from interaction_copy's PROCEDURE_* parts. v60h (1): with
     d'ufficio conditions, each named with its record status and the line's verdict (procedibilita_text). v62: the
@@ -1295,7 +1344,7 @@ def line(number: str, rubrica: str, facts: Dict[str, Any], procedibilita: bool =
     (lawyer_method.ATTEMPT_OFFENCE_LINE) and the attempt's pena (attempt_pena_text); the prescription as before."""
     from . import interaction_copy as C
     name = " ".join(str(rubrica or "").split()).rstrip(" .") or "Reato"
-    head = C.fill(C.PROCEDURE_HEAD, name=name[:1].upper() + name[1:], number=number)
+    head = offence_head(name[:1].upper() + name[1:], number)       # 79.19.40.42 (part 3b)
     pena = C.fill(C.PROCEDURE_PENA, text=facts.get("pena"))
     if facts.get("attempt"):        # 79.19.40.29 (part 3, ATTEMPT_EXPOSURE): the lead offence attempted -- art. 56 c.p.
         from . import lawyer_method

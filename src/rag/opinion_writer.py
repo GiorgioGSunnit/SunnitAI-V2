@@ -1889,7 +1889,8 @@ def charged_labels(state: Dict[str, Any]) -> List[str]:
     if lawyer_method._family_key(posture) != "penale":
         return []
     records = (state or {}).get("records") or {}
-    out: List[str] = []
+    from .interactive_flow import frame_charged      # 79.19.40.42 (part 1): charge_fetch's list first, as the block's
+    out: List[str] = list(frame_charged(state or {}))
     for x in case_frame.charges(state) + posture_mod.intake_charges(posture):
         if x and x not in out and case_frame.is_penal(case_frame.parse_article(x)):
             out.append(x)
@@ -4156,6 +4157,9 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                     **({"repair_error": rep_error} if rep_error else {})}
         if form:
             duty["form"] = ISTITUTI_FORM
+    if text:                    # 79.19.40.42 (part 3c): a heading left with nothing under it goes, as in the acts
+        from . import act_drafting
+        text = act_drafting.heading_tidy(text, log)
     log["removals"] = removal_entries(log)         # 79.19.40.14 (item 4a): one line per removal, with the session
     log_removals(log["removals"])
     out_cover = {**coverage(text, to_cover), "asked": bool(cover)}          # 79.19.40.30 (part 2)

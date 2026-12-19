@@ -8287,6 +8287,8 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     _log("posture", posture)
     from . import case_frame as case_frame_mod      # v79.19.0 (item 2): the posture's correction pass, once
     _isolated("frame_settle_posture", lambda: case_frame_mod.settle_posture(state, posture))
+    # 79.19.40.42 (part 1, FRAME_BY_NUMBERS): every article of the verified charge in the rows, the pool and the records
+    _isolated("charge_fetch", lambda: charge_fetch(state, posture))
     all_rows = _restored_rows(state.get("rows"))
     from .article_text import row_abrogated, row_misaligned     # v60c: an abrogated article is never written; v60e:
     dead = {_key(r["_article"]) for r in all_rows if r.get("_article") and (row_abrogated(r) or row_misaligned(r))}
@@ -8477,6 +8479,9 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
             _log("labour_list", labour)
     store_terms = _isolated("store_terms", lambda: store_terms_for(posture, analysis_p, all_rows), {}) or {}
     analysis_p = {**analysis_p, "store_terms": store_terms}        # v66: §4's terms are the store's
+    if frame_charged(state) or ((state.get("charge_fetch") or {}).get("missing")):      # 79.19.40.42 (part 1)
+        analysis_p = {**analysis_p, "charge_missing": [m["article"] for m in (state.get("charge_fetch") or {}).get(
+            "missing") or []], "frame_charged": frame_charged(state)}
     mark("render")
     rendered = render_procedure(state, analysis_p, who, single)
     # v79.15.0 (build B, ANALYSIS_STEP): the verified analysis step -- after the frame and applicability_fit, on the
@@ -9163,12 +9168,13 @@ def procedure_facts_for(state: Dict[str, Any], offences: Sequence[Tuple[str, str
     offence_facts = attempt_marked(state, offence_facts_of(offences, rows, all_rows))
     if not records:
         return offence_facts
-    offence_facts = {n: procedural_facts.with_statuses(f, (records.get(f"{n} c.p.") or {}).get("procedibilita") or [])
+    offence_facts = {n: procedural_facts.with_statuses(f, (records.get(offence_label(n)) or {}).get("procedibilita")
+                                                       or [])
                      for n, f in offence_facts.items()}
     # v79.19.30: a condition the case frame settles (an employee: art. 61 n. 11; a charged 625) «provato»
     offence_facts = _isolated("procedibilita_frame", lambda: frame_settled_facts(state, offence_facts),
                               offence_facts) or offence_facts
-    _log("procedibilita", {f"{n} c.p.": {"esito": f.get("ufficio_esito") or "", "condizioni": [
+    _log("procedibilita", {offence_label(n): {"esito": f.get("ufficio_esito") or "", "condizioni": [
         {"comma": c.get("comma"), "text": c.get("text", "")[:160], "status": c.get("status"), "why": c.get("why"),
          **({"by": c["by"]} if c.get("by") else {})}
         for c in f.get("ufficio_condizioni") or []]} for n, f in offence_facts.items() if f.get("querela")})
@@ -9260,6 +9266,21 @@ def lead_offence(label: str, posture: Optional[Dict[str, Any]]) -> bool:
 _CODE_KEYS = ("cp", "cc", "cpc", "cpp", "cpa", "cost")
 
 
+def offence_id(label: str) -> str:
+    """79.19.40.42 (part 3b): an offence's id in the procedural block's list -- a c.p. article's number (as before), any
+    other article's whole label (its own law: «323 d.lgs. 14/2019»), never its number alone as if of the c.p."""
+    number, code = _parse_label(label)
+    if not code.strip() or _key((number, code))[1] == "c.p.":
+        return number
+    return str(label)
+
+
+def offence_label(n: Any) -> str:
+    """79.19.40.42 (part 3b): the label of an offence id (offence_id) -- «640» is «640 c.p.», a law's label as it is."""
+    n = str(n or "")
+    return n if " " in n.strip() else f"{n} c.p."
+
+
 def special_offence(label: str) -> bool:
     """79.19.40.41 (part 2a): the label is a penal law's offence -- an article of a law (not a code) that
     case_frame.is_penal holds penal (data «penal_provisions»: d.lgs. 14/2019 artt. 322-347, d.lgs. 74/2000 artt. 2-11
@@ -9274,6 +9295,127 @@ def special_offence(label: str) -> bool:
     return case_frame.is_penal(art)
 
 
+# --- 79.19.40.42 (part 1, FRAME_BY_NUMBERS): a verified charge is fetched and is the line ---------------------------------
+# On a scanned notice the frame verified a charge of two articles; search returned one, the other was never a candidate,
+# the line step chose among what it had, and the block printed «non è indicata un'imputazione». Now every article of the
+# verified charge is read from the graph by its number and law (through the alias to its store document), enters the pool
+# with fate «addebito», gets a record marked charged (no grade asked of the grader, no fit verdict), and is the one list
+# the line step's fixed charge, the exposure, the block and the writer's «Articoli contestati» read.
+CHARGE_FETCH_EVENT = "charge_fetch"
+CHARGE_FATE_STEP = "addebito"
+CHARGE_FATE_WHY = "addebito verificato dal quadro: né graduato né giudicato"           # «bozza»
+CHARGE_RECORD_KEPT = "addebito verificato dal quadro del caso"                         # «bozza»
+CHARGE_MISSING_WHY = {"not_in_corpus": "non presente nel corpus", "fetch_failed": "lettura dal grafo non riuscita",
+                      "abrogated": "abrogato"}                                         # «bozza»
+
+
+def frame_charged(state: Dict[str, Any]) -> List[str]:
+    """79.19.40.42 (part 1): the verified charge's articles as the pipeline names them (their store label: charge_fetch's
+    «charged», in the charge's order); [] before charge_fetch ran, with FRAME_BY_NUMBERS or CASE_FRAME off, or no
+    verified charge."""
+    got = (state or {}).get("charge_fetch")
+    if not isinstance(got, dict):
+        return []
+    from . import case_frame
+    if not (case_frame.enabled() and case_frame.numbers_on()):
+        return []
+    return [str(x) for x in got.get("charged") or []]
+
+
+def frame_charged_keys(state: Dict[str, Any]) -> set:
+    out = set()
+    for x in frame_charged(state):
+        try:
+            out.add(_key(_parse_label(x)))
+        except Exception:           # noqa: BLE001
+            continue
+    return out
+
+
+def charge_fetch(state: Dict[str, Any], posture: Optional[Dict[str, Any]] = None, fetch=None) -> Dict[str, Any]:
+    """79.19.40.42 (part 1, FRAME_BY_NUMBERS): every article of the verified charge (case_frame.charges, in order) read
+    from the graph by its number and law when the rows lack it (fetch: cenni.graph_tools' by default), a special law's
+    label matched to its store document (special_law_aliases, kept in state["charge_aliases"]); each one found joins the
+    rows, the pool (state["retrieved"], fate «addebito»: fit_feed.fates) and the records -- a new record carries
+    CHARGE_RECORD_KEPT and grade 3 as given (the grader is not asked), an existing one is kept (a dropped one revived),
+    each marked «charged_by_frame». An article that cannot be read is logged with why (not in the corpus, the read
+    failed, repealed) and listed «missing» (the block names it: render_computed.charge_missing_block). Kept in
+    state["charge_fetch"] {charged, fetched, missing}; logged CHARGE_FETCH_EVENT. {} with the switch off or no charge."""
+    from . import case_frame, cenni, fit_feed
+    from .article_text import row_abrogated
+    if not (case_frame.enabled() and case_frame.numbers_on()) or case_frame.held(state) is None:
+        state.pop("charge_fetch", None)
+        return {}
+    labels = [x for x in case_frame.charges(state) if x and case_frame.is_penal(case_frame.parse_article(x))]
+    if not labels:
+        state.pop("charge_fetch", None)
+        return {}
+    rows = _restored_rows(state.get("rows") or [])
+    have = {_key(r["_article"]): r for r in rows if r.get("_article")}
+    keys = {label: _key(_parse_label(label)) for label in labels}
+    aliases = {**(state.get("charge_aliases") or {})}
+    for label in labels:            # an alias already known: its store key
+        if label in aliases:
+            keys[label] = _key(_parse_label(aliases[label]))
+    wanted = [k for k in dict.fromkeys(keys.values()) if k not in have]
+    failed = False
+    fetched_rows: List[Dict[str, Any]] = []
+    if wanted:
+        try:
+            fetch = fetch or cenni.graph_tools(_documents)[0]
+            fetched_rows = [r for r in fetch(wanted) or [] if r.get("_article")]
+        except Exception as exc:    # noqa: BLE001 -- what was read stays; the rest is logged missing
+            logger.info("charge_fetch: the graph read failed: %s", exc)
+            failed = True
+        for r in fetched_rows:
+            have.setdefault(_key(r["_article"]), r)
+    found = special_law_aliases({x: k for x, k in keys.items() if x not in aliases}, have)
+    if found:
+        aliases.update(found)
+        state["charge_aliases"] = {**(state.get("charge_aliases") or {}), **found}
+        for label, alias in found.items():
+            keys[label] = _key(_parse_label(alias))
+    records = state.get("records")
+    if not isinstance(records, dict):
+        records = state["records"] = {}
+    charged, fetched, missing = [], [], []
+    new_rows: List[Dict[str, Any]] = []
+    known = {_key(r["_article"]) for r in rows if r.get("_article")}
+    for label in labels:
+        key = keys[label]
+        row = have.get(key)
+        name = aliases.get(label, label)
+        if row is None:
+            missing.append({"article": label, "why": CHARGE_MISSING_WHY["fetch_failed" if failed else "not_in_corpus"]})
+            continue
+        if row_abrogated(row):
+            missing.append({"article": label, "why": CHARGE_MISSING_WHY["abrogated"]})
+            continue
+        if key not in known:
+            new_rows.append(row)
+            known.add(key)
+            fetched.append(name)
+        rec = records.get(name)
+        if not isinstance(rec, dict):
+            records[name] = {"article": name, "rubrica": _row_rubrica(row) or "", "topic": "", "grade": 3,
+                             "issue": "", "kept": [CHARGE_RECORD_KEPT], "dropped": None, "requisites": [],
+                             "linked": "", "answer": {}, "charged_by_frame": True}
+        else:
+            if rec.get("dropped"):
+                rec["revived_from"] = rec["dropped"]
+                rec["dropped"] = None
+            rec["charged_by_frame"] = True
+        charged.append(name)
+    if new_rows:
+        state["rows"] = list(state.get("rows") or []) + [_compact_row(r) for r in new_rows]
+    state["retrieved"] = list(dict.fromkeys(list(state.get("retrieved") or []) + charged))
+    fit_feed.note_fate(state, charged, CHARGE_FATE_STEP, CHARGE_FATE_WHY)
+    out = {"charged": charged, "fetched": fetched, "missing": missing}
+    state["charge_fetch"] = out
+    _log(CHARGE_FETCH_EVENT, out)
+    return out
+
+
 def exposure_sources(state: Dict[str, Any], verified: Optional[Dict[str, Any]], posture: Dict[str, Any]
                      ) -> Dict[str, List[str]]:
     """79.19.40.16 (item 3): {source: labels} -- stated (the records charged as named in the case: posture.NAMED_WHY;
@@ -9283,7 +9425,11 @@ def exposure_sources(state: Dict[str, Any], verified: Optional[Dict[str, Any]], 
     from . import lawyer_method, posture as posture_mod
     records = state.get("records") or {}
     charged = lawyer_method._charged(records)
-    stated = [x for x in charged if (records.get(x) or {}).get("side_why") == posture_mod.NAMED_WHY]
+    # 79.19.40.42 (part 1): the frame's verified charge (charge_fetch's list) first -- the one list the block, the
+    # exposure and the writer read
+    stated = [x for x in frame_charged(state)]
+    stated += [x for x in charged if (records.get(x) or {}).get("side_why") == posture_mod.NAMED_WHY
+               and x not in stated]
     stated += [x for x in posture_mod.intake_charges(posture or {}) + posture_mod.charge_labels(case_text(state))
                if x not in stated]
     try:
@@ -9320,6 +9466,8 @@ def lead_unsettled(state: Dict[str, Any], verified: Optional[Dict[str, Any]], po
     from . import analysis_step as A, lawyer_method
     if verified is None or not no_lead_no_exposure() or lawyer_method._family_key(posture or {}) != "penale":
         return ""
+    if frame_charged(state):        # 79.19.40.42 (part 1): the block is computed on the verified charge, not the lead
+        return ""
     step = state.get("analysis_step")
     if not isinstance(step, dict):          # the step's state not kept (it raised): the view's status
         step = {"status": (verified or {}).get("status")}
@@ -9350,12 +9498,12 @@ def block_offences(state: Dict[str, Any], verified: Optional[Dict[str, Any]], po
         return None
     records = state.get("records") or {}
     lead = next(iter(exposure_sources(state, verified, posture).get("_lead") or []), "")
-    lead_n = _parse_label(lead)[0] if lead and lead_offence(lead, posture) else ""
-    charged = {_parse_label(x)[0] for x in lawyer_method._charged(records) if lead_offence(x, posture)}
+    lead_n = offence_id(lead) if lead and lead_offence(lead, posture) else ""
+    charged = {offence_id(x) for x in lawyer_method._charged(records) if lead_offence(x, posture)}
 
     def keep(number: str) -> bool:
         return number == lead_n or number in charged or \
-            bool(posture_mod.positive_fit(state, f"{number} c.p.").get("confirmed"))
+            bool(posture_mod.positive_fit(state, offence_label(number)).get("confirmed"))
     kept = [tuple(o) for o in offences if keep(str(o[0]))]
     if len(kept) == len(offences):
         return None
@@ -9394,7 +9542,7 @@ def procedure_on_lead(state: Dict[str, Any], verified: Optional[Dict[str, Any]],
         new = lawyer_method.charge_rites(records, rows, posture, circumstances=circ, hypothesis=label,
                                          attempt=bool(attempt) and _key(_parse_label(attempt)) == _key(
                                              _parse_label(label)))      # 79.19.40.29 (part 3): the attempted lead
-        number = _parse_label(label)[0]
+        number = offence_id(label)          # 79.19.40.42 (part 3b): a law's article keeps its law
         rubrica = next((str(o[1]) for o in offences or [] if str(o[0]) == number and o[1]), "") or \
             str((records.get(label) or {}).get("rubrica") or "")
         if not rubrica:
@@ -9406,11 +9554,11 @@ def procedure_on_lead(state: Dict[str, Any], verified: Optional[Dict[str, Any]],
         def confirmed(x: str) -> bool:
             return x in charged or bool(posture_mod.positive_fit(state, x).get("confirmed"))
         others = [tuple(o) for o in offences or [] if str(o[0]) != number
-                  and lead_offence(f"{o[0]} c.p.", posture) and confirmed(f"{o[0]} c.p.")
-                  and not posture_mod.circumstance(f"{o[0]} c.p.", str(o[1] or ""))]
+                  and lead_offence(offence_label(o[0]), posture) and confirmed(offence_label(o[0]))
+                  and not posture_mod.circumstance(offence_label(o[0]), str(o[1] or ""))]
         listed = {str(o[0]) for o in others} | {number}
-        others += [(_parse_label(x)[0], str((records.get(x) or {}).get("rubrica") or "")) for x in charged
-                   if lead_offence(x, posture) and _parse_label(x)[0] not in listed
+        others += [(offence_id(x), str((records.get(x) or {}).get("rubrica") or "")) for x in charged
+                   if lead_offence(x, posture) and offence_id(x) not in listed
                    and not posture_mod.circumstance(x, str((records.get(x) or {}).get("rubrica") or ""))]
         out = {"lead": {"article": label, "rubrica": rubrica, "source": source}, "rites": new,
                "offences": [(number, rubrica)] + others}
@@ -10356,6 +10504,11 @@ def offence_facts_of(offences: Sequence[Tuple[str, str]], rows: Sequence[Dict[st
     its record holding the d'ufficio condition in 8 of 8. Logged «procedure_facts_own_row» {articles}."""
     from . import procedural_facts
     facts = procedural_facts.by_number(rows)
+    for n, _ in offences:           # 79.19.40.42 (part 3b): a law's article -- its own row's facts
+        if " " in str(n).strip() and n not in facts:
+            got = procedural_facts.law_facts(str(n), list(rows or []) + list(all_rows or []))
+            if got:
+                facts[n] = got
     missing = [n for n, _ in offences if n not in facts]
     if missing:
         own = procedural_facts.by_number(all_rows)
@@ -10834,7 +10987,7 @@ def fit_charged_topup(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequ
         return out
     judged = keys(j.get("article") for j in fit.get("judgments") or [] if isinstance(j, dict) and j.get("article"))
     judged |= keys(fit.get("verdicts") or {})
-    skip = keys(fit.get("not_judged") or []) | fit_removed_keys(state)
+    skip = keys(fit.get("not_judged") or []) | fit_removed_keys(state) | frame_charged_keys(state)   # .42 (part 1)
     charged = [x for x, r in records.items() if isinstance(r, dict) and r.get("charged") and not r.get("dropped")]
     settled = str((state.get("charge") or {}).get("article") or "") if isinstance(state.get("charge"), dict) else ""
     # 79.19.38 (B, READ_TWICE): with the two readings apart, each reading's offence -- a candidate with its fit verdict
@@ -11010,6 +11163,12 @@ def applicability_fit(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequ
     labels = [x for x, r in records.items() if isinstance(r, dict) and not r.get("dropped")]
     labels += [x for x in wanted or [] if x not in labels]
     labels = [x for x in labels if _key(_parse_label(x)) not in dead]
+    charged_keys = frame_charged_keys(state)    # 79.19.40.42 (part 1): a verified charge is charged, never judged
+    if charged_keys:
+        left = [x for x in labels if _key(_parse_label(x)) in charged_keys]
+        labels = [x for x in labels if x not in left]
+        if left:
+            _log("fit_charged_out", {"articles": left})
     not_judged: List[str] = []
     if opinion_flag():          # v79.19.15 (release): the procedure is not the fit's to judge (the writer's path)
         from . import opinion_writer

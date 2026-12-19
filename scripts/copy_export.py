@@ -281,6 +281,23 @@ EXTRA = (
                                     "parte 2e)"),
     ("act_drafting", "PREMISE_DEFENCE_THESIS", "Atto, premessa per la difesa: la linea indicata dall'utente senza "
                                                "articolo — bozza (79.19.40.41, parte 2e)"),
+    # 79.19.40.42: the verified charge, the procedural first result, the special law's head -- all drafts
+    ("interactive_flow", "CHARGE_FATE_WHY", "Addebito verificato: destino dell'articolo nel registro — bozza "
+                                            "(79.19.40.42, parte 1)"),
+    ("interactive_flow", "CHARGE_RECORD_KEPT", "Addebito verificato: perché la scheda è tenuta — bozza (79.19.40.42, "
+                                               "parte 1)"),
+    ("interactive_flow", "CHARGE_MISSING_WHY", "Addebito verificato: perché un articolo non è stato letto — bozza "
+                                               "(79.19.40.42, parte 1)"),
+    ("line_step", "CHARGE_FIXED_MANY", "Passo della linea: più articoli contestati, tutti fissi — bozza (79.19.40.42, "
+                                       "parte 1)"),
+    ("render_computed", "CHARGE_MISSING_TITLE", "Blocco calcolato: titolo per l'articolo contestato non letto — bozza "
+                                                "(79.19.40.42, parte 1)"),
+    ("render_computed", "CHARGE_MISSING_LINE", "Blocco calcolato: l'articolo contestato non letto — bozza "
+                                               "(79.19.40.42, parte 1)"),
+    ("interaction_copy", "PROCEDURE_HEAD_LAW", "Procedibilità: titolo di un articolo di legge speciale con la sua "
+                                               "legge — bozza (79.19.40.42, parte 3b)"),
+    ("act_drafting", "COLON_HEADING_WORDS", "Parere: parole al massimo di una riga «…:» letta come titolo vuoto — "
+                                            "bozza (79.19.40.42, parte 3c)"),
     ("article_answer", "EXPLAIN_SYSTEM", "Domanda su un articolo: istruzione al modello per la breve spiegazione del "
                                          "testo (79.19.40.17, parte A)"),
     ("render_computed", "_fact_lines", "Risposta, «Profili processuali»: «Procedibilità e competenza»"),

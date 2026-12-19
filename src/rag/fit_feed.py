@@ -648,7 +648,8 @@ def writer_material(state: Dict[str, Any], material: Dict[str, Any]) -> Dict[str
         out["approved_cut"] = cut
     # 79.19.40.39.1 (part 1): the procedural search's articles, which the fit does not judge by design, delivered as
     # their own group (outside WRITER_APPROVED_CAP, never in WRITER_MUST_ADDRESS) -- as before 79.19.40.39
-    proc, proc_out = procedural_group(state, {key_of(x) for x in lines + keep})
+    first: List[Dict[str, str]] = []            # 79.19.40.42 (part 2): each event's first result
+    proc, proc_out = procedural_group(state, {key_of(x) for x in lines + keep}, first)
     search_keys = {key_of(x) for x in procedural_labels(state)}
     if proc:
         out["procedural"] = proc
@@ -656,7 +657,8 @@ def writer_material(state: Dict[str, Any], material: Dict[str, Any]) -> Dict[str
     log = {"lines": lines, "si": [x for x in keep if x in si], "dipende": [x for x in keep if x in dip],
            "cut": cut, "cap": cap, "not_approved": len(not_approved), "procedural": proc,
            "procedural_other_channel": [x for x in proc if key_of(x) not in search_keys],    # 79.19.40.40 (3b)
-           **({"procedural_left": proc_out} if proc_out else {})}
+           **({"procedural_left": proc_out} if proc_out else {}),
+           **({"procedural_first": first} if first else {})}
     state["writer_approved"] = log
     _vlog("writer_approved", log)
     return out
@@ -707,7 +709,25 @@ def group_limit() -> int:
         return 18
 
 
-def procedural_group(state: Dict[str, Any], taken: set) -> Tuple[List[str], List[Dict[str, str]]]:
+def first_results(state: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """79.19.40.42 (part 2): [(event, article)] -- each procedural search event's first result (its «top»'s first, the
+    reranker's order), in the events' order, each article once."""
+    log = state.get("procedural_search") if isinstance(state.get("procedural_search"), dict) else {}
+    out: List[Tuple[str, str]] = []
+    seen: set = set()
+    for e in (log or {}).get("events") or []:
+        top = e.get("top") or [] if isinstance(e, dict) else []
+        if not top:
+            continue
+        first = top[0][0] if isinstance(top[0], (list, tuple)) else top[0]
+        if first and key_of(first) not in seen:
+            seen.add(key_of(first))
+            out.append((str(e.get("sentence") or e.get("name") or ""), str(first)))
+    return out
+
+
+def procedural_group(state: Dict[str, Any], taken: set, first_log: Optional[List[Dict[str, str]]] = None
+                     ) -> Tuple[List[str], List[Dict[str, str]]]:
     """79.19.40.39.1 (part 1, WRITER_APPROVED): (the procedural search's articles the writer is handed as their own
     group, those left with why) -- a live record graded 2 or 3 (as grade3 / grade2 handed them before 79.19.40.39),
     not a line nor an approved article (taken: their keys), not removed or abrogated. Each by its record's label.
@@ -726,10 +746,26 @@ def procedural_group(state: Dict[str, Any], taken: set) -> Tuple[List[str], List
     others = [x for x in records if key_of(x) not in search_keys and isinstance(records.get(x), dict)
               and records[x].get("grade") in (2, 3) and own_procedure(state, x, records[x])]
     others = [x for x in others if records[x].get("grade") == 3] + [x for x in others if records[x].get("grade") != 3]
+    # 79.19.40.42 (part 2): each event's first result delivered whatever its grade -- live (not removed, not repealed)
+    # and of the case's own rito (own_procedure); a grade-1 drop does not stop it. On 79.19.40.41 the grader gave such
+    # a result 1 («scheda esclusa: grado 1») and the opinion gave the event to another article. The grade still orders
+    # the rest of the group and decides for the other results.
+    for event, label in first_results(state):
+        k = key_of(label)
+        have = by_key.get(k)
+        rec = records.get(have) if have else None
+        if k in taken or (have and have in out) or label in out or k in gone:
+            continue
+        if not own_procedure(state, have or label, rec if isinstance(rec, dict) else None):
+            continue
+        out.append(have or label)
+        if first_log is not None:
+            first_log.append({"event": event, "article": have or label,
+                              "grade": (rec or {}).get("grade") if isinstance(rec, dict) else None})
     for label in search + others:
         k = key_of(label)
         have = by_key.get(k)
-        if k in taken or (have and have in out):
+        if k in taken or (have and have in out) or label in out:
             continue
         rec = records.get(have) if have else None
         if not isinstance(rec, dict):
@@ -897,8 +933,14 @@ def fates(state: Dict[str, Any]) -> Dict[str, Dict[str, str]]:
     pool = list(dict.fromkeys(list(state.get("retrieved") or []) + list((state.get("fit_feed") or {}).get("sources")
                                                                          or {})))
     out: Dict[str, Dict[str, str]] = {}
+    charged = {key_of(x) for x in ((state.get("charge_fetch") or {}).get("charged") or [])} \
+        if isinstance(state.get("charge_fetch"), dict) else set()
     for label in pool:
         k = key_of(label)
+        if k in charged:            # 79.19.40.42 (part 1): a verified charge -- charged, never graded nor judged
+            from .interactive_flow import CHARGE_FATE_STEP, CHARGE_FATE_WHY
+            out[label] = {"step": CHARGE_FATE_STEP, "why": CHARGE_FATE_WHY}
+            continue
         if k in judged:
             continue
         if k in not_judged or k in {key_of(x) for x, w in feed_skipped.items() if w == "procedura: non giudicato"}:

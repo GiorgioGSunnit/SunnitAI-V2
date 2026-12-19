@@ -1237,16 +1237,21 @@ def procedure_offences(records: Dict[str, Dict[str, Any]], offences: Sequence[Tu
              and not issue_records.contradicted(records[k])}                           # no contradicted element
     fitting = set(fits) & sound if fits is not None else {k for k in sound if issue_records.assertable(records[k])}
     focus = set(charged) | fitting
-    kept = [tuple(o) for o in offences if f"{o[0]} c.p." in focus
-            and not circumstance(f"{o[0]} c.p.", str(o[1] or ""))]      # 79.19.40.16 (item 3): never a circumstance
+    kept = [tuple(o) for o in offences if flow.offence_label(o[0]) in focus
+            and not circumstance(flow.offence_label(o[0]), str(o[1] or ""))]   # 79.19.40.16 (item 3): no circumstance
+    # 79.19.40.42 (part 3b): a charged article of a penal law is listed with its own law (flow.offence_id), never as
+    # the c.p.'s article of the same number
+    listed = {str(o[0]) for o in kept}
+    kept += [(flow.offence_id(k), str(records[k].get("rubrica") or "")) for k in charged
+             if flow.special_offence(k) and flow.offence_id(k) not in listed]
     if not kept:
         first = next((k for k in charged if (rule_quote.offence(flow._parse_label(k)) or _late_offence(k))
                       and not circumstance(k, str(records[k].get("rubrica") or ""))), "")
         if first:
-            kept = [(flow._parse_label(first)[0], str(records[first].get("rubrica") or ""))]
+            kept = [(flow.offence_id(first), str(records[first].get("rubrica") or ""))]
     return kept, {"focus": sorted(focus), "fits_by": "sezione" if fits is not None else "record",
-                  "rejected": sorted(alternatives - fitting), "kept": [f"{n} c.p." for n, _ in kept],
-                  "dropped": [f"{o[0]} c.p." for o in offences if tuple(o) not in kept]}
+                  "rejected": sorted(alternatives - fitting), "kept": [flow.offence_label(n) for n, _ in kept],
+                  "dropped": [flow.offence_label(o[0]) for o in offences if tuple(o) not in kept]}
 
 
 # v65: the labels of the two sides by the client's role -- the client's own, the counterparty's (its opposite); before

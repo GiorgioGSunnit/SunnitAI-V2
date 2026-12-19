@@ -249,9 +249,11 @@ def grouped(cands: Sequence[Dict[str, Any]], inp: Dict[str, Any]) -> List[List[D
 
 
 def list_key(c: Dict[str, Any], places: Dict[str, Any], order: Dict[str, int]) -> tuple:
-    """(a) grade (higher first, ungraded last), the fit (fit_rank), the reranker's place (_place)."""
+    """(a) grade (higher first, ungraded last), the fit (fit_rank), the reranker's place (_place). 79.19.40.42 (part
+    1): a verified charge's articles first, in the charge's order («charged_at»)."""
     g = c.get("grade")
-    return (-g if isinstance(g, int) else 1, fit_rank(c)) + _place(c["article"], places, order)
+    first = (0, int(c.get("charged_at") or 0)) if c.get("charged") else (1, 0)
+    return first + (-g if isinstance(g, int) else 1, fit_rank(c)) + _place(c["article"], places, order)
 
 
 def config() -> Dict[str, Any]:
@@ -616,13 +618,16 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
     held_no: List[Dict[str, Any]] = []      # 79.19.40.21 (item 2a): a «no», listed only with fewer than 3 others
     seen: set = set()
 
-    def add(n: Optional[Dict[str, Any]], road: str) -> None:
+    def add(n: Optional[Dict[str, Any]], road: str, charged: bool = False) -> None:
         # 79.19.40.22 (item 1b): in the list's order every road adds to the pool; the six are taken after the sort
-        if (not ordered and len(out) >= cap) or not usable(n, candidate=True) or n["article"] in seen:
+        if (not ordered and len(out) >= cap and not charged) or not usable(n, candidate=True) or n["article"] in seen:
             return
         seen.add(n["article"])
         c = _candidate(n, f"C{len(out) + 1}", road, grades.get(n["article"]), inp)
-        if ordered and fit_rank(c) == 3:
+        if charged:             # 79.19.40.42 (part 1): a verified charge -- charged, never subject to the fit's verdict
+            c.update({"charged": True, "fit_no": False, "fit_said_no": False,
+                      "charged_at": sum(1 for x in out if x.get("charged"))})
+        if ordered and fit_rank(c) == 3 and not charged:
             held_no.append(c)
             return
         out.append(c)
@@ -635,6 +640,11 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
         if n is not None and isinstance(grades.get(n["article"]), int) and grades[n["article"]] >= 2:
             add(n, str(roads.get("act") or "atto impugnato: {kind}").format(kind=act.get("kind") or ""))
     if "settled_charge" in took["order"]:
+        # 79.19.40.42 (part 1, FRAME_BY_NUMBERS): with the client on the defence side every article of the verified
+        # charge (frame_charged), in the charge's order, by the settled charge's road -- the step chooses among
+        # defences, not among charges
+        for art in frame_charged(inp):
+            add(find(art), str(roads.get("settled_charge") or "addebito definito"), charged=True)
         add(find(inp.get("settled_charge")), str(roads.get("settled_charge") or "addebito definito"))
     # 79.19.38 (B, READ_TWICE): the two first readings apart (no settled charge) -- each reading's offence, in the
     # readings' order, with its fit verdict; the step chooses
@@ -695,7 +705,7 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
             map_lead = str(roads.get("matter_floor") or "mappa della materia: {name}").split("{")[0]
             other_titolo = [c["article"] for c in out if c["road"].startswith(map_lead) and units
                             and titolo_of(c["article"]) not in units]
-            not_offence = [c["article"] for c in out + held_no if not offence(c["article"])]
+            not_offence = [c["article"] for c in out + held_no if not offence(c["article"]) and not c.get("charged")]
             if other_titolo or not_offence:
                 _log("line_penal_candidates", {"not_offence": not_offence, "other_titolo": other_titolo,
                                                "titoli": sorted(units)})
@@ -816,6 +826,12 @@ def accused(inp: Dict[str, Any]) -> bool:
         inp.get("settled_charge") or inp.get("charge") or inp.get("charge_hypothesis") or ""))
 
 
+def frame_charged(inp: Dict[str, Any]) -> List[str]:
+    """79.19.40.42 (part 1): the verified charge's articles (the input's «frame_charged», in the charge's order) when
+    the client is on the defence side (accused); [] otherwise."""
+    return [str(x) for x in inp.get("frame_charged") or [] if x] if accused(inp) else []
+
+
 def charge_candidate(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]]) -> str:
     """4 Dec review (row 168): the C id of an accused's settled charge (the «addebito definito» road's candidate); ""
     for any other client or when the charge is no candidate."""
@@ -835,6 +851,12 @@ def fixed_charge(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]]) -> Dict[s
     and 2.00; not fixed: 3.33 to 4.33 on three such runs). The step chooses as on 79.19.37; row 168 still holds for an
     accused."""
     road = str((config().get("roads") or {}).get("settled_charge") or "addebito definito")
+    # 79.19.40.42 (part 1): the verified charge's articles -- the first the «linea», all of them fixed, whatever the fit
+    ids = [c["id"] for a in frame_charged(inp) for c in cands if c.get("article") == a and c.get("charged")]
+    if ids:
+        first = next(c for c in cands if c["id"] == ids[0])
+        return {"id": ids[0], "article": first["article"], "fixed": True, "why": "", "charged_ids": ids,
+                "frame_charged": True}
     c = next((c for c in cands if c.get("road") == road), None)
     if c is None:
         return {}
@@ -869,6 +891,10 @@ def fixed_act(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]]) -> Dict[str,
             **({"user_named": named} if named else {})}
 
 
+# 79.19.40.42 (part 1): the message's line for a verified charge of several articles («bozza»; label
+# «charge_fixed_many» in data/line_step.json)
+CHARGE_FIXED_MANY = ("{ids} (artt. {articles}) sono l'addebito definito, già fissato: {id} è la «linea», gli altri "
+                     "restano contestati e non vanno esclusi. Agli altri candidati assegna «subordinata» o «esclusa».")
 NO_ACT_CHARGE = "charge_fixed"      # 79.19.40.15 (item 2): a fixed charge leads -- the act not read for the lead
 NO_ACT = "no_act"                   # no act and no reason given (an input without «challenged_act_why»)
 
@@ -985,7 +1011,15 @@ def human_text(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others: Seq
         parts += [f"[{o['id']}] art. {o['article']}" + (f" — {o['rubrica']}" if o.get("rubrica") else "")
                   + f" ({_grade_word(o.get('grade'))})" for o in others]
     fixed = fixed_charge(inp, cands)
-    if fixed.get("fixed"):          # 79.19.37.1 (row 172): the charge is the «linea»; the reply assigns the rest
+    many = [c for i in fixed.get("charged_ids") or [] for c in cands if c["id"] == i]
+    if fixed.get("fixed") and len(many) > 1:    # 79.19.40.42 (part 1): a charge of several articles, all fixed
+        note = str(labels.get("charge_fixed_many") or CHARGE_FIXED_MANY).format(
+            ids=", ".join(c["id"] for c in many), articles=", ".join(c["article"] for c in many), id=fixed["id"])
+        if defences:
+            note += " " + str(labels.get("charge_fixed_defence") or
+                              "Tra gli articoli D puoi indicare una «linea difensiva».")
+        parts += ["", note]
+    elif fixed.get("fixed"):        # 79.19.37.1 (row 172): the charge is the «linea»; the reply assigns the rest
         note = str(labels.get("charge_fixed") or
                    "{id} (art. {article}) è la «linea»: è l'addebito definito, già fissato. Agli altri candidati "
                    "assegna «subordinata» o «esclusa».").format(id=fixed["id"], article=fixed["article"])
@@ -1165,8 +1199,8 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
                 fixed_id: str = "", refuse_record_line: bool = False,
                 record_log: Optional[List[Dict[str, Any]]] = None, refuse_non_offence: bool = False,
                 non_offence_log: Optional[List[Dict[str, Any]]] = None, lead_only: Sequence[str] = (),
-                refuse_lead_only: bool = False, lead_only_log: Optional[List[Dict[str, Any]]] = None
-                ) -> Dict[str, Any]:
+                refuse_lead_only: bool = False, lead_only_log: Optional[List[Dict[str, Any]]] = None,
+                charged_ids: Sequence[str] = ()) -> Dict[str, Any]:
     """B: {"roles" [{id, article, ruolo, perche, altro, difesa}], "bad_ids", "altro", "read_ids", "ignored", "defence",
     "defence_ignored"} -- an id neither a candidate's nor a listed record's dropped (v79.19.36, row 152: unless it is
     written as one of their articles -- read_id, «read_ids» {written: id}), an id once (its first item); a listed
@@ -1210,6 +1244,12 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
             said = {"said": ruolo, "said_perche": it["perche"]}
             if ruolo != LINEA:
                 continue
+        elif rid in charged_ids:        # 79.19.40.42 (part 1): another article of the verified charge -- contested,
+            if ruolo == LINEA:          # never excluded nor the «linea»: kept as «subordinata»
+                demoted.append({"id": rid, "article": entry["article"], "perche": it["perche"]})
+            roles.append({"id": rid, "article": entry["article"], "ruolo": SUBORDINATA, "perche": it["perche"],
+                          "altro": False, "difesa": False, "addebito": True})
+            continue
         elif fixed_id and ruolo == LINEA and kind in ("C", "R"):
             demoted.append({"id": rid, "article": entry["article"], "perche": it["perche"]})
             ruolo = SUBORDINATA
@@ -1266,6 +1306,10 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
         roles.append({"id": rid, "article": entry["article"], "ruolo": ruolo, "perche": it["perche"],
                       "altro": kind == "R", "difesa": kind == "D",
                       **({"tentato": it["tentato"]} if "tentato" in it else {})})      # 79.19.40.29 (part 3a)
+    for cid in charged_ids:             # 79.19.40.42 (part 1): a charged article the reply left out -- kept, contested
+        if cid != fixed_id and cid in known and not any(r["id"] == cid for r in roles):
+            roles.append({"id": cid, "article": known[cid][0]["article"], "ruolo": SUBORDINATA, "perche": "",
+                          "altro": False, "difesa": False, "addebito": True})
     lines = [r for r in roles if r["ruolo"] == LINEA]
     forced = ""
     charge_id = charge_id or fixed_id               # row 172: the fixed charge, as row 168's
@@ -1559,7 +1603,8 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
                                       charge_id=charge_id, fixed_id=fixed_id, refuse_record_line=ordered,
                                       record_log=records_led, refuse_non_offence=penal,
                                       non_offence_log=non_offence_led, lead_only=lead_only,
-                                      refuse_lead_only=refuse, lead_only_log=lead_led), "truncated": cut}
+                                      refuse_lead_only=refuse, lead_only_log=lead_led,
+                                      charged_ids=fixed.get("charged_ids") or ()), "truncated": cut}
             return parse
         first = A.call_once(messages, call, deadline - (time.time() - t0), attempt=1, kwargs=kwargs,
                             parse=parse_for(True))

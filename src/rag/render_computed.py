@@ -277,7 +277,7 @@ def procedure_lines(found: Sequence[tuple], offences: Sequence[tuple], dated: bo
         if (str(number), "c.p.") in shown:
             continue
         name = " ".join(str(rubrica or "").split()).rstrip(" .") or "Delitto"
-        others.append(f"{name[:1].upper() + name[1:]} (art. {number} c.p.)")
+        others.append(procedural_facts_head(name[:1].upper() + name[1:], str(number)))    # 79.19.40.42 (3b)
     if others:
         lines.append(f"- {DEFAULT_LIST_JOIN.join(others)}: "
                      + ((DEFAULT_LINE_MANY if len(others) > 1 else DEFAULT_LINE_ONE).format(*DEFAULT_PROCEDURE)
@@ -329,7 +329,7 @@ def _fact_lines(found: Sequence[tuple], offences: Sequence[tuple], dated: bool,
                                                  f"competenza: {court}" if court else "") if x) + ".")
         else:
             name = " ".join(str(names.get(number) or "").split()).rstrip(" .") or "Delitto"
-            unknown.append(C.fill(C.PROCEDURE_HEAD, name=name[:1].upper() + name[1:], number=number))
+            unknown.append(procedural_facts.offence_head(name[:1].upper() + name[1:], number))  # .42 (3b)
     if unknown:
         lines.append(f"- {DEFAULT_LIST_JOIN.join(unknown)}: {C.PROCEDURE_UNKNOWN}.")
     if not dated:
@@ -339,6 +339,11 @@ def _fact_lines(found: Sequence[tuple], offences: Sequence[tuple], dated: bool,
         lines.append("- Data del fatto: non nota. Da essa decorre la prescrizione del reato (art. 157 c.p.)"
                      + ("; per i reati a querela, il termine per proporla" if querela else "") + ".")
     return lines
+
+
+def procedural_facts_head(name: str, number: str) -> str:
+    from . import procedural_facts
+    return procedural_facts.offence_head(name, number)
 
 
 DEFAULT_LINE_ONE = "procedibile {0}; competenza: {1}"
@@ -1334,12 +1339,31 @@ def no_lead_block(analysis: Dict[str, Any]) -> Optional[Tuple[str, str]]:
     return NO_LEAD_TITLE, NO_LEAD_LINE
 
 
+# 79.19.40.42 (part 1): an article of the verified charge the corpus does not hold -- named in the block (bozza)
+CHARGE_MISSING_TITLE = "Addebito"
+CHARGE_MISSING_LINE = ("L'addebito comprende {articles}, che il corpus non contiene: su {which} pena, riti alternativi e "
+                       "procedibilità non sono calcolati.")
+
+
+def charge_missing_block(analysis: Dict[str, Any]) -> Optional[Tuple[str, str]]:
+    """79.19.40.42 (part 1): (CHARGE_MISSING_TITLE, the line) for the verified charge's articles charge_fetch could not
+    read (analysis["charge_missing"], each named with its law), else None."""
+    missing = [str(x) for x in (analysis or {}).get("charge_missing") or [] if x]
+    if not missing:
+        return None
+    from . import corpus_laws
+    arts = [f"art. {corpus_laws.cited_label(x)}" for x in missing]
+    return CHARGE_MISSING_TITLE, CHARGE_MISSING_LINE.format(articles=", ".join(arts),
+                                                            which="questo articolo" if len(arts) == 1
+                                                            else "questi articoli")
+
+
 def hypothesis_block(analysis: Dict[str, Any]) -> Optional[Tuple[str, str]]:
     """(HYPOTHESIS_TITLE, its line) when the block was computed on an exposure that is no stated charge
     (analysis["hypothesis_lead"] {article, rubrica, source}: the step's lead, the user's article, a confirmed
     hypothesis -- HYPOTHESIS_LINES by source), else None."""
     lead = (analysis or {}).get("hypothesis_lead") or {}
-    if not lead.get("article"):
+    if not lead.get("article") or (analysis or {}).get("frame_charged"):    # .42 (part 1): a verified charge is stated
         return None
     rubrica = str(lead.get("rubrica") or "").strip().rstrip(".")
     line = HYPOTHESIS_LINES.get(str(lead.get("source") or "lead"), HYPOTHESIS_LINE)
@@ -1355,8 +1379,11 @@ def render(analysis: Dict[str, Any], party: str = "") -> str:
     if found and lead:
         found = [lead] + found
     unled = no_lead_block(analysis)         # 79.19.40.28 (part 3): no valid lead -- the line in place of the exposure
-    if unled:
+    if unled and not (analysis or {}).get("frame_charged"):     # 79.19.40.42 (part 1): never with a verified charge
         found = [unled] + found
+    missing = charge_missing_block(analysis)        # 79.19.40.42 (part 1): the charge's articles the corpus lacks
+    if missing:
+        found = [missing] + found
     return _named("\n\n".join(f"**{title}**\n\n{body}" for title, body in found), analysis)
 
 

@@ -218,6 +218,7 @@ MEDIATION = ("Mediazione obbligatoria (art. 5 d.lgs. 28/2010): il suo mancato es
 # v60 (C): §4 «Procedibilità e competenza», one line per offence from the article's own text (procedural_facts) -- the
 # generic «procedibile d'ufficio; competenza: tribunale» is never written; a part with no fact is left out
 PROCEDURE_HEAD = "{name} (art. {number} c.p.)"                               # name (the rubrica), number
+PROCEDURE_HEAD_LAW = "{name} (art. {number})"     # 79.19.40.42 (3b): an article of a law, with its law («bozza»)
 PROCEDURE_PROCEDIBILITA = "procedibile {text}"                               # text
 PROCEDURE_QUERELA = "querela entro {term}, {remissione}"                     # term, remissione
 PROCEDURE_COMPETENZA = "competenza: {text}"                                  # text

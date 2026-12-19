@@ -852,6 +852,17 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   2d: the aggravating test reads the method's circumstance table and the rubrica only; a special law's aggravating
   article with another rubrica is taken as a ground. 2e: the defence line is read by rule -- an article cited (the
   first), else a reply of 2 words to 400 characters; a longer reply is not read as a line.
+- **Verified charge (79.19.40.42, FRAME_BY_NUMBERS, off).** A verified article can still miss the pool when: the switch
+  or `CASE_FRAME` is off; the charge is not held or not penal (`case_frame.is_penal`; the posture's settling drops a
+  non-penal article); the graph read fails or the corpus lacks the article (logged missing, named in the block); its
+  row is repealed; a later step removes it (`fit_removed`, `analysis_step.inputs`' heavier-than-charge filter); the line
+  step's `usable` filters (never a line, another contract, a civil article beside a penal view, a procedural article)
+  exclude it; the guarded call (`_isolated`) swallows an exception. With the client not on the defence side, only the
+  settled charge's road as before (no all-charged fix). The step's reply that cannot be parsed is still «malformed»,
+  but no longer drives the block. Part 2: the first result is delivered whatever its grade -- a wrong first result of
+  the search reaches the writer. 3b: «a querela» is read in the article's own text only; a complaint provided by
+  another article is not seen. 3c: a «…:» line of more than 12 words, or a list item, is never taken as a heading.
+  Not measured on a run.
 - **Charge numbers (79.19.40.35, CHARGE_NUMBERS_CHECK, off).** Only numbers after an «art.» mark are read; a charge
   the document gives as «il reato previsto dal codice penale al numero …» is not found. The law must be in the same
   passage. The wording stays unverified (`wording_unverified`). Not measured on a run.
