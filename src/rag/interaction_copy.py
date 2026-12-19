@@ -279,6 +279,8 @@ CLIENT_ASSUMED = ("Non mi hai indicato chi assisti: imposto il parere per {name}
 ROLE_READING = "Il quesito non indica la posizione del cliente: il parere la legge come {role}, perché {why}."   # v79.6
 CLIENT_DERIVED = "Il quesito non indica chi assisti: il parere è impostato per la parte {role}, come si ricava dal caso."   # v79
 # v79.19.0 (item 4, the brief's line): the frame deduced the client's side from the facts -- said, no stop, no question
+# 79.19.40.43 (part 2): the frame read no client, the posture settled a role -- the side the opinion is written for
+CLIENT_SIDE_ONLY = "Il parere è scritto per la parte {parte}: dimmi il nome di chi assisti, se vuoi che compaia."   # «bozza»
 CLIENT_DEDUCED = "Il parere è impostato per {parte}, dedotto dai fatti: dimmi se assisti un'altra parte."   # parte
 CLIENT_UNKNOWN = ("Non mi hai indicato chi assisti e il caso non lo fa capire: il parere esamina la posizione delle parti "
                   "senza assumerne una. Dimmi chi assisti e lo riscrivo dal suo punto di vista.")

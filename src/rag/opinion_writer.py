@@ -1880,6 +1880,12 @@ CHARGED_RULE = ("Sono contestati soltanto gli articoli elencati qui sopra. Ogni 
                 "come norma considerata dalla difesa o come rischio da valutare, mai come parte dell'imputazione.")
 
 
+# 79.19.40.43 (part 1): the act states a charge the frame could not read -- the writer never presents the line as it
+CHARGE_UNREAD_WRITER = ("Imputazione: non è stato possibile leggerla dal documento. Non presentare la linea principale "  # «bozza»
+                        "né altri articoli come l'imputazione contestata: sono ipotesi ricostruite dai fatti, da "
+                        "verificare sull'atto.")
+
+
 def charged_labels(state: Dict[str, Any]) -> List[str]:
     """79.19.40.41 (part 2b): the articles the case charges, in a penal matter -- the verified frame's charges
     (case_frame.charges) that are penal provisions, the intake's contestazione (posture.intake_charges) and the records
@@ -3995,6 +4001,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                             figures=fixed)  # 79.19.40.31 (part 2, BODY_FIGURES_FROM_BLOCK)
         out += f"\n\n{fit_feed.must_block(must)}" if must else ""       # 79.19.40.39 (part 1e, WRITER_APPROVED)
         out += f"\n\n{charged_block(charged)}" if charged else ""       # 79.19.40.41 (part 2b)
+        out += f"\n\n{CHARGE_UNREAD_WRITER}" if (state or {}).get("charge_unread") and not charged else ""  # .43 (1)
         return out + (f"\n\n{PROCEDURE_HEADING}:\n{PROCEDURE_NONE_WRITER}" if no_procedure else "")
     human = make_human(texts)
     sources = given_rulings(texts)                 # v79.19.33: the checked rulings given as sources

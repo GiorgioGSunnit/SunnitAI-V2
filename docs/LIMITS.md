@@ -852,6 +852,16 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   2d: the aggravating test reads the method's circumstance table and the rubrica only; a special law's aggravating
   article with another rubrica is taken as a ground. 2e: the defence line is read by rule -- an article cited (the
   first), else a reply of 2 words to 400 characters; a longer reply is not read as a line.
+- **Frame call on long documents (79.19.40.43, FRAME_BY_NUMBERS, off).** The growth (10 tokens a sentence past 80, at
+  50 tokens a second) is an estimate from one logged run (a 1500-token reply in about 20 s), not a measurement; past
+  320 sentences the allowance stops at 4000 tokens and a reply that needs more is cut -- its complete fields kept, the
+  rest asked once. The re-ask carries the whole numbered text again. «Plainly held» is read by word patterns: a text
+  that shows the client or the charge in other words gets no re-ask for an empty field, and one that uses the words
+  for another purpose gets one extra call. At most three ids a field (six a charge or a question): a charge spread over
+  more sentences is verified on the six cited. The «charge not read» line needs the act's title among the listed
+  c.p.p. articles or a stage where a charge stands; a notice whose title is not read (STAGE_FROM_TITLE's reader) at an
+  early stage gets the hypothesis line as before. The client-side header line needs the posture's role; with no role
+  settled the header says nothing, as before. Not measured on a run.
 - **Verified charge (79.19.40.42, FRAME_BY_NUMBERS, off).** A verified article can still miss the pool when: the switch
   or `CASE_FRAME` is off; the charge is not held or not penal (`case_frame.is_penal`; the posture's settling drops a
   non-penal article); the graph read fails or the corpus lacks the article (logged missing, named in the block); its

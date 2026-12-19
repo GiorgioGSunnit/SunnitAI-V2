@@ -7856,6 +7856,28 @@ def settle_framed(state: Dict[str, Any], analysis: Dict[str, Any]) -> Optional[T
     return "", "" if quiet else C.CLIENT_UNKNOWN
 
 
+def side_only_line(state: Dict[str, Any], posture: Optional[Dict[str, Any]]) -> str:
+    """79.19.40.43 (part 2): the header's line when the frame is held with no client and the posture has settled a role
+    -- «Il parere è scritto per la parte …» (C.CLIENT_SIDE_ONLY, the posture's role word: posture.role_label); "" with
+    no frame, a failed one (its read not «ok» or nothing verified: as the flag off), a frame client, no role, or after
+    a reply in the rounds (quiet, as settle_client). Logged client_settled «side_only»."""
+    from . import case_frame, posture as posture_mod
+    got = case_frame.held(state)
+    # a frame read (not failed, some field verified) that left the client empty -- a failed frame is the flag off
+    if got is None or got.get("status", case_frame.OK) != case_frame.OK or not got.get("verified") or \
+            case_frame.bound(state, "cliente"):
+        return ""
+    if bool(state.get("answered_in_reply")) and not single_mode(state):     # quiet, as every client line
+        return ""
+    p = posture or {}
+    role = str(p.get("role") or "")
+    word = posture_mod.role_label(role, str(p.get("stage") or "")) if role not in ("", "sconosciuto", "neutro") else ""
+    if not word:
+        return ""
+    _log("client_settled", {"how": "side_only", "role": role, "line": True})
+    return C.fill(C.CLIENT_SIDE_ONLY, parte=word) or ""
+
+
 def deduced_client_line(state: Dict[str, Any], analysis: Dict[str, Any], client: str) -> str:
     """v79.19.0 (item 4): the banner when the frame deduced the client's side from the facts (nothing in the text
     states it): «Il parere è impostato per <parte>, dedotto dai fatti: dimmi se assisti un'altra parte» -- the party
@@ -8285,10 +8307,14 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
             posture["role_why"] = state["posture"].get("role_why", posture.get("role_why"))
             posture["family"] = state["posture"].get("family", posture.get("family"))     # 79.19.40.39.1 (part 2)
     _log("posture", posture)
+    if not client and not assumption:   # 79.19.40.43 (part 2): no client from the frame, a role settled -- the side said
+        assumption = _isolated("client_side_line", lambda: side_only_line(state, posture), "") or ""
     from . import case_frame as case_frame_mod      # v79.19.0 (item 2): the posture's correction pass, once
     _isolated("frame_settle_posture", lambda: case_frame_mod.settle_posture(state, posture))
     # 79.19.40.42 (part 1, FRAME_BY_NUMBERS): every article of the verified charge in the rows, the pool and the records
     _isolated("charge_fetch", lambda: charge_fetch(state, posture))
+    # 79.19.40.43 (part 1): no charge read where the act states one -- said, never a search line as the charge
+    _isolated("charge_unread", lambda: charge_unread(state, posture))
     all_rows = _restored_rows(state.get("rows"))
     from .article_text import row_abrogated, row_misaligned     # v60c: an abrogated article is never written; v60e:
     dead = {_key(r["_article"]) for r in all_rows if r.get("_article") and (row_abrogated(r) or row_misaligned(r))}
@@ -8481,7 +8507,8 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     analysis_p = {**analysis_p, "store_terms": store_terms}        # v66: §4's terms are the store's
     if frame_charged(state) or ((state.get("charge_fetch") or {}).get("missing")):      # 79.19.40.42 (part 1)
         analysis_p = {**analysis_p, "charge_missing": [m["article"] for m in (state.get("charge_fetch") or {}).get(
-            "missing") or []], "frame_charged": frame_charged(state)}
+            "missing") or []], "frame_charged": frame_charged(state),
+                      "charge_unread": bool(state.get("charge_unread"))}         # 79.19.40.43 (part 1)
     mark("render")
     rendered = render_procedure(state, analysis_p, who, single)
     # v79.15.0 (build B, ANALYSIS_STEP): the verified analysis step -- after the frame and applicability_fit, on the
@@ -8846,6 +8873,8 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     reading = role_reading_line(state, assumption)       # v79.6 (item 5): the role read, in one line
     if reading:
         draft = f"{reading}\n\n{draft}"
+    if state.get("charge_unread"):              # 79.19.40.43 (part 1): the charge not read from the act, said
+        draft = f"{CHARGE_UNREAD_HEADER}\n\n{draft}"
     if assumption:                              # v60 (D): the client assumed, said first
         draft = f"{assumption}\n\n{draft}"
     others = [C.fill(C.CLOSING_TOPIC, n=i, title=t["title"]) for i, t in enumerate(state["topics"], 1) if i not in numbers]
@@ -9413,6 +9442,41 @@ def charge_fetch(state: Dict[str, Any], posture: Optional[Dict[str, Any]] = None
     out = {"charged": charged, "fetched": fetched, "missing": missing}
     state["charge_fetch"] = out
     _log(CHARGE_FETCH_EVENT, out)
+    return out
+
+
+# 79.19.40.43 (part 1, FRAME_BY_NUMBERS): with no charge read in a penal matter whose act's title or stage names an act
+# that states one, the answer says the charge could not be read -- never a line taken from search as the charge
+CHARGE_UNREAD_EVENT = "charge_unread"
+CHARGE_ACT_ARTICLES = ("292 c.p.p.", "369 c.p.p.", "405 c.p.p.", "415-bis c.p.p.", "416 c.p.p.", "417 c.p.p.",   # «bozza»
+                       "429 c.p.p.", "450 c.p.p.", "456 c.p.p.", "460 c.p.p.", "546 c.p.p.", "552 c.p.p.")
+CHARGE_STAGES = ("primo_grado", "impugnazione", "esecuzione")                                            # «bozza»
+CHARGE_UNREAD_HEADER = ("Non è stato possibile leggere dal documento l'imputazione contestata: la linea del parere è "  # «bozza»
+                        "ricostruita dai fatti e va verificata sull'imputazione dell'atto.")
+
+
+def charge_unread(state: Dict[str, Any], posture: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """79.19.40.43 (part 1): {title, stage} when FRAME_BY_NUMBERS is on, the matter is penal, no charge was read (no
+    frame charge, none fetched, no intake contestazione) and the act's title names an act that states a charge
+    (CHARGE_ACT_ARTICLES: posture «stage_reading» «title_article» / «titles») or the stage is one where a charge stands
+    (CHARGE_STAGES); kept in state["charge_unread"], logged CHARGE_UNREAD_EVENT; else {} (and none kept)."""
+    from . import case_frame, lawyer_method, posture as posture_mod, render_computed
+    state.pop("charge_unread", None)
+    p = posture or {}
+    if not (case_frame.enabled() and case_frame.numbers_on()) or lawyer_method._family_key(p) != "penale":
+        return {}
+    if frame_charged(state) or case_frame.charges(state) or posture_mod.intake_charges(p):
+        return {}
+    reading = p.get("stage_reading") or {}
+    acts = {render_computed._article_key(x) for x in CHARGE_ACT_ARTICLES}
+    title = next((t for t in [reading.get("title_article")] + list(reading.get("titles") or [])
+                  if t and render_computed._article_key(t) in acts), "")
+    stage = str(p.get("stage") or "")
+    if not title and stage not in CHARGE_STAGES:
+        return {}
+    out = {"title": str(title), "stage": stage if stage in CHARGE_STAGES else ""}
+    state["charge_unread"] = out
+    _log(CHARGE_UNREAD_EVENT, out)
     return out
 
 

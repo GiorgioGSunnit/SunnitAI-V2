@@ -1768,7 +1768,7 @@ def reask_by_sentence(raw: Dict[str, Any], text: str, call: Optional[Callable[[L
 # splitter, the same S-ids -- then the request's own sentences the fit leaves out, numbered after them); each field gives
 # its value and «frasi», the ids of the sentences that state it; no quote is asked for and none is matched (quote_check,
 # scan_found and the «frame_quote_match» log are never reached). A field is verified when its ids exist; an id missing
-# or not among the sentences is the one form fault, asked again once (reask_ids). One check of content stays, for the
+# or not among the sentences is the one form fault, asked again once (reask_fields). One check of content stays, for the
 # charge: every article number of its «articolo» is among the numbers of its cited sentences, digits only (spaces, dots
 # and line breaks inside a number ignored, «bis/ter» kept; a list after «artt.» each of its numbers) -- it replaces
 # CHARGE_NUMBERS_CHECK's reading of the quote. Logged frame_by_numbers {field, ids, verified, why} per field.
@@ -1779,13 +1779,18 @@ NUMBERS_MAX = 400               # sentences given (the fit's own 80 first, the s
 NUMBERS_CHARS = 1500            # a sentence shown up to this
 NUMBERS_REACH = 200             # characters after a sentence (short pieces no sentence holds) read for its numbers
 NUMBERS_SYSTEM = (                                                                                         # «bozza»
+    # 79.19.40.43 (part 1): the charge first, then the parties, then the rest (a reply cut loses the least); short
+    # values and ids only, no field copies the text (part 2: the client's forms said, the role never null)
     "Leggi la richiesta di un avvocato e ricavane il quadro del caso. Non dai pareri, non qualifichi oltre il testo e "
     "non aggiungi nulla che il testo non dica.\n"
-    "Ricevi il testo in frasi numerate (S1, S2, …). Non copiare le frasi: per ogni campo indica in «frasi» gli id "
-    "delle frasi che lo mostrano.\n"
-    "Rispondi solo con un oggetto JSON con queste chiavi:\n"
-    "{\"parti\": [{\"nome\": \"...\", \"ruolo_nel_fatto\": \"...\", \"lato\": \"cliente | controparte | terzo | "
-    "autorità\", \"frasi\": [\"S…\"]}],\n"
+    "Ricevi il testo in frasi numerate (S1, S2, …). Non copiare le frasi né parti del testo: ogni campo è un valore "
+    "breve con gli id delle frasi che lo mostrano («frasi»).\n"
+    "Rispondi solo con un oggetto JSON con queste chiavi, in quest'ordine:\n"
+    "{\"addebito_o_domanda\": [{\"articolo\": \"<numero> <codice o legge>\" oppure null, \"articolo_dai_fatti\": "
+    "\"<numero> <codice o legge>\" oppure null, \"descrizione\": \"<nome del reato o della domanda>\", \"frasi\": "
+    "[\"S…\"]}] oppure null,\n"
+    " \"parti\": [{\"nome\": \"...\", \"ruolo_nel_fatto\": \"<al massimo cinque parole>\", \"lato\": \"cliente | "
+    "controparte | terzo | autorità\", \"frasi\": [\"S…\"]}],\n"
     " \"cliente\": {\"nome\": \"...\", \"frasi\": [\"S…\"]} oppure null,\n"
     " \"ruolo\": {\"valore\": \"attore | convenuto | imputato/indagato | persona_offesa | ricorrente | resistente | "
     "sconosciuto\", \"fonte\": \"testo | dedotto\", \"frasi\": [\"S…\"]},\n"
@@ -1793,35 +1798,166 @@ NUMBERS_SYSTEM = (                                                              
     "tributario | fallimentare | sconosciuto\", \"frasi\": [\"S…\"]},\n"
     " \"stadio\": {\"valore\": \"pre_filing | indagini | primo_grado | appello | cassazione | esecuzione | "
     "sconosciuto\", \"frasi\": [\"S…\"]},\n"
-    " \"addebito_o_domanda\": [{\"articolo\": \"<numero> <codice o legge>\" oppure null, \"articolo_dai_fatti\": "
-    "\"<numero> <codice o legge>\" oppure null, \"descrizione\": \"...\", \"frasi\": [\"S…\"]}] oppure null,\n"
-    " \"istituto\": {\"testo\": \"...\", \"frasi\": [\"S…\"]} oppure null,\n"
+    " \"istituto\": {\"testo\": \"<nome dell'istituto>\", \"frasi\": [\"S…\"]} oppure null,\n"
     " \"quesiti\": [{\"frasi\": [\"S…\"]}]}\n"
     "Regole:\n"
-    "- «frasi»: solo id tra quelli dati, una o più frasi (una frase spezzata su più righe: tutti i suoi id).\n"
-    "- parti: ogni persona, società o ente che il testo indica come parte del fatto, con il nome scritto come nel "
-    "testo; ruolo_nel_fatto: che cosa ha fatto; lato: cliente (la parte per cui sono scritte le domande), controparte, "
-    "terzo, autorità (giudice, pubblico ministero, polizia, amministrazione che decide).\n"
-    "- cliente: la parte per cui sono scritte le domande, cioè chi l'avvocato assiste. Le frasi sono quelle che lo "
-    "mostrano. Se il testo non lo mostra, cliente è null: non indovinare. Le domande scritte «a carico di X» o «contro "
-    "X» fanno di X la controparte. Il cliente è uno solo e non è mai una controparte.\n"
-    "- ruolo: la posizione del cliente nel giudizio (o nel giudizio che si prospetta). Chi resiste a una pretesa altrui "
-    "è convenuto o resistente, mai attore o ricorrente. Chi è sottoposto a indagine o a processo penale è "
-    "imputato/indagato. fonte: «testo» quando il testo dice da che parte sta il cliente; «dedotto» quando lo fanno "
-    "capire i fatti (le frasi sono quei fatti). Solo se nemmeno i fatti lo lasciano capire: sconosciuto.\n"
-    "- rito e stadio: con le frasi che li mostrano; pre_filing quando nessun giudizio e nessun procedimento è ancora "
-    "iniziato. Se il testo non li mostra: sconosciuto.\n"
+    "- «frasi»: solo id tra quelli dati; per ogni campo al massimo tre, quelli che lo mostrano meglio (per ciascun "
+    "addebito e per ciascun quesito al massimo sei: una frase spezzata su più righe, tutti i suoi id).\n"
     "- addebito_o_domanda: il reato contestato o la domanda proposta (al massimo tre, il principale per primo), "
     "ciascuno con le sue frasi. articolo: l'articolo, o gli articoli, che quelle frasi indicano, con il codice o la "
     "legge; se non ne indicano alcuno, null. articolo_dai_fatti: l'articolo a cui portano i fatti quando è diverso, "
-    "oppure quando il testo non ne indica alcuno ed è certo; altrimenti null. In un rito penale ogni articolo è una "
-    "norma penale.\n"
-    "- istituto: il rapporto o l'istituto giuridico con le parole dell'avvocato (testo) e le frasi su cui si fonda.\n"
+    "oppure quando il testo non ne indica alcuno ed è certo; altrimenti null. descrizione: il nome del reato o della "
+    "domanda, al massimo otto parole, mai una frase del testo. In un rito penale ogni articolo è una norma penale.\n"
+    "- parti: al massimo otto, le principali: ogni persona, società o ente che il testo indica come parte del fatto, "
+    "con il nome scritto come nel testo; ruolo_nel_fatto: che cosa ha fatto, al massimo cinque parole; lato: cliente "
+    "(la parte per cui sono scritte le domande), controparte, terzo, autorità (giudice, pubblico ministero, polizia, "
+    "amministrazione che decide).\n"
+    "- cliente: la parte per cui sono scritte le domande, cioè chi l'avvocato assiste. Quando il testo dice «assisto "
+    "X», «difendo X», «sono il difensore di X», «il mio cliente X», «il mio assistito X» o «per conto di X», X è il "
+    "cliente e la frase è quella. Se il testo non lo mostra in nessun modo, cliente è null: non indovinare. Le domande "
+    "scritte «a carico di X» o «contro X» fanno di X la controparte. Il cliente è uno solo e non è mai una "
+    "controparte.\n"
+    "- ruolo: la posizione del cliente nel giudizio (o nel giudizio che si prospetta), mai null. Chi resiste a una "
+    "pretesa altrui è convenuto o resistente, mai attore o ricorrente. Chi è sottoposto a indagine o a processo penale "
+    "è imputato/indagato. fonte: «testo» quando il testo dice da che parte sta il cliente; «dedotto» quando lo fanno "
+    "capire i fatti (le frasi sono quei fatti). Solo se nemmeno i fatti lo lasciano capire: sconosciuto, con le frasi "
+    "lette.\n"
+    "- rito e stadio: con le frasi che li mostrano; pre_filing quando nessun giudizio e nessun procedimento è ancora "
+    "iniziato. Se il testo non li mostra: sconosciuto.\n"
+    "- istituto: il nome del rapporto o dell'istituto giuridico, al massimo sei parole, e le frasi su cui si fonda.\n"
     "- quesiti: per ogni domanda del testo, nell'ordine, le frasi che la pongono.\n"
     "Un campo che il testo non mostra è null (o una lista vuota): mai inventato.")
 NUMBERS_REASK = (                                                                                          # «bozza»
-    "Nella risposta precedente questi campi non hanno id di frase validi: {fields}. Gli id validi vanno da {first} a "
-    "{last}. Rispondi di nuovo con l'intero oggetto JSON, con id solo tra quelli dati.")
+    # 79.19.40.43 (part 1): the fields asked again by name (an id fault, a cut, an empty field the text holds) -- only
+    # those in the reply
+    "Nella risposta precedente questi campi mancano o non sono validi: {fields}.\n{lines}\nGli id validi vanno da "
+    "{first} a {last}. Rispondi di nuovo solo con un oggetto JSON che contiene soltanto questi campi, nella forma "
+    "indicata all'inizio, con id solo tra quelli dati.")
+REASK_WHY = {                                                                                              # «bozza»
+    "cut": "la risposta si è interrotta prima di questo campo",
+    "empty": "il campo è vuoto, ma il testo lo mostra",
+}
+
+# --- 79.19.40.43 (part 1, FRAME_BY_NUMBERS): the call's budget grows with the sentences; a cut reply keeps its complete
+# fields; one re-ask names the missing, faulty and empty fields ------------------------------------------------------------
+# A 204-sentence document: the reply (every party, its ids) ran past the 1500 tokens and was cut, and the reader took
+# one complete piece from inside it (a party's object: every field empty; or a list: «no JSON object»). Up to
+# NUMBERS_SHORT sentences the call keeps today's deadline and allowance; beyond, NUMBERS_TOKENS_PER_SENTENCE more tokens
+# a sentence up to NUMBERS_TOKENS_CEILING, and the deadline the time those tokens take at NUMBERS_TOKENS_PER_S, up to
+# NUMBERS_DEADLINE_CEILING_S (the retry's total twice the growth, up to NUMBERS_TOTAL_CEILING_S). «bozza» values.
+FRAME_CALL_EVENT = "frame_call"
+NUMBERS_SHORT = 80
+NUMBERS_TOKENS_PER_SENTENCE = 10
+NUMBERS_TOKENS_CEILING = 4000
+NUMBERS_TOKENS_PER_S = 50.0
+NUMBERS_DEADLINE_CEILING_S = 60.0
+NUMBERS_TOTAL_CEILING_S = 120.0
+REPLY_ORDER = ("addebito_o_domanda", "parti", "cliente", "ruolo", "rito", "stadio", "istituto", "quesiti")
+# an empty field the text plainly holds (a form fault, asked again once): the words that show it -- «bozza» patterns
+HELD_CLIENT_RE = re.compile(                                                                               # «bozza»
+    r"\b(?:assist(?:o|iamo)|difend(?:o|iamo)|(?:sono|siamo)\s+(?:il|la|i)\s+difensor[ei]\s+di|(?:il|la)\s+(?:mi[oa]|"
+    r"nostr[oa])\s+(?:cliente|assistit[oa])|(?:mio|nostro)\s+assistit[oa]|(?:mia|nostra)\s+assistita|per\s+conto\s+"
+    r"d)\b", re.IGNORECASE)
+HELD_ROLE_RE = re.compile(                                                                                 # «bozza»
+    r"\b(?:imputat|indagat|attor[ei]\b|attrice|convenut|ricorrent|resistent|persona\s+offesa|parte\s+civile|"
+    r"querelant|denunciat)", re.IGNORECASE)
+HELD_STAGE_RE = re.compile(                                                                                # «bozza»
+    r"\b(?:udienza|sentenza|appello|cassazione|decreto|avviso|indagini|citazione|rinvio\s+a\s+giudizio|ricorso|"
+    r"ingiunzione|precetto|querela|denuncia)", re.IGNORECASE)
+HELD_CHARGE_RE = re.compile(                                                                               # «bozza»
+    r"\b(?:imputat\w*\s+(?:del|dei|di|per)|accusat\w*\s+di|contestat\w*|capo\s+d.?\s*imputazione|reato\s+di|"
+    r"chied\w*\s+(?:la\s+)?condanna|domanda\s+di|art(?:icol[oi]|t)?\.?\s*\d)", re.IGNORECASE)
+
+
+def numbers_budget(sentences: int) -> Tuple[float, float, int]:
+    """79.19.40.43 (part 1): (deadline, total, allowance) of the frame call for so many numbered sentences -- today's
+    («deadline_s», «deadline_total_s», «max_tokens») up to NUMBERS_SHORT; beyond, grown (see above), to the ceilings."""
+    cfg = config()
+    deadline = float(cfg.get("deadline_s") or 15)
+    total = max(deadline, float(cfg.get("deadline_total_s") or 2 * deadline))
+    tokens = int(cfg.get("max_tokens") or 1500)
+    if sentences <= NUMBERS_SHORT:
+        return deadline, total, tokens
+    allowance = max(tokens, min(NUMBERS_TOKENS_CEILING, tokens + NUMBERS_TOKENS_PER_SENTENCE * (sentences - NUMBERS_SHORT)))
+    grown = (allowance - tokens) / NUMBERS_TOKENS_PER_S
+    longer = max(deadline, min(NUMBERS_DEADLINE_CEILING_S, deadline + grown))
+    return round(longer, 1), round(max(longer, min(NUMBERS_TOTAL_CEILING_S, total + 2 * (longer - deadline))), 1), \
+        allowance
+
+
+def numbers_kwargs(sentences: int) -> Dict[str, Any]:
+    """79.19.40.43 (part 1): the frame's own call (request_kwargs: its format unchanged) with the reply's allowance of
+    numbers_budget -- request_kwargs itself up to NUMBERS_SHORT sentences."""
+    return {**request_kwargs(), "max_tokens": numbers_budget(sentences)[2]}
+
+
+def _top_fields(text: str, start: int) -> Tuple[Dict[str, Any], bool]:
+    """(the outermost object's keys whose values are complete, in order; whether the object closed) -- a reply cut by
+    its length keeps every field written before the cut, never a piece from inside one."""
+    dec = json.JSONDecoder()
+    out: Dict[str, Any] = {}
+    i, n = start + 1, len(text)
+
+    def skip(j: int) -> int:
+        while j < n and text[j] in " \t\r\n":
+            j += 1
+        return j
+    while True:
+        i = skip(i)
+        if i >= n:
+            return out, False
+        if text[i] == "}":
+            return out, True
+        if text[i] == ",":
+            i += 1
+            continue
+        try:
+            key, i = dec.raw_decode(text, i)
+        except ValueError:
+            return out, False
+        i = skip(i)
+        if i >= n or text[i] != ":" or not isinstance(key, str):
+            return out, False
+        try:
+            value, i = dec.raw_decode(text, skip(i + 1))
+        except ValueError:
+            return out, False
+        out[key] = value
+
+
+def numbers_reply_of(reply: Any) -> Tuple[Dict[str, Any], bool]:
+    """79.19.40.43 (part 1): (the frame object, cut) of a by-numbers reply -- the whole object; a reply cut by its length
+    (the object never closed) the fields it completed ({} when none: every field asked again); never a piece from
+    inside the object. ValueError when the reply holds no object at all."""
+    from .llm_reply import clean_json_text
+    text = clean_json_text(reply if isinstance(reply, str) else str(reply or ""))
+    start = text.find("{")
+    if start < 0:
+        raise ValueError("no JSON object in the reply")
+    wrapped = re.match(r"\{\s*\"quadro\"\s*:\s*(?=\{)", text[start:])
+    if wrapped:
+        start += wrapped.end()
+    fields, closed = _top_fields(text, start)
+    return fields, not closed
+
+
+def plainly_held(field: str, text: str, rito_hint: str = "") -> bool:
+    """79.19.40.43 (part 1): an empty field the text plainly holds -- a form fault, asked again once: the client (the
+    user's «assisto X»: _stated_client, or HELD_CLIENT_RE), the parties and the role with it (or a role word:
+    HELD_ROLE_RE), the rito (the rules' hint), the stage (HELD_STAGE_RE), the charge or claim (HELD_CHARGE_RE). Never
+    the istituto nor the quesiti (the rules give those)."""
+    body = str(text or "")
+    if field in ("cliente", "parti"):
+        return bool(HELD_CLIENT_RE.search(body)) or bool(_stated_client(body))
+    if field == "ruolo":
+        return plainly_held("cliente", body) or bool(HELD_ROLE_RE.search(body))
+    if field == "rito":
+        return bool(rito_hint) and rito_hint != (config().get("unknown") or "sconosciuto")
+    if field == "stadio":
+        return bool(HELD_STAGE_RE.search(body))
+    if field == "addebito_o_domanda":
+        return bool(HELD_CHARGE_RE.search(body))
+    return False
 _ID_RE = re.compile(r"[Ss]?\s*(\d{1,4})")
 _NUMBER_IN_TEXT_RE = re.compile(rf"(?<!\d)(\d(?:[ \t\r\n.]{{0,3}}\d)*)(?:\s*[-‐–]?\s*({_SUFFIXES})(?![a-zà-ü]))?",
                                 re.IGNORECASE)
@@ -2102,24 +2238,28 @@ def _field_keys(field: str) -> Tuple[str, ...]:
         else (field,)
 
 
-def reask_ids(messages: List[Any], raw: Dict[str, Any], faults: Sequence[Dict[str, Any]],
-              sents: Sequence[Dict[str, Any]], call: Optional[Callable[[List[Any], Dict[str, Any]], str]],
-              deadline: float) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any]]:
-    """79.19.40.40 (FRAME_BY_NUMBERS): the fields whose ids are missing or not among the sentences asked again once --
-    the same call (its messages, the reply, NUMBERS_REASK; the frame's kwargs and deadline); (the first reply with
-    those fields taken from the second, or None when nothing came back; the log)."""
+def reask_fields(messages: List[Any], raw: Dict[str, Any], asked: Dict[str, str], sents: Sequence[Dict[str, Any]],
+                 call: Optional[Callable[[List[Any], Dict[str, Any]], str]], deadline: float,
+                 kwargs: Optional[Dict[str, Any]] = None) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any]]:
+    """79.19.40.40 (FRAME_BY_NUMBERS), 79.19.40.43 (part 1): the fields asked again once, by name, each with why (asked:
+    an id missing or not among the sentences, a field a cut reply never gave, an empty field the text plainly holds)
+    -- the same call (its messages, the reply, NUMBERS_REASK; the frame's kwargs and deadline); (the first reply with
+    those fields taken from the second -- only those --, or None when nothing came back; the log). A second reply cut
+    keeps its complete fields too."""
     from langchain_core.messages import AIMessage, HumanMessage
-    fields = list(dict.fromkeys(f["field"] for f in faults))
-    log: Dict[str, Any] = {"fields": fields, "faults": [dict(f) for f in faults]}
-    note = NUMBERS_REASK.format(fields=", ".join(fields), first=sents[0]["id"] if sents else "S1",
-                                last=sents[-1]["id"] if sents else "S1")
-    asked = list(messages) + [AIMessage(content=json.dumps(raw, ensure_ascii=False)), HumanMessage(content=note)]
+    fields = [f for f in REPLY_ORDER if f in asked] + [f for f in asked if f not in REPLY_ORDER]
+    log: Dict[str, Any] = {"fields": fields, "faults": [{"field": f, "why": asked[f]} for f in fields]}
+    note = NUMBERS_REASK.format(fields=", ".join(fields), lines="\n".join(f"- {f}: {asked[f]}" for f in fields),
+                                first=sents[0]["id"] if sents else "S1", last=sents[-1]["id"] if sents else "S1")
+    asked_msgs = list(messages) + [AIMessage(content=json.dumps(raw, ensure_ascii=False)), HumanMessage(content=note)]
     pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="case_frame_ids")
     t0 = time.time()
     try:
-        reply = pool.submit(contextvars.copy_context().run, call or _default_call, asked,
-                            request_kwargs()).result(timeout=deadline)
-        got = parse_reply(reply)
+        reply = pool.submit(contextvars.copy_context().run, call or _default_call, asked_msgs,
+                            kwargs or request_kwargs()).result(timeout=deadline)
+        got, cut = numbers_reply_of(reply)
+        if cut:
+            log["cut"] = True
     except Exception as exc:        # noqa: BLE001 -- not back, not readable: the first reading
         log["error"] = f"{type(exc).__name__}: {exc}"[:200]
         got = None
@@ -2130,11 +2270,12 @@ def reask_ids(messages: List[Any], raw: Dict[str, Any], faults: Sequence[Dict[st
         return None, log
     out = dict(raw)
     for field in fields:
+        second = next((got[k] for k in _field_keys(field) if k in got), None)
+        if second is None:
+            continue
         for key in _field_keys(field):
             out.pop(key, None)
-        second = next((got[k] for k in _field_keys(field) if k in got), None)
-        if second is not None:
-            out[_field_keys(field)[0]] = second
+        out[_field_keys(field)[0]] = second
     return out, log
 
 
@@ -2157,6 +2298,25 @@ def _numbers_logged(raw_cited: Any, result: Dict[str, Any]) -> None:
                              "why": why[:300]})
 
 
+def reask_wanted(raw: Dict[str, Any], result: Dict[str, Any], cut: bool, text: str, rito_hint: str = ""
+                 ) -> Dict[str, str]:
+    """79.19.40.43 (part 1): {field: why} to ask again once, in the reply's order -- an id fault (79.19.40.40), a field
+    a cut reply never gave (REASK_WHY «cut»), an empty field the text plainly holds (plainly_held; REASK_WHY «empty»).
+    Never a verified field."""
+    done = set(result.get("verified") or [])
+    out: Dict[str, str] = {}
+    for f in result.get("id_faults") or []:
+        out.setdefault(f["field"], f["why"])
+    for field in REPLY_ORDER:
+        if field in done or field in out:
+            continue
+        if cut and not any(k in raw for k in _field_keys(field)):
+            out[field] = REASK_WHY["cut"]
+        elif field in (result.get("empty") or []) and plainly_held(field, text, rito_hint):
+            out[field] = REASK_WHY["empty"]
+    return {f: out[f] for f in [x for x in REPLY_ORDER if x in out] + [x for x in out if x not in REPLY_ORDER]}
+
+
 def read(text: str, call: Optional[Callable[[List[Any], Dict[str, Any]], str]] = None,
          rito_hint: str = "", fallback: Optional[Dict[str, Any]] = None, case_text: str = "") -> Dict[str, Any]:
     """The step: the call (within «deadline_s»; v79.19.15: one retry, «deadline_total_s» in all), then verify. A failed
@@ -2165,26 +2325,32 @@ def read(text: str, call: Optional[Callable[[List[Any], Dict[str, Any]], str]] =
     v79.19.16 (item 1): a reply with no quesito verified takes the fallback's (rules_quesiti: from_rules); never
     raises. 79.19.40.40 (FRAME_BY_NUMBERS): the text as numbered sentences (numbered_sentences; case_text: the case
     as the fit reads it, for its ids), the reply's ids its grounding (by_numbers_reply, verify's numbers), an id
-    missing or not among them asked again once (reask_ids); logged frame_by_numbers."""
+    missing or not among them asked again once (reask_fields); logged frame_by_numbers. 79.19.40.43 (part 1): the
+    budget by the sentences (numbers_budget), a cut reply's complete fields kept (numbers_reply_of), the missing,
+    faulty and plainly held empty fields asked again once by name (reask_wanted); logged frame_call."""
     t0 = time.time()
     status, error, raw, attempts = OK, "", None, 0
     sents: Optional[List[Dict[str, Any]]] = None
     cut = str(text or "")[:int(config().get("max_text_chars") or 40000)]
     counters_extra = {"frame_retried": 0, "frame_timeout": 0}
+    reply_cut = False
+    cfg = config()
+    deadline = float(cfg.get("deadline_s") or 15)
+    total = max(deadline, float(cfg.get("deadline_total_s") or 2 * deadline))
+    kwargs = request_kwargs()           # the frame's own call format, the switch on or off
     if not str(text or "").strip():
         status = NO_TEXT
     else:
-        cfg = config()
-        deadline = float(cfg.get("deadline_s") or 15)
-        total = max(deadline, float(cfg.get("deadline_total_s") or 2 * deadline))
         retries = int(cfg.get("retries", 1) or 0)
         from . import channel_guard, reading_store
         # each reading (READ_MERGE_N) its two calls at once
         pool = ThreadPoolExecutor(max_workers=(2 + 2 * retries) * reading_store.merge_n(), thread_name_prefix="case_frame")
         if numbers_on():
             sents = numbered_sentences(cut, case_text)
+            # 79.19.40.43 (part 1): the deadline and the reply's allowance grow with the sentences (numbers_budget)
+            deadline, total, _ = numbers_budget(len(sents))
+            kwargs = numbers_kwargs(len(sents))
         messages = build_numbers_messages(sents) if sents is not None else build_messages(text)
-        kwargs = request_kwargs()       # the frame's own call format, the switch on or off
         tried = {"n": 0}
 
         def submit() -> Any:
@@ -2212,7 +2378,10 @@ def read(text: str, call: Optional[Callable[[List[Any], Dict[str, Any]], str]] =
             reply = reading_store.through("case_frame", reading_store.inputs_of(messages), asked,
                                           prompt=reading_store.prompt_of(messages))   # 79.19.40.22: hashed
             attempts = tried["n"]
-            raw = parse_reply(reply)
+            if sents is not None:           # 79.19.40.43 (part 1): a cut reply keeps its complete fields
+                raw, reply_cut = numbers_reply_of(reply)
+            else:
+                raw = parse_reply(reply)
         except _Timeout:
             attempts = tried["n"]
             status, error = TIMEOUT, f"oltre {deadline} s (1 chiamata)"
@@ -2235,12 +2404,17 @@ def read(text: str, call: Optional[Callable[[List[Any], Dict[str, Any]], str]] =
             pool.shutdown(wait=False, cancel_futures=True)
     from_rules: List[str] = []
     reask_log: Optional[Dict[str, Any]] = None
+    call_log: Dict[str, Any] = {"kept": [], "reasked": []}
     if status == OK and sents is not None:
         cited = by_numbers_reply(raw, sents, cut)
         result = verify(cited, text, rito_hint, numbers=sents)
-        if result.get("id_faults"):         # an id missing or not among the sentences: asked again once
-            again, ids_log = reask_ids(messages, raw, result["id_faults"], sents, call,
-                                       float(config().get("deadline_s") or 15))
+        # an id missing or not among the sentences, a field a cut reply never gave (79.19.40.43), an empty field the
+        # text plainly holds (79.19.40.43): asked again once, by name
+        asked = reask_wanted(raw, result, reply_cut, text, rito_hint)
+        call_log["kept"] = [f for f in REPLY_ORDER if any(k in raw for k in _field_keys(f))] if reply_cut else []
+        call_log["reasked"] = list(asked)
+        if asked:
+            again, ids_log = reask_fields(messages, raw, asked, sents, call, deadline, kwargs)
             if again is not None:
                 cited_again = by_numbers_reply(again, sents, cut)
                 second = verify(cited_again, text, rito_hint, numbers=sents)
@@ -2280,6 +2454,10 @@ def read(text: str, call: Optional[Callable[[List[Any], Dict[str, Any]], str]] =
                            f"from the rules: {', '.join(from_rules)}; every other field to the fallback" if from_rules
                            else "every field to the fallback")
     seconds = round(time.time() - t0, 3)
+    if sents is not None:               # 79.19.40.43 (part 1): the call's size, its budget, what a cut kept
+        _log(FRAME_CALL_EVENT, {"sentences": len(sents), "deadline": deadline, "total": total,
+                                "allowance": kwargs.get("max_tokens"), "seconds": seconds, "status": status,
+                                "cut": reply_cut, "kept": call_log["kept"], "reasked": call_log["reasked"]})
     result["counters"].update(counters_extra)
     result["counters"]["frame_seconds"] = seconds
     result.update({"status": status, "error": error, "seconds": seconds, "prompt_hash": prompt_hash(),

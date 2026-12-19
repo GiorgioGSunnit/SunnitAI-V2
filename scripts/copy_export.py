@@ -236,9 +236,11 @@ EXTRA = (
                                                "bozza (79.19.40.39.1, parte 2)"),
     # 79.19.40.40: the change of method and the repairs -- instructions, printed lines and patterns, all drafts
     ("case_frame", "NUMBERS_SYSTEM", "Quadro del caso (FRAME_BY_NUMBERS): istruzione al modello, ogni campo con gli id "
-                                     "delle frasi — bozza (79.19.40.40, parte 1)"),
+                                     "delle frasi; 79.19.40.43: l'addebito per primo, valori brevi, le forme del cliente, il ruolo mai "
+                                     "nullo — bozza (79.19.40.40, parte 1; 79.19.40.43, parti 1-2)"),
     ("case_frame", "NUMBERS_REASK", "Quadro del caso (FRAME_BY_NUMBERS): seconda domanda per un id mancante o "
-                                    "inesistente — bozza (79.19.40.40, parte 1)"),
+                                    "inesistente; 79.19.40.43: i campi mancanti, non validi o vuoti, per nome — bozza (79.19.40.40, "
+                                    "parte 1; 79.19.40.43, parte 1)"),
     ("request_blueprint", "ROLE_SYSTEM", "Ruolo del cliente (ROLE_BY_NUMBERS): istruzione al modello, le frasi e i tipi "
                                          "dell'elenco chiuso; 79.19.40.41 (parte 2c): niente «none», al massimo "
                                          "{max_items} frasi — bozza (79.19.40.40, parte 2)"),
@@ -298,6 +300,31 @@ EXTRA = (
                                                "legge — bozza (79.19.40.42, parte 3b)"),
     ("act_drafting", "COLON_HEADING_WORDS", "Parere: parole al massimo di una riga «…:» letta come titolo vuoto — "
                                             "bozza (79.19.40.42, parte 3c)"),
+    # 79.19.40.43: the frame call on long documents, the charge not read, the side -- all drafts
+    ("case_frame", "REASK_WHY", "Quadro del caso: perché un campo è chiesto di nuovo (risposta interrotta, campo vuoto) "
+                                "— bozza (79.19.40.43, parte 1)"),
+    ("case_frame", "HELD_CLIENT_RE", "Quadro: il testo mostra il cliente («assisto X» …) — bozza (79.19.40.43, parte 1)"),
+    ("case_frame", "HELD_ROLE_RE", "Quadro: il testo mostra il ruolo — bozza (79.19.40.43, parte 1)"),
+    ("case_frame", "HELD_STAGE_RE", "Quadro: il testo mostra lo stadio — bozza (79.19.40.43, parte 1)"),
+    ("case_frame", "HELD_CHARGE_RE", "Quadro: il testo mostra l'addebito o la domanda — bozza (79.19.40.43, parte 1)"),
+    ("case_frame", "NUMBERS_SHORT", "Quadro: frasi fino alle quali tempo e lunghezza della risposta restano quelli di "
+                                    "oggi — bozza (79.19.40.43, parte 1)"),
+    ("case_frame", "NUMBERS_TOKENS_PER_SENTENCE", "Quadro: token in più per frase oltre la soglia — bozza (79.19.40.43, "
+                                                  "parte 1)"),
+    ("case_frame", "NUMBERS_TOKENS_CEILING", "Quadro: tetto della lunghezza della risposta — bozza (79.19.40.43, parte 1)"),
+    ("case_frame", "NUMBERS_DEADLINE_CEILING_S", "Quadro: tetto del tempo della chiamata — bozza (79.19.40.43, parte 1)"),
+    ("interactive_flow", "CHARGE_ACT_ARTICLES", "Imputazione non letta: gli atti (articoli del c.p.p.) che enunciano "
+                                                "un'imputazione — bozza (79.19.40.43, parte 1)"),
+    ("interactive_flow", "CHARGE_STAGES", "Imputazione non letta: gli stadi in cui un'imputazione c'è — bozza "
+                                          "(79.19.40.43, parte 1)"),
+    ("interactive_flow", "CHARGE_UNREAD_HEADER", "Intestazione: l'imputazione non è stata letta dal documento — bozza "
+                                                 "(79.19.40.43, parte 1)"),
+    ("render_computed", "CHARGE_UNREAD_LINE", "Blocco calcolato: l'ipotesi quando l'imputazione dell'atto non è stata "
+                                              "letta — bozza (79.19.40.43, parte 1)"),
+    ("opinion_writer", "CHARGE_UNREAD_WRITER", "Scrittore: l'imputazione non è stata letta, la linea non va presentata "
+                                               "come tale — bozza (79.19.40.43, parte 1)"),
+    ("interaction_copy", "CLIENT_SIDE_ONLY", "Intestazione: per quale parte è scritto il parere, senza il nome del "
+                                             "cliente — bozza (79.19.40.43, parte 2)"),
     ("article_answer", "EXPLAIN_SYSTEM", "Domanda su un articolo: istruzione al modello per la breve spiegazione del "
                                          "testo (79.19.40.17, parte A)"),
     ("render_computed", "_fact_lines", "Risposta, «Profili processuali»: «Procedibilità e competenza»"),

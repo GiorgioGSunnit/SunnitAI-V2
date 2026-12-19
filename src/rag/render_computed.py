@@ -1321,6 +1321,10 @@ HYPOTHESIS_LINE_CONFIRMED = ("Il caso non indica un addebito: pena edittale, rit
                              "fatto (art. 131-bis c.p.) sono valutati sull'ipotesi d'accusa che il parere ricostruisce "
                              "dai fatti, art. {article}{rubrica}, non su un addebito contestato.")
 HYPOTHESIS_LINES = {"lead": HYPOTHESIS_LINE, "user": HYPOTHESIS_LINE_USER, "hypothesis": HYPOTHESIS_LINE_CONFIRMED}
+# 79.19.40.43 (part 1): the act states a charge the frame could not read -- never «non è indicata un'imputazione» (bozza)
+CHARGE_UNREAD_LINE = ("L'imputazione non è stata letta dal documento: pena edittale, riti alternativi e particolare "
+                      "tenuità del fatto (art. 131-bis c.p.) sono valutati sull'ipotesi indicata come linea principale, "
+                      "art. {article}{rubrica}, da verificare sull'imputazione dell'atto.")
 
 # 79.19.40.28 (part 3, NO_LEAD_NO_EXPOSURE): the line step ended with no valid lead (interactive_flow.lead_unsettled) --
 # no pena, no riti, no tenuità: one line in their place. My draft, for the lawyer (docs/copy_review.md, «bozza»)
@@ -1367,6 +1371,8 @@ def hypothesis_block(analysis: Dict[str, Any]) -> Optional[Tuple[str, str]]:
         return None
     rubrica = str(lead.get("rubrica") or "").strip().rstrip(".")
     line = HYPOTHESIS_LINES.get(str(lead.get("source") or "lead"), HYPOTHESIS_LINE)
+    if (analysis or {}).get("charge_unread"):       # 79.19.40.43 (part 1): the act's charge was not read
+        line = CHARGE_UNREAD_LINE
     return HYPOTHESIS_TITLE, line.format(article=lead["article"], rubrica=f" ({rubrica})" if rubrica else "")
 
 
