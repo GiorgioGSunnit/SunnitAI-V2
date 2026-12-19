@@ -9252,7 +9252,26 @@ def lead_offence(label: str, posture: Optional[Dict[str, Any]]) -> bool:
         ref = _parse_label(label)
     except Exception:           # noqa: BLE001 -- an unparseable label is no offence
         return False
-    return bool(ref) and rule_quote.offence(ref) and not posture_mod.not_offence(label)
+    if bool(ref) and rule_quote.offence(ref) and not posture_mod.not_offence(label):
+        return True
+    return special_offence(label)
+
+
+_CODE_KEYS = ("cp", "cc", "cpc", "cpp", "cpa", "cost")
+
+
+def special_offence(label: str) -> bool:
+    """79.19.40.41 (part 2a): the label is a penal law's offence -- an article of a law (not a code) that
+    case_frame.is_penal holds penal (data «penal_provisions»: d.lgs. 14/2019 artt. 322-347, d.lgs. 74/2000 artt. 2-11
+    …). A charge under such a law was never an offence here («lead_not_offence»), so the block computed nothing."""
+    from . import case_frame
+    try:
+        art = case_frame.parse_article(label)
+    except Exception:           # noqa: BLE001 -- an unparseable label is no offence
+        return False
+    if not art.get("number") or not art.get("code") or art["code"] in _CODE_KEYS:
+        return False
+    return case_frame.is_penal(art)
 
 
 def exposure_sources(state: Dict[str, Any], verified: Optional[Dict[str, Any]], posture: Dict[str, Any]
@@ -13424,21 +13443,33 @@ FORM_ISTITUTI, FORM_ATTO = "istituti", "atto"      # 79.19.40.37 (REQUEST_TYPES)
 def request_form(state: Dict[str, Any]) -> str:
     """79.19.40.37 (REQUEST_TYPES): the form the request's recipe gave (intake «form»: «istituti», «atto»), "" for the
     opinion as today -- and always "" with the switch off."""
-    from . import request_blueprint
+    from . import act_drafting, request_blueprint
     if not request_blueprint.enabled():
         return ""
     form = str((state.get("intake") or {}).get("form") or "")
+    if form == FORM_ATTO and not act_drafting.drafting_on():    # 79.19.40.41 (part 1): no act drafted -- the opinion
+        return ""
     return form if form in (FORM_ISTITUTI, FORM_ATTO) else ""
 
 
 def offers_act(state: Dict[str, Any]) -> bool:
     """79.19.40.39 (part 2f, REQUEST_TYPES): the request is a parere with also [atto] («la soluzione e l'atto più
     adeguato») -- the opinion closes with one line offering the act, and the act's brief is kept for the reply «sì»."""
-    from . import request_blueprint
-    if not request_blueprint.enabled() or state.get("request_form") == FORM_ATTO:
-        return False
+    from . import act_drafting, request_blueprint
+    if not request_blueprint.enabled() or state.get("request_form") == FORM_ATTO or not act_drafting.drafting_on():
+        return False            # 79.19.40.41 (part 1): ACT_DRAFTING off -- the act named, never offered (names_act)
     bp = (state.get("intake") or {}).get("blueprint") or {}
     return bp.get("asked") == "parere" and "atto" in (bp.get("also") or [])
+
+
+def names_act(state: Dict[str, Any]) -> bool:
+    """79.19.40.41 (part 1, REQUEST_TYPES on, ACT_DRAFTING off): the opinion closes naming the act that fits
+    (act_drafting.named_section) -- a request sorted «atto» answered with the opinion, or a parere with also [atto]."""
+    from . import act_drafting, request_blueprint
+    if not request_blueprint.enabled() or act_drafting.drafting_on():
+        return False
+    bp = (state.get("intake") or {}).get("blueprint") or {}
+    return bp.get("asked") == "atto" or "atto" in (bp.get("also") or [])
 
 
 def act_offer(state: Dict[str, Any], seconds: float = 0.0) -> Optional[Dict[str, Any]]:
@@ -13494,6 +13525,11 @@ def single_shot(message: str, lang: str = "it", request: str = "", intake: Optio
     state.pop("act_material", None)
     if offer and text:
         text = f"{text.rstrip()}\n\n{offer['line']}"
+    if text and names_act(state):       # 79.19.40.41 (part 1, ACT_DRAFTING off): the act named, not drafted
+        from . import act_drafting
+        named = _isolated("act_named", lambda: act_drafting.named_section(state, case_text(state)), "")
+        if named:
+            text = f"{text.rstrip()}\n\n{named}"
     state["state"] = ANSWERED
     state["last_answer"], state["last_snapshot"] = text, _snapshot(state)
     touch(state, "single shot")

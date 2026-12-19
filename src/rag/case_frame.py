@@ -600,7 +600,11 @@ def parse_article(raw: Any) -> Dict[str, str]:
     rest = re.sub(r"^\s*[,;]?\s*(?:(?:comm[ai]|co\.|lett(?:era|\.)?|n\.|numero)\s*[\w\-]+\)?\s*,?\s*)*", "", rest,
                   flags=re.IGNORECASE)
     rest = re.sub(r"^\s*(?:del|della|dello|dei|delle|di|ex)\s+", "", rest, flags=re.IGNORECASE).strip(" ,;:-")
-    rest = code_or_law(rest)        # v79.19.1 (item 4): the code or the law alone -- «c.c. inadempimento» -> «c.c.»
+    # 79.19.40.41 (part 2a): a law written with its date or with «n.» («d.lgs. 12 gennaio 2019, n. 14», «d.lgs. n.
+    # 14/2019») is that act (canon_law: «d.lgs. 14/2019») -- the day of the date was read as the act's number; a written
+    # form that already gives the same act («legge n. 300 del 1970») is kept as written
+    written, law = code_or_law(rest), lead_law(rest)[0]      # v79.19.1 (item 4): the code or the law alone
+    rest = written if not law or canon_law(written) == law else law
     return {"number": number, "base": m.group(1), "code": _ap()._code_key(rest) if rest else "", "rest": rest}
 
 
@@ -1273,6 +1277,16 @@ _DATED_LAW_RE = re.compile(rf"(?<![a-z])(?P<kind>{'|'.join(k for k, _ in _LAW_KI
                            rf"\s*(?:/|\bdel\s+)\s*(?P<y2>{_SPACED}))", re.IGNORECASE)
 
 
+def lead_law(text: Any) -> Tuple[str, int]:
+    """79.19.40.41 (part 2a): (the law the text opens with, written with its date or «n.», as canon_law gives it; the
+    characters it takes) -- ("", 0) when the text does not open with one."""
+    flat = _flat(text)
+    m = _DATED_LAW_RE.match(flat)
+    if not m:
+        return "", 0
+    return canon_law(flat[:m.end()]), m.end()
+
+
 def canon_law(text: Any) -> str:
     """79.19.40.38 (part 3a): «kind number/year» of the first law of the text written with its date or with «n.» --
     «d.lgs. 10 marzo 2000, n. 74» and «d.lgs. n. 74/2000» -> «d.lgs. 74/2000» (spaces inside the digits removed); ""
@@ -1926,16 +1940,51 @@ def chunk_numbers(chunk: str) -> set:
     return out
 
 
+# 79.19.40.41 (part 2a): where a charge's value names its law -- a code (its sigla or name) or a kind of act; a number
+# after «n.», «comma», «lett.» is a part of the article before it, never an article
+_VALUE_LAW_RE = re.compile(
+    r"(?<![\w.])(?:c\.\s?p\.\s?p\.?|c\.\s?p\.\s?c\.?|c\.\s?p\.\s?a\.?|c\.\s?c\.?|c\.\s?p\.?|cpp|cpc|cpa|cp|cc|"
+    r"codice\b|cod\.|cost\.?|costituzione|d\.?\s?lgs\.?|decreto|d\.?\s?p\.?\s?r\.?|d\.?\s?l\.|r\.?\s?d\.|l\.|legge|"
+    r"t\.?\s?u\.|testo\s+unico|regio)(?![a-zà-ü])", re.IGNORECASE)
+_VALUE_NUMBER_RE = re.compile(rf"(?<![\w.])(\d+(?:\s*-?\s*(?:{_SUFFIXES}))?)(?![\w])", re.IGNORECASE)
+_VALUE_PART_RE = re.compile(r"(?:\bn\.|\bnn\.|\bnum\w*|\bcomm[ai]|\bco\.|\blett\w*\.?|\blettera)\s*$", re.IGNORECASE)
+
+
 def value_articles(value: Any) -> List[Dict[str, str]]:
-    """The articles a charge's «articolo» names: a list («artt. 640 e 648 c.p.», «640, 648 c.p.») each of its numbers
-    with the law after the last; one article otherwise (parse_article, a bare number too)."""
-    flat = _flat(value)
-    marked = flat if re.match(r"\s*art", flat, re.IGNORECASE) else f"art. {flat}"
-    m = _FRASE_LIST_RE.match(marked)
-    if m:
-        tail = _FRASE_OF_RE.sub("", m.group(2))
-        return [parse_article(f"{n.strip()} {tail}") for n in _FRASE_LIST_SEP.split(m.group(1)) if n.strip()]
-    return [parse_article(marked)]
+    """The articles a charge's «articolo» names, each with its law: every number before a law (a list joined by «e»,
+    «,», «;») belongs to that law -- «322 e 323 del d.lgs. 12 gennaio 2019, n. 14» is art. 322 and art. 323 of d.lgs.
+    14/2019 (lead_law, canon_law), «640 c.p. e 61 n. 5 c.p.» art. 640 and art. 61 (n. 5 a part of art. 61); a number
+    with no law after it, bare (79.19.40.41, part 2a)."""
+    flat = re.sub(r"^\s*art(?:icol[oi]|t)?\.?\s*", "", _flat(value), flags=re.IGNORECASE)
+    out: List[Dict[str, str]] = []
+    pending: List[str] = []
+    pos = 0
+    while pos < len(flat):
+        law_m = _VALUE_LAW_RE.search(flat, pos)
+        num_m = _VALUE_NUMBER_RE.search(flat, pos)
+        if num_m and (not law_m or num_m.start() < law_m.start()):
+            if not _VALUE_PART_RE.search(flat[max(0, num_m.start() - 14):num_m.start()]):
+                pending.append(re.sub(r"\s+", "", num_m.group(1)))
+            pos = num_m.end()
+            continue
+        if not law_m:
+            break
+        text = flat[law_m.start():]
+        law, used = lead_law(text)
+        if not law:
+            law = code_or_law(text)
+            used = (text.find(law) + len(law)) if law and law in text else law_m.end() - law_m.start()
+        for n in pending:
+            out.append(parse_article(f"{n} {law}"))
+        pending = []
+        pos = law_m.start() + max(used, 1)
+    out += [parse_article(n) for n in pending]
+    seen, kept = set(), []
+    for a in out:
+        if a.get("number") and (a["number"], a["code"]) not in seen:
+            seen.add((a["number"], a["code"]))
+            kept.append(a)
+    return kept or [parse_article(flat)]
 
 
 def by_numbers_reply(raw: Any, sents: Sequence[Dict[str, Any]], text: str) -> Any:

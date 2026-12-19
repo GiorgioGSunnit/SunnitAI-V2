@@ -1618,7 +1618,11 @@ async def generate_download(request: GenerateRequest, current_user: Optional[dic
     # 79.19.40.37 (4.3): the act's variants picked in the frontend's picker -- it posts the narrated request, which
     # is no generation request by its words (400 before); the session's kept brief is the generator's input instead
     _act_pend = None
-    if not is_comparison_request and request.session_id and request.doc_type:
+    from ..rag.act_drafting import drafting_on as _act_drafting_on
+    from ..rag.request_blueprint import enabled as _request_types_on
+    # 79.19.40.41 (part 1): the kept brief drafts only with ACT_DRAFTING on (off: as with REQUEST_TYPES off)
+    if not is_comparison_request and request.session_id and request.doc_type and _request_types_on() \
+            and _act_drafting_on():
         _act_pend = _act_pending(chatbot.get_session(request.session_id,
                                                      user_id=current_user["sub"] if current_user else None, db=db))
         if _act_pend and request.doc_type not in {c.get("key") for c in _act_pend.get("candidates") or []}:
@@ -2561,12 +2565,16 @@ async def _act_case(session, session_id: str, message: str, lang: str, intake: d
                     user_meta: Optional[dict] = None) -> Optional["ChatResponse"]:
     """Route «act_case»: the analysis as for an opinion (interactive_flow.single_shot, the «atto» form), the brief and
     the act chosen (act_drafting.prepared), then the act on a catalogue template or on the skeleton (on_template).
+    79.19.40.41 (part 1): reached only with ACT_DRAFTING on (request_blueprint.applied routes «atto» with a case to the
+    opinion when it is off); off here as well: None (the caller's own route).
     None on a failure (logged): the caller answers with _ACT_FAILED (the document branch first goes on with its
     own paths)."""
     from ..rag import act_drafting, interactive_flow
     from ..rag import intake as intake_mod
     user_meta = {**(user_meta or {}), "intake": intake_mod.log_view(intake)}
     text, req = interactive_flow.entry_args(message, case)
+    if not act_drafting.drafting_on():
+        return None
     vlog("act_case", {"session_id": session_id, "case_source": "upload+message" if case is not None else "message",
                       "case_chars": len(text or "")})
     loop = asyncio.get_event_loop()
@@ -2579,8 +2587,9 @@ async def _act_case(session, session_id: str, message: str, lang: str, intake: d
         # the analysis stopped before its answer (a question, a refusal): its reply, as for an opinion
         return _interactive_reply(session, session_id, message, prep, "single_shot", user_meta, case)
     if prep.get("not_drafted"):         # 79.19.40.40 (part 3d): a defence with no ground of its own -- no act
-        return _act_record(session, session_id, message, prep["answer"], "act_not_drafted", {"used": ""}, prep,
-                           uid, tid, user_meta)
+        # 79.19.40.41 (part 2e): kept pending -- the next message is read as the defence line the user indicates
+        return _act_record(session, session_id, message, prep["answer"], "act_not_drafted",
+                           {"used": "", "pending": prep.get("pending")}, prep, uid, tid, user_meta)
     if prep.get("answer"):              # no act chosen: the premise, the candidates, the question
         # 79.19.40.39 (part 2c): the question kept with the answer -- the next reply is read first as its answer
         return _act_record(session, session_id, message, prep["answer"], "act_question",
@@ -2630,6 +2639,32 @@ async def _act_variant_turn(session, session_id: str, message: str, uid: Optiona
     stage = str(pending.get("stage") or act_drafting.STAGE_VARIANTS)
     lang = session.session_language
     loop = asyncio.get_event_loop()
+    if stage == act_drafting.STAGE_DEFENCE:
+        # 79.19.40.41 (part 2e): the reply after act_not_drafted is the defence line; the act is drafted on it from the
+        # same brief. A reply that indicates none is asked once more; then (or a case of its own) a new request.
+        line = act_drafting.defence_answer(pending, message)
+        if line is None:
+            if pending.get("reasked") or request_blueprint._narrates(message):
+                return None
+            vlog("act_pending_reask", {"session_id": session_id, "stage": stage})
+            return _act_record(session, session_id, message, act_drafting.reask(pending), "act_not_drafted",
+                               {"used": "", "pending": {**pending, "reasked": True}},
+                               {"choice": pending.get("choice") or {}}, uid, tid, None)
+        prep = act_drafting.from_defence(pending, line)
+        if prep.get("answer"):          # no act in the choice: the act question, kept pending
+            return _act_record(session, session_id, message, prep["answer"], "act_question",
+                               {"used": "", "pending": act_drafting.pending_of(prep, act_drafting.STAGE_QUESTION)},
+                               prep, uid, tid, None)
+        try:
+            step = await loop.run_in_executor(None, partial(
+                act_drafting.on_template, prep, lambda q: classify_system_template(q, lang, top_k=5),
+                _act_generator(lang, _get_cached_sections(session)), SYSTEM_TEMPLATES_BY_KEY))
+        except Exception as exc:
+            logger.error("chat: the act on the user's defence line failed: %s", exc, exc_info=True)
+            return None
+        answer = act_drafting.compose(prep, step["body"], step["line"])
+        return _act_record(session, session_id, message, answer, "act_variants" if step.get("pending") else
+                           "act_mode", step, prep, uid, tid, None)
     if stage != act_drafting.STAGE_VARIANTS:
         act = act_drafting.answered(pending, message)
         if act is None:
@@ -2890,7 +2925,8 @@ async def _chat_answer(request: ChatRequest, current_user: Optional[dict], db: S
     _case_first_tried = False       # v61: the case-first flow already ran on this request (and failed)
     from ..rag.request_blueprint import ROUTE_ACT as _ROUTE_ACT, ROUTE_ASK as _ROUTE_ASK, \
         enabled as _request_types_on
-    if _request_types_on():
+    from ..rag.act_drafting import drafting_on as _act_drafting_on
+    if _request_types_on() and _act_drafting_on():     # 79.19.40.41 (part 1): only with ACT_DRAFTING on
         # 79.19.40.37 (4.3): the act's variants question answered -- generated from the kept brief, no analysis
         _act_reply = await _act_variant_turn(chatbot.get_session(session_id, user_id=_uid, db=db), session_id,
                                              request.message, _uid, _tid)

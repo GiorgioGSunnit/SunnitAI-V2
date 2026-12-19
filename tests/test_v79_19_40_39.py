@@ -39,6 +39,7 @@ from src.rag import verbose_logger  # noqa: E402
 @pytest.fixture
 def on(monkeypatch):
     monkeypatch.setenv("REQUEST_TYPES", "true")
+    monkeypatch.setenv("ACT_DRAFTING", "true")   # 79.19.40.41: drafting from a case is its own switch
 
 
 @pytest.fixture
@@ -348,6 +349,7 @@ def test_2b_off_or_no_client_nothing_settled(monkeypatch):
     state = _state("Delta", "Gamma ha citato Delta.")
     assert RB.settle_role(state, state["text"]) is None and RB.settled_role(state) == {}
     monkeypatch.setenv("REQUEST_TYPES", "true")
+    monkeypatch.setenv("ACT_DRAFTING", "true")   # 79.19.40.41: drafting from a case is its own switch
     state = _state(RB.UNKNOWN, "Gamma ha citato Delta.")
     assert RB.settle_role(state, state["text"]) is None
 

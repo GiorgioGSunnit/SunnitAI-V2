@@ -835,6 +835,23 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   law of `procedure_article`), so a tax remedy outside the search's places is still not delivered. 3d: the defence's
   ground is the «Linea difensiva» (or the relabel's «difesa») only; a lesser qualification the analysis gives as a
   subordinate line is no defence ground for the premise, and with no «Linea difensiva» the act is not drafted.
+- **Drafting from a case (79.19.40.41, ACT_DRAFTING, off).** Off, an «atto» request with a case gets the opinion and
+  the act's name only; the named act is the request's or the act table's (`choose`), not checked against the opinion's
+  line. The interactive rounds (not single-shot) do not print the named act. Where `REQUEST_TYPES` alone started
+  drafting (all now behind `ACT_DRAFTING`): `request_blueprint.applied` (the act route), `interactive_flow.request_form`
+  (the act form, then `act_drafting.prepared`), `offers_act` / `act_offer` (the opinion's offer and its pending),
+  the chat's `_act_variant_turn` (a kept question read as its answer), the chat's three act-route branches
+  (`_act_case`), `/api/generate/download`'s kept brief. Not measured on a run.
+- **Repairs (79.19.40.41, no switch of their own).** 2a: only the forms «kind [date] n. N[/YYYY]» and «kind N/YYYY» are
+  read as one act; a law named by its title alone («codice della crisi d'impresa») is read as before (`code_or_law`).
+  A penal law's pena is read from its row's text when the rows hold it; the procedural store still reads the c.p. only,
+  so with no row its pena is unknown and the riti are computed on the pena's absence (as for an unknown c.p. pena); a
+  rite gate or limit that lists c.p. numbers never applies to it. 2b: the charged articles come from the verified frame,
+  the intake and the records named in the case -- a charge only the writer reads in the documents is not in the block.
+  2c: twelve items at most -- a document with more sentences about the client keeps the twelve the model gives first.
+  2d: the aggravating test reads the method's circumstance table and the rubrica only; a special law's aggravating
+  article with another rubrica is taken as a ground. 2e: the defence line is read by rule -- an article cited (the
+  first), else a reply of 2 words to 400 characters; a longer reply is not read as a line.
 - **Charge numbers (79.19.40.35, CHARGE_NUMBERS_CHECK, off).** Only numbers after an «art.» mark are read; a charge
   the document gives as «il reato previsto dal codice penale al numero …» is not found. The law must be in the same
   passage. The wording stays unverified (`wording_unverified`). Not measured on a run.

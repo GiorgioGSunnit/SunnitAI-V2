@@ -240,7 +240,8 @@ EXTRA = (
     ("case_frame", "NUMBERS_REASK", "Quadro del caso (FRAME_BY_NUMBERS): seconda domanda per un id mancante o "
                                     "inesistente — bozza (79.19.40.40, parte 1)"),
     ("request_blueprint", "ROLE_SYSTEM", "Ruolo del cliente (ROLE_BY_NUMBERS): istruzione al modello, le frasi e i tipi "
-                                         "dell'elenco chiuso — bozza (79.19.40.40, parte 2)"),
+                                         "dell'elenco chiuso; 79.19.40.41 (parte 2c): niente «none», al massimo "
+                                         "{max_items} frasi — bozza (79.19.40.40, parte 2)"),
     ("request_blueprint", "ROLE_KINDS", "Ruolo del cliente (ROLE_BY_NUMBERS): l'elenco chiuso dei tipi — bozza "
                                         "(79.19.40.40, parte 2)"),
     ("act_drafting", "_BODY_SECTION_RE", "Atto: i titoli che aprono il corpo dell'atto (prima di essi l'intestazione, "
@@ -253,6 +254,33 @@ EXTRA = (
                                              "(79.19.40.40, parte 3d)"),
     ("act_drafting", "PREMISE_NO_DEFENCE", "Atto, premessa per la difesa: nessun motivo della difesa, l'atto non è "
                                            "redatto — bozza (79.19.40.40, parte 3d)"),
+    # 79.19.40.41: ACT_DRAFTING and the repairs -- printed lines, instructions and patterns, all drafts
+    ("act_drafting", "NAMED_HEAD", "Parere con richiesta d'atto (ACT_DRAFTING spento): titolo della sezione sull'atto "
+                                   "adatto — bozza (79.19.40.41, parte 1)"),
+    ("act_drafting", "NAMED_FROM_REQUEST", "Atto adatto: l'atto indicato nella richiesta — bozza (79.19.40.41, parte 1)"),
+    ("act_drafting", "NAMED_FROM_TABLE", "Atto adatto: l'unico atto della tabella, con articolo e ragione — bozza "
+                                         "(79.19.40.41, parte 1)"),
+    ("act_drafting", "NAMED_FROM_TABLE_BARE", "Atto adatto: l'unico atto della tabella, senza articolo — bozza "
+                                              "(79.19.40.41, parte 1)"),
+    ("act_drafting", "NAMED_SEVERAL", "Atto adatto: più atti possibili, i nomi — bozza (79.19.40.41, parte 1)"),
+    ("act_drafting", "NOT_ACTIVE", "Atto adatto: la redazione dal caso non è ancora attiva — bozza (79.19.40.41, "
+                                   "parte 1)"),
+    ("case_frame", "_VALUE_LAW_RE", "Addebito: dove un valore nomina la sua legge (codice o tipo di atto) — bozza "
+                                    "(79.19.40.41, parte 2a)"),
+    ("case_frame", "_VALUE_PART_RE", "Addebito: un numero dopo «n.», «comma», «lett.» è parte dell'articolo — bozza "
+                                     "(79.19.40.41, parte 2a)"),
+    ("opinion_writer", "CHARGED_LEAD", "Scrittore: titolo del blocco fisso degli articoli contestati — bozza "
+                                       "(79.19.40.41, parte 2b)"),
+    ("opinion_writer", "CHARGED_RULE", "Scrittore: solo gli articoli elencati sono contestati, gli altri difesa o "
+                                       "rischio — bozza (79.19.40.41, parte 2b)"),
+    ("act_drafting", "_AGGRAVATING_RUBRICA_RE", "Atto per la difesa: rubrica di una circostanza aggravante, mai un "
+                                                "motivo — bozza (79.19.40.41, parte 2d)"),
+    ("act_drafting", "REASK_DEFENCE", "Atto non redatto: domanda ripetuta sulla linea difensiva — bozza (79.19.40.41, "
+                                      "parte 2e)"),
+    ("act_drafting", "_NO_LINE_RE", "Atto non redatto: le risposte che non indicano una linea — bozza (79.19.40.41, "
+                                    "parte 2e)"),
+    ("act_drafting", "PREMISE_DEFENCE_THESIS", "Atto, premessa per la difesa: la linea indicata dall'utente senza "
+                                               "articolo — bozza (79.19.40.41, parte 2e)"),
     ("article_answer", "EXPLAIN_SYSTEM", "Domanda su un articolo: istruzione al modello per la breve spiegazione del "
                                          "testo (79.19.40.17, parte A)"),
     ("render_computed", "_fact_lines", "Risposta, «Profili processuali»: «Procedibilità e competenza»"),

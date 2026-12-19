@@ -32,6 +32,14 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 logger = logging.getLogger(__name__)
 
 _DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data")
+# 79.19.40.41 (part 1, ACT_DRAFTING, default false): the act drafted from a narrated case, separable from REQUEST_TYPES
+# (the blueprint: sorting, client, role, stage, the opinion and institutes forms). Off, with REQUEST_TYPES on: a request
+# sorted «atto» with a case is answered with the opinion, closing with a short section naming the act that fits
+# (named_section) and one line saying the drafting is not active yet; no template, no variants, no act_pending; an
+# opinion with also [atto] names the act the same way and offers no drafting. Logged «act_drafting» {on, asked,
+# act_named, table_rows}.
+ACT_FLAG = "ACT_DRAFTING"
+ACT_EVENT = "act_drafting"
 TABLE_FILE = os.path.join(_DATA, "act_by_stage.json")
 SKELETON_FILE = os.path.join(_DATA, "act_skeleton.json")
 SOURCE_NAMED, SOURCE_TABLE, SOURCE_ASKED = "named", "table", "asked_user"
@@ -81,10 +89,18 @@ DEFENCE_REASK = ("\n\nAttenzione: l'atto è scritto per la difesa. La linea scel
                  "motivo da sostenere.")
 CHARGE_LINE = "Addebito da contrastare: {norma}"          # 79.19.40.39.1 (part 4c), the brief's line («bozza»)
 DELIVERED_LINE = "Altre norme applicabili al caso (giudizio di applicabilità): {norme}"     # part 4a («bozza»)
+# 79.19.40.41 (part 1): the act named, not drafted («bozza»)
+NAMED_HEAD = "**Atto adatto al caso**"
+NAMED_FROM_REQUEST = "{name}, come indicato nella richiesta."
+NAMED_FROM_TABLE = "{name} ({article}): {why}"
+NAMED_FROM_TABLE_BARE = "{name}: {why}"
+NAMED_SEVERAL = "Atti possibili, secondo la fase e la posizione: {names}."
+NOT_ACTIVE = "La redazione dell'atto a partire dal caso non è ancora attiva."
 # 79.19.40.40 (part 3d): the premise of an act for a client on the defence side («bozza») -- the charge to contest, then
 # the defence's first ground; with none, no act
 PREMISE_DEFENCE = "Linea della difesa: {tesi} ({norma})."
 PREMISE_DEFENCE_BARE = "Linea della difesa: {norma}."
+PREMISE_DEFENCE_THESIS = "Linea della difesa: {tesi}."     # 79.19.40.41 (part 2e): the user's line, no article («bozza»)
 PREMISE_NO_DEFENCE = ("L'analisi non ha individuato un motivo della difesa: l'atto non viene redatto. Indica la linea "
                       "difensiva che vuoi sostenere e lo redigo su quella.")
 
@@ -104,6 +120,12 @@ def table() -> Dict[str, Any]:
 
 def skeleton() -> Dict[str, Any]:
     return _load(SKELETON_FILE)
+
+
+def drafting_on() -> bool:
+    """79.19.40.41 (part 1): ACT_DRAFTING -- the act drafted from a narrated case (with REQUEST_TYPES on)."""
+    from .feature_flags import enabled
+    return enabled(ACT_FLAG, False)
 
 
 def _vlog(event: str, data: Dict[str, Any]) -> None:
@@ -283,6 +305,33 @@ def brief(state: Dict[str, Any], material: Dict[str, Any]) -> Dict[str, Any]:
         own = opinion_writer_defence(verified)
         out["difesa"] = next(({"norma": g["norma"], "tesi": g["tesi"], "fatti": g["fatti"]} for g in grounds
                               if own and _same(g["norma"], own)), None)
+        # 79.19.40.41 (part 2d): a defence ground is any delivered article with a «sì» or «dipende» that is not the
+        # charge or one of its aggravating circumstances (a justification, an excuse, a lesser qualification given as
+        # subordinate line, a mitigating circumstance) -- the first in delivery order leads when the defence line has
+        # none; only with none is the act not drafted. An aggravating circumstance is never a defence ground.
+        charge = list(out["addebito"]) + [x for x in _charged_here(state) if not any(_same(x, y) for y in
+                                                                                     out["addebito"])]
+        grounds = [g for g in grounds if not aggravating(state, g["norma"])]
+        if out["difesa"] is None:
+            ranked = defence_grounds(state, charge, [g["norma"] for g in grounds])
+            if ranked:
+                first = ranked[0]
+                hit = next((g for g in grounds if _same(g["norma"], first)), None)
+                if hit is None:
+                    hit = {"via": "principale", "norma": first, "tesi": _rubrica(state, first), "fatti": [],
+                           "pronunce": []}
+                grounds = [{**hit, "via": "principale"}] + [{**g, "via": "subordinata"} for g in grounds
+                                                             if g is not hit]
+                out["difesa"] = {"norma": hit["norma"], "tesi": hit["tesi"], "fatti": hit["fatti"]}
+                out["linea"] = dict(out["difesa"])
+                out["subordinata"] = [{"norma": g["norma"], "tesi": g["tesi"], "fatti": g["fatti"]}
+                                      for g in grounds[1:]]
+                out["approvati"] = [x for x in out["approvati"] if not any(_same(x, g["norma"]) for g in grounds)]
+                out["difesa_da"] = "approvati" if first in delivered(state) else "linee"
+        out["motivi"] = grounds
+        out["richieste"] = [{"via": g["via"], "norma": g["norma"], "oggetto": g["tesi"]} for g in grounds] + \
+            [{"via": "rimedio", "norma": r, "oggetto": ""} for r in remedies
+             if not any(_same(r, g["norma"]) for g in grounds)]
     sections = [k for k in ("autorita", "parti", "fatti", "linea", "subordinata", "motivi", "richieste", "termini")
                 if out.get(k)]
     _vlog("act_brief", {"sections": sections, "tokens": _tokens(brief_text(out)), "facts": len(facts),
@@ -291,6 +340,58 @@ def brief(state: Dict[str, Any], material: Dict[str, Any]) -> Dict[str, Any]:
                         "approvati": out["approvati"],                                  # 79.19.40.39.1 (part 4a)
                         **({"lato": out["lato"], "addebito": out["addebito"],
                             "difesa": (out.get("difesa") or {}).get("norma") or None} if defence else {})})
+    return out
+
+
+def _charged_here(state: Dict[str, Any]) -> List[str]:
+    """79.19.40.41 (part 2d): the case's charged articles (opinion_writer.charged_labels)."""
+    from . import opinion_writer
+    try:
+        return opinion_writer.charged_labels(state)
+    except Exception:           # noqa: BLE001 -- none read: the relabel's alone
+        return []
+
+
+def _rubrica(state: Dict[str, Any], label: str) -> str:
+    rec = (state.get("records") or {}).get(label) or {}
+    return " ".join(str(rec.get("rubrica") or "").split()).rstrip(".")
+
+
+_AGGRAVATING_RUBRICA_RE = re.compile(r"\baggravant\w*", re.IGNORECASE)       # «bozza» (79.19.40.41, part 2d)
+
+
+def aggravating(state: Dict[str, Any], label: str) -> bool:
+    """79.19.40.41 (part 2d): the article is an aggravating circumstance -- a c.p. article the method's circumstance
+    table holds as «aggravante» (61, 577, 583 …), or one whose rubrica names aggravating circumstances («Circostanze
+    aggravanti»). A mitigating circumstance (62, 62-bis) is not."""
+    from . import lawyer_method
+    from .plan_then_write import _code_key
+    number, _, code = str(label or "").strip().partition(" ")
+    if not number:
+        return False
+    if _AGGRAVATING_RUBRICA_RE.search(_rubrica(state, label)):
+        return True
+    if _code_key(code) != "c.p.":
+        return False
+    table = {str(c.get("label") or "").split()[0] for c in lawyer_method.data().get("circumstances") or []
+             if c.get("kind") == "aggravante" and str(c.get("label") or "").endswith("c.p.")}
+    return number in table
+
+
+def defence_grounds(state: Dict[str, Any], charge: Sequence[str], lines: Sequence[str] = ()) -> List[str]:
+    """79.19.40.41 (part 2d): the defence's grounds in delivery order -- every delivered article (delivered) with a
+    «sì» or «dipende» for this case (writer_approved «si» / «dipende», or an approved fit verdict), then the defence's
+    own lines (a lesser qualification given as subordinate line); never the charge, one of its aggravating
+    circumstances (aggravating), or a procedural article with no verdict."""
+    from . import fit_feed
+    log = state.get("writer_approved") if isinstance(state.get("writer_approved"), dict) else {}
+    approved = {str(x) for k in ("si", "dipende") for x in (log or {}).get(k) or []}
+    approved |= {str(k) for k, v in fit_feed.verdicts(state).items() if fit_feed.approved(v)}
+    out: List[str] = []
+    for x in [x for x in delivered(state) if x in approved] + [str(x) for x in lines or []]:
+        if any(_same(x, y) for y in charge) or aggravating(state, x) or any(_same(x, y) for y in out):
+            continue
+        out.append(x)
     return out
 
 
@@ -416,8 +517,9 @@ def premise(b: Dict[str, Any], blueprint: Optional[Dict[str, Any]] = None) -> st
             lines.append(CHARGE_LINE.format(norma=", ".join(b["addebito"])) + ".")
         own = b.get("difesa")
         if own:
-            lines.append(PREMISE_DEFENCE.format(tesi=own["tesi"], norma=own["norma"]) if own.get("tesi")
-                         else PREMISE_DEFENCE_BARE.format(norma=own["norma"]))
+            lines.append(PREMISE_DEFENCE.format(tesi=own["tesi"], norma=own["norma"]) if own.get("tesi") and
+                         own.get("norma") else PREMISE_DEFENCE_BARE.format(norma=own["norma"]) if own.get("norma")
+                         else PREMISE_DEFENCE_THESIS.format(tesi=own.get("tesi") or ""))
             if own.get("fatti"):
                 lines.append(PREMISE_BASIS.format(fatti=", ".join(own["fatti"]),
                                                   norme=", ".join(g["norma"] for g in b.get("motivi") or [])))
@@ -465,6 +567,28 @@ def compose(prep: Dict[str, Any], body: str = "", line: str = "") -> str:
     if not choice.get("act"):
         return "\n\n".join(x for x in (prep.get("premise") or "", ask_text(choice)) if x)
     return "\n\n".join(x for x in (act_line(choice), prep.get("premise") or "", (body or "").strip(), line) if x)
+
+
+def named_section(state: Dict[str, Any], case: str = "") -> str:
+    """79.19.40.41 (part 1, ACT_DRAFTING off): the opinion's closing section naming the act that fits -- the act the
+    request names, else the table's when exactly one act matches (with its article and the table's reason), else the
+    matching acts' names, else none; then NOT_ACTIVE. Logged «act_drafting»."""
+    bp = dict((state.get("intake") or {}).get("blueprint") or {})
+    choice = choose(bp, state.get("posture") or {}, case)
+    acts = [a for a in choice.get("acts") or [] if isinstance(a, dict) and a.get("name")]
+    lines: List[str] = []
+    if choice.get("source") == SOURCE_NAMED and acts:
+        lines.append(NAMED_FROM_REQUEST.format(name=acts[0]["name"]))
+    elif len(acts) == 1:
+        a = acts[0]
+        lines.append(NAMED_FROM_TABLE.format(name=a["name"], article=a["article"], why=a.get("why") or "").rstrip(": ")
+                     if a.get("article") else NAMED_FROM_TABLE_BARE.format(name=a["name"], why=a.get("why") or
+                                                                           "").rstrip(": "))
+    elif acts:
+        lines.append(NAMED_SEVERAL.format(names=", ".join(a["name"] for a in acts)))
+    _vlog(ACT_EVENT, {"on": False, "asked": bp.get("asked"), "also": list(bp.get("also") or []),
+                      "act_named": [a["name"] for a in acts], "table_rows": list(choice.get("rows_matched") or [])})
+    return "\n".join(([NAMED_HEAD] + lines if lines else []) + [NOT_ACTIVE])
 
 
 # --- 3.4 the act as text ----------------------------------------------------------------------------------------------------
@@ -835,6 +959,9 @@ def prepared(state: Dict[str, Any], seconds: float = 0.0) -> Dict[str, Any]:
         b["atto"] = choice["act"]["name"]
         if choice["act"].get("article"):        # 79.19.40.39 (part 2d): the act's governing article (the table's)
             b["atto_articolo"] = str(choice["act"]["article"])
+    _vlog(ACT_EVENT, {"on": True, "asked": bp.get("asked"), "also": list(bp.get("also") or []),
+                      "act_named": [a.get("name") for a in choice.get("acts") or []],
+                      "table_rows": list(choice.get("rows_matched") or [])})     # 79.19.40.41 (part 1)
     lead = premise(b, bp)
     wrong = side_defects(b, "", lead)       # 79.19.40.39.1 (part 4c): the premise never states the accusation's line
     if wrong:
@@ -847,6 +974,8 @@ def prepared(state: Dict[str, Any], seconds: float = 0.0) -> Dict[str, Any]:
         # 79.19.40.40 (part 3d): no defence ground -- the premise says so and no act is drafted
         prep["not_drafted"] = True
         prep["answer"] = lead
+        # 79.19.40.41 (part 2e): the next message is read as the defence line the user indicates
+        prep["pending"] = pending_of(prep, STAGE_DEFENCE)
         _vlog("act_not_drafted", {"why": "nessun motivo della difesa", "addebito": b.get("addebito") or []})
     return prep
 
@@ -1069,7 +1198,13 @@ def picked(pending: Dict[str, Any], message: str) -> Optional[Dict[str, Any]]:
 
 # --- 79.19.40.39 (part 2c / 2f): the reply to a pending question read first as its answer --------------------------------
 STAGE_VARIANTS, STAGE_QUESTION, STAGE_OFFER = "variants", "act_question", "offer"
+STAGE_DEFENCE = "defence_line"          # 79.19.40.41 (part 2e): after act_not_drafted, the user's defence line
 REASK_LEAD = "Per redigere l'atto mi serve la tua scelta."                  # «bozza»
+REASK_DEFENCE = ("Per redigere l'atto mi serve la linea difensiva da sostenere: indica la norma (ad esempio "
+                 "«art. 62 n. 6 c.p.») oppure la tesi in una frase.")                    # «bozza» (79.19.40.41, 2e)
+_NO_LINE_RE = re.compile(r"^\W*(?:no|non\s+so|non\s+saprei|boh|nessuna|niente|non\s+lo\s+so|vedi\s+tu|decidi\s+tu|"
+                         r"fai\s+tu)\b[\W\w]{0,20}$", re.IGNORECASE)                    # «bozza» (79.19.40.41, 2e)
+DEFENCE_MAX_CHARS = 400
 OFFER_LINE = "Se vuoi, posso redigere l'atto adatto a questa posizione: rispondi «sì» oppure indicami quale atto."
 OFFER_LINE_NAMED = "Se vuoi, posso redigere {name}: rispondi «sì» per procedere oppure indicami un altro atto."
 _YES_RE = re.compile(r"^\W*(?:s[iì]|certo|ok(?:ay)?|va\s+bene|procedi|prosegui|redigil[oa]|redigi|fallo|sì\s+grazie|si\s+"
@@ -1114,10 +1249,59 @@ def answered(pending: Dict[str, Any], message: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+def defence_answer(pending: Dict[str, Any], message: str) -> Optional[Dict[str, str]]:
+    """79.19.40.41 (part 2e): the defence line a reply to act_not_drafted indicates -- {norma, tesi}: the first article
+    it cites (citations.article_refs; the rest of the reply its thesis), else a short reply of its own words (at least
+    two words, at most DEFENCE_MAX_CHARS: a longer one is a case of its own) as the thesis; None when it indicates none
+    («sì», «no», «non so», an empty reply)."""
+    if (pending or {}).get("stage") != STAGE_DEFENCE:
+        return None
+    text = " ".join((message or "").split())
+    if not text or _YES_RE.match(text) or _NO_LINE_RE.match(text):
+        return None
+    from . import citations
+    try:
+        refs = citations.article_refs(text)
+    except Exception:           # noqa: BLE001 -- no article read
+        refs = []
+    if refs:
+        norma = citations.label(refs[0])
+        tesi = re.sub(r"\b(?:art(?:icol[oi])?\.?|artt\.)\s*\d[^,;.]*", "", text, flags=re.IGNORECASE).strip(" ,;.:-")
+        return {"norma": norma, "tesi": tesi if len(tesi.split()) >= 3 else ""}
+    if len(text.split()) < 2 or len(text) > DEFENCE_MAX_CHARS:
+        return None
+    return {"norma": "", "tesi": text.rstrip(".")}
+
+
+def from_defence(pending: Dict[str, Any], line: Dict[str, str]) -> Dict[str, Any]:
+    """79.19.40.41 (part 2e): the prep the act is drafted from on the user's defence line -- the kept brief with the line
+    as its defence ground (first motivo, the others subordinate), the premise again; the kept choice (its act, or the
+    question when it holds none)."""
+    b = dict(pending.get("brief") or {})
+    norma, tesi = str(line.get("norma") or ""), str(line.get("tesi") or "")
+    b["difesa"] = {"norma": norma, "tesi": tesi, "fatti": []}
+    b["linea"] = dict(b["difesa"])
+    b["difesa_da"] = "utente"
+    if norma:
+        others = [g for g in b.get("motivi") or [] if not _same(g.get("norma"), norma)]
+        b["motivi"] = [{"via": "principale", "norma": norma, "tesi": tesi, "fatti": [], "pronunce": []}] + \
+            [{**g, "via": "subordinata"} for g in others]
+        b["approvati"] = [x for x in b.get("approvati") or [] if not _same(x, norma)]
+    choice = dict(pending.get("choice") or {})
+    prep = {"kind": "act", "brief": b, "choice": choice, "premise": premise(b), "material": {}, "answer": ""}
+    if not choice.get("act"):
+        prep["answer"] = compose(prep)
+    _vlog("act_defence_line", {"norma": norma or None, "tesi": tesi[:120], "act": (choice.get("act") or {}).get(
+        "name") or None})
+    return prep
+
+
 def reask(pending: Dict[str, Any]) -> str:
     """The pending question again (no answer in the reply, no case of its own): the variants' list, the acts' list or
-    the open question, or the offer."""
+    the open question, or the offer. 79.19.40.41 (part 2e): the defence line's question (REASK_DEFENCE)."""
     p = pending or {}
+    if p.get("stage") == STAGE_DEFENCE:
+        return REASK_DEFENCE
     if p.get("stage") == STAGE_VARIANTS:
         b = p.get("brief") or {}
         return "\n\n".join([REASK_LEAD, variants_text(b.get("atto") or "", p.get("candidates") or [])])

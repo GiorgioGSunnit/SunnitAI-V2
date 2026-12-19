@@ -38,6 +38,7 @@ from src.rag import verbose_logger  # noqa: E402
 @pytest.fixture
 def on(monkeypatch):
     monkeypatch.setenv("REQUEST_TYPES", "true")
+    monkeypatch.setenv("ACT_DRAFTING", "true")   # 79.19.40.41: drafting from a case is its own switch
 
 
 @pytest.fixture

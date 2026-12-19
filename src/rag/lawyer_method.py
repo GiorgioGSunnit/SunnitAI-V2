@@ -1904,10 +1904,47 @@ def charge_pena(label: str, rows: Sequence[Dict[str, Any]]) -> Tuple[str, str]:
     ("", "") for another code's article (the store reads the c.p. alone: the pena then unknown)."""
     from . import procedural_facts
     number, _, code = str(label or "").partition(" ")
+    if number and code.strip() and code.strip() != "c.p.":
+        return law_pena(label, rows), ""
     if not number or code.strip() != "c.p.":
         return "", ""
     facts = procedural_facts.by_number(rows or []).get(number) or {}
     return str(facts.get("pena") or ""), number
+
+
+def law_pena(label: str, rows: Sequence[Dict[str, Any]]) -> str:
+    """79.19.40.41 (part 2a): a penal law's article's pena (interactive_flow.special_offence) -- read from its row's
+    text (procedural_facts.facts_of) when the rows hold it, the same act by case_frame.parse_article's law key; "" for
+    another article or no row. The c.p.'s number lists (rite gates, limits) never apply to it: charge_pena gives it
+    no number."""
+    from . import case_frame, procedural_facts
+    from .interactive_flow import special_offence
+    if not special_offence(label):
+        return ""
+    want = case_frame.parse_article(label)
+    for row in rows or []:
+        ref = row.get("_article")
+        if not ref or len(ref) != 2:
+            continue
+        got = case_frame.parse_article(f"{ref[0]} {ref[1]}")
+        if got.get("number") == want["number"] and got.get("code") == want["code"]:
+            pena = str((procedural_facts.facts_of(row) or {}).get("pena") or "") or _sanction_text(row)
+            if pena:
+                return pena
+    return ""
+
+
+def _sanction_text(row: Dict[str, Any]) -> str:
+    """79.19.40.41 (part 2a): the first piece of a law row's text, from its sanction formula
+    (procedural_facts._SANCTION_RE) to the end of the sentence, whose pena pena_of reads; "" for none."""
+    from . import procedural_facts
+    s = row.get("s") or {}
+    text = " ".join(str(s.get("plain_text") or s.get("abstract") or "").split())
+    for m in procedural_facts._SANCTION_RE.finditer(text):
+        piece = re.split(r"(?<=[.;])\s+", text[m.start():], maxsplit=1)[0]
+        if pena_of(piece).get("known"):
+            return piece
+    return ""
 
 
 def charge_rites(records: Dict[str, Dict[str, Any]], rows: Sequence[Dict[str, Any]], posture: Dict[str, Any],
@@ -1937,7 +1974,10 @@ def charge_rites(records: Dict[str, Dict[str, Any]], rows: Sequence[Dict[str, An
     threats = [x for x in _charged(records or {}) if (records or {})[x].get("side") == "threat" and _live(records[x])
                and issue_records.counted(x, str(records[x].get("rubrica") or ""))]
     label = posture_mod.heaviest([main_threat(records or {})] + threats, rows) if threats else ""
-    label = label or main_threat(records or {}) or article or next(iter(posture_mod.intake_charges(posture)), "")
+    # 79.19.40.41 (part 2a): several charged articles from intake -- the most serious sets the riti (heaviest), never
+    # the first
+    label = label or main_threat(records or {}) or article or posture_mod.heaviest(
+        posture_mod.intake_charges(posture), rows)
     pena_text, number = charge_pena(label, rows)
     if procedural_facts.confirmed_not_offence(number):     # 79.19.40.26 (part 4c): no offence, no rito
         return []

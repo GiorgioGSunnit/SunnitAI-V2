@@ -554,6 +554,12 @@ ROLE_NUMBERS_EVENT = "role_by_numbers"
 ROLE_KINDS = ("claim_against_client", "charge_against_client", "decision_against_client", "client_claims",
               "client_appeals_or_applies", "none")
 ROLE_TOKENS = 400
+# 79.19.40.41 (part 2c): on a long document the call ran out of tokens («chiamata fallita: LengthFinishReasonError»)
+# listing every sentence about the client, «none» ones included -- now no item for kind «none» (ROLE_SYSTEM), at most
+# ROLE_MAX_ITEMS items, and a cut reply keeps its complete items (salvage)
+ROLE_MAX_ITEMS = 12
+ROLE_NONE = "none"
+_ROLE_ITEM_RE = re.compile(r"\{\s*\"id\"\s*:\s*\"([^\"]{1,12})\"\s*,\s*\"tipo\"\s*:\s*\"([a-z_]{1,40})\"\s*\}")
 ROLE_DEADLINE_S = 20.0
 BY_NUMBERS = "numeri"
 ROLE_SYSTEM = (                                                                                            # «bozza»
@@ -568,10 +574,27 @@ ROLE_SYSTEM = (                                                                 
     "ordinanza, sanzione, atto dell'amministrazione);\n"
     "- client_claims: il cliente chiede qualcosa ad altri o agisce contro di loro (denuncia, querela, citazione, "
     "domanda di risarcimento);\n"
-    "- client_appeals_or_applies: il cliente impugna un provvedimento o presenta un'istanza o un ricorso;\n"
-    "- none: la frase parla del cliente ma non dice nessuna di queste cose.\n"
-    "Rispondi solo con un oggetto JSON: {\"frasi\": [{\"id\": \"S…\", \"tipo\": \"…\"}]}; nessuna frase: "
-    "{\"frasi\": []}. Non copiare le frasi.")
+    "- client_appeals_or_applies: il cliente impugna un provvedimento o presenta un'istanza o un ricorso.\n"
+    "Non elencare le frasi che non dicono nessuna di queste cose. Elenca al massimo {max_items} frasi, le più chiare, "
+    "nell'ordine del testo.\n"
+    "Rispondi solo con un oggetto JSON: {{\"frasi\": [{{\"id\": \"S…\", \"tipo\": \"…\"}}]}}; nessuna frase: "
+    "{{\"frasi\": []}}. Non copiare le frasi.")
+
+
+def role_system() -> str:
+    """ROLE_SYSTEM with its cap (ROLE_MAX_ITEMS)."""
+    return ROLE_SYSTEM.format(max_items=ROLE_MAX_ITEMS)
+
+
+def cut_content(exc: BaseException) -> str:
+    """79.19.40.41 (part 2c): the text a call cut by its length had written («LengthFinishReasonError»: its
+    .completion's first choice), "" for any other failure."""
+    if "Length" not in type(exc).__name__:
+        return ""
+    try:
+        return str(exc.completion.choices[0].message.content or "")      # type: ignore[attr-defined]
+    except Exception:           # noqa: BLE001 -- nothing to keep
+        return ""
 
 
 def role_numbers_on() -> bool:
@@ -609,14 +632,17 @@ def role_by_numbers(text: str, client: str, call: Optional[Callable[[List[Any]],
     sents = case_frame.numbered_sentences(text or "")
     out: Dict[str, Any] = {"ids": [], "kinds": {}, "dropped": [], "sentences": len(sents)}
     human = f"CLIENTE: {client}\nFRASI:\n" + "\n".join(f"{x['id']} {x['text']}" for x in sents)
-    messages = [SystemMessage(content=ROLE_SYSTEM), HumanMessage(content=human)]
+    messages = [SystemMessage(content=role_system()), HumanMessage(content=human)]
     pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="role_by_numbers")
     try:
         raw = pool.submit(contextvars.copy_context().run, call or _role_default_call, messages
                           ).result(timeout=ROLE_DEADLINE_S)
     except Exception as exc:        # noqa: BLE001 -- no reading: the intake's role
-        out["error"] = f"chiamata fallita: {type(exc).__name__}"
-        return out
+        raw = cut_content(exc)      # 79.19.40.41 (part 2c): a reply cut by its length keeps its complete items
+        if not raw:
+            out["error"] = f"chiamata fallita: {type(exc).__name__}"
+            return out
+        out["cut"] = type(exc).__name__
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
     m = re.search(r"\{.*\}", str(raw or ""), re.DOTALL)
@@ -626,14 +652,24 @@ def role_by_numbers(text: str, client: str, call: Optional[Callable[[List[Any]],
         data = None
     items = data.get("frasi") if isinstance(data, dict) else None
     if not isinstance(items, list):
-        out["error"] = "risposta non JSON" if not isinstance(data, dict) else "manca «frasi»"
-        return out
+        salvaged = [{"id": a, "tipo": b} for a, b in _ROLE_ITEM_RE.findall(str(raw or ""))]
+        if not salvaged:
+            out["error"] = "risposta non JSON" if not isinstance(data, dict) else "manca «frasi»"
+            return out
+        items = salvaged            # 79.19.40.41 (part 2c): the complete items of a cut reply
+        out["salvaged"] = len(salvaged)
     known = {x["id"] for x in sents}
     for item in items:
         if not isinstance(item, dict):
             continue
         sid = case_frame._ids_of(item.get("id"))
         kind = str(item.get("tipo") or item.get("kind") or "").strip().lower()
+        if kind == ROLE_NONE:       # 79.19.40.41 (part 2c): a «none» item says nothing of the role
+            continue
+        if len(out["ids"]) >= ROLE_MAX_ITEMS:
+            out.setdefault("capped", 0)
+            out["capped"] += 1
+            continue
         if not sid or sid[0] not in known:
             out["dropped"].append({"id": str(item.get("id")), "tipo": kind, "why": "id inesistente"})
         elif kind not in ROLE_KINDS:
@@ -915,7 +951,13 @@ def applied(result: Dict[str, Any], message: str, upload: str = "", refers_to_up
     if row["route"] == "case_first":
         out["route"] = intake.route_of(out, bool(upload))
     elif row["route"] == ROUTE_ACT:
-        out["route"] = ROUTE_ACT
+        from . import act_drafting
+        if act_drafting.drafting_on():
+            out["route"] = ROUTE_ACT
+        else:                   # 79.19.40.41 (part 1, ACT_DRAFTING off): the opinion, closing on the act named
+            out["deliverable"], out["form"] = "parere", "parere"
+            out["route"] = intake.route_of(out, bool(upload))
+            out["act_drafting"] = False
     elif row["route"] == "generation":
         out["route"] = intake.GENERATION
     elif row["route"] == "ask":                 # 79.19.40.39 (part 2c): no case, no opinion

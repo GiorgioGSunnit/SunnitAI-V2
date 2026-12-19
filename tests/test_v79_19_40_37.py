@@ -39,6 +39,7 @@ def _never(*a, **k):
 @pytest.fixture
 def on(monkeypatch):
     monkeypatch.setenv("REQUEST_TYPES", "true")
+    monkeypatch.setenv("ACT_DRAFTING", "true")   # 79.19.40.41: drafting from a case is its own switch
 
 
 @pytest.fixture
@@ -219,6 +220,7 @@ def _routed(monkeypatch, asked, given, result=None):
     ("atto", "niente", IN.GENERATION, RB.TODAY, "atto"),
 ])
 def test_each_row_routed_as_written(monkeypatch, asked, given, route, form, deliverable):
+    monkeypatch.setenv("ACT_DRAFTING", "true")   # 79.19.40.41: the act rows route to the act only with drafting on
     _, got = _routed(monkeypatch, asked, given)
     assert (got["route"], got["form"], got["deliverable"]) == (route, form, deliverable)
 

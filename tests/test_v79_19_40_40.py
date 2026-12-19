@@ -192,6 +192,7 @@ def test_part1_off_the_frame_asks_for_quotes_as_before(monkeypatch):
 @pytest.fixture
 def role_on(monkeypatch):
     monkeypatch.setenv("REQUEST_TYPES", "true")
+    monkeypatch.setenv("ACT_DRAFTING", "true")   # 79.19.40.41: drafting from a case is its own switch
     monkeypatch.setenv("ROLE_BY_NUMBERS", "true")
 
     def never(*a, **k):
@@ -303,6 +304,7 @@ def test_part2_the_role_follows_from_the_kinds_defence_first(kinds, family, side
 
 def test_part2_off_the_patterns_read_as_before(monkeypatch):
     monkeypatch.setenv("REQUEST_TYPES", "true")
+    monkeypatch.setenv("ACT_DRAFTING", "true")   # 79.19.40.41: drafting from a case is its own switch
     monkeypatch.delenv("ROLE_BY_NUMBERS", raising=False)
 
     def never(messages):
@@ -385,6 +387,7 @@ def test_part3b_the_group_s_limit_holds(monkeypatch):
 
 def _form_write(monkeypatch, logged):
     monkeypatch.setenv("REQUEST_TYPES", "true")
+    monkeypatch.setenv("ACT_DRAFTING", "true")   # 79.19.40.41: drafting from a case is its own switch
     monkeypatch.setenv("WRITER_APPROVED", "true")
     monkeypatch.setattr(O, "material", lambda st, v: {"lines": ["1062 c.c."], "general_part": [], "grade3": [],
                                                       "grade2": [], "grade2_why": {}, "grade2_withheld": []})
@@ -454,6 +457,7 @@ def test_part3d_no_defence_ground_no_act(monkeypatch, logged):
 
 def test_part3d_the_brief_marks_the_defence_s_own_ground(monkeypatch):
     monkeypatch.setenv("REQUEST_TYPES", "true")
+    monkeypatch.setenv("ACT_DRAFTING", "true")   # 79.19.40.41: drafting from a case is its own switch
     verified = {"analysis": {"linea_principale": {"articolo": "640 c.p.", "stato": "verificata", "tesi": "truffa"},
                              "linea_subordinata": {"articolo": "61 c.p.", "stato": "verificata",
                                                    "tesi": "Le aggravanti concomitanti rafforzano l'addebito"}},

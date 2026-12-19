@@ -1873,6 +1873,41 @@ def article_block(t: Dict[str, Any]) -> str:
     return out
 
 
+# 79.19.40.41 (part 2b): the charged articles as a fixed block -- only those are charged; any other approved article is
+# the defence's or a risk, never part of the charge (bozza)
+CHARGED_LEAD = "Articoli contestati (l'imputazione è soltanto questa)"
+CHARGED_RULE = ("Sono contestati soltanto gli articoli elencati qui sopra. Ogni altro articolo che ti è dato va presentato "
+                "come norma considerata dalla difesa o come rischio da valutare, mai come parte dell'imputazione.")
+
+
+def charged_labels(state: Dict[str, Any]) -> List[str]:
+    """79.19.40.41 (part 2b): the articles the case charges, in a penal matter -- the verified frame's charges
+    (case_frame.charges) that are penal provisions, the intake's contestazione (posture.intake_charges) and the records
+    charged as named in the case or by the frame (posture.NAMED_WHY, FRAME_WHY); [] outside a penal matter."""
+    from . import case_frame, lawyer_method, posture as posture_mod
+    posture = (state or {}).get("posture") or {}
+    if lawyer_method._family_key(posture) != "penale":
+        return []
+    records = (state or {}).get("records") or {}
+    out: List[str] = []
+    for x in case_frame.charges(state) + posture_mod.intake_charges(posture):
+        if x and x not in out and case_frame.is_penal(case_frame.parse_article(x)):
+            out.append(x)
+    for x in lawyer_method._charged(records):
+        if (records.get(x) or {}).get("side_why") in (posture_mod.NAMED_WHY, posture_mod.FRAME_WHY) and x not in out:
+            out.append(x)
+    return out
+
+
+def charged_block(labels: Sequence[str]) -> str:
+    """79.19.40.41 (part 2b): the writer's fixed block of the charged articles, then the rule; "" for none."""
+    if not labels:
+        return ""
+    from . import corpus_laws
+    return f"{CHARGED_LEAD}:\n" + "\n".join(f"- art. {corpus_laws.cited_label(x)}" for x in labels) + \
+        f"\n{CHARGED_RULE}"
+
+
 def human_message(case: str, texts: Sequence[Dict[str, Any]], rendered: str, questions: str = "",
                   reference: str = "", open_questions: Sequence[str] = (), note: str = "",
                   cover: Sequence[str] = (), figures: Sequence[str] = ()) -> str:
@@ -3949,6 +3984,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     form = istituti_form(state)         # 79.19.40.37 (REQUEST_TYPES): the institutes form's own instruction
     # 79.19.40.39 (part 1e); 79.19.40.40 (part 3c): the form's own number (WRITER_MUST_ADDRESS_FORM, 0: none)
     must = [x for x in fit_feed.must_address(state, given_material, form=bool(form)) if x in given]
+    charged = charged_labels(state)     # 79.19.40.41 (part 2b): only these are charged
 
     def make_human(ts: Sequence[Dict[str, Any]]) -> str:      # 79.19.40.33 (part 1): rebuilt after a context cut
         out = human_message(case, ts, rendered, questions_line(state) or asked_line(state), reference,   # v79.19.16:
@@ -3957,6 +3993,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                             cover=cover,    # 79.19.40.30 (part 2, WRITER_COVER_GIVEN)
                             figures=fixed)  # 79.19.40.31 (part 2, BODY_FIGURES_FROM_BLOCK)
         out += f"\n\n{fit_feed.must_block(must)}" if must else ""       # 79.19.40.39 (part 1e, WRITER_APPROVED)
+        out += f"\n\n{charged_block(charged)}" if charged else ""       # 79.19.40.41 (part 2b)
         return out + (f"\n\n{PROCEDURE_HEADING}:\n{PROCEDURE_NONE_WRITER}" if no_procedure else "")
     human = make_human(texts)
     sources = given_rulings(texts)                 # v79.19.33: the checked rulings given as sources
