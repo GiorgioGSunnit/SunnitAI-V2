@@ -229,6 +229,15 @@ def quote_match_min() -> float:
     return value if 0 < value <= 1 else QUOTE_MATCH_DEFAULT
 
 
+def scan_plain(value: Any) -> str:
+    """79.19.40.39.1 (part 3): scan_normal without its two-letter mappings (rn/m, vv/w, cl/d) -- a scan's «dcl» for
+    «del» is one look-alike swap here, where scan_normal makes it «dd»."""
+    import unicodedata
+    s = _HYPHEN_BREAK_RE.sub(r"\1\2", str(value or "").replace("\u00ad", ""))
+    s = "".join(c for c in unicodedata.normalize("NFKD", s.lower()) if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9]", "", s.translate(_SCAN_CHARS))
+
+
 def scan_normal(value: Any) -> str:
     """The text as the similarity reads it: line-break hyphenation joined, accents folded, lower case, the scan's
     confusions mapped on both sides (0/o, 1/l/i/|, 5/s, rn/m, vv/w, cl/d), every character but a-z and 0-9 out
@@ -290,11 +299,12 @@ _SCAN_NEG_AUX = ("e", "stato", "stata", "stati", "state", "era", "fu", "sono", "
                  "aveva", "essere", "piu", "gia", "ancora", "affatto")
 
 
-def scan_tokens(value: Any) -> List[str]:
+def scan_tokens(value: Any, plain: bool = False) -> List[str]:
     """The text's words as the similarity reads them (scan_normal, each word on its own; line-break hyphenation joined
-    first); empty ones out."""
+    first); empty ones out. plain (79.19.40.39.1): scan_plain's form of the same words."""
     s = _HYPHEN_BREAK_RE.sub(r"\1\2", str(value or "").replace("\u00ad", ""))
-    return [w for w in (scan_normal(x) for x in re.split(r"[\s/\-–—]+", s)) if w]
+    words = [x for x in re.split(r"[\s/\-–—]+", s) if scan_normal(x)]
+    return [scan_plain(x) if plain else scan_normal(x) for x in words]
 
 
 def _one_edit(a: str, b: str) -> bool:
@@ -309,33 +319,95 @@ def _one_edit(a: str, b: str) -> bool:
     return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)))
 
 
-def _scan_word(q: str, t: str) -> bool:
-    """One quote word against one text word: equal, or -- a word of five letters or more with no digit -- one character
-    off (a scan's confusion the normal form does not map)."""
+# 79.19.40.39.1 (part 3): the characters a scan swaps for one another that scan_normal does not map (on its output:
+# 0/o, 1/i/l, 5/s, rn/m, vv/w, cl/d already one) -- such a swap costs half an edit; «e»/«o» and «a»/«o» are no
+# look-alikes here (a conjunction, a gender: a changed meaning)
+_SCAN_LOOKALIKE = {frozenset(x) for x in (("c", "e"), ("c", "o"), ("n", "u"), ("n", "r"), ("h", "b"), ("f", "t"),
+                                         ("l", "t"), ("u", "v"), ("g", "q"))}
+_SCAN_WORDS_MAX = 3         # a quote word split into at most three of the text's, or at most three joined into one
+
+
+def _scan_cost(a: str, b: str, swaps_only: bool = False) -> float:
+    """The edit cost between two normalised words: a look-alike swap (_SCAN_LOOKALIKE) or a doubled character half an
+    edit, a character dropped or added one, any other swap one and a half (a scan swaps look-alikes; «dalla» for
+    «della» is a word); a word holding a digit only equal (scan_numbers checks the numbers). swaps_only: words a scan
+    split or joined -- look-alike swaps alone (no character added or dropped)."""
+    if a == b:
+        return 0.0
+    if any(c.isdigit() for c in a + b):
+        return float("inf")
+    inf = float("inf")
+    n, m = len(a), len(b)
+    prev = [(inf if swaps_only and j else j * 1.0) for j in range(m + 1)]
+    for i in range(1, n + 1):
+        cur = [inf if swaps_only else i * 1.0] + [0.0] * m
+        for j in range(1, m + 1):
+            same = a[i - 1] == b[j - 1]
+            look = frozenset((a[i - 1], b[j - 1])) in _SCAN_LOOKALIKE
+            sub = 0.0 if same else 0.5 if look else (inf if swaps_only else 1.5)
+            dele = inf if swaps_only else 0.5 if i >= 2 and a[i - 1] == a[i - 2] else 1.0   # a doubled character
+            ins = inf if swaps_only else 0.5 if j >= 2 and b[j - 1] == b[j - 2] else 1.0
+            cur[j] = min(prev[j - 1] + sub, prev[j] + dele, cur[j - 1] + ins)
+        prev = cur
+    return prev[m]
+
+
+def _scan_allowance(a: str, b: str) -> float:
+    """What a word may differ by: up to four letters one look-alike swap (half an edit); five to seven one edit (a
+    character dropped or added, or two look-alikes); eight to eleven one and a half; twelve or more two."""
+    n = max(len(a), len(b))
+    return 0.5 if n <= 4 else 1.0 if n <= 7 else 1.5 if n <= 11 else 2.0
+
+
+def _scan_word(q: str, t: str, joined: bool = False) -> bool:
+    """One quote word (or quote words joined) against one text word (or text words joined): equal, or within the
+    allowance of a scan's differences (_scan_cost, _scan_allowance). 79.19.40.39.1 (part 3): short words too (one
+    look-alike swap), and long words more than one; words split or joined (joined) by look-alike swaps only -- «reato
+    o» is no «reato» with a doubled «o»."""
     if q == t:
         return True
-    return len(q) >= 5 and len(t) >= 5 and not any(c.isdigit() for c in q + t) and _one_edit(q, t)
+    return _scan_cost(q, t, swaps_only=joined) <= _scan_allowance(q, t)
 
 
-def scan_align(q: Sequence[str], t: Sequence[str], k: int) -> Optional[Tuple[int, int]]:
-    """The quote's words matched one by one from the text's word k, nothing skipped on either side: each word equal (or
-    one character off, _scan_word), a quote word split by the scan into two or three of the text's, or two quote words
-    joined into one of the text's. (first, end) of the text's words matched; None when they do not match."""
-    j, start = 0, k
-    while j < len(q):
-        if k >= len(t):
+def scan_align(q: Sequence[str], t: Sequence[str], k: int, reach: Optional[Dict[str, Any]] = None,
+               plain: Optional[Tuple[Sequence[str], Sequence[str]]] = None) -> Optional[Tuple[int, int]]:
+    """The quote's words matched one by one from the text's word k, nothing skipped on either side: each word within a
+    scan's differences (_scan_word), a quote word split by the scan into two or three of the text's, or two or three
+    quote words joined into one of the text's -- every way tried (79.19.40.39.1, part 3: the .39 match took the first
+    way that fit and failed where a word joined to the next fitted it alone). (first, end) of the text's words matched;
+    None when they do not match. reach: the furthest quote word matched and the words where it stopped (the log).
+    plain: the same words in scan_plain's form (scan_tokens plain), tried when scan_normal's do not match."""
+    from functools import lru_cache
+    nq, nt = len(q), len(t)
+    qp, tp = plain if plain and len(plain[0]) == nq and len(plain[1]) == nt else (None, None)
+
+    def fits(j: int, a: int, i: int, b: int) -> bool:
+        joined = a > 1 or b > 1
+        if _scan_word("".join(q[j:j + a]), "".join(t[i:i + b]), joined):
+            return True
+        return qp is not None and _scan_word("".join(qp[j:j + a]), "".join(tp[i:i + b]), joined)
+
+    @lru_cache(maxsize=None)
+    def go(j: int, i: int) -> Optional[int]:
+        if j == nq:
+            return i
+        if reach is not None and j >= reach.get("at", -1):
+            reach.update(at=j, quote_word=q[j], text_word=t[i] if i < nt else "")
+        if i >= nt:
             return None
-        if _scan_word(q[j], t[k]):
-            j, k = j + 1, k + 1
-        elif k + 1 < len(t) and q[j] == t[k] + t[k + 1]:
-            j, k = j + 1, k + 2
-        elif k + 2 < len(t) and q[j] == t[k] + t[k + 1] + t[k + 2]:
-            j, k = j + 1, k + 3
-        elif j + 1 < len(q) and q[j] + q[j + 1] == t[k]:
-            j, k = j + 2, k + 1
-        else:
-            return None
-    return start, k
+        for a in range(1, _SCAN_WORDS_MAX + 1):
+            if j + a > nq:
+                break
+            for b in range(1, _SCAN_WORDS_MAX + 1):
+                if i + b > nt or (a > 1 and b > 1):
+                    break
+                if fits(j, a, i, b):
+                    end = go(j + a, i + b)
+                    if end is not None:
+                        return end
+        return None
+    end = go(0, k)
+    return (k, end) if end is not None else None
 
 
 def _scan_negated(t: Sequence[str], first: int, q: Sequence[str]) -> bool:
@@ -371,13 +443,28 @@ def scan_found(text: str, quote: str) -> bool:
     have = set(scan_numbers(text))
     missing = [n for n in dict.fromkeys(scan_numbers(quote)) if n not in have]
     q, t = scan_tokens(quote), scan_tokens(text)
-    spans = [got for k in range(len(t)) for got in [scan_align(q, t, k)] if got] if score >= bound else []
+    plain = (scan_tokens(quote, plain=True), scan_tokens(text, plain=True))
+    reach: Dict[str, Any] = {}
+    spans = []
+    if score >= bound and q:
+        # only the text words where the quote's first word (or a piece of it) can start
+        for k in range(len(t)):
+            if not (_scan_word(q[0], t[k]) or _scan_word(plain[0][0], plain[1][k]) or q[0].startswith(t[k][:2])
+                    or t[k].startswith(q[0][:2])):
+                continue
+            got = scan_align(q, t, k, reach, plain)
+            if got:
+                spans.append(got)
     aligned = bool(spans)
     negated = aligned and all(_scan_negated(t, first, q) for first, _ in spans)
     passed = score >= bound and aligned and not negated and not missing
     _log("frame_quote_match", {"score": round(score, 3), "min": bound, "aligned": aligned, "negated": negated,
                                "passed": passed, "quote": _flat(quote)[:160],
-                               **({"numbers_missing": missing} if missing else {})})
+                               **({"numbers_missing": missing} if missing else {}),
+                               # 79.19.40.39.1 (part 3): where the alignment stopped -- the quote's word and the text's
+                               **({"stopped": {"word": reach.get("at"), "quote_word": reach.get("quote_word"),
+                                               "text_word": reach.get("text_word")}}
+                                  if score >= bound and not aligned and reach else {})})
     return passed
 
 
@@ -1531,6 +1618,96 @@ def parse_reply(raw: Any) -> Dict[str, Any]:
 
 RULE_FIELDS = ("quesiti",)       # v79.19.15 (release): the fields a call not back takes from the rules' own values
 
+# --- 79.19.40.39.1 (part 3): a description where a quote was asked, asked again once by sentence id ----------------------
+QUOTE_KEYS = ("frase", "perche", "perché")
+QUOTE_FIELDS = ("cliente", "ruolo", "rito", "stadio", "addebito_o_domanda", "istituto")
+QUOTE_REASK_EVENT = "frame_quote_reask"
+QUOTE_REASK_SYSTEM = (                                                                                     # «bozza»
+    "Sei un avvocato italiano. Per ciascun campo elencato è stata scritta una descrizione dove era chiesta una "
+    "citazione del testo. Ricevi il testo in frasi numerate (S1, S2, …). Per ciascun campo indica l'id della frase "
+    "del testo che dice ciò che il campo afferma. Rispondi solo con un oggetto JSON: {\"1\": \"S…\", \"2\": \"S…\"}; "
+    "per un campo che nessuna frase dice: null. Non copiare le frasi.")
+
+
+def _field_items(raw: Dict[str, Any], field: str) -> List[Dict[str, Any]]:
+    """The reply's dicts of a field (the charge may be a list, or under «addebito» / «domanda»)."""
+    got = _get(raw, field, field.replace("_o_", "/"))
+    if got is None and field == "addebito_o_domanda":
+        got = _get(raw, "addebito", "domanda")
+    items = got if isinstance(got, list) else [got]
+    return [x for x in items if isinstance(x, dict)]
+
+
+def described_quotes(raw: Any, text: str) -> List[Dict[str, Any]]:
+    """The quotes of the reply that are descriptions: a «frase» / «perché» with no quote marks, not in the text
+    (quote_check) and scoring below QUOTE_MATCH_MIN on it (scan_score) -- a passage of the text would match. [{field,
+    item (the dict), key, said}] in the fields' order."""
+    if not isinstance(raw, dict):
+        return []
+    out = []
+    bound = quote_match_min()
+    for field in QUOTE_FIELDS:
+        for item in _field_items(raw, field):
+            key = next((k for k in QUOTE_KEYS if isinstance(item.get(k), str) and item[k].strip()), "")
+            if not key:
+                continue
+            said = item[key]
+            if _ap().quotes(said) or quote_check(text, said)[0]:
+                continue
+            if scan_score(text, said) >= bound:
+                continue
+            out.append({"field": field, "item": item, "key": key, "said": " ".join(said.split())})
+    return out
+
+
+def reask_by_sentence(raw: Dict[str, Any], text: str, call: Optional[Callable[[List[Any], Dict[str, Any]], str]],
+                      deadline: float) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any]]:
+    """79.19.40.39.1 (part 3): the descriptions (described_quotes) asked again once by sentence id, as READ_PROCEDURAL
+    asks for its events (read_procedural.case_sentences numbers the text) -- one call (the frame's own kwargs, its
+    deadline), each field given the sentence its id names (the text's own words, so the quote is the text's). (the
+    reply with those sentences in place, or None when nothing was asked or nothing came back; the log)."""
+    from langchain_core.messages import HumanMessage, SystemMessage
+    from . import read_procedural
+    found = described_quotes(raw, text)
+    log: Dict[str, Any] = {"fields": [d["field"] for d in found], "said": [d["said"][:160] for d in found], "ids": {},
+                           "placed": []}
+    if not found:
+        return None, log
+    sents = read_procedural.case_sentences(text)
+    by_id = {s["id"].upper(): s["text"] for s in sents}
+    human = ("TESTO (frasi numerate):\n" + "\n".join(f"{s['id']} {' '.join(s['text'].split())}" for s in sents)
+             + "\n\nCAMPI:\n" + "\n".join(f"{i}. {d['field']}: {d['said']}" for i, d in enumerate(found, 1)))
+    messages = [SystemMessage(content=QUOTE_REASK_SYSTEM), HumanMessage(content=human)]
+    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="case_frame_reask")
+    t0 = time.time()
+    try:
+        job = pool.submit(contextvars.copy_context().run, call or _default_call, messages, request_kwargs())
+        reply = job.result(timeout=deadline)
+        from .llm_reply import parse_json_reply
+        got = parse_json_reply(reply if isinstance(reply, str) else str(reply or ""))
+    except Exception as exc:        # noqa: BLE001 -- not back, not readable: the frame as verified
+        log["error"] = f"{type(exc).__name__}: {exc}"[:200]
+        got = None
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    log["seconds"] = round(time.time() - t0, 3)
+    if not isinstance(got, dict):
+        return None, log
+    out = json.loads(json.dumps(raw, ensure_ascii=False))
+    placed = 0
+    for i, d in enumerate(found, 1):
+        sid = str(got.get(str(i)) or "").strip().upper().replace(" ", "")
+        log["ids"][str(i)] = sid or None
+        if sid not in by_id:
+            continue
+        for field_item in _field_items(out, d["field"]):
+            if field_item.get(d["key"]) == d["item"].get(d["key"]):
+                field_item[d["key"]] = by_id[sid]
+                log["placed"].append(d["field"])
+                placed += 1
+                break
+    return (out if placed else None), log
+
 
 def read(text: str, call: Optional[Callable[[List[Any], Dict[str, Any]], str]] = None,
          rito_hint: str = "", fallback: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -1602,8 +1779,18 @@ def read(text: str, call: Optional[Callable[[List[Any], Dict[str, Any]], str]] =
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
     from_rules: List[str] = []
+    reask_log: Optional[Dict[str, Any]] = None
     if status == OK:
         result = verify(raw, text, rito_hint)
+        # 79.19.40.39.1 (part 3): a description where a quote was asked -- asked again once by sentence id
+        if described_quotes(raw, text):
+            again, reask_log = reask_by_sentence(raw, text, call, float(config().get("deadline_s") or 15))
+            if again is not None:
+                second = verify(again, text, rito_hint)
+                reask_log["verified_before"], reask_log["verified_after"] = result["verified"], second["verified"]
+                if len(second["verified"]) >= len(result["verified"]):
+                    raw, result = again, second
+            _log(QUOTE_REASK_EVENT, reask_log)
         if rules_quesiti(result, text, (fallback or {}).get("quesiti")):      # v79.19.16 (item 1): no model quesito
             from_rules = ["quesiti"]                                            # verified -- the rules'
     else:

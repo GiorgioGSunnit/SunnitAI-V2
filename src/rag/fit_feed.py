@@ -76,6 +76,10 @@ MUST_ADDRESS_LEAD = "Articoli da trattare uno per uno"
 MUST_ADDRESS_RULE = (
     "\nPer ciascuno degli «Articoli da trattare uno per uno»: argomentalo sul caso, oppure accantonalo in una frase che "
     "ne dice il motivo (ad esempio: «L'art. … non si applica perché …»). Non ometterne nessuno.")
+# 79.19.40.39.1 (part 5a): the institutes form's own wording of the duty
+MUST_ADDRESS_RULE_FORM = (
+    "\nPer ciascuno degli «Articoli da trattare uno per uno»: trattalo come istituto in un suo paragrafo, oppure "
+    "accantonalo in una frase che ne dice il motivo (ad esempio: «L'art. … non rileva perché …»). Non ometterne nessuno.")
 REPAIR_SYSTEM = (
     "Sei un avvocato italiano. Il parere già scritto non tratta gli articoli elencati. Per ciascuno scrivi una o due "
     "frasi, sul caso e sul testo dell'articolo che ti è dato: o lo argomenti, o lo accantoni dicendone il motivo. Cita "
@@ -444,16 +448,21 @@ def after_line(state: Dict[str, Any], verified: Optional[Dict[str, Any]], postur
             have.setdefault(flow._key(r["_article"]), r)
     lines = opinion_writer.line_labels(verified)
     feed: List[Tuple[str, str]] = []
+    phases: Dict[str, float] = {}           # 79.19.40.39.1 (part 5d): where the seconds go
+    t = time.time()
     if same_unit_on() and lines:
         feed += [(x, SRC_SAME_UNIT) for x in same_unit(state, lines[0], have, query, call, fetch)]
+        phases["same_unit"] = round(time.time() - t, 2)
     if grade2_on():
         feed += [(x, SRC_GRADE3) for x in graded_unjudged(state, 3)]
         feed += [(x, SRC_GRADE2) for x in graded_unjudged(state, 2)]
     named: Dict[str, str] = {}
     if name_step_on():
+        t = time.time()
         for x, inst in name_step(state, nearest):
             feed.append((x, SRC_NAME))
             named[x] = inst
+        phases["name_step"] = round(time.time() - t, 2)
     if not general_part_gate_on():
         feed += [(x, SRC_GENERAL) for x in state.get("general_part_open") or []]
     judged = judged_keys(state)
@@ -480,14 +489,23 @@ def after_line(state: Dict[str, Any], verified: Optional[Dict[str, Any]], postur
     send, left = todo[:room], todo[room:]
     b["left_out"] += [{"article": x, "source": s} for x, s in left]
     missing = [x for x, _ in send if key_of(x) not in have]
+    t = time.time()
     added = opinion_writer.graph_rows(missing, fetch) if missing else []
+    if missing:
+        phases["rows"] = round(time.time() - t, 2)
     for r in added:
         have.setdefault(flow._key(r["_article"]), r)
     labels = [x for x, _ in send if key_of(x) in have]
     no_text = [x for x, _ in send if key_of(x) not in have]
     got: Dict[str, Dict[str, Any]] = {}
+    calls: List[Dict[str, Any]] = []
     if labels:
+        t = time.time()
+        state.pop("fit_calls_last", None)
         got = (judge or flow._co_cited_judge)(state, posture, labels, have) or {}
+        phases["judge"] = round(time.time() - t, 2)
+        calls = [{k: c.get(k) for k in ("batch", "norms", "seconds", "status", "retried", "retry", "deadline_s")
+                  if c.get(k) is not None} for c in state.pop("fit_calls_last", None) or [] if isinstance(c, dict)]
         fit = state.setdefault("applicability", {"judge": "writer", "verdicts": {}})
         fit.setdefault("verdicts", {}).update(got)
     b["judged"] += len(labels)
@@ -496,7 +514,8 @@ def after_line(state: Dict[str, Any], verified: Optional[Dict[str, Any]], postur
     sources = {x: s for x, s in send}
     feed_log = {"sources": sources, "judged": labels, "left_out": [{"article": x, "source": s} for x, s in left],
                 "no_text": no_text, "skipped": skipped,
-                "verdicts": {x: (got.get(x) or {}).get("fit") for x in labels}, "seconds": seconds}
+                "verdicts": {x: (got.get(x) or {}).get("fit") for x in labels}, "seconds": seconds,
+                "phases": phases, **({"calls": calls} if calls else {})}
     prior = state.get("fit_feed") if isinstance(state.get("fit_feed"), dict) else {}
     state["fit_feed"] = {**prior, **feed_log, "sources": {**(prior.get("sources") or {}), **sources}}
     if name_step_on() and isinstance(state.get("name_step"), dict):
@@ -618,11 +637,57 @@ def writer_material(state: Dict[str, Any], material: Dict[str, Any]) -> Dict[str
     out["approved_fit"] = {x: approved(_verdict_of(state, x)) for x in keep}
     if cut:
         out["approved_cut"] = cut
+    # 79.19.40.39.1 (part 1): the procedural search's articles, which the fit does not judge by design, delivered as
+    # their own group (outside WRITER_APPROVED_CAP, never in WRITER_MUST_ADDRESS) -- as before 79.19.40.39
+    proc, proc_out = procedural_group(state, {key_of(x) for x in lines + keep})
+    if proc:
+        out["procedural"] = proc
+        out["procedural_grade"] = {x: ((state.get("records") or {}).get(x) or {}).get("grade") for x in proc}
     log = {"lines": lines, "si": [x for x in keep if x in si], "dipende": [x for x in keep if x in dip],
-           "cut": cut, "cap": cap, "not_approved": len(not_approved)}
+           "cut": cut, "cap": cap, "not_approved": len(not_approved), "procedural": proc,
+           **({"procedural_left": proc_out} if proc_out else {})}
     state["writer_approved"] = log
     _vlog("writer_approved", log)
     return out
+
+
+def procedural_labels(state: Dict[str, Any]) -> List[str]:
+    """79.19.40.39.1 (part 1): the articles of «interactive_procedural_places» (the procedural search's places: those
+    placed outside the cap, then those already in the cap's set), in that order, each once."""
+    log = state.get("procedural_search") if isinstance(state.get("procedural_search"), dict) else {}
+    places = (log or {}).get("places") if isinstance((log or {}).get("places"), dict) else {}
+    placed = [str(x.get("article")) for x in (places or {}).get("placed") or [] if isinstance(x, dict)]
+    funnel = (state.get("grade_funnel") or {}).get("procedural_places") or []
+    return list(dict.fromkeys([x for x in placed + list((places or {}).get("in_cap") or []) + list(funnel) if x]))
+
+
+def procedural_group(state: Dict[str, Any], taken: set) -> Tuple[List[str], List[Dict[str, str]]]:
+    """79.19.40.39.1 (part 1, WRITER_APPROVED): (the procedural search's articles the writer is handed as their own
+    group, those left with why) -- a live record graded 2 or 3 (as grade3 / grade2 handed them before 79.19.40.39),
+    not a line nor an approved article (taken: their keys), not removed or abrogated. Each by its record's label."""
+    records = state.get("records") or {}
+    by_key = {key_of(x): x for x in records}
+    gone = {key_of(x.get("article")) for x in state.get("fit_removed") or []} | \
+        {key_of(x) for x in state.get("abrogated_out") or []} | {key_of(x) for x in state.get("abrogated") or []}
+    out: List[str] = []
+    left: List[Dict[str, str]] = []
+    for label in procedural_labels(state):
+        k = key_of(label)
+        have = by_key.get(k)
+        if k in taken or (have and have in out):
+            continue
+        rec = records.get(have) if have else None
+        if not isinstance(rec, dict):
+            left.append({"article": label, "why": "nessuna scheda"})
+        elif rec.get("dropped"):
+            left.append({"article": label, "why": f"scheda esclusa: {rec['dropped']}"})
+        elif k in gone:
+            left.append({"article": label, "why": "escluso (abrogato o rimosso)"})
+        elif rec.get("grade") not in (2, 3):
+            left.append({"article": label, "why": f"voto {rec.get('grade')}"})
+        else:
+            out.append(have)
+    return out, left
 
 
 def must_address(state: Dict[str, Any], material: Dict[str, Any]) -> List[str]:
@@ -633,6 +698,53 @@ def must_address(state: Dict[str, Any], material: Dict[str, Any]) -> List[str]:
     return [x for x in order if approved(_verdict_of(state, x)) == "si"][:must_address_n()]
 
 
+def same_text(label: Any) -> str:
+    """79.19.40.39.1 (part 5b): an article as one text -- its number and its law's identity (distinction_notes.identity:
+    «art. 52 c.p.» and «art. 52 Codice penale» the same); the key's spelling when the identity cannot be read."""
+    try:
+        from . import distinction_notes
+        return distinction_notes.identity(label)
+    except Exception:           # noqa: BLE001
+        return "|".join(key_of(label))
+
+
+def repair_list(ignored: Sequence[str], lines: Sequence[str]) -> List[str]:
+    """79.19.40.39.1 (part 5b): the articles the repair asks for -- the ignored ones, each text once (same_text), no line
+    article (the line is the opinion's own, never «Altri articoli considerati»)."""
+    line_ids = {same_text(x) for x in lines or []}
+    out: List[str] = []
+    seen: set = set()
+    for x in ignored or []:
+        k = same_text(x)
+        if k in line_ids or k in seen:
+            continue
+        seen.add(k)
+        out.append(x)
+    return out
+
+
+def repair_lines(added: str, asked: Sequence[str], lines: Sequence[str], text: str = "") -> Tuple[str, List[str]]:
+    """79.19.40.39.1 (part 5b): the repair's lines kept -- one per asked article (its first citation one of asked, by
+    same_text), each text once; a line about a line article, an article asked once already, or one the opinion
+    already argues (text) out. (the lines kept, the lines dropped)."""
+    from . import citations
+    want = {same_text(x) for x in asked or []}
+    line_ids = {same_text(x) for x in lines or []}
+    already = {same_text(citations.label(r)) for r in citations.article_refs(text or "")} - want
+    kept, dropped, seen = [], [], set()
+    for row in (added or "").split("\n"):
+        if not row.strip():
+            continue
+        refs = citations.article_refs(row)
+        first = same_text(citations.label(refs[0])) if refs else ""
+        if not first or first not in want or first in seen or first in line_ids or first in already:
+            dropped.append(row.strip()[:200])
+            continue
+        seen.add(first)
+        kept.append(row.strip())
+    return "\n".join(kept), dropped
+
+
 def must_block(labels: Sequence[str]) -> str:
     return f"{MUST_ADDRESS_LEAD}:\n" + "\n".join(f"- art. {x}" for x in labels) if labels else ""
 
@@ -641,17 +753,17 @@ def duty(text: str, labels: Sequence[str]) -> Dict[str, List[str]]:
     """1e: {must_address, argued, set_aside, ignored} -- an article cited in a sentence that sets it aside
     (SET_ASIDE_RE) and in no other: set aside; cited otherwise: argued; never cited: ignored."""
     from . import citations, opinion_writer
-    cited: Dict[Tuple[str, str], List[bool]] = {}
+    cited: Dict[str, List[bool]] = {}
     for paragraph in (text or "").split("\n"):
         if not paragraph.strip():
             continue
         for sentence in opinion_writer._sentences(paragraph):
             aside = bool(SET_ASIDE_RE.search(sentence))
             for r in citations.article_refs(sentence):
-                cited.setdefault(opinion_writer._key(citations.label(r)), []).append(aside)
+                cited.setdefault(same_text(citations.label(r)), []).append(aside)
     out: Dict[str, List[str]] = {"must_address": list(labels), "argued": [], "set_aside": [], "ignored": []}
     for x in labels:
-        marks = cited.get(opinion_writer._key(x))
+        marks = cited.get(same_text(x))     # 79.19.40.39.1 (part 5b): an article by its text, whatever its law's name
         if not marks:
             out["ignored"].append(x)
         elif all(marks):
@@ -718,6 +830,9 @@ def fates(state: Dict[str, Any]) -> Dict[str, Dict[str, str]]:
     abrogated = {key_of(x) for x in state.get("abrogated_out") or []}
     skipped = {key_of(j.get("article")): str(j.get("reason") or j.get("why") or "")
                for j in (fit or {}).get("judgments") or [] if isinstance(j, dict) and j.get("state") == "skipped"}
+    proc = state.get("procedural_search") if isinstance(state.get("procedural_search"), dict) else {}
+    over_limit = {key_of(x) for x in ((proc or {}).get("places") or {}).get("over_limit") or []} \
+        if isinstance((proc or {}).get("places"), dict) else set()
     pool = list(dict.fromkeys(list(state.get("retrieved") or []) + list((state.get("fit_feed") or {}).get("sources")
                                                                          or {})))
     out: Dict[str, Dict[str, str]] = {}
@@ -753,11 +868,29 @@ def fates(state: Dict[str, Any]) -> Dict[str, Dict[str, str]]:
             out[label] = {"step": str(demoted_by[label]), "why": "retrocesso e non graduato"}
         elif k in graded and isinstance(graded[k], int) and graded[k] < 2 and k not in records:
             out[label] = {"step": "grading", "why": f"voto {graded[k]}, nessuna scheda"}
+        # 79.19.40.39.1 (part 5c): the steps the .39 run left unrecorded -- mostly procedural articles
+        elif procedure(label, records.get(k, (label, None))[1]):
+            out[label] = {"step": "fit", "why": "procedura: non giudicato"}
         elif k in records:
             out[label] = {"step": "fit", "why": "scheda viva non sottoposta al giudizio"}
+        elif k in over_limit:
+            out[label] = {"step": "procedural_places", "why": "oltre i posti della ricerca procedurale"}
+        elif k in graded and isinstance(graded[k], int):
+            out[label] = {"step": "records", "why": f"voto {graded[k]}, nessuna scheda"}
+        elif graded or records:
+            out[label] = {"step": "grading", "why": "non graduato: fuori dall'insieme graduato"}
         else:
             out[label] = {"step": "", "why": FATE_UNRECORDED}
     return out
+
+
+def procedure(label: str, rec: Optional[Dict[str, Any]]) -> bool:
+    """79.19.40.39.1 (part 5c): an article the fit does not judge by design (opinion_writer.procedure_article)."""
+    try:
+        from . import opinion_writer
+        return opinion_writer.procedure_article(label, rec if isinstance(rec, dict) else None)
+    except Exception:           # noqa: BLE001
+        return False
 
 
 def log_fates(state: Dict[str, Any]) -> Dict[str, Dict[str, str]]:

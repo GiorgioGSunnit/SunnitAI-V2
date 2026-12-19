@@ -152,8 +152,8 @@ EXTRA = (
     ("opinion_writer", "OPENING_PROCEDURAL", "Parere con istituti: la riga degli istituti processuali — bozza (79.19.40.38, REQUEST_TYPES, parte 4a)"),
     ("opinion_writer", "OPENING_ITEM", "Parere con istituti: la voce di un istituto (rubrica e norma) — bozza (79.19.40.38, REQUEST_TYPES, parte 4a)"),
     ("opinion_writer", "ISTITUTI_ITEM_RULE", "Istituti: istruzione al redattore, ogni voce nomina la sua norma — bozza (79.19.40.38, REQUEST_TYPES, parte 6c)"),
-    ("act_drafting", "ACT_SYSTEM", "Atto: istruzione al redattore per l'atto intero dalla scheda — bozza (79.19.40.37, REQUEST_TYPES)"),
-    ("act_drafting", "SECTION_SYSTEM", "Atto: istruzione al redattore per una sezione dell'atto — bozza (79.19.40.37, REQUEST_TYPES)"),
+    ("act_drafting", "ACT_SYSTEM", "Atto: istruzione al redattore per l'atto intero dalla scheda — bozza (79.19.40.37, REQUEST_TYPES; 79.19.40.39.1: i motivi in prosa)"),
+    ("act_drafting", "SECTION_SYSTEM", "Atto: istruzione al redattore per una sezione dell'atto — bozza (79.19.40.37, REQUEST_TYPES; 79.19.40.39.1: i motivi in prosa)"),
     ("act_drafting", "PREMISE_HEAD", "Atto: titolo della premessa — bozza (79.19.40.37, REQUEST_TYPES)"),
     ("act_drafting", "PREMISE_LINE", "Atto, premessa: la linea scelta — bozza (79.19.40.37, REQUEST_TYPES)"),
     ("act_drafting", "PREMISE_LINE_BARE", "Atto, premessa: la linea scelta senza tesi — bozza (79.19.40.37, REQUEST_TYPES)"),
@@ -195,6 +195,45 @@ EXTRA = (
                                       "(79.19.40.39, parte 2c, REQUEST_TYPES)"),
     ("read_procedural", "INVESTIGATION_KINDS", "Lettura procedurale (READ_PROCEDURAL): l'elenco chiuso dei tipi di "
                                                "atto d'indagine — bozza (79.19.40.39, parte 3c)"),
+    # 79.19.40.39.1: the repairs' instructions, printed lines and patterns -- all drafts
+    ("fit_feed", "MUST_ADDRESS_RULE_FORM", "Istituti (WRITER_APPROVED): regola al redattore, trattare come istituto o "
+                                           "accantonare ciascun articolo dell'elenco — bozza (79.19.40.39.1, parte 5a)"),
+    ("case_frame", "QUOTE_REASK_SYSTEM", "Quadro del caso (CASE_FRAME): istruzione della seconda domanda, per id di "
+                                         "frase, dove il modello ha scritto una descrizione — bozza (79.19.40.39.1, "
+                                         "parte 3)"),
+    ("case_frame", "_SCAN_LOOKALIKE", "Quadro del caso (CASE_FRAME): le lettere che una scansione scambia, confronto "
+                                      "delle citazioni — bozza (79.19.40.39.1, parte 3)"),
+    ("act_drafting", "DEFENCE_REASK", "Atto: la seconda richiesta al redattore quando la bozza sostiene la "
+                                      "qualificazione dell'accusa — bozza (79.19.40.39.1, parte 4c, REQUEST_TYPES)"),
+    ("act_drafting", "CHARGE_LINE", "Atto, scheda: l'addebito da contrastare — bozza (79.19.40.39.1, parte 4c, "
+                                    "REQUEST_TYPES)"),
+    ("act_drafting", "DELIVERED_LINE", "Atto, scheda: le altre norme con giudizio «sì» o «dipende» — bozza "
+                                       "(79.19.40.39.1, parte 4a, REQUEST_TYPES)"),
+    ("act_drafting", "_FIELD_WORDS", "Atto: le etichette dei campi della scheda che non si stampano vuote — bozza "
+                                     "(79.19.40.39.1, parte 4b)"),
+    ("act_drafting", "_EMPTY_VALUE", "Atto: i segnaposto di un campo vuoto («[NESSUNO]», «nessuna», «-») — bozza "
+                                     "(79.19.40.39.1, parte 4b)"),
+    ("act_drafting", "_PLACEHOLDER_RE", "Atto: il segnaposto tolto dal testo — bozza (79.19.40.39.1, parte 4b)"),
+    ("act_drafting", "_ALTERNATIVE_RE", "Atto: l'alternativa rimasta prima («Ovvero, …») — bozza (79.19.40.39.1, "
+                                        "parte 4b)"),
+    ("act_drafting", "_LINE_CHOSEN_RE", "Atto, controllo del lato: la «linea scelta» — bozza (79.19.40.39.1, parte "
+                                        "4c)"),
+    ("act_drafting", "_AFFIRM_RE", "Atto, controllo del lato: le parole che affermano l'addebito — bozza "
+                                   "(79.19.40.39.1, parte 4c)"),
+    ("act_drafting", "_NEGATE_RE", "Atto, controllo del lato: le parole che lo negano o lo contestano — bozza "
+                                   "(79.19.40.39.1, parte 4c)"),
+    ("request_blueprint", "CLIENT_WORDS", "Ruolo del cliente (REQUEST_TYPES): le parole che indicano il cliente senza "
+                                          "nome — bozza (79.19.40.39.1, parte 2)"),
+    ("request_blueprint", "PENAL_EVIDENCE_RE", "Ruolo del cliente (REQUEST_TYPES): le parole penali di ciò che è "
+                                               "fatto al cliente — bozza (79.19.40.39.1, parte 2)"),
+    ("request_blueprint", "CIVIL_EVIDENCE_RE", "Ruolo del cliente (REQUEST_TYPES): le parole civili di ciò che è "
+                                               "fatto al cliente — bozza (79.19.40.39.1, parte 2)"),
+    ("request_blueprint", "APPEAL_RE", "Ruolo del cliente (REQUEST_TYPES): la richiesta di impugnare — bozza "
+                                       "(79.19.40.39.1, parte 2)"),
+    ("request_blueprint", "CONVICTION_RE", "Ruolo del cliente (REQUEST_TYPES): la condanna — bozza (79.19.40.39.1, "
+                                           "parte 2)"),
+    ("opinion_writer", "ASSISTED_QUESTION_RE", "Parere: la domanda «Chi assisti …?» tolta dalle sezioni del parere — "
+                                               "bozza (79.19.40.39.1, parte 2)"),
     ("article_answer", "EXPLAIN_SYSTEM", "Domanda su un articolo: istruzione al modello per la breve spiegazione del "
                                          "testo (79.19.40.17, parte A)"),
     ("render_computed", "_fact_lines", "Risposta, «Profili processuali»: «Procedibilità e competenza»"),

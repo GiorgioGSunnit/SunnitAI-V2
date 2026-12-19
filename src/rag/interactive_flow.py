@@ -8283,6 +8283,7 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
         if _isolated("request_blueprint_role", lambda: _bp_mod.settle_role(state), None):
             posture["role"] = state["posture"].get("role", posture.get("role"))
             posture["role_why"] = state["posture"].get("role_why", posture.get("role_why"))
+            posture["family"] = state["posture"].get("family", posture.get("family"))     # 79.19.40.39.1 (part 2)
     _log("posture", posture)
     from . import case_frame as case_frame_mod      # v79.19.0 (item 2): the posture's correction pass, once
     _isolated("frame_settle_posture", lambda: case_frame_mod.settle_posture(state, posture))
@@ -10113,6 +10114,9 @@ def _co_cited_judge(state: Dict[str, Any], posture: Dict[str, Any], labels: List
     context = case_frame.fit_context(case_frame.held(state)) if case_frame.enabled() else ""
     result = applicability.judge(norms, facts, str((posture or {}).get("role") or ""), started=time.time(),
                                  frame_context=context, case_text=case_text(state))
+    # 79.19.40.39.1 (part 5d): the calls' own times (status, seconds, a retry, the form re-ask) for fit_feed's log
+    state["fit_calls_last"] = list(((result or {}).get("timing") or {}).get("calls") or []) \
+        if isinstance(result, dict) else []
     return applicability.second_judge(result)
 
 

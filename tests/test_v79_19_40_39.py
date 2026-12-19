@@ -475,8 +475,8 @@ def test_2g_the_line_s_rulings_passed_on_to_the_brief(monkeypatch, logged):
     from src.rag import rulings
     monkeypatch.setattr(rulings, "line_fixed_set", lambda record, article, same: {
         "handed": [{"estremi": "Cass. civ., sez. II, 1 gennaio 2031, n. 1"}]})
-    monkeypatch.setattr(AD, "_lines", lambda verified: [("principale", {"articolo": "1490 c.c.", "tesi": "vizi",
-                                                                         "cita_fatti": []})])
+    monkeypatch.setattr(AD, "_lines", lambda verified, defence=False: [   # .39.1 (part 4c): the defence argument
+        ("principale", {"articolo": "1490 c.c.", "tesi": "vizi", "cita_fatti": []})])
     state = {"rulings_check": {}, "rulings_record": {"kept": [], "line_pool": {"1490 c.c.": []},
                                                      "on_rule_pool": {"1490 c.c.": [
                                                          {"estremi": "Cass. civ., sez. III, 2 febbraio 2031, n. 2"}]}},

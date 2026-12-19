@@ -774,10 +774,11 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   discussed without its number counts as ignored and gets a repair sentence; the repair is one call, its sentences
   checked like the opinion and placed before the last section. 1g: an article that entered the pool by a path this
   build does not track lands in `pool_fates_unrecorded` (the counter is the check, it is not 0 by construction).
+  79.19.40.39.1: procedural articles go to the writer as their own group again (Part 1).
 - **Repairs (79.19.40.39, under `REQUEST_TYPES` / `CASE_FRAME` / `READ_PROCEDURAL`, off).** 2b: the client's role is
   read from closed patterns about the named party (`role_reading`, «bozza»); a party referred to only by a pronoun
   or a description («la società», «il mio assistito») is not read, and the role falls back to the posture's side,
-  the task, then the claiming reading. The heavier-qualification bar compares the maximum pena of the procedural
+  the task, then the claiming reading (79.19.40.39.1: the words for the reader's client are read). The heavier-qualification bar compares the maximum pena of the procedural
   store; an article whose pena the store does not state is not barred. 2c: a reply naming no act and bringing no
   case is asked again once; a second such reply goes on as a new request (otherwise a user who changes subject
   would be held on the question). The reply to an opinion's offer is read only for «sì» or an act's name; any
@@ -787,6 +788,22 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   grounds go at the end, logged. 3a: a scanned quote passes at 0.9 similarity with every number matched; a reworded
   quote of different meaning but the same letters and numbers would pass. 3c: the investigation kinds are a closed
   list of nine; anything else is «altro».
+- **Repairs (79.19.40.39.1, under the switches they belong to).** Part 1: the procedural group is the search's
+  places only (placed, then in the cap's set) graded 2 or 3; a procedural article reaching the pool another way is
+  still not delivered under `WRITER_APPROVED`. Part 2: the role words and the defence forms are closed lists
+  («bozza»); a pronoun alone («lui», «la stessa») is not read. The family moves to «penale» only on penal evidence
+  with nothing civil against the client. A «condanna» fixes the accused only with a request to challenge it or a
+  sentence naming the client; a conviction of another party with an appeal asked by the victim's lawyer would read as
+  the accused (no such case in the synthetic set). «Difensore di X» is read alone as a sentence or a heading only.
+  Part 3: the tolerance is per word (look-alike swaps, one dropped or added character from five letters); a scan that
+  drops a whole word, adds a page number or a header inside the quote still fails, and the log says where
+  (`stopped`). The re-ask by sentence id is one call; a description the model cannot place stays unverified. Part 4:
+  the side check reads closed word lists (`_AFFIRM_RE`, `_NEGATE_RE`): a sentence that affirms the charge with a
+  negation elsewhere in it is not caught. Where the wrong article number of the 4a run came from was not found in the
+  code: every removal drops the whole sentence and no step replaces a number; the writer itself attributed the
+  justification to an article it was given, because the brief lacked the justification's own article. Part 5d: the
+  seconds are logged by phase from this build on; the cause given is from the code (three deadlines a batch), not
+  from a measured run.
 - **Charge numbers (79.19.40.35, CHARGE_NUMBERS_CHECK, off).** Only numbers after an «art.» mark are read; a charge
   the document gives as «il reato previsto dal codice penale al numero …» is not found. The law must be in the same
   passage. The wording stays unverified (`wording_unverified`). Not measured on a run.

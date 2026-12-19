@@ -1304,6 +1304,8 @@ def tier_of(label: str, given: Dict[str, Any]) -> str:
         return TIER_POSSIBLE
     if label in (given.get("approved") or []):     # 79.19.40.39 (part 1e): the fit's «sì» confirmed, «dipende» possible
         return TIER_POSSIBLE if (given.get("approved_fit") or {}).get(label) == "dipende" else TIER_CONFIRMED
+    if label in (given.get("procedural") or []):   # 79.19.40.39.1 (part 1): as grade 3 / grade 2 handed them before
+        return TIER_CONFIRMED if (given.get("procedural_grade") or {}).get(label) == 3 else TIER_POSSIBLE
     return ""
 
 
@@ -1356,9 +1358,32 @@ def engine_questions(state: Dict[str, Any]) -> List[str]:
     """v79.19.35 (row 128): the engine's questions still open (state «questions» not «answered»), each once, at most
     QUESTIONS_MAX, in their order."""
     answered = set((state or {}).get("answered") or {})
+    # 79.19.40.39.1 (part 2): the assisted party's question is the header's, never one of the opinion's own points
     out = [" ".join(str(q.get("text") or "").split()) for q in (state or {}).get("questions") or []
-           if isinstance(q, dict) and q.get("id") not in answered]
+           if isinstance(q, dict) and q.get("id") not in answered and ASSISTED_QUESTION_ID not in
+           (q.get("id"), q.get("family"))]
     return list(dict.fromkeys(x for x in out if x))[:QUESTIONS_MAX]
+
+
+ASSISTED_QUESTION_ID = "parte_assistita"
+# 79.19.40.39.1 (part 2): the assisted party's question (interaction_copy «parte_assistita»: «Chi assisti …?») in prose
+ASSISTED_QUESTION_RE = re.compile(r"[ \t]*(?:[-*•]\s*|\d+[.)]\s*)?\bChi\s+assisti\b[^?\n]*\?[ \t]*", re.IGNORECASE)
+
+
+def assisted_question_out(text: str) -> Tuple[str, List[str]]:
+    """79.19.40.39.1 (part 2): the «Chi assisti …?» question taken out of the opinion's own sections (the header says
+    the case does not indicate the assisted party); a line left empty by it goes with it. (text, the questions)."""
+    found = [" ".join(m.group(0).split()) for m in ASSISTED_QUESTION_RE.finditer(text or "")]
+    if not found:
+        return text, []
+    out = []
+    for line in (text or "").split("\n"):
+        if ASSISTED_QUESTION_RE.search(line):
+            line = ASSISTED_QUESTION_RE.sub(" ", line).rstrip()
+            if not line.strip(" -*•:"):
+                continue
+        out.append(line)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)), found
 
 
 def asked_line(state: Dict[str, Any]) -> str:
@@ -1441,6 +1466,9 @@ def status_line(label: str, given: Dict[str, Any], verified: Optional[Dict[str, 
         return DISTINCTION_STATUS
     if label in (given.get("grade3") or []):
         return "grado 3"
+    if label in (given.get("procedural") or []):       # 79.19.40.39.1 (part 1): its record's grade, as before
+        grade = (given.get("procedural_grade") or {}).get(label)
+        return f"grado {grade}" if isinstance(grade, int) else "non graduato"
     if label in (given.get("general_part_possible") or []):        # v79.19.35.1: below grade 3
         grade = ((state or {}).get("records") or {}).get(label, {}).get("grade")
         return f"parte generale, grado {grade}" if isinstance(grade, int) else "parte generale, non graduato"
@@ -1764,7 +1792,7 @@ def writer_cited_tiers(text: str, given: Dict[str, Any]) -> Dict[str, str]:
     from . import citations
     by_key: Dict[Tuple[str, str], str] = {}
     for field in ("lines", "contract_type", "general_part", "grade3", "limiting", "grade2", "general_part_possible",
-                  "approved"):                                              # 79.19.40.39 (part 1e)
+                  "approved", "procedural"):                                # 79.19.40.39 (part 1e), .39.1
         for label in given.get(field) or []:
             by_key.setdefault(_key(label), label)
     out: Dict[str, str] = {}
@@ -3885,13 +3913,15 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
               + given_material["grade3"] + given_material.get("limiting", [])       # 79.19.37.1 (addendum)
               + given_material["grade2"]                                            # v79.19.28: the contract type's
               + given_material.get("approved", [])                          # 79.19.40.39 (parts 1a-1e)
+              + given_material.get("procedural", [])                        # 79.19.40.39.1 (part 1)
               + given_material.get("general_part_possible", [])             # v79.19.35.1: the «Possibili»'s
               + given_material.get("distinction_note", []))                 # 79.19.40.23
     # v79.19.10 (item 2): a general-part article's row may be in the reserve only (general_part_grading reads both);
     # v79.19.13: a grade-2 record's too
     road_rows = given_material["grade2"] + given_material.get("contract_type", []) \
         + given_material.get("distinction_note", []) \
-        + given_material.get("approved", [])       # v79.19.28: and the type's; 79.19.40.23: a note's; .39: approved
+        + given_material.get("approved", []) \
+        + given_material.get("procedural", [])     # v79.19.28: and the type's; 79.19.40.23: a note's; .39: approved
     wanted = {_key(x) for x in general_part_labels(verified)} | {_key(x) for x in road_rows}
     have = {_row_key(r) for r in rows or [] if r.get("_article")}
     extra = [r for r in reserve_rows(state) if r.get("_article") and _row_key(r) in wanted - have]
@@ -3963,8 +3993,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         system = istituti_system(istituti_client(state)) + ISTITUTI_ITEM_RULE      # 79.19.40.38 (part 6c)
     elif opening:
         system = system + PARERE_ISTITUTI_OPENING
-    if must and not form:                       # 79.19.40.39 (part 1e): each «sì» argued or set aside
-        system = system + fit_feed.MUST_ADDRESS_RULE
+    if must:                                    # 79.19.40.39 (part 1e): each «sì» argued or set aside; .39.1 (part
+        system = system + (fit_feed.MUST_ADDRESS_RULE_FORM if form else fit_feed.MUST_ADDRESS_RULE)   # 5a): the form too
     messages = [SystemMessage(content=system), HumanMessage(content=human)]
     raw, error = "", ""
     material_chars = sum(int(t.get("chars") or 0) for t in texts)
@@ -4041,6 +4071,11 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     if log["grade_words_removed"]:
         from .verbose_logger import vlog
         vlog("grade_words_removed", {"removed": log["grade_words_removed"]})
+    # 79.19.40.39.1 (part 2): the assisted party's question never in the opinion's own sections
+    text, log["assisted_question_removed"] = assisted_question_out(text)
+    if log["assisted_question_removed"]:
+        from .verbose_logger import vlog
+        vlog("assisted_question_removed", {"removed": log["assisted_question_removed"]})
     # 79.19.40.12 (H): no section answering the points to verify (nor the request's questions when it poses none)
     text, log["points_answers_removed"] = points_answers_out(text, asked=not unasked)
     if log["points_answers_removed"]:
@@ -4061,18 +4096,28 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
             from .verbose_logger import vlog
             vlog("repetition_removed", {"where": "prose", "removed": log["repetition_removed"]})
     duty = None
-    if must and not form and text:      # 79.19.40.39 (part 1e): the duty -- argued, set aside, ignored; one repair
-        duty = fit_feed.duty(text, must)
-        if duty["ignored"]:
-            added, rep_error = fit_feed.repair(text, duty["ignored"], texts, case, call)
+    if must and text:                   # 79.19.40.39 (part 1e): the duty -- argued, set aside, ignored; one repair
+        duty = fit_feed.duty(text, must)        # 79.19.40.39.1 (part 5a): in the institutes form too
+        # 79.19.40.39.1 (part 5b): the repair asks for each text once, never a line article
+        asked_repair = fit_feed.repair_list(duty["ignored"], given_material.get("lines") or [])
+        added, rep_error, rep_dropped = "", "", []
+        if asked_repair:
+            added, rep_error = fit_feed.repair(text, asked_repair, texts, case, call)
             if added:
                 added, rep_log = checks(added, given, rendered, verified, known=known, dated=dated, rulings=sources,
                                         caselaw=caselaw_on())
                 log["repair_articles_removed"] = rep_log.get("articles_removed") or []
+                added, rep_dropped = fit_feed.repair_lines(added, asked_repair, given_material.get("lines") or [],
+                                                           text)
                 if added.strip():
                     text = fit_feed.placed(text, added)
+        if duty["ignored"]:
             duty = {**fit_feed.duty(text, must), "repaired": bool(added and added.strip()),
+                    **({"repair_asked": asked_repair} if asked_repair != duty["ignored"] else {}),
+                    **({"repair_lines_dropped": rep_dropped} if rep_dropped else {}),
                     **({"repair_error": rep_error} if rep_error else {})}
+        if form:
+            duty["form"] = ISTITUTI_FORM
     log["removals"] = removal_entries(log)         # 79.19.40.14 (item 4a): one line per removal, with the session
     log_removals(log["removals"])
     out_cover = {**coverage(text, to_cover), "asked": bool(cover)}          # 79.19.40.30 (part 2)

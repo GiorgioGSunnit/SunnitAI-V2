@@ -358,13 +358,19 @@ def client_named(message: str) -> Dict[str, str]:
         return out
     text = message or ""
     for m in pattern.finditer(text):
-        name = " ".join(str(m.group("name") or m.group("name2") or "").split()).strip(" ,;:")
+        groups = m.groupdict()
+        name = " ".join(str(next((groups[g] for g in ("name", "name2", "name3", "name4") if groups.get(g)), "")
+                            ).split()).strip(" ,;:")
         name = re.sub(r"^(?:sig\.(?:ra)?|signor[ae]?|societ[àa]|dott\.(?:ssa)?)\s+", "", name, flags=re.IGNORECASE)
-        if not name:
+        if not name or (groups.get("name4") and len(name.split()) > 4):    # «Difensore di X.» names, never narrates
             continue
         story = text[:m.start()] + " " + text[m.end():]
-        if _party_of_case(name, story):
-            return {**out, "name": name, "phrase": " ".join(m.group(0).split())}
+        # 79.19.40.39.1 (part 2): the party the reader assists as its lawyer (name2-name4: «difensore / legale di X»)
+        # is the client whether or not the story names it again
+        lawyer = any(groups.get(g) for g in ("name2", "name3", "name4"))
+        if lawyer or _party_of_case(name, story):
+            return {**out, "name": name, "phrase": " ".join(m.group(0).split()).strip(" .!?"),
+                    **({"lawyer": True} if lawyer else {})}
         out["not_party"].append(name)
     return out
 
@@ -436,20 +442,25 @@ SIDE_DEFENCE, SIDE_CLAIM = "difesa", "attore"                   # analysis_step'
 DEFENCE_WORDS = ("imputato", "indagato", "condannato", "convenuto", "resistente", "appellato")
 CLAIM_WORDS = ("attore", "ricorrente", "persona_offesa", "parte_civile", "appellante")
 BY_TEXT, BY_POSTURE, BY_TASK, BY_READING = "testo", "posizione", "richiesta", "lettura"
+# 79.19.40.39.1 (part 2): the words that name the reader's client without a name -- read as the client too
+CLIENT_WORDS = (r"(?:(?:il|la|lo|l['’]|i|le|gli)\s*)?(?:mio|mia|miei|mie|nostro|nostra|nostri|nostre)\s+"
+                r"(?:assistit[oaie]|client[ei]|patrocinat[oaie])|(?:il|la|i|le)\s+client[ei]|"
+                r"l['’]\s*assistit[oa]|(?:gli|le)\s+assistit[ie]")
 _NAME_SKIP = {"srl", "spa", "sas", "snc", "sapa", "scarl", "società", "societa", "sig", "signor", "signora", "dott",
               "avv", "ing", "della", "dello", "degli", "delle"}
 
 
 def _name_rx(name: str) -> str:
     """The client's name as a pattern: its full form (any spacing), or one of its words of three letters or more that
-    is no company form or title (a single capital letter, a placeholder, kept)."""
+    is no company form or title (a single capital letter, a placeholder, kept). 79.19.40.39.1 (part 2): or the words
+    that name the reader's client without a name (CLIENT_WORDS); no name: those words alone."""
     name = " ".join(str(name or "").split())
-    if not name:
-        return ""
+    if not name or name == UNKNOWN:
+        return r"(?<![\w])(?:" + CLIENT_WORDS + r")(?![\w])"
     words = [w for w in re.findall(r"[\wÀ-ÿ'’]+", name)
              if (len(w) >= 3 and w.lower().strip(".") not in _NAME_SKIP) or re.fullmatch(r"[A-Z]", w)]
     full = r"\s+".join(re.escape(w) for w in name.split())
-    alts = [full] + [re.escape(w) for w in words if w != name]
+    alts = [full] + [re.escape(w) for w in words if w != name] + [CLIENT_WORDS]
     return r"(?<![\w])(?:" + "|".join(dict.fromkeys(alts)) + r")(?![\w])"
 
 
@@ -472,10 +483,9 @@ def roles_of(family: str) -> tuple:
 def role_evidence(text: str, name: str) -> Dict[str, List[str]]:
     """{"defence": [...], "claim": [...]}: the phrases of the case (one sentence each) that say what is done to the
     client (sued, summoned, charged, convicted, served with a decision) or by the client (suing, appealing, applying) --
-    data/request_kinds.json «role_reading»."""
+    data/request_kinds.json «role_reading». 79.19.40.39.1 (part 2): the client by its name or by the words that name
+    the reader's client (CLIENT_WORDS); no name: those words alone."""
     out: Dict[str, List[str]] = {"defence": [], "claim": []}
-    if not _name_rx(name):
-        return out
     from . import intake
     for sent in intake.sentences(text or ""):
         for kind in ("defence", "claim"):
@@ -487,33 +497,93 @@ def role_evidence(text: str, name: str) -> Dict[str, List[str]]:
     return out
 
 
+# 79.19.40.39.1 (part 2): a penal word in the defence evidence (the client reported, investigated, charged, sent to
+# trial) -- the matter is penal whatever the posture's family, unless civil evidence stands beside it
+PENAL_EVIDENCE_RE = re.compile(r"\b(?:indagat|imputat|querelat|denunciat|denunc|querel|accusat|rinvi\w*\s+a\s+giudizio|"
+                               r"reat|procura|pubblico\s+ministero|imputazion|decreto\s+penale)\w*", re.IGNORECASE)
+CIVIL_EVIDENCE_RE = re.compile(r"\b(?:citat|convenut|ingiunt|ingiunzion|sfrattat|pignorat|risarciment|pagament|"
+                               r"restituzion|decreto\s+ingiuntiv|precett)\w*", re.IGNORECASE)
+# a request for an appeal (or another challenge) of a decision
+APPEAL_RE = re.compile(r"\b(?:appell\w*|impugn\w*|gravame|ricors\w*\s+per\s+cassazione|atto\s+di\s+appello)\b",
+                       re.IGNORECASE)
+CONVICTION_RE = re.compile(r"\b(?:condann\w*|decreto\s+penale)\b", re.IGNORECASE)
+BY_CONVICTION = "condanna"
+
+
+def conviction_reading(state: Dict[str, Any], text: str, name: str) -> str:
+    """79.19.40.39.1 (part 2): why the client is the accused by a conviction -- a «condanna» among the posture's (else
+    the intake's, else the text's) prior decisions when the request's own sentences (request_sentences) ask to appeal or
+    challenge a decision, or a
+    sentence of the case stating a conviction (intake.prior_decisions' reading) that names the client; "" otherwise."""
+    from . import intake
+    st = state or {}
+    prior = list(((st.get("posture") or {}) if isinstance(st.get("posture"), dict) else {}).get("prior_decisions")
+                 or ((st.get("intake") or {}).get("prior_decisions") if isinstance(st.get("intake"), dict) else None)
+                 or [])
+    convicted = [d for d in prior if isinstance(d, dict) and "condanna" in str(d.get("outcome") or "")]
+    if not convicted:
+        convicted = [d for d in intake.prior_decisions(text or "") if "condanna" in str(d.get("outcome") or "")]
+    try:                    # the request's own sentences (the narrative's «Corte d'appello» asks nothing)
+        message = str(st.get("request") or st.get("text") or text or "")
+        ask = " ".join(x["text"] for x in request_sentences(numbered(message)))
+    except Exception:       # noqa: BLE001
+        ask = ""
+    if convicted and APPEAL_RE.search(ask or ""):
+        return f"condanna e impugnazione richiesta: «{' '.join(APPEAL_RE.search(ask).group(0).split())}»"
+    who = re.compile(_name_rx(name), re.IGNORECASE)
+    for sent in intake.sentences(text or ""):
+        if not CONVICTION_RE.search(sent) or not who.search(sent):
+            continue
+        if intake.prior_decisions(sent) and any("condanna" in str(d.get("outcome") or "")
+                                                 for d in intake.prior_decisions(sent)):
+            return f"condanna del cliente: «{' '.join(sent.split())[:160]}»"
+    return ""
+
+
 def settle_role(state: Dict[str, Any], text: Optional[str] = None) -> Optional[Dict[str, Any]]:
-    """79.19.40.39 (part 2b, REQUEST_TYPES): with a blueprint client, the client's role read from what the case says is
-    done to or by that party (role_evidence): any defence evidence -> the family's defending role (a client against
-    whom a claim, a charge or a decision exists is never «attore»); else claim evidence -> the claiming role; else the
-    posture's role when it names a side (DEFENCE_WORDS / CLAIM_WORDS); else the request's task (intake.task_side);
-    else the claiming role as a reading -- never «neutro». Stored in state["role_settled"] {client, role, side, by,
-    why, evidence, was}; the posture's role (and state["posture"]) set to it, so the line step's side, the header and
-    the act table read one source (part 3b). Logged ROLE_EVENT. None: the switch off or no blueprint client."""
+    """79.19.40.39 (part 2b, REQUEST_TYPES): the client's role read from what the case says is done to or by the client
+    (role_evidence) -- any defence evidence -> the family's defending role (a client against whom a claim, a charge or a
+    decision exists is never «attore»); else claim evidence -> the claiming role; else the posture's role when it names
+    a side (DEFENCE_WORDS / CLAIM_WORDS); else the request's task (intake.task_side); else the claiming role as a
+    reading -- never «neutro». Stored in state["role_settled"] {client, role, side, by, why, evidence, was}; the
+    posture's role (and state["posture"]) set to it, so the line step's side, the header and the act table read one
+    source (part 3b). Logged ROLE_EVENT. None: the switch off, or no client named and none of the client's words read.
+    79.19.40.39.1 (part 2): the reading always runs first and wins over the intake's position when they disagree
+    (logged «reading», «intake», «won»); a conviction (conviction_reading: a «condanna» and a request to appeal, or a
+    sentence convicting the client) fixes the accused; a client reported, investigated or charged and nothing civil
+    against it is in a penal matter whatever the posture's family (logged «family_was»); a second call (the act's
+    prepared) never reads the first call's role as the intake's."""
     if not enabled():
         return None
     st = state or {}
     bp = (st.get("intake") or {}).get("blueprint") or {}
     client = str(bp.get("client") or "")
-    if not client or client == UNKNOWN:
-        return None
+    named = bool(client) and client != UNKNOWN
     posture = st.get("posture") if isinstance(st.get("posture"), dict) else {}
     family = str(posture.get("family") or posture.get("rito") or (st.get("intake") or {}).get("rito") or "")
-    defending, claiming = roles_of(family)
     if text is None:
         from . import interactive_flow
         try:
             text = interactive_flow.case_text(st)
         except Exception:       # noqa: BLE001
             text = str(st.get("text") or "")
-    ev = role_evidence(text or "", client)
-    was = str(posture.get("role") or "")
-    if ev["defence"]:
+    ev = role_evidence(text or "", client if named else "")
+    convicted = conviction_reading(st, text or "", client if named else "")
+    if not named and not (ev["defence"] or ev["claim"] or convicted):
+        return None
+    earlier = st.get("role_settled") if isinstance(st.get("role_settled"), dict) else {}
+    # the intake's position: the posture's role as the intake gave it -- never a role this step set before
+    now = str(posture.get("role") or "")
+    was = str(earlier.get("was") or "") if earlier and earlier.get("role") == now else now
+    family_was = family
+    penal = (bool(convicted) or any(PENAL_EVIDENCE_RE.search(x) for x in ev["defence"])) and \
+        not any(CIVIL_EVIDENCE_RE.search(x) for x in ev["defence"])
+    if penal and not family.startswith("penale"):
+        family = "penale"
+    defending, claiming = roles_of(family)
+    if convicted:
+        role, by, why = defending, BY_CONVICTION, convicted
+    elif ev["defence"]:
         role, by, why = defending, BY_TEXT, ev["defence"][0]
     elif ev["claim"]:
         role, by, why = claiming, BY_TEXT, ev["claim"][0]
@@ -528,14 +598,24 @@ def settle_role(state: Dict[str, Any], text: Optional[str] = None) -> Optional[D
             role, by, why = (defending if task == "defending" else claiming), BY_TASK, task
         else:
             role, by, why = claiming, BY_READING, "nessuna azione contro il cliente risulta dal testo"
-    out = {"client": client, "role": role, "side": SIDE_DEFENCE if role == defending else SIDE_CLAIM, "by": by,
-           "why": why, "evidence": ev, "was": was, "family": family}
+    side = SIDE_DEFENCE if role == defending else SIDE_CLAIM
+    intake_side = SIDE_DEFENCE if was in DEFENCE_WORDS else SIDE_CLAIM if was in CLAIM_WORDS else ""
+    out = {"client": client if named else "", "role": role, "side": side, "by": by, "why": why, "evidence": ev,
+           "was": was, "family": family, "reading": {"role": role if by in (BY_TEXT, BY_CONVICTION) else "",
+                                                     "why": why if by in (BY_TEXT, BY_CONVICTION) else ""},
+           "intake": was, "won": "lettura" if by in (BY_TEXT, BY_CONVICTION) else "posizione" if by == BY_POSTURE
+           else by, **({"family_was": family_was} if family != family_was else {})}
+    if by in (BY_TEXT, BY_CONVICTION) and intake_side and intake_side != side:
+        out["overrode"] = was
     st["role_settled"] = out
     if isinstance(st.get("posture"), dict):
         st["posture"]["role"] = role
         st["posture"]["role_why"] = f"{by}: {why}"
+        if family != family_was:
+            st["posture"]["family"] = family
     from .verbose_logger import vlog
-    vlog(ROLE_EVENT, {k: out[k] for k in ("client", "role", "side", "by", "why", "was", "family")})
+    vlog(ROLE_EVENT, {k: out[k] for k in ("client", "role", "side", "by", "why", "was", "family", "reading", "intake",
+                                          "won") + tuple(x for x in ("family_was", "overrode") if x in out)})
     return out
 
 

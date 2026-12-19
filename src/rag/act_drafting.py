@@ -62,7 +62,9 @@ ACT_SYSTEM = (
     "- cita solo le norme della scheda e, per ciascun motivo, solo le pronunce che la scheda gli assegna, con i loro "
     "estremi esatti; nessun'altra pronuncia;\n"
     "- un dato che la scheda non dà (il numero del procedimento, il difensore, il luogo, la data) è [DA COMPILARE];\n"
-    "- scrivi testo d'atto vero, non uno schema; nessuna nota o spiegazione fuori dall'atto.")
+    "- scrivi testo d'atto vero, non uno schema; nessuna nota o spiegazione fuori dall'atto;\n"
+    "- i motivi sono prosa: la norma, l'argomento sui fatti, la pronuncia quando c'è; non scrivere le etichette della "
+    "scheda («Fatti:», «Pronunce:», «Norma:», «Tesi:») né un campo vuoto o un segnaposto come [NESSUNO].")
 SECTION_SYSTEM = (
     "Sei un avvocato italiano. Stai redigendo l'atto «{act}» dalla scheda che ti è data, una sezione alla volta. "
     "Scrivi SOLO la sezione «{title}»: {holds}. Comincia con la riga «## {title}».\n"
@@ -70,7 +72,15 @@ SECTION_SYSTEM = (
     "- usa solo i fatti della scheda; non aggiungere fatti, date, importi o nomi che la scheda non riporta;\n"
     "- cita solo le norme della scheda e solo le pronunce che la scheda assegna a un motivo, con i loro estremi esatti;\n"
     "- un dato che la scheda non dà è [DA COMPILARE];\n"
-    "- nessuna nota o spiegazione fuori dalla sezione.")
+    "- nessuna nota o spiegazione fuori dalla sezione;\n"
+    "- i motivi sono prosa: la norma, l'argomento sui fatti, la pronuncia quando c'è; non scrivere le etichette della "
+    "scheda («Fatti:», «Pronunce:», «Norma:», «Tesi:») né un campo vuoto o un segnaposto come [NESSUNO].")
+# 79.19.40.39.1 (part 4c): the re-ask of a draft that argues the prosecution's qualification as its own line («bozza»)
+DEFENCE_REASK = ("\n\nAttenzione: l'atto è scritto per la difesa. La linea scelta e ogni motivo sono quelli della difesa; "
+                 "la qualificazione dell'accusa ({addebito}) è l'addebito da contrastare, mai la linea dell'atto né un "
+                 "motivo da sostenere.")
+CHARGE_LINE = "Addebito da contrastare: {norma}"          # 79.19.40.39.1 (part 4c), the brief's line («bozza»)
+DELIVERED_LINE = "Altre norme applicabili al caso (giudizio di applicabilità): {norme}"     # part 4a («bozza»)
 
 
 def _load(path: str) -> Dict[str, Any]:
@@ -145,16 +155,66 @@ def _parties(state: Dict[str, Any]) -> List[Dict[str, Any]]:
     return out
 
 
-def _lines(verified: Optional[Dict[str, Any]]) -> List[Tuple[str, Dict[str, Any]]]:
+def _lines(verified: Optional[Dict[str, Any]], defence: bool = False) -> List[Tuple[str, Dict[str, Any]]]:
+    """The act's lines («principale» / «subordinata», the line). 79.19.40.39.1 (part 4c): defence -- a client charged
+    or convicted: the defence's lines only (accusation_articles out), the «Linea difensiva» first as «principale»."""
     from .analysis_step import DEFENCE_LINE, LINE_KINDS, line_entries
     from . import opinion_writer
     out: List[Tuple[str, Dict[str, Any]]] = []
+    accusation = accusation_articles(verified) if defence else []
+    own = opinion_writer.defence_lines(verified)[1] if defence else ""
     for _, a in opinion_writer._analyses(verified):
         for kind, x in line_entries(a):
-            if kind == DEFENCE_LINE or any(_same(x["articolo"], y["articolo"]) for _, y in out):
+            if (kind == DEFENCE_LINE and not defence) or any(_same(x["articolo"], y["articolo"]) for _, y in out):
+                continue
+            if any(_same(x["articolo"], z) for z in accusation):
                 continue
             out.append(("principale" if kind == LINE_KINDS[0] else "subordinata", x))
+    if defence and out:
+        lead = next((i for i, (_, x) in enumerate(out) if own and _same(x["articolo"], own)), 0)
+        out = [("principale", out[lead][1])] + [("subordinata", x) for i, (_, x) in enumerate(out) if i != lead]
     return out
+
+
+def accusation_articles(verified: Optional[Dict[str, Any]]) -> List[str]:
+    """79.19.40.39.1 (part 4c): the articles the defence relabel reads as the prosecution's (the «Tesi dell'accusa»
+    and the charge's own lines, opinion_writer.defence_lines and the relabel's «accuse»)."""
+    from . import opinion_writer
+    accusa = opinion_writer.defence_lines(verified)[0]
+    r = verified.get("relabel") if isinstance(verified, dict) else None
+    out = [accusa] if accusa else []
+    for x in (r or {}).get("accuse") or [] if isinstance(r, dict) else []:
+        art = str(x.get("articolo") or "") if isinstance(x, dict) else str(x or "")
+        if art:
+            out.append(art)
+    return list(dict.fromkeys(out))
+
+
+def defence_side(state: Dict[str, Any]) -> bool:
+    """79.19.40.39.1 (part 4c): the client is on the defence side of a penal matter -- the settled role (request
+    blueprint), else the posture's role among the defending words."""
+    from . import request_blueprint
+    got = request_blueprint.settled_role(state)
+    posture = state.get("posture") or {}
+    family = str(got.get("family") or posture.get("family") or posture.get("rito") or "")
+    if not family.startswith("penale"):
+        return False
+    if got:
+        return got.get("side") == request_blueprint.SIDE_DEFENCE
+    return str(posture.get("role") or "") in request_blueprint.DEFENCE_WORDS
+
+
+def delivered(state: Dict[str, Any]) -> List[str]:
+    """79.19.40.39.1 (part 4a): the articles delivered to the writer with the fit's «sì» or «dipende» for this case --
+    the writer's approved set (writer_approved: lines, sì, dipende, procedural) and every approved verdict
+    (fit_feed.approved)."""
+    from . import fit_feed
+    log = state.get("writer_approved") if isinstance(state.get("writer_approved"), dict) else {}
+    out = [str(x) for k in ("si", "dipende", "procedural") for x in (log or {}).get(k) or []]
+    for label, v in fit_feed.verdicts(state).items():
+        if fit_feed.approved(v):
+            out.append(str(label))
+    return list(dict.fromkeys(out))
 
 
 def brief(state: Dict[str, Any], material: Dict[str, Any]) -> Dict[str, Any]:
@@ -167,7 +227,8 @@ def brief(state: Dict[str, Any], material: Dict[str, Any]) -> Dict[str, Any]:
              if s.get("id") and s.get("source", "caso") == "caso"]
     kept = list((state.get("rulings_record") or {}).get("kept") or []) if state.get("rulings_check") is not None \
         else []
-    lines = _lines(verified)
+    defence = defence_side(state)                         # 79.19.40.39.1 (part 4c): a charged or convicted client
+    lines = _lines(verified, defence)
     from . import interactive_flow, request_blueprint     # 79.19.40.39 (part 2b): no ground argues a qualification
     heavier = set(request_blueprint.heavier_than_charge(  # heavier than the charge's or the decision's
         state, [str(x["articolo"]) for _, x in lines], interactive_flow._restored_rows(state.get("rows") or [])))
@@ -207,11 +268,18 @@ def brief(state: Dict[str, Any], material: Dict[str, Any]) -> Dict[str, Any]:
                            if g["via"] == "subordinata"],
            "motivi": grounds, "richieste": requests, "termini": terms,
            "istituti": [str(k) for k in (state.get("records") or {})]}
+    # 79.19.40.39.1 (part 4a): every article delivered with a «sì» or «dipende» for this case, carried by the brief
+    out["approvati"] = [x for x in delivered(state) if not any(_same(x, g["norma"]) for g in grounds)]
+    if defence:             # 79.19.40.39.1 (part 4c): the prosecution's qualification -- to contest, never a ground
+        out["lato"] = request_blueprint.SIDE_DEFENCE
+        out["addebito"] = accusation_articles(verified)
     sections = [k for k in ("autorita", "parti", "fatti", "linea", "subordinata", "motivi", "richieste", "termini")
                 if out.get(k)]
     _vlog("act_brief", {"sections": sections, "tokens": _tokens(brief_text(out)), "facts": len(facts),
                         "grounds": len(grounds), "rulings": sum(len(g["pronunce"]) for g in grounds),
-                        "rulings_from": from_source, "rulings_check": state.get("rulings_check") is not None})
+                        "rulings_from": from_source, "rulings_check": state.get("rulings_check") is not None,
+                        "approvati": out["approvati"],                                  # 79.19.40.39.1 (part 4a)
+                        **({"lato": out["lato"], "addebito": out["addebito"]} if defence else {})})
     return out
 
 
@@ -257,11 +325,18 @@ def brief_text(b: Dict[str, Any], parts: Optional[Sequence[str]] = None) -> str:
     if b.get("fatti") and on("fatti"):
         out.append("Fatti (nell'ordine del caso):")
         out += [f"{f['id']} {f['testo']}" for f in b["fatti"]]
+    if b.get("addebito") and (on("motivi") or on("linea")):          # 79.19.40.39.1 (part 4c)
+        out.append(CHARGE_LINE.format(norma=", ".join(b["addebito"])))
     if b.get("motivi") and (on("motivi") or on("linea") or on("subordinata")):
         out.append("Motivi:")
         for i, g in enumerate(b["motivi"], 1):
-            out.append(f"{i}. ({'in via ' + g['via']}) norma: {g['norma']}; tesi: {g['tesi'] or '-'}; fatti: "
-                       f"{', '.join(g['fatti']) or '-'}; pronunce: {'; '.join(g['pronunce']) or 'nessuna'}")
+            # 79.19.40.39.1 (part 4b): a field with nothing is not printed (the writer copied «pronunce: nessuna»)
+            parts = [f"norma: {g['norma']}"] + ([f"tesi: {g['tesi']}"] if g.get("tesi") else []) + \
+                ([f"fatti: {', '.join(g['fatti'])}"] if g.get("fatti") else []) + \
+                ([f"pronunce: {'; '.join(g['pronunce'])}"] if g.get("pronunce") else [])
+            out.append(f"{i}. ({'in via ' + g['via']}) " + "; ".join(parts))
+    if b.get("approvati") and (on("motivi") or on("linea")):        # 79.19.40.39.1 (part 4a)
+        out.append(DELIVERED_LINE.format(norme=", ".join(b["approvati"])))
     if b.get("richieste") and on("richieste"):
         out.append("Richieste:")
         out += [f"- {r['via']}: {r['norma']}{' — ' + r['oggetto'] if r.get('oggetto') else ''}" for r in b["richieste"]]
@@ -373,6 +448,7 @@ def _given_norms(b: Dict[str, Any], extra: Sequence[str] = ()) -> List[str]:
     own = [str(b["atto_articolo"])] if b.get("atto_articolo") else []
     return list(dict.fromkeys([g["norma"] for g in b.get("motivi") or []] + [r["norma"] for r in b.get("richieste")
                                                                              or []] + list(b.get("istituti") or [])
+                              + list(b.get("approvati") or []) + list(b.get("addebito") or [])   # .39.1 (4a, 4c)
                               + own + [str(x) for x in extra if x]))
 
 
@@ -455,9 +531,136 @@ def articles_only(text: str, allowed: Sequence[str]) -> Tuple[str, List[Dict[str
     return "\n".join(out), removed
 
 
+# --- 79.19.40.39.1 (part 4b): no placeholder printed as text -------------------------------------------------------
+_FIELD_WORDS = r"(?:fatti|fatto|pronunce|pronuncia|norma|norme|tesi|giurisprudenza|precedenti|riferimenti)"
+_EMPTY_VALUE = r"(?:\[\s*[^\]\n]{0,24}\]|nessun[oa]?|nulla|n\.?\s*d\.?|-+|—|–|non\s+(?:indicat|present|disponibil)\w*)"
+_EMPTY_FIELD_LINE_RE = re.compile(r"^\s*(?:[-*•]\s*)?(?:\*{1,2}|_)?\s*" + _FIELD_WORDS + r"\s*:?\s*(?:\*{1,2}|_)?\s*:?\s*"
+                                  r"(?:\*{1,2}|_)?\s*" + _EMPTY_VALUE + r"\s*(?:\*{1,2}|_)?\s*[.;]?\s*$", re.IGNORECASE)
+_EMPTY_FIELD_INLINE_RE = re.compile(r"\s*[;,—–]?\s*(?:\*{1,2}|_)?" + _FIELD_WORDS + r"(?:\*{1,2}|_)?\s*:\s*(?:\*{1,2}|_)?\s*"
+                                    + _EMPTY_VALUE + r"(?:\*{1,2}|_)?(?=\s*[.;]?\s*$|\s*;)", re.IGNORECASE)
+_PLACEHOLDER_RE = re.compile(r"\[\s*(?:NESSUN[OA]?|NULLA|N\.?\s*D\.?)\s*\]", re.IGNORECASE)
+_NUMBERED_RE = re.compile(r"^(\s*)(\d+)([.)])(\s+)")
+_ALTERNATIVE_RE = re.compile(r"^(\s*(?:\d+[.)]\s+|[-*•]\s+)?)(?:\*{0,2})(?:ovvero|oppure|o\s+in\s+subordine|in\s+alternativa)"
+                             r"(?:\*{0,2})\s*,?\s*", re.IGNORECASE)
+
+
+def _heading_level(line: str) -> int:
+    """A heading's level: «#»… 1-6, a bold line alone 7, a field label alone («*Fatti:*») 8; 0 for no heading."""
+    x = line.strip()
+    m = re.match(r"^(#{1,6})\s+\S", x)
+    if m:
+        return len(m.group(1))
+    if re.fullmatch(r"\*\*[^*\n]+\*\*\s*:?", x) or re.fullmatch(r"__[^_\n]+__\s*:?", x):
+        return 7
+    if re.fullmatch(r"(?:\*{1,2}|_)?\s*" + _FIELD_WORDS + r"\s*:?\s*(?:\*{1,2}|_)?\s*:?", x, re.IGNORECASE):
+        return 8
+    return 0
+
+
+def act_tidy(text: str, log: Optional[Dict[str, Any]] = None) -> str:
+    """79.19.40.39.1 (part 4b): an act's text with no placeholder printed -- a field with nothing («*Fatti:*
+    [NESSUNO]», «**Pronunce:** nessuna», «; pronunce: nessuna») out; a heading with no text under it (the next line with
+    text a heading of its level or above, or the end) out; a numbered list that lost its first item renumbered from 1;
+    an alternative that lost the one before it («Ovvero, …» first under its heading or lead-in) without its
+    connective. log gains «placeholders_removed», «empty_headings_removed», «renumbered», «alternatives_fixed»."""
+    removed, headings, renumbered, fixed = [], [], [], []
+    lines = []
+    for line in (text or "").split("\n"):
+        if _EMPTY_FIELD_LINE_RE.match(line):
+            removed.append(line.strip()[:120])
+            continue
+        new = _EMPTY_FIELD_INLINE_RE.sub("", line)
+        new = _PLACEHOLDER_RE.sub("", new) if _PLACEHOLDER_RE.search(new) and not new.strip().startswith("#") else new
+        if new != line:
+            removed.append(line.strip()[:120])
+            if not new.strip(" -*•:;,."):
+                continue
+        lines.append(new.rstrip())
+    changed = True
+    while changed:
+        changed = False
+        for i, line in enumerate(lines):
+            level = _heading_level(line)
+            if not level:
+                continue
+            nxt = next((x for x in lines[i + 1:] if x.strip()), None)
+            if nxt is None or (_heading_level(nxt) and _heading_level(nxt) <= level):
+                headings.append(line.strip()[:120])
+                del lines[i]
+                changed = True
+                break
+    out: List[str] = []
+    expect = None
+    prev_text = ""
+    for line in lines:
+        m = _NUMBERED_RE.match(line)
+        if m:
+            n = int(m.group(2))
+            if expect is None and n != 1 and not re.search(r"^\s*\d+[.)]\s", prev_text):
+                expect = 1
+            if expect is not None:
+                if n != expect:
+                    renumbered.append(f"{n}->{expect}")
+                    line = f"{m.group(1)}{expect}{m.group(3)}{m.group(4)}" + line[m.end():]
+                expect += 1
+        elif line.strip():
+            expect = None
+        first = bool(line.strip()) and (not prev_text.strip() or _heading_level(prev_text) or
+                                        prev_text.rstrip().endswith(":"))
+        a = _ALTERNATIVE_RE.match(line)
+        if a and first and not re.match(r"^\s*\d+[.)]\s", prev_text):
+            rest = line[a.end():]
+            line = a.group(1) + rest[:1].upper() + rest[1:]
+            fixed.append(line.strip()[:120])
+        out.append(line)
+        if line.strip():
+            prev_text = line
+    if log is not None:
+        for k, v in (("placeholders_removed", removed), ("empty_headings_removed", headings),
+                     ("renumbered", renumbered), ("alternatives_fixed", fixed)):
+            if v:
+                log[k] = list(log.get(k) or []) + v
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+
+
+# --- 79.19.40.39.1 (part 4c): the grounds follow the client's side ---------------------------------------------------
+SIDE_CHECK_EVENT = "act_side_check"
+_LINE_CHOSEN_RE = re.compile(r"\blinea\s+(?:scelta|principale|difensiva)\b\s*:?([^\n]*)", re.IGNORECASE)
+_AFFIRM_RE = re.compile(r"\b(?:sussist\w*|integr\w*|configur\w*|ricorr\w*|qualificat\w*|qualificabil\w*|"
+                        r"responsabil\w*|colpevol\w*|commess\w*)\b", re.IGNORECASE)
+_NEGATE_RE = re.compile(r"\b(?:non|né|nessun\w*|esclu\w*|difett\w*|manc\w*|insussist\w*|infondat\w*|contest\w*|"
+                        r"assol\w*|derubric\w*|riqualific\w*|anziché|invece)\b", re.IGNORECASE)
+
+
+def side_defects(b: Dict[str, Any], text: str, premise_text: str = "") -> List[str]:
+    """79.19.40.39.1 (part 4c): for a brief on the defence side (b «lato» difesa, «addebito» the prosecution's
+    articles), the places that state the prosecution's qualification as the chosen line -- a «Linea scelta /
+    principale / difensiva» naming an «addebito» article (in the premise or the act), a sentence of the act citing one
+    as met («sussiste», «è integrato», …) with no negation or contest in it. [] otherwise."""
+    from . import citations, opinion_writer
+    if b.get("lato") != "difesa" or not b.get("addebito"):
+        return []
+    keys = {opinion_writer._key(str(x)) for x in b["addebito"]}
+
+    def cites(part: str) -> bool:
+        return any(opinion_writer._key(citations.label(r)) in keys for r in citations.article_refs(part or ""))
+    out: List[str] = []
+    for src in (premise_text, text):
+        for m in _LINE_CHOSEN_RE.finditer(src or ""):
+            if cites(m.group(1)):
+                out.append(" ".join(m.group(0).split())[:200])
+    for paragraph in (text or "").split("\n"):
+        if not paragraph.strip() or _LINE_CHOSEN_RE.search(paragraph):
+            continue
+        for sentence in opinion_writer._sentences(paragraph):
+            if cites(sentence) and _AFFIRM_RE.search(sentence) and not _NEGATE_RE.search(sentence):
+                out.append(" ".join(sentence.split())[:200])
+    return out
+
+
 def write_act(b: Dict[str, Any], act: str, call: Optional[Callable[[List[Any], int], str]] = None,
               only: Optional[Sequence[str]] = None, material: Optional[Dict[str, Any]] = None,
-              split_tokens: Optional[int] = None) -> Dict[str, Any]:
+              split_tokens: Optional[int] = None, extra: str = "") -> Dict[str, Any]:
     """{"text", "sections" [ids], "calls", "split", "tokens_in", "tokens_out", "checks"}: the act from the brief, on
     data/act_skeleton.json's sections (only: those ids alone -- step 4's grounds), one call for the whole act when its
     prompt is within SPLIT_TOKENS, else one call per section; then the opinion's checks on the text."""
@@ -468,8 +671,8 @@ def write_act(b: Dict[str, Any], act: str, call: Optional[Callable[[List[Any], i
     limit = opinion_writer.max_tokens()
     cap = int(split_tokens if split_tokens is not None else SPLIT_TOKENS)
     human = brief_text(b)
-    whole_system = ACT_SYSTEM.format(act=act, sections="\n".join(f"## {s['title']}" for s in sections))
-    section_jobs = [(SECTION_SYSTEM.format(act=act, title=s["title"], holds=s.get("holds") or ""),
+    whole_system = ACT_SYSTEM.format(act=act, sections="\n".join(f"## {s['title']}" for s in sections)) + extra
+    section_jobs = [(SECTION_SYSTEM.format(act=act, title=s["title"], holds=s.get("holds") or "") + extra,
                      brief_text(b, list(s.get("from") or []) + ["atto"]) if s.get("from") else brief_text(b, ["atto"]))
                     for s in sections]
     split = _tokens(whole_system) + _tokens(human) > cap and len(sections) > 1
@@ -518,13 +721,28 @@ def write_act(b: Dict[str, Any], act: str, call: Optional[Callable[[List[Any], i
                  if raw_text.strip() else ("", opinion_writer.empty_log()))
     label_log: Dict[str, Any] = {}
     text = labels_out(text, label_log)                  # 79.19.40.39 (part 2d)
+    text = act_tidy(text, label_log)                    # 79.19.40.39.1 (part 4b)
     log = {**log, **{k: v for k, v in label_log.items() if v}}
     out = {"text": text, "sections": [s["id"] for s in sections], "calls": calls, "split": split, "cut": cut,
            "tokens_in": t_in, "tokens_out": t_out,
            "checks": {k: v for k, v in log.items() if v and k in ("articles_removed", "rulings_stripped",
                                                                    "rulings_ungrounded", "caselaw_removed",
                                                                    "unbounded_removed", "date_removed",
-                                                                   "labels_removed", "titles_cited")}}
+                                                                   "labels_removed", "titles_cited",
+                                                                   "placeholders_removed", "empty_headings_removed",
+                                                                   "renumbered", "alternatives_fixed")}}
+    # 79.19.40.39.1 (part 4c): a draft that argues the prosecution's qualification as its line fails, asked once more
+    defects = side_defects(b, text) if not extra else []
+    if defects:
+        again = write_act(b, act, call, only, material, split_tokens,
+                          extra=DEFENCE_REASK.format(addebito=", ".join(b.get("addebito") or [])))
+        still = side_defects(b, again["text"])
+        _vlog(SIDE_CHECK_EVENT, {"where": "act_text", "failed": defects, "reasked": True, "still": still})
+        if again["text"].strip() and len(still) < len(defects):
+            again["calls"] += calls
+            again["side_check"] = {"failed": defects, "reasked": True, "still": still}
+            return again
+        out["side_check"] = {"failed": defects, "reasked": True, "still": still, "kept": "first"}
     _vlog("act_text", {**{k: out[k] for k in ("sections", "calls", "split", "cut", "tokens_in", "tokens_out")},
                        "chars": len(text), "removed": {k: len(v) for k, v in out["checks"].items()}})
     return out
@@ -553,8 +771,13 @@ def prepared(state: Dict[str, Any], seconds: float = 0.0) -> Dict[str, Any]:
         b["atto"] = choice["act"]["name"]
         if choice["act"].get("article"):        # 79.19.40.39 (part 2d): the act's governing article (the table's)
             b["atto_articolo"] = str(choice["act"]["article"])
+    lead = premise(b, bp)
+    wrong = side_defects(b, "", lead)       # 79.19.40.39.1 (part 4c): the premise never states the accusation's line
+    if wrong:
+        _vlog(SIDE_CHECK_EVENT, {"where": "premise", "failed": wrong, "reasked": False})
+        lead = premise({**b, "linea": None, "subordinata": []}, bp)
     prep = {"kind": "act", "state": state, "blueprint": bp, "brief": b, "choice": choice,
-            "premise": premise(b, bp), "material": material, "seconds": round(seconds, 1)}
+            "premise": lead, "material": material, "seconds": round(seconds, 1)}
     prep["answer"] = "" if choice.get("act") else compose(prep)
     return prep
 
@@ -605,6 +828,17 @@ def _generated(b: Dict[str, Any], key: str, generate: Callable[[str, str], Dict[
     no place for them (4.5). (gen, grounds) -- grounds GROUNDS_IN / GROUNDS_APPENDED."""
     gen = dict(generate(f"{FACTS_FIXED}\n\n{brief_text(b)}", key) or {})     # 79.19.40.39 (part 2d): facts fixed
     draft, cleaned = template_clean(str(gen.get("draft") or ""), b, (catalog or {}).get(key))
+    # 79.19.40.39.1 (part 4c): the template's draft argues the prosecution's qualification -- generated once more
+    defects = side_defects(b, draft)
+    if defects:
+        extra = DEFENCE_REASK.format(addebito=", ".join(b.get("addebito") or [])).strip()
+        again = dict(generate(f"{FACTS_FIXED}\n{extra}\n\n{brief_text(b)}", key) or {})
+        draft2, cleaned2 = template_clean(str(again.get("draft") or ""), b, (catalog or {}).get(key))
+        still = side_defects(b, draft2)
+        _vlog(SIDE_CHECK_EVENT, {"where": "template", "template": key, "failed": defects, "reasked": True,
+                                 "still": still})
+        if draft2.strip() and len(still) < len(defects):
+            gen, draft, cleaned = again, draft2, cleaned2
     _vlog("act_template_checks", {"template": key, **{k: (len(v) if isinstance(v, list) else v)
                                                       for k, v in cleaned.items()}})
     if grounds_heading_in(_sections_of(catalog, key)) or not grounds_text.strip():
@@ -622,6 +856,7 @@ def template_clean(draft: str, b: Dict[str, Any], entry: Optional[Dict[str, Any]
     text = labels_out(draft, log)
     text, removed = articles_only(text, _given_norms(b, template_articles(entry)))
     log["articles_removed"] = removed
+    text = act_tidy(text, log)                          # 79.19.40.39.1 (part 4b): no placeholder as text
     return text, log
 
 
@@ -640,10 +875,11 @@ def _patterns(key: str) -> List["re.Pattern[str]"]:
 
 def grounds_only(text: str) -> str:
     """79.19.40.39 (part 2e): the grounds alone -- the reply's first section only (its own «## » heading out, everything
-    from a second «## » heading on out: no second title, authority, parties or facts)."""
+    from a second «## » heading on out: no second title, authority, parties or facts). 79.19.40.39.1 (part 4b): tidied
+    (act_tidy: no placeholder, no empty heading)."""
     body = re.sub(r"^\s*##\s*[^\n]*\n", "", text or "", count=1)
     cut = re.search(r"^\s*##\s", body, re.MULTILINE)
-    return (body[:cut.start()] if cut else body).strip()
+    return act_tidy((body[:cut.start()] if cut else body).strip())
 
 
 def place_grounds(draft: str, grounds: str, sections: Sequence[Dict[str, Any]] = ()) -> Tuple[str, str]:
