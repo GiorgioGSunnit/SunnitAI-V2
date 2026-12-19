@@ -2310,8 +2310,12 @@ def read_frame(message: str, upload: str = "", refers_to_upload: bool = False) -
         rules = {"quesiti": questions(message or "")}
     except Exception:                           # noqa: BLE001 -- no rule values: the frame's fallback as before
         rules = {}
+    more = {}                                   # 79.19.40.40 (FRAME_BY_NUMBERS): the case as the fit reads it
+    if case_frame.numbers_on() and (upload or "").strip():
+        from . import defensive_generation as dg
+        more["case_text"] = dg._case_text(upload or "", message or "")
     try:
-        return case_frame.read(text, rito_hint=hint, fallback=rules)
+        return case_frame.read(text, rito_hint=hint, fallback=rules, **more)
     except Exception as exc:                    # noqa: BLE001 -- read never raises; belt and braces
         logger.error("intake: the case frame failed, the rules decide: %s", exc, exc_info=True)
         return None

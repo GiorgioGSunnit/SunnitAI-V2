@@ -234,6 +234,25 @@ EXTRA = (
                                            "parte 2)"),
     ("opinion_writer", "ASSISTED_QUESTION_RE", "Parere: la domanda «Chi assisti …?» tolta dalle sezioni del parere — "
                                                "bozza (79.19.40.39.1, parte 2)"),
+    # 79.19.40.40: the change of method and the repairs -- instructions, printed lines and patterns, all drafts
+    ("case_frame", "NUMBERS_SYSTEM", "Quadro del caso (FRAME_BY_NUMBERS): istruzione al modello, ogni campo con gli id "
+                                     "delle frasi — bozza (79.19.40.40, parte 1)"),
+    ("case_frame", "NUMBERS_REASK", "Quadro del caso (FRAME_BY_NUMBERS): seconda domanda per un id mancante o "
+                                    "inesistente — bozza (79.19.40.40, parte 1)"),
+    ("request_blueprint", "ROLE_SYSTEM", "Ruolo del cliente (ROLE_BY_NUMBERS): istruzione al modello, le frasi e i tipi "
+                                         "dell'elenco chiuso — bozza (79.19.40.40, parte 2)"),
+    ("request_blueprint", "ROLE_KINDS", "Ruolo del cliente (ROLE_BY_NUMBERS): l'elenco chiuso dei tipi — bozza "
+                                        "(79.19.40.40, parte 2)"),
+    ("act_drafting", "_BODY_SECTION_RE", "Atto: i titoli che aprono il corpo dell'atto (prima di essi l'intestazione, "
+                                         "mai tolta) — bozza (79.19.40.40, parte 3a)"),
+    ("act_drafting", "_KEEP_LINE_RE", "Atto: le parole di autorità, atto, parti e firma, righe mai tolte come titoli "
+                                      "vuoti — bozza (79.19.40.40, parte 3a)"),
+    ("act_drafting", "PREMISE_DEFENCE", "Atto, premessa per la difesa: la linea della difesa — bozza (79.19.40.40, "
+                                        "parte 3d)"),
+    ("act_drafting", "PREMISE_DEFENCE_BARE", "Atto, premessa per la difesa: la linea della difesa senza tesi — bozza "
+                                             "(79.19.40.40, parte 3d)"),
+    ("act_drafting", "PREMISE_NO_DEFENCE", "Atto, premessa per la difesa: nessun motivo della difesa, l'atto non è "
+                                           "redatto — bozza (79.19.40.40, parte 3d)"),
     ("article_answer", "EXPLAIN_SYSTEM", "Domanda su un articolo: istruzione al modello per la breve spiegazione del "
                                          "testo (79.19.40.17, parte A)"),
     ("render_computed", "_fact_lines", "Risposta, «Profili processuali»: «Procedibilità e competenza»"),

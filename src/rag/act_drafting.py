@@ -81,6 +81,12 @@ DEFENCE_REASK = ("\n\nAttenzione: l'atto è scritto per la difesa. La linea scel
                  "motivo da sostenere.")
 CHARGE_LINE = "Addebito da contrastare: {norma}"          # 79.19.40.39.1 (part 4c), the brief's line («bozza»)
 DELIVERED_LINE = "Altre norme applicabili al caso (giudizio di applicabilità): {norme}"     # part 4a («bozza»)
+# 79.19.40.40 (part 3d): the premise of an act for a client on the defence side («bozza») -- the charge to contest, then
+# the defence's first ground; with none, no act
+PREMISE_DEFENCE = "Linea della difesa: {tesi} ({norma})."
+PREMISE_DEFENCE_BARE = "Linea della difesa: {norma}."
+PREMISE_NO_DEFENCE = ("L'analisi non ha individuato un motivo della difesa: l'atto non viene redatto. Indica la linea "
+                      "difensiva che vuoi sostenere e lo redigo su quella.")
 
 
 def _load(path: str) -> Dict[str, Any]:
@@ -273,14 +279,25 @@ def brief(state: Dict[str, Any], material: Dict[str, Any]) -> Dict[str, Any]:
     if defence:             # 79.19.40.39.1 (part 4c): the prosecution's qualification -- to contest, never a ground
         out["lato"] = request_blueprint.SIDE_DEFENCE
         out["addebito"] = accusation_articles(verified)
+        # 79.19.40.40 (part 3d): the defence's own ground (the «Linea difensiva», the relabel's «difesa») -- the premise's
+        own = opinion_writer_defence(verified)
+        out["difesa"] = next(({"norma": g["norma"], "tesi": g["tesi"], "fatti": g["fatti"]} for g in grounds
+                              if own and _same(g["norma"], own)), None)
     sections = [k for k in ("autorita", "parti", "fatti", "linea", "subordinata", "motivi", "richieste", "termini")
                 if out.get(k)]
     _vlog("act_brief", {"sections": sections, "tokens": _tokens(brief_text(out)), "facts": len(facts),
                         "grounds": len(grounds), "rulings": sum(len(g["pronunce"]) for g in grounds),
                         "rulings_from": from_source, "rulings_check": state.get("rulings_check") is not None,
                         "approvati": out["approvati"],                                  # 79.19.40.39.1 (part 4a)
-                        **({"lato": out["lato"], "addebito": out["addebito"]} if defence else {})})
+                        **({"lato": out["lato"], "addebito": out["addebito"],
+                            "difesa": (out.get("difesa") or {}).get("norma") or None} if defence else {})})
     return out
+
+
+def opinion_writer_defence(verified: Optional[Dict[str, Any]]) -> str:
+    """79.19.40.40 (part 3d): the defence's own line article (opinion_writer.defence_lines' second), "" for none."""
+    from . import opinion_writer
+    return opinion_writer.defence_lines(verified)[1]
 
 
 def line_rulings(state: Dict[str, Any], article: str) -> List[str]:
@@ -389,9 +406,24 @@ def choose(blueprint: Dict[str, Any], posture: Dict[str, Any], case: str) -> Dic
 
 def premise(b: Dict[str, Any], blueprint: Optional[Dict[str, Any]] = None) -> str:
     """A few lines, by rule: the line chosen and its basis (its facts and norms); the subordinate lines; with also
-    [istituti], the institutes in short (the analysis' records)."""
+    [istituti], the institutes in short (the analysis' records). 79.19.40.40 (part 3d): a brief on the defence side
+    («lato» difesa) prints «Addebito da contrastare: …» and the defence's first ground («difesa»), never a «Linea
+    scelta»; with no defence ground, PREMISE_NO_DEFENCE (no act is drafted: prepared)."""
     lines = [f"**{PREMISE_HEAD}**"]
     lead = b.get("linea")
+    if b.get("lato") == "difesa":       # 79.19.40.40 (part 3d): the charge to contest, then the defence's first ground
+        if b.get("addebito"):
+            lines.append(CHARGE_LINE.format(norma=", ".join(b["addebito"])) + ".")
+        own = b.get("difesa")
+        if own:
+            lines.append(PREMISE_DEFENCE.format(tesi=own["tesi"], norma=own["norma"]) if own.get("tesi")
+                         else PREMISE_DEFENCE_BARE.format(norma=own["norma"]))
+            if own.get("fatti"):
+                lines.append(PREMISE_BASIS.format(fatti=", ".join(own["fatti"]),
+                                                  norme=", ".join(g["norma"] for g in b.get("motivi") or [])))
+        else:
+            lines.append(PREMISE_NO_DEFENCE)
+        return "\n".join(lines)
     if lead:
         lines.append(PREMISE_LINE.format(tesi=lead["tesi"], norma=lead["norma"]) if lead.get("tesi")
                      else PREMISE_LINE_BARE.format(norma=lead["norma"]))
@@ -557,12 +589,42 @@ def _heading_level(line: str) -> int:
     return 0
 
 
+# 79.19.40.40 (part 3a): the act's own head and close are never an «empty heading». On 79.19.40.39.1 a template's header
+# -- title, authority, parties, each a bold line alone (level 7) over the next -- was removed line by line (7 and 6
+# headings), the act starting in the middle of its header. Kept, whatever follows them: every line before the act's
+# first body section (a heading naming the facts, the grounds or the conclusions: _BODY_SECTION_RE; with none, the
+# lines before the first line of text), the act's first line, and a line naming an authority, the act, a party or the
+# signature (_KEEP_LINE_RE, «bozza»).
+_BODY_SECTION_RE = re.compile(r"\bfatt[oi]\b|\bpremess\w*|\bsvolgimento\b|\bnarrativa\b|\besposizione\b|\bmotiv\w*|"
+                              r"\bdiritto\b|\bragioni\b|\bdeduzion\w*|\bcensur\w*|\beccezion\w*|\bconclusion\w*|"
+                              r"\bp\.?\s*q\.?\s*m\.?(?=\W|$)|\bper\s+questi\s+motivi\b", re.IGNORECASE)
+_KEEP_LINE_RE = re.compile(                                                                               # «bozza»
+    r"\b(?:tribunal\w*|corte|giudice|procura|consiglio\s+di\s+stato|t\.?\s?a\.?\s?r\.?|commissione|ill\.?\s?m[oa]|"
+    r"ecc\.?\s?m[oa]|on\.?\s?le|sezione|ufficio|atto|ricorso|appello|memoria|istanza|opposizione|citazione|comparsa|"
+    r"querela|denuncia|reclamo|nell['’]\s*interesse|per\s+conto|contro|nei\s+confronti|ricorrent\w*|resistent\w*|"
+    r"appellant\w*|appellat\w*|imputat\w*|indagat\w*|attor\w*|convenut\w*|difes[oa]|rappresentat\w*|"
+    r"domiciliat\w*|parte\s+civile|persona\s+offesa|avv\.?|firma\w*|luogo|data|l[iì]|il\s+difensore|"
+    r"con\s+osservanza|salvis\s+iuribus|allegat\w*|procura\s+alle\s+liti|notific\w*|relata|r\.?\s?g\.?|proc\.?|"
+    r"n\.\s*\d)(?![\w])", re.IGNORECASE)
+
+
+def _kept_lines(lines: Sequence[str]) -> List[bool]:
+    """79.19.40.40 (part 3a): per line, never an empty heading to remove (see _KEEP_LINE_RE)."""
+    texts = [i for i, x in enumerate(lines) if x.strip()]
+    body = next((i for i in texts if _heading_level(lines[i]) and _BODY_SECTION_RE.search(lines[i])), None)
+    if body is None:
+        body = next((i for i in texts if not _heading_level(lines[i])), len(lines))
+    first = texts[0] if texts else -1
+    return [i < body or i == first or bool(_KEEP_LINE_RE.search(x)) for i, x in enumerate(lines)]
+
+
 def act_tidy(text: str, log: Optional[Dict[str, Any]] = None) -> str:
     """79.19.40.39.1 (part 4b): an act's text with no placeholder printed -- a field with nothing («*Fatti:*
     [NESSUNO]», «**Pronunce:** nessuna», «; pronunce: nessuna») out; a heading with no text under it (the next line with
     text a heading of its level or above, or the end) out; a numbered list that lost its first item renumbered from 1;
     an alternative that lost the one before it («Ovvero, …» first under its heading or lead-in) without its
-    connective. log gains «placeholders_removed», «empty_headings_removed», «renumbered», «alternatives_fixed»."""
+    connective. log gains «placeholders_removed», «empty_headings_removed», «renumbered», «alternatives_fixed».
+    79.19.40.40 (part 3a): the title, the authority, the parties and the signature are never removed (_kept_lines)."""
     removed, headings, renumbered, fixed = [], [], [], []
     lines = []
     for line in (text or "").split("\n"):
@@ -576,17 +638,19 @@ def act_tidy(text: str, log: Optional[Dict[str, Any]] = None) -> str:
             if not new.strip(" -*•:;,."):
                 continue
         lines.append(new.rstrip())
+    keep = _kept_lines(lines)
     changed = True
     while changed:
         changed = False
         for i, line in enumerate(lines):
             level = _heading_level(line)
-            if not level:
+            if not level or keep[i]:
                 continue
             nxt = next((x for x in lines[i + 1:] if x.strip()), None)
             if nxt is None or (_heading_level(nxt) and _heading_level(nxt) <= level):
                 headings.append(line.strip()[:120])
                 del lines[i]
+                del keep[i]
                 changed = True
                 break
     out: List[str] = []
@@ -779,6 +843,11 @@ def prepared(state: Dict[str, Any], seconds: float = 0.0) -> Dict[str, Any]:
     prep = {"kind": "act", "state": state, "blueprint": bp, "brief": b, "choice": choice,
             "premise": lead, "material": material, "seconds": round(seconds, 1)}
     prep["answer"] = "" if choice.get("act") else compose(prep)
+    if b.get("lato") == "difesa" and not b.get("difesa"):
+        # 79.19.40.40 (part 3d): no defence ground -- the premise says so and no act is drafted
+        prep["not_drafted"] = True
+        prep["answer"] = lead
+        _vlog("act_not_drafted", {"why": "nessun motivo della difesa", "addebito": b.get("addebito") or []})
     return prep
 
 

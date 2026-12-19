@@ -55,6 +55,10 @@ NAME_STEP_K_SETTING, NAME_STEP_K_DEFAULT = "NAME_STEP_K", 3
 WRITER_APPROVED_FLAG = "WRITER_APPROVED"
 APPROVED_CAP_SETTING, APPROVED_CAP_DEFAULT = "WRITER_APPROVED_CAP", 15
 MUST_SETTING, MUST_DEFAULT = "WRITER_MUST_ADDRESS", 8
+# 79.19.40.40 (part 3c): the institutes form's own number -- how many approved articles the form must argue or set
+# aside; 0 (default): the form written as before 79.19.40.39.1 (no list, no rule, no duty). WRITER_MUST_ADDRESS then
+# governs the opinion form only.
+MUST_FORM_SETTING, MUST_FORM_DEFAULT = "WRITER_MUST_ADDRESS_FORM", 0
 MAX_SETTING, MAX_DEFAULT = "FIT_MAX_VERDICTS", 60
 
 # the fit's feed, in the order of 1f (the first: today's line candidates and records)
@@ -145,6 +149,11 @@ def approved_cap() -> int:
 
 def must_address_n() -> int:
     return _int(MUST_SETTING, MUST_DEFAULT, 0)
+
+
+def must_address_form_n() -> int:
+    """79.19.40.40 (part 3c): WRITER_MUST_ADDRESS_FORM."""
+    return _int(MUST_FORM_SETTING, MUST_FORM_DEFAULT, 0)
 
 
 def max_verdicts() -> int:
@@ -640,11 +649,13 @@ def writer_material(state: Dict[str, Any], material: Dict[str, Any]) -> Dict[str
     # 79.19.40.39.1 (part 1): the procedural search's articles, which the fit does not judge by design, delivered as
     # their own group (outside WRITER_APPROVED_CAP, never in WRITER_MUST_ADDRESS) -- as before 79.19.40.39
     proc, proc_out = procedural_group(state, {key_of(x) for x in lines + keep})
+    search_keys = {key_of(x) for x in procedural_labels(state)}
     if proc:
         out["procedural"] = proc
         out["procedural_grade"] = {x: ((state.get("records") or {}).get(x) or {}).get("grade") for x in proc}
     log = {"lines": lines, "si": [x for x in keep if x in si], "dipende": [x for x in keep if x in dip],
            "cut": cut, "cap": cap, "not_approved": len(not_approved), "procedural": proc,
+           "procedural_other_channel": [x for x in proc if key_of(x) not in search_keys],    # 79.19.40.40 (3b)
            **({"procedural_left": proc_out} if proc_out else {})}
     state["writer_approved"] = log
     _vlog("writer_approved", log)
@@ -661,17 +672,61 @@ def procedural_labels(state: Dict[str, Any]) -> List[str]:
     return list(dict.fromkeys([x for x in placed + list((places or {}).get("in_cap") or []) + list(funnel) if x]))
 
 
+# 79.19.40.40 (part 3b): the procedural law of each rito's view (followup.own_rito_view) -- a procedural article of the
+# case's own rito, graded 2 or 3, is delivered in the procedural group whatever channel found it (on .39.1 a remedy in
+# the pool, «procedura: non giudicato», was left out for not coming through the procedural search's places)
+OWN_PROCEDURE = {"penale": ("c.p.p.", "giudice_pace_penale_274_2000"), "civile": ("c.p.c.", "riti_semplificati_150_2011"),
+                 "amministrativo": ("c.p.a.",)}
+
+
+def own_procedure(state: Dict[str, Any], label: str, rec: Optional[Dict[str, Any]]) -> bool:
+    """79.19.40.40 (part 3b): a procedural article (procedure) of the case's own rito's procedural law (OWN_PROCEDURE
+    by followup.own_rito_view; a record that entered by the rito's road is the rito's own)."""
+    if not procedure(label, rec):
+        return False
+    try:
+        from . import followup, opinion_writer, special_laws
+        view = followup.own_rito_view(state)
+        if isinstance(rec, dict) and any(str(k).startswith(opinion_writer.GRADE2_ROADS["rito"])
+                                         for k in rec.get("kept") or []):
+            return True
+        code = opinion_writer._key(label)[1]
+        law = (special_laws.law_of(code) or {}).get("id")
+    except Exception:           # noqa: BLE001 -- no rito read: not the rito's own
+        return False
+    return bool(view) and (code in OWN_PROCEDURE.get(view, ()) or law in OWN_PROCEDURE.get(view, ()))
+
+
+def group_limit() -> int:
+    """79.19.40.40 (part 3b): the procedural group's limit -- the procedural search's own places
+    (read_procedural.places_limit: PROCEDURAL_SEARCH_K x PROCEDURAL_SEARCH_EVENTS)."""
+    try:
+        from . import read_procedural
+        return max(1, int(read_procedural.places_limit()))
+    except Exception:           # noqa: BLE001
+        return 18
+
+
 def procedural_group(state: Dict[str, Any], taken: set) -> Tuple[List[str], List[Dict[str, str]]]:
     """79.19.40.39.1 (part 1, WRITER_APPROVED): (the procedural search's articles the writer is handed as their own
     group, those left with why) -- a live record graded 2 or 3 (as grade3 / grade2 handed them before 79.19.40.39),
-    not a line nor an approved article (taken: their keys), not removed or abrogated. Each by its record's label."""
+    not a line nor an approved article (taken: their keys), not removed or abrogated. Each by its record's label.
+    79.19.40.40 (part 3b): then every other record of a procedural article of the case's own rito (own_procedure)
+    graded 2 or 3, whatever channel found it (grade 3 first, then the records' order) -- the group group_limit() at
+    most, the search's places first; one past it left «oltre il limite del gruppo»."""
     records = state.get("records") or {}
     by_key = {key_of(x): x for x in records}
     gone = {key_of(x.get("article")) for x in state.get("fit_removed") or []} | \
         {key_of(x) for x in state.get("abrogated_out") or []} | {key_of(x) for x in state.get("abrogated") or []}
     out: List[str] = []
     left: List[Dict[str, str]] = []
-    for label in procedural_labels(state):
+    limit = group_limit()
+    search = procedural_labels(state)
+    search_keys = {key_of(x) for x in search}
+    others = [x for x in records if key_of(x) not in search_keys and isinstance(records.get(x), dict)
+              and records[x].get("grade") in (2, 3) and own_procedure(state, x, records[x])]
+    others = [x for x in others if records[x].get("grade") == 3] + [x for x in others if records[x].get("grade") != 3]
+    for label in search + others:
         k = key_of(label)
         have = by_key.get(k)
         if k in taken or (have and have in out):
@@ -685,17 +740,23 @@ def procedural_group(state: Dict[str, Any], taken: set) -> Tuple[List[str], List
             left.append({"article": label, "why": "escluso (abrogato o rimosso)"})
         elif rec.get("grade") not in (2, 3):
             left.append({"article": label, "why": f"voto {rec.get('grade')}"})
+        elif len(out) >= limit:
+            left.append({"article": label, "why": f"oltre il limite del gruppo ({limit})"})
         else:
             out.append(have)
     return out, left
 
 
-def must_address(state: Dict[str, Any], material: Dict[str, Any]) -> List[str]:
-    """1e: the delivered articles with a «sì», in the order handed (the lines first), the first WRITER_MUST_ADDRESS."""
+def must_address(state: Dict[str, Any], material: Dict[str, Any], form: bool = False) -> List[str]:
+    """1e: the delivered articles with a «sì», in the order handed (the lines first), the first WRITER_MUST_ADDRESS.
+    79.19.40.40 (part 3c): in the institutes form (form) the first WRITER_MUST_ADDRESS_FORM (0: none)."""
     if not approved_on():
         return []
+    n = must_address_form_n() if form else must_address_n()
+    if n <= 0:
+        return []
     order = list(material.get("lines") or []) + list(material.get("approved") or [])
-    return [x for x in order if approved(_verdict_of(state, x)) == "si"][:must_address_n()]
+    return [x for x in order if approved(_verdict_of(state, x)) == "si"][:n]
 
 
 def same_text(label: Any) -> str:

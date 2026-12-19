@@ -319,7 +319,8 @@ def test_part4c_the_brief_and_the_premise_follow_the_defence(on):
     assert b["linea"]["norma"] == "52 c.p." and b["addebito"] == ["640 c.p."] and b["lato"] == "difesa"
     assert all(g["norma"] != "640 c.p." for g in b["motivi"])
     premise = AD.premise(b)
-    assert "52 c.p." in premise and "640" not in premise
+    # 79.19.40.40 (part 3d): the premise prints the charge to contest, then the defence's ground -- never a «Linea scelta»
+    assert "52 c.p." in premise and "Addebito da contrastare: 640 c.p." in premise and "Linea scelta" not in premise
     assert "Addebito da contrastare: 640 c.p." in AD.brief_text(b)
 
 
@@ -375,6 +376,7 @@ def test_part4d_the_rulings_of_a_line_counted_by_source(monkeypatch, logged):
 
 def test_part5a_the_duty_runs_in_the_institutes_form(monkeypatch, on, logged):
     monkeypatch.setenv("WRITER_APPROVED", "true")
+    monkeypatch.setenv("WRITER_MUST_ADDRESS_FORM", "8")     # 79.19.40.40 (part 3c): the form's own number (default 0)
     monkeypatch.setattr(O, "material", lambda st, v: {"lines": ["1062 c.c."], "general_part": [], "grade3": [],
                                                       "grade2": [], "grade2_why": {}, "grade2_withheld": []})
     state = {**R33._state(), "request_form": "istituti", "intake": {"form": "istituti", "blueprint": {"also": []}},

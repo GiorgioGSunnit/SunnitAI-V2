@@ -2578,6 +2578,9 @@ async def _act_case(session, session_id: str, message: str, lang: str, intake: d
     if not isinstance(prep, dict) or prep.get("kind") != "act":
         # the analysis stopped before its answer (a question, a refusal): its reply, as for an opinion
         return _interactive_reply(session, session_id, message, prep, "single_shot", user_meta, case)
+    if prep.get("not_drafted"):         # 79.19.40.40 (part 3d): a defence with no ground of its own -- no act
+        return _act_record(session, session_id, message, prep["answer"], "act_not_drafted", {"used": ""}, prep,
+                           uid, tid, user_meta)
     if prep.get("answer"):              # no act chosen: the premise, the candidates, the question
         # 79.19.40.39 (part 2c): the question kept with the answer -- the next reply is read first as its answer
         return _act_record(session, session_id, message, prep["answer"], "act_question",

@@ -3946,7 +3946,9 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     fixed = block_figures(rendered) if body_figures() and (rendered or "").strip() else []
     asked = engine_questions(state)                       # v79.19.35 (row 128)
     no_procedure = procedure_unavailable(state) if not (rendered or "").strip() else ""     # 79.19.40.12 (F)
-    must = [x for x in fit_feed.must_address(state, given_material) if x in given]     # 79.19.40.39 (part 1e)
+    form = istituti_form(state)         # 79.19.40.37 (REQUEST_TYPES): the institutes form's own instruction
+    # 79.19.40.39 (part 1e); 79.19.40.40 (part 3c): the form's own number (WRITER_MUST_ADDRESS_FORM, 0: none)
+    must = [x for x in fit_feed.must_address(state, given_material, form=bool(form)) if x in given]
 
     def make_human(ts: Sequence[Dict[str, Any]]) -> str:      # 79.19.40.33 (part 1): rebuilt after a context cut
         out = human_message(case, ts, rendered, questions_line(state) or asked_line(state), reference,   # v79.19.16:
@@ -3987,7 +3989,6 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         for label, x in fixed_sets.items():         # 79.19.40.34 (part 1): what reached the writer, for the print
             x["given"] = [e for e in x["handed"] if (label, e["id"]) not in set(gone)]
         fixed_log = line_fixed_entries(fixed_sets, gone, budget)
-    form = istituti_form(state)         # 79.19.40.37 (REQUEST_TYPES): the institutes form's own instruction
     opening = not form and parere_istituti(state)       # 79.19.40.38 (part 4a): a parere that names the institutes
     if form:
         system = istituti_system(istituti_client(state)) + ISTITUTI_ITEM_RULE      # 79.19.40.38 (part 6c)

@@ -13450,6 +13450,9 @@ def act_offer(state: Dict[str, Any], seconds: float = 0.0) -> Optional[Dict[str,
     from . import act_drafting
     prep = act_drafting.prepared(state, seconds)
     prep.pop("state", None)
+    if prep.get("not_drafted"):         # 79.19.40.40 (part 3d): a defence with no ground of its own -- no act offered
+        _log("act_offer", {"acts": [], "named": False, "not_drafted": True})
+        return None
     line = act_drafting.offer_line(prep.get("choice") or {})
     _log("act_offer", {"acts": [a.get("name") for a in (prep.get("choice") or {}).get("acts") or []],
                        "named": len((prep.get("choice") or {}).get("acts") or []) == 1})

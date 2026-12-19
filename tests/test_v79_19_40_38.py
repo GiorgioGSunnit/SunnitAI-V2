@@ -93,7 +93,25 @@ def _formats(monkeypatch, on_flags):
 def test_part1_the_builders_are_found():
     found = set(_builders())
     assert {("line_step", "request_kwargs"), ("analysis_step", "request_kwargs"), ("applicability", "base_kwargs"),
-            ("applicability", "request_kwargs"), ("case_frame", "request_kwargs")} <= found
+            ("applicability", "request_kwargs"), ("case_frame", "request_kwargs"),
+            ("request_blueprint", "role_kwargs")} <= found          # 79.19.40.40: ROLE_BY_NUMBERS' own call
+
+
+def test_part1_the_two_calls_of_79_19_40_40_keep_their_own_format(monkeypatch):
+    """79.19.40.40: FRAME_BY_NUMBERS asks the frame's own call (case_frame.request_kwargs: its format unchanged, the
+    switch on or off); ROLE_BY_NUMBERS' call is json object, its own, and no other builder gains a format with either."""
+    off = _formats(monkeypatch, [])
+    for flag in ("FRAME_BY_NUMBERS", "ROLE_BY_NUMBERS"):
+        assert _formats(monkeypatch, [flag]) == off, flag
+    from src.rag import request_blueprint
+    assert request_blueprint.role_kwargs()["response_format"] == {"type": "json_object"}
+    assert "response_format" not in CF.request_kwargs()
+    monkeypatch.setenv("CASE_FRAME", "true")
+    monkeypatch.setenv("FRAME_BY_NUMBERS", "true")
+    seen = []
+    CF.read("Caio è stato citato da Beta per il pagamento di una fornitura. Come mi difendo?",
+            call=lambda m, k: seen.append(k) or "{}")
+    assert seen and all(k == CF.request_kwargs() for k in seen)
 
 
 def test_part1_no_switch_changes_the_format_of_a_call_it_does_not_own(monkeypatch):

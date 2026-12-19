@@ -804,6 +804,37 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   justification to an article it was given, because the brief lacked the justification's own article. Part 5d: the
   seconds are logged by phase from this build on; the cause given is from the code (three deadlines a batch), not
   from a measured run.
+- **The case frame by sentence numbers (79.19.40.40, FRAME_BY_NUMBERS, off).** What still reads a quote with the switch
+  on: nothing in the frame's own reading (no quote is asked for, `quote_check`, `scan_found` and `frame_quote_match` are
+  not reached). Outside it: a frame call not back in time, or a reply with no quesito verified, takes the rules' quesiti,
+  verified word for word against the text as before (`rules_quesiti`: the rules' own words, not a model's quote);
+  READ_PROCEDURAL still reads an event given as a copied sentence (`read_procedural._sentence_of`). The steps after the
+  frame read its «perche» / «frase» / «citazione» as words (the consumer check, the charge's query, the procedural
+  facts), now the cited sentences' text. Limits: the ids say where, not that the value is right -- a role, a rito or an
+  istituto the cited sentences do not support is verified all the same (only the charge's article numbers are checked
+  against them); a party's name is no longer checked in the text; a quesito is its whole sentence, a lead-in included;
+  the charge's number check reads digits (a number scanned as letters, «64O», is not found; a stray digit of a date
+  in the same sentence can match a one- or two-digit article); a sentence the splitter cuts across lines must be cited
+  by all its ids (a short piece the splitter drops is read with the sentence before it, 200 characters at most). The
+  ids equal the fit's for the case's first 80 sentences when the frame reads the case as the fit does (`case_text`);
+  the request's own sentences are numbered after them. Not measured on a run.
+- **The role by sentence numbers (79.19.40.40, ROLE_BY_NUMBERS, off).** The closed list cannot express: the client as
+  the victim of a crime it has not reported (no kind for a harm the client suffered: «none», the intake's role); the
+  other party appealing a decision in the client's favour (the client appellato: neither a claim nor a decision against
+  it); a third party called into the case or intervening (terzo chiamato, interveniente); a counterclaim (the client
+  sued who claims back is read as the defendant, its own claim lost as a side); a client on both sides of two separate
+  matters (one role per case, defence first); a decision outside a penal matter (an injunction, an administrative act,
+  an assessment) decides nothing by itself (the intake's role, or the client's challenge: the claimant). A charge with
+  no claim against the client makes the matter penal (as the patterns' rule did). One call per case; a failed call or
+  an invalid reply leaves the intake's role. Not measured on a run.
+- **Repairs (79.19.40.40, no switch of their own; 3c WRITER_MUST_ADDRESS_FORM 0).** 3a: a heading inside the act's head
+  (before its first body section) or naming an authority, the act, a party or the signature (`_KEEP_LINE_RE`, a closed
+  word list, «bozza») is never removed, even when nothing follows it -- an empty body heading with one of those words
+  («Sulla data del fatto») stays. 3b: the case's own rito is read from the frame, the posture or the intake
+  (`followup.own_rito_view`); the tax rito has no procedural law in `OWN_PROCEDURE` (d.lgs. 546/1992 is not a procedure
+  law of `procedure_article`), so a tax remedy outside the search's places is still not delivered. 3d: the defence's
+  ground is the «Linea difensiva» (or the relabel's «difesa») only; a lesser qualification the analysis gives as a
+  subordinate line is no defence ground for the premise, and with no «Linea difensiva» the act is not drafted.
 - **Charge numbers (79.19.40.35, CHARGE_NUMBERS_CHECK, off).** Only numbers after an «art.» mark are read; a charge
   the document gives as «il reato previsto dal codice penale al numero …» is not found. The law must be in the same
   passage. The wording stays unverified (`wording_unverified`). Not measured on a run.

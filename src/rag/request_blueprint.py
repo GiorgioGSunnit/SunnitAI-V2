@@ -24,11 +24,12 @@ The recipe (data/request_recipes.json, «bozza»): with the switch on, the intak
 this table and from nothing else (applied). Logged «request_blueprint» {asked, also, given, act {named, name},
 request_sentences, client, stage, by «rule» / «model» / «default»}. Off: nothing read, the intake as 79.19.40.36.
 """
+import hashlib
 import json
 import logging
 import os
 import re
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -540,6 +541,127 @@ def conviction_reading(state: Dict[str, Any], text: str, name: str) -> str:
     return ""
 
 
+# --- 79.19.40.40 (part 2, ROLE_BY_NUMBERS, default false): the client's role by sentence numbers ----------------------
+# Three builds misread the role whenever the wording was not in role_reading's patterns. On, when the blueprint has a
+# client (a name, or a description as the request writes it: «la società», «il mio assistito») and the conviction rule
+# has not fixed the role: one call (json object) gives the case's sentences numbered as the frame and the fit number
+# them (case_frame.numbered_sentences) and the client as written; it returns the ids of the sentences that say what is
+# done to or by the client, each with one kind of ROLE_KINDS. The role follows from the kinds, defence first
+# (role_from_kinds); role_reading's patterns are not consulted. Logged role_by_numbers {client, ids, kinds, role,
+# intake, won}.
+ROLE_NUMBERS_FLAG = "ROLE_BY_NUMBERS"
+ROLE_NUMBERS_EVENT = "role_by_numbers"
+ROLE_KINDS = ("claim_against_client", "charge_against_client", "decision_against_client", "client_claims",
+              "client_appeals_or_applies", "none")
+ROLE_TOKENS = 400
+ROLE_DEADLINE_S = 20.0
+BY_NUMBERS = "numeri"
+ROLE_SYSTEM = (                                                                                            # «bozza»
+    "Sei un avvocato italiano. Ricevi le frasi numerate di un caso (S1, S2, …) e il cliente dell'avvocato, scritto "
+    "come nella richiesta. Indica le frasi che dicono che cosa viene fatto al cliente o che cosa fa il cliente, e per "
+    "ciascuna uno solo di questi tipi:\n"
+    "- claim_against_client: altri chiedono qualcosa al cliente (un risarcimento, un pagamento, una restituzione, un "
+    "adempimento) o lo citano o lo convengono in giudizio;\n"
+    "- charge_against_client: al cliente è contestato un reato (denuncia, querela, indagine, imputazione, rinvio a "
+    "giudizio);\n"
+    "- decision_against_client: un provvedimento condanna il cliente o gli impone qualcosa (sentenza, decreto, "
+    "ordinanza, sanzione, atto dell'amministrazione);\n"
+    "- client_claims: il cliente chiede qualcosa ad altri o agisce contro di loro (denuncia, querela, citazione, "
+    "domanda di risarcimento);\n"
+    "- client_appeals_or_applies: il cliente impugna un provvedimento o presenta un'istanza o un ricorso;\n"
+    "- none: la frase parla del cliente ma non dice nessuna di queste cose.\n"
+    "Rispondi solo con un oggetto JSON: {\"frasi\": [{\"id\": \"S…\", \"tipo\": \"…\"}]}; nessuna frase: "
+    "{\"frasi\": []}. Non copiare le frasi.")
+
+
+def role_numbers_on() -> bool:
+    from .feature_flags import enabled as flag
+    return flag(ROLE_NUMBERS_FLAG, False)
+
+
+def role_kwargs() -> Dict[str, Any]:
+    """ROLE_BY_NUMBERS' own call: json object (FORMAT), temperature 0 and the fixed seed, thinking off."""
+    from . import deterministic_calls
+    return {"temperature": 0, "max_tokens": ROLE_TOKENS, "response_format": dict(FORMAT),
+            "extra_body": {"chat_template_kwargs": {"enable_thinking": False}}, **deterministic_calls.sampling(0)}
+
+
+def _role_default_call(messages: List[Any]) -> str:
+    from . import ai_chat
+    ai_chat._stage_count()
+    response = ai_chat.chat_model.bind(**role_kwargs()).invoke(messages)
+    return ai_chat._reply_text(response, ROLE_TOKENS)
+
+
+def described_client(text: str) -> str:
+    """The words that name the reader's client without a name (CLIENT_WORDS), as the text first writes them; ""."""
+    m = re.search(r"(?<![\w])(?:" + CLIENT_WORDS + r")(?![\w])", text or "", re.IGNORECASE)
+    return " ".join(m.group(0).split()) if m else ""
+
+
+def role_by_numbers(text: str, client: str, call: Optional[Callable[[List[Any]], str]] = None) -> Dict[str, Any]:
+    """The one call: {"ids": [...], "kinds": {id: kind}, "dropped": [{id, tipo, why}], "error"?}. An id not among the
+    sentences, a kind outside ROLE_KINDS: that item dropped. Never raises."""
+    from concurrent.futures import ThreadPoolExecutor
+    import contextvars
+    from langchain_core.messages import HumanMessage, SystemMessage
+    from . import case_frame
+    sents = case_frame.numbered_sentences(text or "")
+    out: Dict[str, Any] = {"ids": [], "kinds": {}, "dropped": [], "sentences": len(sents)}
+    human = f"CLIENTE: {client}\nFRASI:\n" + "\n".join(f"{x['id']} {x['text']}" for x in sents)
+    messages = [SystemMessage(content=ROLE_SYSTEM), HumanMessage(content=human)]
+    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="role_by_numbers")
+    try:
+        raw = pool.submit(contextvars.copy_context().run, call or _role_default_call, messages
+                          ).result(timeout=ROLE_DEADLINE_S)
+    except Exception as exc:        # noqa: BLE001 -- no reading: the intake's role
+        out["error"] = f"chiamata fallita: {type(exc).__name__}"
+        return out
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    m = re.search(r"\{.*\}", str(raw or ""), re.DOTALL)
+    try:
+        data = json.loads(m.group(0)) if m else None
+    except ValueError:
+        data = None
+    items = data.get("frasi") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        out["error"] = "risposta non JSON" if not isinstance(data, dict) else "manca «frasi»"
+        return out
+    known = {x["id"] for x in sents}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        sid = case_frame._ids_of(item.get("id"))
+        kind = str(item.get("tipo") or item.get("kind") or "").strip().lower()
+        if not sid or sid[0] not in known:
+            out["dropped"].append({"id": str(item.get("id")), "tipo": kind, "why": "id inesistente"})
+        elif kind not in ROLE_KINDS:
+            out["dropped"].append({"id": sid[0], "tipo": kind, "why": "tipo fuori elenco"})
+        elif sid[0] not in out["kinds"]:
+            out["ids"].append(sid[0])
+            out["kinds"][sid[0]] = kind
+    return out
+
+
+def role_from_kinds(kinds: Sequence[str], family: str) -> Tuple[str, str]:
+    """(side, family) the kinds give, defence first: a charge, or a decision in a penal matter -> «difesa» (a charge
+    with no claim against the client makes the matter penal); a claim against the client -> «difesa»; with neither, the
+    client's own claims, appeals or applications -> «attore» (a decision outside a penal matter decides nothing: an
+    administrative act or a tax assessment the client challenges leaves it the ricorrente); nothing else -> "" (the
+    intake's)."""
+    got = set(kinds)
+    if "charge_against_client" in got and "claim_against_client" not in got and not family.startswith("penale"):
+        family = "penale"
+    if "charge_against_client" in got or ("decision_against_client" in got and family.startswith("penale")):
+        return SIDE_DEFENCE, family
+    if "claim_against_client" in got:
+        return SIDE_DEFENCE, family
+    if got & {"client_claims", "client_appeals_or_applies"}:
+        return SIDE_CLAIM, family
+    return "", family
+
+
 def settle_role(state: Dict[str, Any], text: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """79.19.40.39 (part 2b, REQUEST_TYPES): the client's role read from what the case says is done to or by the client
     (role_evidence) -- any defence evidence -> the family's defending role (a client against whom a claim, a charge or a
@@ -567,15 +689,26 @@ def settle_role(state: Dict[str, Any], text: Optional[str] = None) -> Optional[D
             text = interactive_flow.case_text(st)
         except Exception:       # noqa: BLE001
             text = str(st.get("text") or "")
-    ev = role_evidence(text or "", client if named else "")
+    numbers = role_numbers_on()
+    # 79.19.40.40 (part 2, ROLE_BY_NUMBERS): the patterns are not consulted; the client as written, or described
+    ev = {"defence": [], "claim": []} if numbers else role_evidence(text or "", client if named else "")
     convicted = conviction_reading(st, text or "", client if named else "")
-    if not named and not (ev["defence"] or ev["claim"] or convicted):
+    described = "" if named or not numbers else described_client(text or "")
+    if not named and not (ev["defence"] or ev["claim"] or convicted or described):
         return None
     earlier = st.get("role_settled") if isinstance(st.get("role_settled"), dict) else {}
     # the intake's position: the posture's role as the intake gave it -- never a role this step set before
     now = str(posture.get("role") or "")
     was = str(earlier.get("was") or "") if earlier and earlier.get("role") == now else now
     family_was = family
+    nb: Optional[Dict[str, Any]] = None
+    nb_side = ""
+    if numbers and not convicted:
+        who = client if named else described
+        key = hashlib.sha1(f"{who}\n{text or ''}".encode("utf-8")).hexdigest()[:16]
+        nb = dict(earlier["numbers"]) if isinstance(earlier.get("numbers"), dict) and \
+            earlier["numbers"].get("key") == key else {**role_by_numbers(text or "", who), "key": key, "client": who}
+        nb_side, family = role_from_kinds(list(nb["kinds"].values()), family)
     penal = (bool(convicted) or any(PENAL_EVIDENCE_RE.search(x) for x in ev["defence"])) and \
         not any(CIVIL_EVIDENCE_RE.search(x) for x in ev["defence"])
     if penal and not family.startswith("penale"):
@@ -583,6 +716,9 @@ def settle_role(state: Dict[str, Any], text: Optional[str] = None) -> Optional[D
     defending, claiming = roles_of(family)
     if convicted:
         role, by, why = defending, BY_CONVICTION, convicted
+    elif nb_side:
+        role = defending if nb_side == SIDE_DEFENCE else claiming
+        by, why = BY_NUMBERS, ", ".join(f"{i}: {nb['kinds'][i]}" for i in nb["ids"] if nb["kinds"][i] != "none")
     elif ev["defence"]:
         role, by, why = defending, BY_TEXT, ev["defence"][0]
     elif ev["claim"]:
@@ -600,12 +736,20 @@ def settle_role(state: Dict[str, Any], text: Optional[str] = None) -> Optional[D
             role, by, why = claiming, BY_READING, "nessuna azione contro il cliente risulta dal testo"
     side = SIDE_DEFENCE if role == defending else SIDE_CLAIM
     intake_side = SIDE_DEFENCE if was in DEFENCE_WORDS else SIDE_CLAIM if was in CLAIM_WORDS else ""
-    out = {"client": client if named else "", "role": role, "side": side, "by": by, "why": why, "evidence": ev,
-           "was": was, "family": family, "reading": {"role": role if by in (BY_TEXT, BY_CONVICTION) else "",
-                                                     "why": why if by in (BY_TEXT, BY_CONVICTION) else ""},
-           "intake": was, "won": "lettura" if by in (BY_TEXT, BY_CONVICTION) else "posizione" if by == BY_POSTURE
-           else by, **({"family_was": family_was} if family != family_was else {})}
-    if by in (BY_TEXT, BY_CONVICTION) and intake_side and intake_side != side:
+    read_by = (BY_TEXT, BY_CONVICTION, BY_NUMBERS)
+    out = {"client": client if named else described, "role": role, "side": side, "by": by, "why": why,
+           "evidence": ev, "was": was, "family": family, "reading": {"role": role if by in read_by else "",
+                                                                    "why": why if by in read_by else ""},
+           "intake": was, "won": "lettura" if by in read_by else "posizione" if by == BY_POSTURE
+           else by, **({"family_was": family_was} if family != family_was else {}),
+           **({"numbers": nb} if nb is not None else {})}
+    if nb is not None:
+        from .verbose_logger import vlog as _vlog
+        _vlog(ROLE_NUMBERS_EVENT, {"client": nb.get("client"), "ids": nb["ids"], "kinds": nb["kinds"], "role": role,
+                                   "intake": was, "won": out["won"], "by": by,
+                                   **({"dropped": nb["dropped"]} if nb.get("dropped") else {}),
+                                   **({"error": nb["error"]} if nb.get("error") else {})})
+    if by in read_by and intake_side and intake_side != side:
         out["overrode"] = was
     st["role_settled"] = out
     if isinstance(st.get("posture"), dict):

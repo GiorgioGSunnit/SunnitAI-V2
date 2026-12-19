@@ -754,6 +754,22 @@ class _Report:
         self.counters = empty_counters()
         self.log: List[Dict[str, Any]] = []
         self.corrections: List[Dict[str, Any]] = []      # v79.19.0 (item 2): the reading's corrections, old -> new
+        self.numbers: Optional[List[Dict[str, Any]]] = None   # 79.19.40.40 (FRAME_BY_NUMBERS): the numbered sentences
+        self.id_faults: List[Dict[str, Any]] = []        # 79.19.40.40: the fields whose ids are missing or do not exist
+
+    def cited(self, field: str, said: Any) -> Tuple[bool, List[str], str]:
+        """(found, the passages, why not) of a field's grounding: with FRAME_BY_NUMBERS the sentences its ids name
+        (Cited: no quote read, none matched -- an id missing or not among the sentences is the one form fault, noted
+        in id_faults for the re-ask); else the quote (quote_check)."""
+        if self.numbers is None:
+            return quote_check(self.text, said)
+        if not isinstance(said, Cited) or not said.ids or said.bad:
+            ids = list(said.asked) if isinstance(said, Cited) else []
+            bad = list(said.bad) if isinstance(said, Cited) else []
+            why = f"id di frase inesistenti: {', '.join(bad)}" if bad else "nessun id di frase"
+            self.id_faults.append({"field": field, "ids": ids, "why": why})
+            return False, [], why
+        return True, list(said.texts), ""
 
     def fail(self, field: str, reason: str, value: Any = None, count: bool = True, **more: Any) -> None:
         """A field (or a part of it, «field.part») dropped: logged, counted frame_unverified.<field>. 79.19.40.35:
@@ -793,7 +809,7 @@ def _verify_value(rep: _Report, field: str, raw: Any) -> None:
     if value_c == unknown and _blank(why):
         rep.empty.append(field)             # no quote: the text's silence is the rules' to read
         return
-    ok, quoted, reason = quote_check(rep.text, why)
+    ok, quoted, reason = rep.cited(field, why)
     if not ok:
         rep.fail(field, reason, raw)
         return
@@ -836,6 +852,16 @@ def _verify_parti(rep: _Report, raw: Any) -> List[Dict[str, Any]]:
             continue
         if lato is None:
             rep.fail("parti", f"lato fuori schema: {_flat(_get(item, 'lato', 'side'))[:40]!r} ({name})", item)
+            continue
+        if rep.numbers is not None:     # 79.19.40.40 (FRAME_BY_NUMBERS): the party's ids are its evidence
+            ok, _, reason = rep.cited("parti", item.get("frasi"))
+            if not ok:
+                rep.fail("parti", f"{reason} ({name})", item)
+                continue
+            party = {"nome": name, "ruolo_nel_fatto": _flat(_get(item, "ruolo_nel_fatto", "ruolo")), "lato": lato,
+                     "frasi": list(item["frasi"].ids)}
+            if not any(p["nome"] == name and p["lato"] == lato for p in kept):
+                kept.append(party)
             continue
         if not name_found(rep.text, name):
             rep.fail("parti", f"nome non nel testo: «{name[:80]}»", item)
@@ -939,11 +965,11 @@ def _verify_cliente(rep: _Report, raw: Any, listed: Sequence[Dict[str, Any]]) ->
     if not name:
         rep.fail("cliente", "cliente senza nome", raw)
         return False
-    ok, quoted, reason = quote_check(rep.text, why)
+    ok, quoted, reason = rep.cited("cliente", why)
     if not ok:
         rep.fail("cliente", reason, raw)
         return False
-    if not name_found(rep.text, name):
+    if rep.numbers is None and not name_found(rep.text, name):      # by numbers: the ids are the evidence
         rep.fail("cliente", f"nome non nel testo: «{name[:80]}»", raw)
         return False
     if any(p["lato"] == "controparte" and same_party(p["nome"], name) for p in listed):
@@ -1094,6 +1120,8 @@ def _verify_one_addebito(rep: _Report, raw: Any, rito: str) -> Optional[Dict[str
     if not isinstance(raw, dict):
         rep.fail("addebito_o_domanda", "non è un oggetto", raw)
         return None
+    if rep.numbers is not None:         # 79.19.40.40 (FRAME_BY_NUMBERS): the ids and the article numbers
+        return _verify_one_addebito_numbers(rep, raw, rito)
     frase = _get(raw, "frase", "perche", "perché")
     ok, quoted, reason = quote_check(rep.text, frase)
     if not ok:
@@ -1356,14 +1384,15 @@ def _verify_istituto(rep: _Report, raw: Any) -> None:
     if not testo:
         dropped("istituto senza testo", raw)
         return
-    ok, quoted, reason = quote_check(rep.text, frase)
+    ok, quoted, reason = rep.cited("istituto", frase)
     if not ok:
         dropped(reason, raw, testo)
         return
-    short = [q for q in quoted if found_at(rep.text, q) is None]       # found only part by part («…»)
+    short = [q for q in quoted if found_at(rep.text, q) is None] if rep.numbers is None else []  # part by part («…»)
     rep.frame["istituto"] = {"testo": testo, "frase": _flat(frase), "citazione": quoted}
     _log(ISTITUTO_EVENT, {"istituto": testo[:200], "outcome": "kept",
-                          "reason": "citazione abbreviata nel testo" if short else "citazione nel testo"})
+                          "reason": "frasi citate per id" if rep.numbers is not None else
+                          "citazione abbreviata nel testo" if short else "citazione nel testo"})
 
 
 def question_units(text: str) -> List[str]:
@@ -1432,6 +1461,9 @@ def _verify_quesiti(rep: _Report, raw: Any) -> None:
     if _blank(raw):
         rep.empty.append("quesiti")
         return
+    if rep.numbers is not None:         # 79.19.40.40 (FRAME_BY_NUMBERS): each question the sentences its ids name
+        _verify_quesiti_numbers(rep, raw)
+        return
     if isinstance(raw, str):
         raw = [raw]
     if not isinstance(raw, list):
@@ -1497,11 +1529,15 @@ def rules_quesiti(result: Dict[str, Any], text: str, rules: Any) -> bool:
     return True
 
 
-def verify(raw: Any, text: str, rito_hint: str = "") -> Dict[str, Any]:
+def verify(raw: Any, text: str, rito_hint: str = "", numbers: Optional[List[Dict[str, Any]]] = None
+           ) -> Dict[str, Any]:
     """The reply checked against the text: {"frame", "verified", "unverified": {field: [reasons]}, "empty",
     "fallback", "counters", "log"}. rito_hint: the fallback's rito (intake's), read for the charge rule when the frame
-    has none. Never raises on a malformed reply."""
+    has none. Never raises on a malformed reply. 79.19.40.40 (FRAME_BY_NUMBERS): numbers -- the numbered sentences
+    (numbered_sentences) the reply cites by id (its fields read by by_numbers_reply first): every grounding is the
+    sentences its ids name, no quote is matched; «id_faults» in the result."""
     rep = _Report(str(text or ""))
+    rep.numbers = numbers
     if not isinstance(raw, dict):
         rep.log.append({"field": "*", "reason": "risposta non è un oggetto JSON", "value": _flat(raw)[:300]})
         return _finish(rep, failed=True)
@@ -1522,7 +1558,10 @@ def verify(raw: Any, text: str, rito_hint: str = "") -> Dict[str, Any]:
                      _get(raw, "addebito", "domanda"), rito)
     _verify_istituto(rep, get("istituto"))
     _verify_quesiti(rep, get("quesiti"))
-    return _finish(rep)
+    out = _finish(rep)
+    if numbers is not None:
+        out["id_faults"] = list(rep.id_faults)
+    return out
 
 
 def role_for_rito(value: str, rito: str) -> Tuple[str, str]:
@@ -1709,15 +1748,379 @@ def reask_by_sentence(raw: Dict[str, Any], text: str, call: Optional[Callable[[L
     return (out if placed else None), log
 
 
+# --- 79.19.40.40 (part 1, FRAME_BY_NUMBERS, default false): the frame cites sentences, not quotes ----------------------
+# Four builds lost a scanned document's charge because the model's quote did not match the text. On: the text is given
+# as numbered sentences (numbered_sentences: the case's sentences numbered as the fit check numbers them -- the same
+# splitter, the same S-ids -- then the request's own sentences the fit leaves out, numbered after them); each field gives
+# its value and «frasi», the ids of the sentences that state it; no quote is asked for and none is matched (quote_check,
+# scan_found and the «frame_quote_match» log are never reached). A field is verified when its ids exist; an id missing
+# or not among the sentences is the one form fault, asked again once (reask_ids). One check of content stays, for the
+# charge: every article number of its «articolo» is among the numbers of its cited sentences, digits only (spaces, dots
+# and line breaks inside a number ignored, «bis/ter» kept; a list after «artt.» each of its numbers) -- it replaces
+# CHARGE_NUMBERS_CHECK's reading of the quote. Logged frame_by_numbers {field, ids, verified, why} per field.
+NUMBERS_FLAG = "FRAME_BY_NUMBERS"
+NUMBERS_EVENT = "frame_by_numbers"
+NUMBERS_REASK_EVENT = "frame_by_numbers_reask"
+NUMBERS_MAX = 400               # sentences given (the fit's own 80 first, the same ids)
+NUMBERS_CHARS = 1500            # a sentence shown up to this
+NUMBERS_REACH = 200             # characters after a sentence (short pieces no sentence holds) read for its numbers
+NUMBERS_SYSTEM = (                                                                                         # «bozza»
+    "Leggi la richiesta di un avvocato e ricavane il quadro del caso. Non dai pareri, non qualifichi oltre il testo e "
+    "non aggiungi nulla che il testo non dica.\n"
+    "Ricevi il testo in frasi numerate (S1, S2, …). Non copiare le frasi: per ogni campo indica in «frasi» gli id "
+    "delle frasi che lo mostrano.\n"
+    "Rispondi solo con un oggetto JSON con queste chiavi:\n"
+    "{\"parti\": [{\"nome\": \"...\", \"ruolo_nel_fatto\": \"...\", \"lato\": \"cliente | controparte | terzo | "
+    "autorità\", \"frasi\": [\"S…\"]}],\n"
+    " \"cliente\": {\"nome\": \"...\", \"frasi\": [\"S…\"]} oppure null,\n"
+    " \"ruolo\": {\"valore\": \"attore | convenuto | imputato/indagato | persona_offesa | ricorrente | resistente | "
+    "sconosciuto\", \"fonte\": \"testo | dedotto\", \"frasi\": [\"S…\"]},\n"
+    " \"rito\": {\"valore\": \"civile | lavoro | famiglia | esecuzione | penale | penale_gdp | amministrativo | "
+    "tributario | fallimentare | sconosciuto\", \"frasi\": [\"S…\"]},\n"
+    " \"stadio\": {\"valore\": \"pre_filing | indagini | primo_grado | appello | cassazione | esecuzione | "
+    "sconosciuto\", \"frasi\": [\"S…\"]},\n"
+    " \"addebito_o_domanda\": [{\"articolo\": \"<numero> <codice o legge>\" oppure null, \"articolo_dai_fatti\": "
+    "\"<numero> <codice o legge>\" oppure null, \"descrizione\": \"...\", \"frasi\": [\"S…\"]}] oppure null,\n"
+    " \"istituto\": {\"testo\": \"...\", \"frasi\": [\"S…\"]} oppure null,\n"
+    " \"quesiti\": [{\"frasi\": [\"S…\"]}]}\n"
+    "Regole:\n"
+    "- «frasi»: solo id tra quelli dati, una o più frasi (una frase spezzata su più righe: tutti i suoi id).\n"
+    "- parti: ogni persona, società o ente che il testo indica come parte del fatto, con il nome scritto come nel "
+    "testo; ruolo_nel_fatto: che cosa ha fatto; lato: cliente (la parte per cui sono scritte le domande), controparte, "
+    "terzo, autorità (giudice, pubblico ministero, polizia, amministrazione che decide).\n"
+    "- cliente: la parte per cui sono scritte le domande, cioè chi l'avvocato assiste. Le frasi sono quelle che lo "
+    "mostrano. Se il testo non lo mostra, cliente è null: non indovinare. Le domande scritte «a carico di X» o «contro "
+    "X» fanno di X la controparte. Il cliente è uno solo e non è mai una controparte.\n"
+    "- ruolo: la posizione del cliente nel giudizio (o nel giudizio che si prospetta). Chi resiste a una pretesa altrui "
+    "è convenuto o resistente, mai attore o ricorrente. Chi è sottoposto a indagine o a processo penale è "
+    "imputato/indagato. fonte: «testo» quando il testo dice da che parte sta il cliente; «dedotto» quando lo fanno "
+    "capire i fatti (le frasi sono quei fatti). Solo se nemmeno i fatti lo lasciano capire: sconosciuto.\n"
+    "- rito e stadio: con le frasi che li mostrano; pre_filing quando nessun giudizio e nessun procedimento è ancora "
+    "iniziato. Se il testo non li mostra: sconosciuto.\n"
+    "- addebito_o_domanda: il reato contestato o la domanda proposta (al massimo tre, il principale per primo), "
+    "ciascuno con le sue frasi. articolo: l'articolo, o gli articoli, che quelle frasi indicano, con il codice o la "
+    "legge; se non ne indicano alcuno, null. articolo_dai_fatti: l'articolo a cui portano i fatti quando è diverso, "
+    "oppure quando il testo non ne indica alcuno ed è certo; altrimenti null. In un rito penale ogni articolo è una "
+    "norma penale.\n"
+    "- istituto: il rapporto o l'istituto giuridico con le parole dell'avvocato (testo) e le frasi su cui si fonda.\n"
+    "- quesiti: per ogni domanda del testo, nell'ordine, le frasi che la pongono.\n"
+    "Un campo che il testo non mostra è null (o una lista vuota): mai inventato.")
+NUMBERS_REASK = (                                                                                          # «bozza»
+    "Nella risposta precedente questi campi non hanno id di frase validi: {fields}. Gli id validi vanno da {first} a "
+    "{last}. Rispondi di nuovo con l'intero oggetto JSON, con id solo tra quelli dati.")
+_ID_RE = re.compile(r"[Ss]?\s*(\d{1,4})")
+_NUMBER_IN_TEXT_RE = re.compile(rf"(?<!\d)(\d(?:[ \t\r\n.]{{0,3}}\d)*)(?:\s*[-‐–]?\s*({_SUFFIXES})(?![a-zà-ü]))?",
+                                re.IGNORECASE)
+
+
+def numbers_on() -> bool:
+    return _flag_enabled(NUMBERS_FLAG, False)
+
+
+def _pieces(text: str) -> List[str]:
+    """issue_records._split's pieces, whole (the fit check's splitter, no cut at its 260 characters)."""
+    from . import issue_records
+    from .sentence_split import split
+    out = []
+    for line in re.split(r"\n+", text or ""):
+        for piece in split(line, issue_records._SENTENCE_RE):
+            piece = " ".join(piece.split())
+            if len(piece) >= 12 and re.search(r"[a-zà-ü]{3}", piece):
+                out.append(piece)
+    return out
+
+
+def numbered_sentences(text: str, case_text: str = "") -> List[Dict[str, Any]]:
+    """[{id, text, source, start, reach}]: the case's sentences numbered as the fit check numbers them (issue_records.
+    sentences over fact_signals.case_only -- case_text, the case as the fit reads it, else the text; the first 80 the
+    fit's own ids), then the text's sentences the fit leaves out (the request: a question, «assisto X», an instruction;
+    source «richiesta»), NUMBERS_MAX at most. start: where the sentence stands in the text (-1 when it is not found
+    there word for word); reach: where the next sentence starts (NUMBERS_REACH at most after its end) -- the span its
+    numbers are read in."""
+    from . import issue_records
+    from .fact_signals import case_only
+    out: List[Dict[str, Any]] = []
+    seen = set()
+
+    def add(piece: str, source: str) -> None:
+        key = piece[:issue_records.SENTENCE_CHARS].lower()
+        if key in seen or len(out) >= NUMBERS_MAX:
+            return
+        seen.add(key)
+        out.append({"id": f"S{len(out) + 1}", "text": piece[:NUMBERS_CHARS], "source": source, "full": piece})
+    for piece in _pieces(case_only(case_text or text)):
+        add(piece, "caso")
+    for piece in _pieces(text):
+        add(piece, "richiesta")
+    body = str(text or "")
+    spans = []
+    for s in out:
+        words = s.pop("full").split()
+        m = re.search(r"\s+".join(re.escape(w) for w in words), body) if words else None
+        s["start"], s["end"] = (m.start(), m.end()) if m else (-1, -1)
+        if m:
+            spans.append(m.start())
+    spans.sort()
+    for s in out:
+        if s["start"] < 0:
+            s["reach"] = -1
+            continue
+        after = [x for x in spans if x > s["start"]]
+        s["reach"] = min(after[0] if after else len(body), s["end"] + NUMBERS_REACH, len(body))
+        s["reach"] = max(s["reach"], s["end"])
+        del s["end"]
+    return out
+
+
+def _ids_of(value: Any) -> List[str]:
+    """The ids a reply gives («S3», «s 3», 3, «S3, S4»), normalised «S<n>», in order, once each."""
+    items = value if isinstance(value, (list, tuple)) else [value] if value not in (None, "") else []
+    out: List[str] = []
+    for item in items:
+        if isinstance(item, bool):
+            continue
+        for n in _ID_RE.findall(str(item)) if isinstance(item, (str, int)) else []:
+            sid = f"S{int(n)}"
+            if sid not in out:
+                out.append(sid)
+    return out
+
+
+class Cited(str):
+    """79.19.40.40: a field's grounding by ids -- the str is the text of the sentences they name; ids (those among the
+    sentences, in the text's order), bad (those not among them), asked (as given), texts (each sentence), chunk (the
+    span their numbers are read in: each sentence to its reach, adjacent ones joined, others apart)."""
+    ids: List[str]
+    bad: List[str]
+    asked: List[str]
+    texts: List[str]
+    chunk: str
+
+    def __new__(cls, value: Any, sents: Sequence[Dict[str, Any]], text: str) -> "Cited":
+        by_id = {s["id"]: s for s in sents}
+        asked = _ids_of(value)
+        good = sorted((i for i in asked if i in by_id), key=lambda i: int(i[1:]))
+        texts = [by_id[i]["text"] for i in good]
+        obj = super().__new__(cls, " ".join(texts))
+        obj.asked, obj.ids, obj.texts = asked, good, texts
+        obj.bad = [i for i in asked if i not in by_id]
+        parts, last = [], None
+        for s in sorted((by_id[i] for i in good), key=lambda s: (s["start"] < 0, s["start"])):
+            piece = text[s["start"]:s["reach"]] if s["start"] >= 0 else s["text"]
+            parts.append(("" if last is not None and s["start"] >= 0 and s["start"] == last else " | ") + piece)
+            last = s["reach"] if s["start"] >= 0 else None
+        obj.chunk = "".join(parts)
+        return obj
+
+
+def chunk_numbers(chunk: str) -> set:
+    """The article numbers a passage holds, as compared: digits and suffix («640bis»); a run of digits with spaces,
+    dots or line breaks inside read whole («6 40» -> «640») and each of its pieces too («6», «40»)."""
+    out = set()
+    for m in _NUMBER_IN_TEXT_RE.finditer(chunk or ""):
+        suffix = (m.group(2) or "").lower()
+        out.add(re.sub(r"\D", "", m.group(1)) + suffix)
+        pieces = re.findall(r"\d+", m.group(1))
+        for i, d in enumerate(pieces):
+            out.add(d + (suffix if i == len(pieces) - 1 else ""))
+    return out
+
+
+def value_articles(value: Any) -> List[Dict[str, str]]:
+    """The articles a charge's «articolo» names: a list («artt. 640 e 648 c.p.», «640, 648 c.p.») each of its numbers
+    with the law after the last; one article otherwise (parse_article, a bare number too)."""
+    flat = _flat(value)
+    marked = flat if re.match(r"\s*art", flat, re.IGNORECASE) else f"art. {flat}"
+    m = _FRASE_LIST_RE.match(marked)
+    if m:
+        tail = _FRASE_OF_RE.sub("", m.group(2))
+        return [parse_article(f"{n.strip()} {tail}") for n in _FRASE_LIST_SEP.split(m.group(1)) if n.strip()]
+    return [parse_article(marked)]
+
+
+def by_numbers_reply(raw: Any, sents: Sequence[Dict[str, Any]], text: str) -> Any:
+    """The reply's ids read as each field's grounding (Cited) where the quote stood -- «perche» of cliente / ruolo /
+    rito / stadio, «frase» of each charge and of the istituto, «frasi» of each party, each quesito itself -- so verify
+    reads ids, never a quote."""
+    if not isinstance(raw, dict):
+        return raw
+    cite = lambda v: Cited(v, sents, text)       # noqa: E731
+    out = dict(raw)
+    for field in ("cliente", "ruolo", "rito", "stadio"):
+        v = _get(raw, field)
+        if isinstance(v, dict):
+            out[field] = {**{k: x for k, x in v.items() if k not in ("perché", "why")}, "perche": cite(v.get("frasi"))}
+        elif field == "cliente" and isinstance(v, str) and not _blank(v):
+            out[field] = {"nome": v, "perche": cite(None)}
+    parti = _get(raw, "parti")
+    if isinstance(parti, list):
+        out["parti"] = [{**p, "frasi": cite(p.get("frasi"))} if isinstance(p, dict) else
+                        {"nome": p, "frasi": cite(None)} if isinstance(p, str) else p for p in parti]
+    for key in ("addebito_o_domanda", "addebito/domanda", "addebito", "domanda"):
+        v = raw.get(key)
+        if isinstance(v, (list, dict)):
+            items = [{**{k: x for k, x in it.items() if k not in ("perche", "perché")}, "frase": cite(it.get("frasi"))}
+                     if isinstance(it, dict) else it for it in (v if isinstance(v, list) else [v])]
+            out[key] = items if isinstance(v, list) else items[0]
+    ist = _get(raw, "istituto")
+    if isinstance(ist, dict):
+        out["istituto"] = {**{k: x for k, x in ist.items() if k not in ("perche", "perché")}, "frase": cite(ist.get("frasi"))}
+    elif isinstance(ist, str) and not _blank(ist):
+        out["istituto"] = {"testo": ist, "frase": cite(None)}
+    q = _get(raw, "quesiti")
+    if isinstance(q, (list, dict, str)) and not _blank(q):
+        out["quesiti"] = [cite(x.get("frasi")) if isinstance(x, dict) else cite(x)
+                          for x in (q if isinstance(q, list) else [q])]
+    return out
+
+
+def _verify_one_addebito_numbers(rep: "_Report", raw: Dict[str, Any], rito: str) -> Optional[Dict[str, Any]]:
+    """79.19.40.40 (FRAME_BY_NUMBERS): one charge / claim by its ids -- verified when they exist; every article number
+    of its «articolo» among its sentences' numbers (chunk_numbers), else unverified; one entry per article (a list); a
+    bare number takes the code its sentences (else the text) cite it with; in a penal rito a penal provision; its
+    descrizione as given (the ids are the evidence); «articolo_dai_fatti» as before (disputed, or the hypothesis)."""
+    frase = _get(raw, "frase")
+    ok, quoted, reason = rep.cited("addebito_o_domanda", frase)
+    if not ok:
+        rep.fail("addebito_o_domanda", reason, raw)
+        return None
+    have = chunk_numbers(frase.chunk)
+    base = {"articolo": None, "numero": "", "codice": "", "descrizione": _flat(_get(raw, "descrizione", "description")),
+            "frase": _flat(frase), "citazione": quoted, "frasi": list(frase.ids)}
+    entries: List[Dict[str, Any]] = []
+    article_raw = _get(raw, "articolo", "article")
+    if not _blank(article_raw):
+        arts = [a for a in value_articles(article_raw) if a.get("number")]
+        if not arts:
+            rep.fail("addebito_o_domanda.articolo", f"articolo illeggibile: {_flat(article_raw)[:40]!r}", raw)
+        missing = [a["number"] for a in arts if _digits(a["number"]) not in have]
+        if missing:
+            rep.fail("addebito_o_domanda", f"numero non nelle frasi citate ({', '.join(frase.ids)}): "
+                                           f"{', '.join(missing)}", raw, numbers_ok=False)
+            return None
+        for a in arts:
+            if not a["code"]:
+                a = _cited_code(frase.chunk, a["number"]) or a
+            got = _parse_charge_article(rep, _article_text(a), rito, "articolo", raw)
+            if got is not None and not any(e["numero"] == got["number"] and e["codice"] == got["code"]
+                                           for e in entries):
+                entries.append({**base, "articolo": _article_text(got), "numero": got["number"],
+                                "codice": got["code"]})
+    if not entries:
+        entries = [dict(base)]
+    first = entries[0]
+    facts_raw = _get(raw, "articolo_dai_fatti", "articolo_fatti", "article_from_facts")
+    facts = _parse_charge_article(rep, facts_raw, rito, "articolo_fatti", raw) if not _blank(facts_raw) else None
+    if facts and first["articolo"] and facts["number"] == first["numero"] and facts["code"] in (first["codice"], ""):
+        facts = None
+    if facts and not first["articolo"]:
+        first.update({"ipotesi": _article_text(facts), "da_fatti": True})
+        _log("frame_article_hypothesis", {"ipotesi": first["ipotesi"], "frase": first["frase"][:160]})
+    elif facts:
+        first.update({"articolo_fatti": _article_text(facts), "disputed": True})
+        rep.counters["frame_article_disputed"] = int(rep.counters.get("frame_article_disputed") or 0) + 1
+        _log("frame_article_disputed", {"articolo": first["articolo"], "articolo_fatti": first["articolo_fatti"],
+                                        "frase": first["frase"][:160]})
+    return {**first, "_more": entries} if len(entries) > 1 else first
+
+
+def _verify_quesiti_numbers(rep: "_Report", raw: Any) -> None:
+    """79.19.40.40 (FRAME_BY_NUMBERS): each quesito the text of the sentences its ids name, once, in the text's order."""
+    kept: List[Tuple[int, str]] = []
+    for item in raw if isinstance(raw, list) else [raw]:
+        ok, quoted, reason = rep.cited("quesiti", item)
+        if not ok:
+            rep.fail("quesiti", reason, item)
+            continue
+        q = " ".join(quoted)
+        if q and not any(q == k[1] for k in kept):
+            kept.append((int(item.ids[0][1:]), q))
+    rep.frame["quesiti"] = [q for _, q in sorted(kept)]
+    if not kept and "quesiti" not in rep.unverified:
+        rep.empty.append("quesiti")
+
+
+def build_numbers_messages(sents: Sequence[Dict[str, Any]]) -> List[Any]:
+    """[system, human]: the by-numbers prompt, the text as its numbered sentences."""
+    from langchain_core.messages import HumanMessage, SystemMessage
+    numbered = "\n".join(f"{s['id']} {s['text']}" for s in sents)
+    return [SystemMessage(content=NUMBERS_SYSTEM), HumanMessage(content=f"TESTO DELLA RICHIESTA (frasi numerate):\n"
+                                                                      f"{numbered}")]
+
+
+def _field_keys(field: str) -> Tuple[str, ...]:
+    return ("addebito_o_domanda", "addebito/domanda", "addebito", "domanda") if field == "addebito_o_domanda" \
+        else (field,)
+
+
+def reask_ids(messages: List[Any], raw: Dict[str, Any], faults: Sequence[Dict[str, Any]],
+              sents: Sequence[Dict[str, Any]], call: Optional[Callable[[List[Any], Dict[str, Any]], str]],
+              deadline: float) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any]]:
+    """79.19.40.40 (FRAME_BY_NUMBERS): the fields whose ids are missing or not among the sentences asked again once --
+    the same call (its messages, the reply, NUMBERS_REASK; the frame's kwargs and deadline); (the first reply with
+    those fields taken from the second, or None when nothing came back; the log)."""
+    from langchain_core.messages import AIMessage, HumanMessage
+    fields = list(dict.fromkeys(f["field"] for f in faults))
+    log: Dict[str, Any] = {"fields": fields, "faults": [dict(f) for f in faults]}
+    note = NUMBERS_REASK.format(fields=", ".join(fields), first=sents[0]["id"] if sents else "S1",
+                                last=sents[-1]["id"] if sents else "S1")
+    asked = list(messages) + [AIMessage(content=json.dumps(raw, ensure_ascii=False)), HumanMessage(content=note)]
+    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="case_frame_ids")
+    t0 = time.time()
+    try:
+        reply = pool.submit(contextvars.copy_context().run, call or _default_call, asked,
+                            request_kwargs()).result(timeout=deadline)
+        got = parse_reply(reply)
+    except Exception as exc:        # noqa: BLE001 -- not back, not readable: the first reading
+        log["error"] = f"{type(exc).__name__}: {exc}"[:200]
+        got = None
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    log["seconds"] = round(time.time() - t0, 3)
+    if not isinstance(got, dict):
+        return None, log
+    out = dict(raw)
+    for field in fields:
+        for key in _field_keys(field):
+            out.pop(key, None)
+        second = next((got[k] for k in _field_keys(field) if k in got), None)
+        if second is not None:
+            out[_field_keys(field)[0]] = second
+    return out, log
+
+
+def _numbers_logged(raw_cited: Any, result: Dict[str, Any]) -> None:
+    """frame_by_numbers, one line per field: {field, ids (as the reply gave them), verified, why}."""
+    def ids_in(v: Any) -> List[str]:
+        if isinstance(v, Cited):
+            return list(v.asked)
+        if isinstance(v, dict):
+            return [i for x in v.values() for i in ids_in(x)]
+        if isinstance(v, list):
+            return [i for x in v for i in ids_in(x)]
+        return []
+    raw = raw_cited if isinstance(raw_cited, dict) else {}
+    for field in FIELDS:
+        v = next((raw[k] for k in _field_keys(field) if k in raw), None)
+        verified = field in (result.get("verified") or [])
+        why = "; ".join(result.get("unverified", {}).get(field) or []) or ("" if verified else "vuoto")
+        _log(NUMBERS_EVENT, {"field": field, "ids": list(dict.fromkeys(ids_in(v))), "verified": verified,
+                             "why": why[:300]})
+
+
 def read(text: str, call: Optional[Callable[[List[Any], Dict[str, Any]], str]] = None,
-         rito_hint: str = "", fallback: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+         rito_hint: str = "", fallback: Optional[Dict[str, Any]] = None, case_text: str = "") -> Dict[str, Any]:
     """The step: the call (within «deadline_s»; v79.19.15: one retry, «deadline_total_s» in all), then verify. A failed
     call, a reply that is no JSON object: every field empty and to the fallback (frame_failed), logged; a call not back
     in time: frame_timeout, the fallback field by field (RULE_FIELDS from fallback, verified on the text: from_rules);
     v79.19.16 (item 1): a reply with no quesito verified takes the fallback's (rules_quesiti: from_rules); never
-    raises."""
+    raises. 79.19.40.40 (FRAME_BY_NUMBERS): the text as numbered sentences (numbered_sentences; case_text: the case
+    as the fit reads it, for its ids), the reply's ids its grounding (by_numbers_reply, verify's numbers), an id
+    missing or not among them asked again once (reask_ids); logged frame_by_numbers."""
     t0 = time.time()
     status, error, raw, attempts = OK, "", None, 0
+    sents: Optional[List[Dict[str, Any]]] = None
+    cut = str(text or "")[:int(config().get("max_text_chars") or 40000)]
     counters_extra = {"frame_retried": 0, "frame_timeout": 0}
     if not str(text or "").strip():
         status = NO_TEXT
@@ -1729,7 +2132,10 @@ def read(text: str, call: Optional[Callable[[List[Any], Dict[str, Any]], str]] =
         from . import channel_guard, reading_store
         # each reading (READ_MERGE_N) its two calls at once
         pool = ThreadPoolExecutor(max_workers=(2 + 2 * retries) * reading_store.merge_n(), thread_name_prefix="case_frame")
-        messages, kwargs = build_messages(text), request_kwargs()
+        if numbers_on():
+            sents = numbered_sentences(cut, case_text)
+        messages = build_numbers_messages(sents) if sents is not None else build_messages(text)
+        kwargs = request_kwargs()       # the frame's own call format, the switch on or off
         tried = {"n": 0}
 
         def submit() -> Any:
@@ -1780,7 +2186,24 @@ def read(text: str, call: Optional[Callable[[List[Any], Dict[str, Any]], str]] =
             pool.shutdown(wait=False, cancel_futures=True)
     from_rules: List[str] = []
     reask_log: Optional[Dict[str, Any]] = None
-    if status == OK:
+    if status == OK and sents is not None:
+        cited = by_numbers_reply(raw, sents, cut)
+        result = verify(cited, text, rito_hint, numbers=sents)
+        if result.get("id_faults"):         # an id missing or not among the sentences: asked again once
+            again, ids_log = reask_ids(messages, raw, result["id_faults"], sents, call,
+                                       float(config().get("deadline_s") or 15))
+            if again is not None:
+                cited_again = by_numbers_reply(again, sents, cut)
+                second = verify(cited_again, text, rito_hint, numbers=sents)
+                ids_log["verified_before"], ids_log["verified_after"] = result["verified"], second["verified"]
+                ids_log["kept"] = len(second["verified"]) >= len(result["verified"])
+                if ids_log["kept"]:
+                    raw, cited, result = again, cited_again, second
+            _log(NUMBERS_REASK_EVENT, ids_log)
+        _numbers_logged(cited, result)
+        if rules_quesiti(result, text, (fallback or {}).get("quesiti")):
+            from_rules = ["quesiti"]
+    elif status == OK:
         result = verify(raw, text, rito_hint)
         # 79.19.40.39.1 (part 3): a description where a quote was asked -- asked again once by sentence id
         if described_quotes(raw, text):
@@ -1796,7 +2219,7 @@ def read(text: str, call: Optional[Callable[[List[Any], Dict[str, Any]], str]] =
     else:
         rules = {f: (fallback or {}).get(f) for f in RULE_FIELDS if (fallback or {}).get(f)} if status == TIMEOUT \
             else {}
-        result = verify(rules if rules else None, text, rito_hint)
+        result = verify(rules if rules else None, text, rito_hint)     # the rules' quesiti: their own check
         from_rules = [f for f in rules if f in result["verified"]]
         result["counters"]["frame_failed"] = int(status != NO_TEXT)
         if status == TIMEOUT:
