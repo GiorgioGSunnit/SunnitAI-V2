@@ -42,16 +42,38 @@ WAIT_SECONDS = 60.0             # case_read's two READ_SECONDS: the most the cal
 CODES = {"penale": "c.p.p.", "penale_gdp": "c.p.p.", "civile": "c.p.c.", "lavoro": "c.p.c.", "famiglia": "c.p.c.",
          "esecuzione": "c.p.c.", "fallimentare": "c.p.c.", "amministrativo": "c.p.a."}
 
+# 79.19.40.39 (part 3c): the kinds of event done with or to a person during the investigation, a closed list (bozza) --
+# read as the other events (by sentence id), each feeding PROCEDURAL_SEARCH; «tipo» one of them, else «altro»
+INVESTIGATION_KINDS = (
+    ("dichiarazioni", "dichiarazioni rese da una persona prima o dopo che diventasse indagata"),
+    ("interrogatorio", "interrogatorio o esame della persona"),
+    ("perquisizione", "perquisizione personale, locale o informatica"),
+    ("sequestro", "sequestro di cose, documenti o dati"),
+    ("intercettazione", "intercettazione di conversazioni o comunicazioni"),
+    ("accertamento_tecnico", "accertamento tecnico, anche non ripetibile"),
+    ("arresto_fermo", "arresto o fermo"),
+    ("identificazione", "identificazione della persona"),
+    ("nomina_difensore", "nomina o designazione del difensore"),
+)
+KIND_OTHER = "altro"
 SYSTEM = (
     "Sei un avvocato esperto di procedura. Leggi il caso e cerca SOLO gli eventi processuali che il testo racconta: atti "
     "compiuti da un'autorità o da una parte; avvisi, comunicazioni o notifiche dati oppure omessi; dichiarazioni "
-    "raccolte (da chi, in quale veste, e se quella veste è poi cambiata); provvedimenti e misure; termini e date. Per "
+    "raccolte (da chi, in quale veste, e se quella veste è poi cambiata); provvedimenti e misure; termini e date. "
+    "Cerca anche ciò che durante le indagini è stato fatto con la persona o nei suoi confronti, di questi tipi: "
+    "dichiarazioni (dichiarazioni rese da una persona prima o dopo che diventasse indagata); "
+    "interrogatorio (interrogatorio o esame della persona); perquisizione (perquisizione personale, "
+    "locale o informatica); sequestro (sequestro di cose, documenti o dati); intercettazione "
+    "(intercettazione di conversazioni o comunicazioni); accertamento_tecnico (accertamento tecnico, "
+    "anche non ripetibile); arresto_fermo (arresto o fermo); identificazione (identificazione della "
+    "persona); nomina_difensore (nomina o designazione del difensore)"
+    ". Per ciascun evento indica in «tipo» uno di questi tipi, oppure «altro». Per "
     "ciascun evento indica l'istituto processuale che esso solleva, chiamandolo, quando puoi, con le parole della "
     "rubrica del codice di procedura. Non indicare mai numeri di articolo. Non considerare gli istituti di diritto "
     "sostanziale: solo quelli processuali. Non inventare eventi: ogni evento deve essere detto dal testo. Le frasi del "
     "caso sono numerate (S1, S2, …): per ciascun evento indica l'id della frase che lo racconta, senza copiarla. Se il "
     "testo non racconta eventi processuali, rispondi con una lista vuota. Rispondi SOLO con un JSON: {\"eventi\": "
-    "[{\"evento\": \"…\", \"frase\": \"S…\", \"istituto\": \"…\", \"rubricato\": \"…\"}]}.")
+    "[{\"evento\": \"…\", \"tipo\": \"…\", \"frase\": \"S…\", \"istituto\": \"…\", \"rubricato\": \"…\"}]}.")
 SENTENCES_KEY = "_frasi"        # 79.19.40.38 (part 2b): the numbered sentences the call was given, kept with its reply
 _SID_RE = re.compile(r"^\s*S\s*(\d+)\s*$", re.IGNORECASE)
 
@@ -125,6 +147,12 @@ def _sentence_of(value: Any, sents: Sequence[Dict[str, str]], case: str) -> Tupl
     return "", "", "nessun id di frase"
 
 
+def kind_of(value: Any) -> str:
+    """Part 3c: the event's kind in the closed list (INVESTIGATION_KINDS), else «altro»."""
+    v = re.sub(r"[\s-]+", "_", str(value or "").strip().lower())
+    return v if v in {k for k, _ in INVESTIGATION_KINDS} else KIND_OTHER
+
+
 def items(raw: Any, case: str) -> Tuple[List[Dict[str, str]], List[Dict[str, str]]]:
     """(the events kept, the events dropped): each {event, quote, institute, rubricated, sentence, by}; one with no
     institute is no event. 79.19.40.38 (part 2b): the event's sentence is the case sentence its id names (the
@@ -139,7 +167,8 @@ def items(raw: Any, case: str) -> Tuple[List[Dict[str, str]], List[Dict[str, str
         if not isinstance(e, dict):
             continue
         item = {"event": _flat(e.get("evento")), "quote": "", "sentence": "",
-                "institute": _flat(e.get("istituto"), 120), "rubricated": _flat(e.get("rubricato"), 120)}
+                "institute": _flat(e.get("istituto"), 120), "rubricated": _flat(e.get("rubricato"), 120),
+                "kind": kind_of(e.get("tipo"))}                 # 79.19.40.39 (part 3c)
         if not item["institute"]:
             continue
         sid, text, how = _sentence_of(e.get("frase"), sents, case)
@@ -314,7 +343,31 @@ def query_of(event: Dict[str, str]) -> str:
     names = [event.get("institute") or ""]
     if (event.get("rubricated") or "").strip() and event["rubricated"].lower() != names[0].lower():
         names.append(event["rubricated"])
+    kind = dict(INVESTIGATION_KINDS).get(str(event.get("kind") or ""))     # 79.19.40.39 (part 3c): the kind's words
+    if kind:
+        names.append(kind)
     return " ".join(x for x in [event.get("quote") or ""] + names if x.strip())
+
+
+def kinds_first(ordered: Sequence[Dict[str, Any]], cap: int) -> List[Dict[str, Any]]:
+    """79.19.40.39 (part 3c): the events the search takes within the cap (PROCEDURAL_SEARCH_EVENTS) -- the first event
+    of each investigation kind first (so each kind feeds the search), then the others in text order; returned in text
+    order, the ones past the cap after them."""
+    ordered = list(ordered)
+    if cap <= 0 or len(ordered) <= cap:
+        return ordered
+    seen, firsts = set(), []
+    for i, e in enumerate(ordered):
+        k = str(e.get("kind") or KIND_OTHER)
+        if k != KIND_OTHER and k not in seen:
+            seen.add(k)
+            firsts.append(i)
+    take = set(firsts[:cap])
+    for i in range(len(ordered)):
+        if len(take) >= cap:
+            break
+        take.add(i)
+    return [e for i, e in enumerate(ordered) if i in take] + [e for i, e in enumerate(ordered) if i not in take]
 
 
 def search_rows(pending: "Pending", case: str, rito: str, sentences: Sequence[Dict[str, Any]], have: set,
@@ -332,7 +385,7 @@ def search_rows(pending: "Pending", case: str, rito: str, sentences: Sequence[Di
     kept, dropped = items(raw, case)
     code = code_of(rito)
     k, cap = search_k(), search_events()
-    ordered = in_text_order(kept, case)
+    ordered = kinds_first(in_text_order(kept, case), cap)       # 79.19.40.39 (part 3c)
     log: Dict[str, Any] = {"events": [], "code": code, "k": k, "max_events": cap, "rito": rito,
                            "dropped_no_quote": [d["event"] or d["institute"] for d in dropped],
                            "skipped": [e["institute"] for e in ordered[cap:]], "seconds": pending.seconds,
@@ -345,7 +398,8 @@ def search_rows(pending: "Pending", case: str, rito: str, sentences: Sequence[Di
     for e in ordered[:cap] if code and k else []:
         query = query_of(e)
         entry: Dict[str, Any] = {"sentence": e.get("sentence") or sentence_id(e["quote"], sentences),
-                                 "name": e["institute"], "top": [], "added": [], "in_pool": []}
+                                 "name": e["institute"], "top": [], "added": [], "in_pool": [],
+                                 "kind": e.get("kind") or KIND_OTHER}         # 79.19.40.39 (part 3c)
         try:
             near = [h for h in nearest(query, code, OVERFETCH) or [] if tuple(h.get("ref") or ())[1:] == (code,)]
             refs = list(dict.fromkeys(tuple(h["ref"]) for h in near))[:RERANK_POOL]

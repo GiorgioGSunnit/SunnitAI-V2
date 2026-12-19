@@ -2336,7 +2336,8 @@ def _interactive_reply(session, session_id: str, message: str, result: dict, mod
         **({"answer_id": answer_id, "answer_kind": answer_kind} if answer_id else {}),  # v79.19.22
         **({"answer_client": answer_client} if answer_client else {}),                # 79.19.38 (C3)
         **({"citations": result["citations"]} if result.get("citations") else {}),
-        **({"article_citations": result["article_citations"]} if result.get("article_citations") else {})})
+        **({"article_citations": result["article_citations"]} if result.get("article_citations") else {}),
+        **({"act_pending": result["act_pending"]} if result.get("act_pending") else {})})     # 79.19.40.39 (2f)
     confirmation = session._summarize_if_needed()
     if confirmation:
         session.add_message("assistant", confirmation, metadata={
@@ -2578,7 +2579,9 @@ async def _act_case(session, session_id: str, message: str, lang: str, intake: d
         # the analysis stopped before its answer (a question, a refusal): its reply, as for an opinion
         return _interactive_reply(session, session_id, message, prep, "single_shot", user_meta, case)
     if prep.get("answer"):              # no act chosen: the premise, the candidates, the question
-        return _act_record(session, session_id, message, prep["answer"], "act_question", {"used": ""}, prep,
+        # 79.19.40.39 (part 2c): the question kept with the answer -- the next reply is read first as its answer
+        return _act_record(session, session_id, message, prep["answer"], "act_question",
+                           {"used": "", "pending": act_drafting.pending_of(prep, act_drafting.STAGE_QUESTION)}, prep,
                            uid, tid, user_meta)
     try:
         step = await loop.run_in_executor(None, partial(
@@ -2592,17 +2595,67 @@ async def _act_case(session, session_id: str, message: str, lang: str, intake: d
                        step, prep, uid, tid, user_meta)
 
 
+def _ask_case_reply(session, session_id: str, message: str, intake: dict) -> "ChatResponse":
+    """79.19.40.39 (part 2c, REQUEST_TYPES): a parere asked with no case and no pending question -- no opinion; one
+    line asking for what is needed (request_blueprint.ASK_CASE)."""
+    from ..rag import intake as intake_mod, request_blueprint
+    answer = request_blueprint.ASK_CASE
+    vlog("ask_case", {"session_id": session_id, "message_length": len(message or "")})
+    session.add_message("user", message, metadata={"intake": intake_mod.log_view(intake)})
+    if len(session.messages) == 1:
+        session.title = _generate_session_title(message)
+    session.add_message("assistant", answer, metadata={"type": "ask_case"})
+    session._dirty = True
+    chatbot._save_sessions()
+    return ChatResponse(session_id=session_id, answer=answer, original_query=message, resolved_query=message,
+                        session_language=session.session_language, status_messages=["ask_case"],
+                        title=session.title)
+
+
 async def _act_variant_turn(session, session_id: str, message: str, uid: Optional[str],
                             tid: Optional[str]) -> Optional["ChatResponse"]:
     """4.3: the answer to the act's variants question -- the template picked by its number or name, generated from the
-    brief kept with the conversation; no analysis again. None: no question open, or the message picks none."""
-    from ..rag import act_drafting
+    brief kept with the conversation; no analysis again. None: no question open, or the message picks none.
+    79.19.40.39 (part 2c): a reply to a pending question is read first as its answer -- the variants' number or name,
+    the act's name or number for the open act question, «sì» or an act's name for an opinion's offer
+    (act_drafting.answered); naming none, it is a new request only when it brings its own case
+    (request_blueprint._narrates), else the question is asked again (the offer: the reply goes on as any message)."""
+    from ..rag import act_drafting, request_blueprint
     pending = _act_pending(session)
-    pick = act_drafting.picked(pending, message) if pending else None
-    if pick is None:
+    if not pending:
         return None
+    stage = str(pending.get("stage") or act_drafting.STAGE_VARIANTS)
     lang = session.session_language
     loop = asyncio.get_event_loop()
+    if stage != act_drafting.STAGE_VARIANTS:
+        act = act_drafting.answered(pending, message)
+        if act is None:
+            if stage == act_drafting.STAGE_OFFER or pending.get("reasked") or request_blueprint._narrates(message):
+                return None         # the offer, a question already asked twice, or a case of its own: a new request
+            vlog("act_pending_reask", {"session_id": session_id, "stage": stage})
+            return _act_record(session, session_id, message, act_drafting.reask(pending), "act_question",
+                               {"used": "", "pending": {**pending, "reasked": True}},
+                               {"choice": pending.get("choice") or {}}, uid, tid, None)
+        prep = act_drafting.from_answer(pending, act)
+        try:
+            step = await loop.run_in_executor(None, partial(
+                act_drafting.on_template, prep, lambda q: classify_system_template(q, lang, top_k=5),
+                _act_generator(lang, _get_cached_sections(session)), SYSTEM_TEMPLATES_BY_KEY))
+        except Exception as exc:
+            logger.error("chat: the act from the pending question failed: %s", exc, exc_info=True)
+            return None
+        answer = act_drafting.compose(prep, step["body"], step["line"])
+        return _act_record(session, session_id, message, answer, "act_variants" if step.get("pending") else
+                           "act_mode", step, prep, uid, tid, None)
+    pick = act_drafting.picked(pending, message)
+    if pick is None:
+        if pending.get("reasked") or request_blueprint._narrates(message):
+            return None
+        vlog("act_pending_reask", {"session_id": session_id, "stage": stage})
+        return _act_record(session, session_id, message, act_drafting.reask(pending), "act_variants",
+                           {"used": "", "pending": {**pending, "reasked": True},
+                            "candidates": pending.get("candidates") or []},
+                           {"choice": pending.get("choice") or {}}, uid, tid, None)
     try:
         step = await loop.run_in_executor(None, partial(
             act_drafting.from_pending, pending, pick["key"], _act_generator(lang, _get_cached_sections(session)),
@@ -2832,7 +2885,8 @@ async def _chat_answer(request: ChatRequest, current_user: Optional[dict], db: S
     from ..rag import intake as _intake_mod
     _intake_box: dict = {}          # v61: the request's intake, read once (_request_intake)
     _case_first_tried = False       # v61: the case-first flow already ran on this request (and failed)
-    from ..rag.request_blueprint import ROUTE_ACT as _ROUTE_ACT, enabled as _request_types_on
+    from ..rag.request_blueprint import ROUTE_ACT as _ROUTE_ACT, ROUTE_ASK as _ROUTE_ASK, \
+        enabled as _request_types_on
     if _request_types_on():
         # 79.19.40.37 (4.3): the act's variants question answered -- generated from the kept brief, no analysis
         _act_reply = await _act_variant_turn(chatbot.get_session(session_id, user_id=_uid, db=db), session_id,
@@ -2867,6 +2921,8 @@ async def _chat_answer(request: ChatRequest, current_user: Optional[dict], db: S
                                                             _int_session.session_language, intake=_intake)
                     if _interactive is not None:
                         return _interactive
+                elif _intake["route"] == _ROUTE_ASK:        # 79.19.40.39 (part 2c): no case, no opinion
+                    return _ask_case_reply(_int_session, session_id, request.message, _intake)
                 elif _intake["route"] == _ROUTE_ACT:        # 79.19.40.37 (REQUEST_TYPES): an act on the case
                     _case_first_tried = True
                     _act_reply = await _act_case(_int_session, session_id, request.message,
@@ -4090,6 +4146,8 @@ async def _chat_answer(request: ChatRequest, current_user: Optional[dict], db: S
     _session_lang = _session.session_language
     _intake = await _request_intake(_intake_box, request.message, _session)
     _route = _intake["route"]
+    if _route == _ROUTE_ASK:                # 79.19.40.39 (part 2c): no case and no pending question -- ask for it
+        return _ask_case_reply(_session, session_id, request.message, _intake)
     if _route == _ROUTE_ACT:
         # 79.19.40.37 (REQUEST_TYPES): an act on a narrated case -- the analysis, the brief, the act; a failure (here or
         # above) answers with the error line, never today's generation route (whose «no template» copy is never given

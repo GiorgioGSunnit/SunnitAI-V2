@@ -762,6 +762,31 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   worded otherwise is read from its start, as before; stored entries are re-read at run time until
   `scripts/fill_procedural_store.py` is run again (Flav's command). 6c: an institutes-form item is kept only when it
   cites an article the writer was given; a correct item citing a norm not given is removed.
+- **The fit's feed (79.19.40.39, Part 1, each switch off but `GENERAL_PART_GATE`, on).** The feed and the writer's
+  approved list run on the writer's path only (`OPINION_WRITER`). The same-unit step (`FIT_SAME_UNIT`) reads the
+  graph's Sezione and Capo units: a text loaded without units (or an article outside any) gives nothing, logged. The
+  name step by meaning (`NAME_STEP_BY_MEANING`) searches only the codes and documents the first reading searched; an
+  institute the first reading did not name is not searched. Everything past `FIT_MAX_VERDICTS` is not judged and not
+  delivered, with one `article_fate` line each. Measured only with a stub of fixed latency: 60 candidates are 8 calls
+  in two waves of 4 (about twice one call's time); if every call reaches its 20 s deadline, 8 calls and 16 half
+  retries, about 120 s. The real model's latency per call was not measured (offline). `WRITER_APPROVED`: the cap
+  (15) counts beyond the lines; the «argued or set aside» count reads citations sentence by sentence, so an article
+  discussed without its number counts as ignored and gets a repair sentence; the repair is one call, its sentences
+  checked like the opinion and placed before the last section. 1g: an article that entered the pool by a path this
+  build does not track lands in `pool_fates_unrecorded` (the counter is the check, it is not 0 by construction).
+- **Repairs (79.19.40.39, under `REQUEST_TYPES` / `CASE_FRAME` / `READ_PROCEDURAL`, off).** 2b: the client's role is
+  read from closed patterns about the named party (`role_reading`, «bozza»); a party referred to only by a pronoun
+  or a description («la società», «il mio assistito») is not read, and the role falls back to the posture's side,
+  the task, then the claiming reading. The heavier-qualification bar compares the maximum pena of the procedural
+  store; an article whose pena the store does not state is not barred. 2c: a reply naming no act and bringing no
+  case is asked again once; a second such reply goes on as a new request (otherwise a user who changes subject
+  would be held on the question). The reply to an opinion's offer is read only for «sì» or an act's name; any
+  other reply goes on as a follow-up. A summary confirmation added after the answer hides the pending question (the
+  last assistant message is read). 2d: a template's own articles are read from its catalogue fields only. 2e: the
+  conclusions and the signature are found by closed heading lists (`act_skeleton.json`, «bozza»); none found, the
+  grounds go at the end, logged. 3a: a scanned quote passes at 0.9 similarity with every number matched; a reworded
+  quote of different meaning but the same letters and numbers would pass. 3c: the investigation kinds are a closed
+  list of nine; anything else is «altro».
 - **Charge numbers (79.19.40.35, CHARGE_NUMBERS_CHECK, off).** Only numbers after an «art.» mark are read; a charge
   the document gives as «il reato previsto dal codice penale al numero …» is not found. The law must be in the same
   passage. The wording stays unverified (`wording_unverified`). Not measured on a run.

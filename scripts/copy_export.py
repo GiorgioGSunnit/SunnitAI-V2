@@ -171,6 +171,30 @@ EXTRA = (
     ("act_drafting", "VARIANTS_HEAD", "Atto: la domanda sulle varianti del catalogo — bozza (79.19.40.37, REQUEST_TYPES)"),
     ("chatbot/api", "_ACT_FAILED", "Atto: la risposta quando la redazione dell'atto fallisce — bozza (79.19.40.37, REQUEST_TYPES)"),
     ("act_drafting", "VARIANT_LINE", "Atto: la riga di ciascuna variante — bozza (79.19.40.37, REQUEST_TYPES)"),
+    # 79.19.40.39: Part 1's instructions and lines (fit_feed), part 2's act lines, part 3c's kinds -- all drafts
+    ("fit_feed", "SAME_UNIT_SYSTEM", "Giudizio di applicabilità (FIT_SAME_UNIT): istruzione al modello che sceglie, "
+                                     "tra le rubriche della stessa partizione, quelle che possono escludere, ridurre "
+                                     "o estinguere la responsabilità — bozza (79.19.40.39, parte 1c)"),
+    ("fit_feed", "MUST_ADDRESS_LEAD", "Parere (WRITER_APPROVED): titolo dell'elenco degli articoli da trattare uno "
+                                      "per uno, nel messaggio al redattore — bozza (79.19.40.39, parte 1e)"),
+    ("fit_feed", "MUST_ADDRESS_RULE", "Parere (WRITER_APPROVED): regola al redattore, argomentare o accantonare con "
+                                      "il motivo ciascun articolo dell'elenco — bozza (79.19.40.39, parte 1e)"),
+    ("fit_feed", "REPAIR_SYSTEM", "Parere (WRITER_APPROVED): istruzione della chiamata di riparazione per gli "
+                                  "articoli non trattati — bozza (79.19.40.39, parte 1e)"),
+    ("fit_feed", "REPAIR_HEAD", "Parere (WRITER_APPROVED): titolo della sezione aggiunta dalla riparazione — bozza "
+                                "(79.19.40.39, parte 1e)"),
+    ("act_drafting", "FACTS_FIXED", "Atto su modello: la frase al generatore che i fatti della scheda sono fissi — "
+                                    "bozza (79.19.40.39, parte 2d, REQUEST_TYPES)"),
+    ("act_drafting", "REASK_LEAD", "Atto: la riga quando la risposta non sceglie l'atto — bozza (79.19.40.39, parte "
+                                   "2c, REQUEST_TYPES)"),
+    ("act_drafting", "OFFER_LINE", "Parere: la riga finale che offre l'atto (più atti o nessuno in tabella) — bozza "
+                                   "(79.19.40.39, parte 2f, REQUEST_TYPES)"),
+    ("act_drafting", "OFFER_LINE_NAMED", "Parere: la riga finale che offre l'atto, nominandolo — bozza (79.19.40.39, "
+                                         "parte 2f, REQUEST_TYPES)"),
+    ("request_blueprint", "ASK_CASE", "Richiesta di parere senza caso: la risposta che chiede i fatti — bozza "
+                                      "(79.19.40.39, parte 2c, REQUEST_TYPES)"),
+    ("read_procedural", "INVESTIGATION_KINDS", "Lettura procedurale (READ_PROCEDURAL): l'elenco chiuso dei tipi di "
+                                               "atto d'indagine — bozza (79.19.40.39, parte 3c)"),
     ("article_answer", "EXPLAIN_SYSTEM", "Domanda su un articolo: istruzione al modello per la breve spiegazione del "
                                          "testo (79.19.40.17, parte A)"),
     ("render_computed", "_fact_lines", "Risposta, «Profili processuali»: «Procedibilità e competenza»"),
@@ -782,6 +806,8 @@ def data_rows():
                     continue
                 if isinstance(value, dict):
                     for kind, pats in value.items():
+                        if kind.startswith("_"):         # 79.19.40.39: a block's own note is no pattern
+                            continue
                         rows += [(f"data/{stem}.{key}.{kind}.{i}", str(p), where)
                                  for i, p in enumerate(pats if isinstance(pats, list) else [pats], 1)]
                 elif isinstance(value, list):
@@ -801,8 +827,8 @@ def data_rows():
         if stem == "act_skeleton":                       # 79.19.40.37: the act's sections and the grounds' headings
             for sec in data.get("sections") or []:
                 rows.append((f"data/{stem}[{sec.get('id')}]", f"## {sec.get('title')}: {sec.get('holds')}", where))
-            rows += [(f"data/{stem}.grounds_headings.{i}", str(p), where)
-                     for i, p in enumerate(data.get("grounds_headings") or [], 1)]
+            for key in ("grounds_headings", "conclusions_headings", "closing_lines"):     # 79.19.40.39 (part 2e)
+                rows += [(f"data/{stem}.{key}.{i}", str(p), where) for i, p in enumerate(data.get(key) or [], 1)]
             continue
         if stem == "act_by_stage":                       # 79.19.40.37: the supplied table, a row per act
             for i, r in enumerate(data.get("rows") or []):

@@ -168,13 +168,28 @@ def brief(state: Dict[str, Any], material: Dict[str, Any]) -> Dict[str, Any]:
     kept = list((state.get("rulings_record") or {}).get("kept") or []) if state.get("rulings_check") is not None \
         else []
     lines = _lines(verified)
+    from . import interactive_flow, request_blueprint     # 79.19.40.39 (part 2b): no ground argues a qualification
+    heavier = set(request_blueprint.heavier_than_charge(  # heavier than the charge's or the decision's
+        state, [str(x["articolo"]) for _, x in lines], interactive_flow._restored_rows(state.get("rows") or [])))
+    lines = [(via, x) for via, x in lines if str(x["articolo"]) not in heavier]
     grounds = []
+    from_source = {"kept": 0, "line": 0, "on_rule": 0}
     for via, x in lines:
+        own = list(dict.fromkeys(str(r.get("estremi")) for r in kept
+                                 if r.get("estremi") and _same(r.get("article"), x["articolo"])))
+        from_source["kept"] += len(own)
+        # 79.19.40.39 (part 2g): the line's rulings the writer is handed (RULINGS_LINE_FIXED's set, RULINGS_ON_LINES'
+        # pool) passed on too -- the check's «kept» alone held only the rulings it kept «sul caso»
+        for key, extra in (("line", line_rulings(state, x["articolo"])), ("on_rule", on_rule_rulings(state,
+                                                                                                     x["articolo"]))):
+            for e in extra:
+                if e not in own:
+                    own.append(e)
+                    from_source[key] += 1
         grounds.append({"via": via, "norma": str(x["articolo"]),
                         "tesi": str(x.get("tesi") or x.get("label") or ""),
                         "fatti": [str(i) for i in x.get("cita_fatti") or [] if str(i) in known],
-                        "pronunce": list(dict.fromkeys(str(r.get("estremi")) for r in kept
-                                                       if r.get("estremi") and _same(r.get("article"), x["articolo"])))})
+                        "pronunce": own})
     analysis = ((state.get("analysis_step") or {}).get("analysis") or {}) if isinstance(state.get("analysis_step"),
                                                                                          dict) else {}
     remedies = [str(r) for r in analysis.get("rimedi") or [] if r]
@@ -195,8 +210,31 @@ def brief(state: Dict[str, Any], material: Dict[str, Any]) -> Dict[str, Any]:
     sections = [k for k in ("autorita", "parti", "fatti", "linea", "subordinata", "motivi", "richieste", "termini")
                 if out.get(k)]
     _vlog("act_brief", {"sections": sections, "tokens": _tokens(brief_text(out)), "facts": len(facts),
-                        "grounds": len(grounds), "rulings": sum(len(g["pronunce"]) for g in grounds)})
+                        "grounds": len(grounds), "rulings": sum(len(g["pronunce"]) for g in grounds),
+                        "rulings_from": from_source, "rulings_check": state.get("rulings_check") is not None})
     return out
+
+
+def line_rulings(state: Dict[str, Any], article: str) -> List[str]:
+    """79.19.40.39 (part 2g): the estremi of the rulings the writer is handed for a line article -- the record's
+    «line_pool» set (rulings.line_fixed_set: the rule-chosen, in order, at most RULINGS_LINE_MAX), the check run; [] when
+    the record holds none."""
+    from . import rulings
+    record = state.get("rulings_record") or {}
+    if state.get("rulings_check") is None or "line_pool" not in record:
+        return []
+    got = rulings.line_fixed_set(record, str(article), _same)
+    return list(dict.fromkeys(str(e["estremi"]) for e in got.get("handed") or [] if e.get("estremi")))
+
+
+def on_rule_rulings(state: Dict[str, Any], article: str) -> List[str]:
+    """79.19.40.39 (part 2g): the estremi of the record's «on_rule_pool» rulings for the article (RULINGS_ON_LINES: each
+    with a quoted passage), the check run; [] otherwise."""
+    record = state.get("rulings_record") or {}
+    if state.get("rulings_check") is None:
+        return []
+    pool = next((v for k, v in (record.get("on_rule_pool") or {}).items() if _same(k, article)), [])
+    return list(dict.fromkeys(str(r.get("estremi")) for r in pool if r.get("estremi")))
 
 
 def brief_text(b: Dict[str, Any], parts: Optional[Sequence[str]] = None) -> str:
@@ -329,9 +367,92 @@ def _default_call(messages: List[Any], max_tokens: int) -> str:
     return opinion_writer._default_call(messages, max_tokens)
 
 
-def _given_norms(b: Dict[str, Any]) -> List[str]:
+def _given_norms(b: Dict[str, Any], extra: Sequence[str] = ()) -> List[str]:
+    """The norms an act may cite: the brief's grounds, requests and institutes, the act's own governing article (the
+    table's, 79.19.40.39 part 2d) and extra (the template's own)."""
+    own = [str(b["atto_articolo"])] if b.get("atto_articolo") else []
     return list(dict.fromkeys([g["norma"] for g in b.get("motivi") or []] + [r["norma"] for r in b.get("richieste")
-                                                                             or []] + list(b.get("istituti") or [])))
+                                                                             or []] + list(b.get("istituti") or [])
+                              + own + [str(x) for x in extra if x]))
+
+
+# --- 79.19.40.39 (part 2d): what an act's text may contain ----------------------------------------------------------------
+FACTS_FIXED = ("I fatti della scheda sono fissi: non modificarli, non aggiungerne, non contraddirli; cita solo le norme "
+               "della scheda.")
+# a corpus section id after an article or section mark («art. 112.0.0», «sezione 24.0.0»): the article's own number kept,
+# a section's id taken out with its mark
+_ART_ID_RE = re.compile(r"\b((?:art(?:icol[oi])?\.?|artt\.)\s*\d+(?:[-\s]?(?:bis|ter|quater|quinquies|sexies|septies|"
+                        r"octies|novies|decies))?)\.\d+\.\d+\b", re.IGNORECASE)
+_SECTION_ID_RE = re.compile(r"\s*[(,]?\s*\b(?:sezione|sez\.)\s*\d+\.\d+\.\d+\b\s*\)?", re.IGNORECASE)
+# the case's sentence ids («S1», «(S2, S3)», «fatti S4 e S5»)
+_SID_GROUP_RE = re.compile(r"\s*\(\s*S\d{1,3}(?:\s*(?:[,;–-]|e)\s*S\d{1,3})*\s*\)")
+_SID_RE = re.compile(r"(?:\s*,|\s+e)?\s*(?<![\w/.])S\d{1,3}(?:\s*(?:[,;]|e)\s*S\d{1,3})*(?![\w/])")
+
+
+def labels_out(text: str, log: Optional[Dict[str, Any]] = None) -> str:
+    """Part 2d: no internal label in an act -- a corpus section id after an article mark made the article's number, a
+    section id taken out, the case's sentence ids taken out, every corpus document name in its legal citation
+    (corpus_laws.cite_titles: «Codice del processo amministrativo 2025» -> «c.p.a.»). log gains «labels_removed» [the
+    labels] and «titles_cited» [{title, citation}]."""
+    from . import corpus_laws
+    found: List[str] = []
+
+    def keep_number(m: "re.Match[str]") -> str:
+        found.append(m.group(0))
+        return m.group(1)
+
+    def gone(m: "re.Match[str]") -> str:
+        found.append(m.group(0).strip(" ,()"))
+        return ""
+    out = _ART_ID_RE.sub(keep_number, text or "")
+    out = _SECTION_ID_RE.sub(gone, out)
+    out = _SID_GROUP_RE.sub(gone, out)
+    out = _SID_RE.sub(gone, out)
+    titles: List[Dict[str, str]] = []
+    try:
+        out = corpus_laws.cite_titles(out, titles)
+    except Exception as exc:        # noqa: BLE001 -- the names table unreadable: the text as it is
+        logger.warning("act_drafting: cite_titles failed: %s", exc)
+    if found or titles:             # the punctuation a removal or a citation left doubled
+        out = re.sub(r"[ \t]+([,.;:])", r"\1", out)
+        out = re.sub(r"(?<!\.)\.\.(?!\.)", ".", out)
+        out = re.sub(r"[ \t]{2,}", " ", out)
+    if log is not None:
+        log["labels_removed"] = found
+        log["titles_cited"] = titles
+    return out
+
+
+def template_articles(entry: Optional[Dict[str, Any]]) -> List[str]:
+    """Part 2d: the articles a catalogue template names as its own (an «art. N <code>» in any of its catalogue fields:
+    its label, kind, description) -- the act's governing article from the template."""
+    from . import citations
+    words = " ".join(str(v) for v in (entry or {}).values() if isinstance(v, str))
+    return list(dict.fromkeys(citations.label(r) for r in citations.article_refs(words)))
+
+
+def articles_only(text: str, allowed: Sequence[str]) -> Tuple[str, List[Dict[str, Any]]]:
+    """Part 2d: the removal act_text does (opinion_writer.checks' «articles_removed») on a text it did not write -- a
+    sentence citing an article outside allowed is dropped; (text, [{articles, sentence}])."""
+    from . import citations, opinion_writer
+    keys = {opinion_writer._key(x) for x in allowed}
+    removed: List[Dict[str, Any]] = []
+    out: List[str] = []
+    for paragraph in (text or "").split("\n"):
+        if not paragraph.strip():
+            out.append(paragraph)
+            continue
+        kept = []
+        for sentence in opinion_writer._sentences(paragraph):
+            outside = [citations.label(r) for r in citations.article_refs(sentence)
+                       if opinion_writer._key(citations.label(r)) not in keys]
+            if outside:
+                removed.append({"articles": list(dict.fromkeys(outside)), "sentence": sentence[:200]})
+                continue
+            kept.append(sentence)
+        if kept:
+            out.append(" ".join(x.strip() for x in kept))
+    return "\n".join(out), removed
 
 
 def write_act(b: Dict[str, Any], act: str, call: Optional[Callable[[List[Any], int], str]] = None,
@@ -352,6 +473,8 @@ def write_act(b: Dict[str, Any], act: str, call: Optional[Callable[[List[Any], i
                      brief_text(b, list(s.get("from") or []) + ["atto"]) if s.get("from") else brief_text(b, ["atto"]))
                     for s in sections]
     split = _tokens(whole_system) + _tokens(human) > cap and len(sections) > 1
+    if only:        # 79.19.40.39 (part 2e): some sections alone (the grounds) -- each on its own section instruction, never
+        split = True    # the whole act's (which wrote a second act: title, authority, parties, facts)
     cut = False
     t_in, t_out, calls = 0, 0, 0
 
@@ -393,11 +516,15 @@ def write_act(b: Dict[str, Any], act: str, call: Optional[Callable[[List[Any], i
                                        dated=f"{case}\n{mat.get('rendered') or ''}", rulings=estremi,
                                        caselaw=opinion_writer.caselaw_on())
                  if raw_text.strip() else ("", opinion_writer.empty_log()))
+    label_log: Dict[str, Any] = {}
+    text = labels_out(text, label_log)                  # 79.19.40.39 (part 2d)
+    log = {**log, **{k: v for k, v in label_log.items() if v}}
     out = {"text": text, "sections": [s["id"] for s in sections], "calls": calls, "split": split, "cut": cut,
            "tokens_in": t_in, "tokens_out": t_out,
            "checks": {k: v for k, v in log.items() if v and k in ("articles_removed", "rulings_stripped",
                                                                    "rulings_ungrounded", "caselaw_removed",
-                                                                   "unbounded_removed", "date_removed")}}
+                                                                   "unbounded_removed", "date_removed",
+                                                                   "labels_removed", "titles_cited")}}
     _vlog("act_text", {**{k: out[k] for k in ("sections", "calls", "split", "cut", "tokens_in", "tokens_out")},
                        "chars": len(text), "removed": {k: len(v) for k, v in out["checks"].items()}})
     return out
@@ -418,11 +545,14 @@ def prepared(state: Dict[str, Any], seconds: float = 0.0) -> Dict[str, Any]:
     material = state.pop("act_material", None) or {}
     from . import request_blueprint            # 79.19.40.38 (part 3c): blueprint and posture on the title's stage
     request_blueprint.sync_stage(state)
+    request_blueprint.settle_role(state)       # 79.19.40.39 (part 2b): the act table matched on the settled role
     bp = dict((state.get("intake") or {}).get("blueprint") or {})
     b = brief(state, material)
     choice = choose(bp, state.get("posture") or {}, str(material.get("case") or ""))
     if choice.get("act"):
         b["atto"] = choice["act"]["name"]
+        if choice["act"].get("article"):        # 79.19.40.39 (part 2d): the act's governing article (the table's)
+            b["atto_articolo"] = str(choice["act"]["article"])
     prep = {"kind": "act", "state": state, "blueprint": bp, "brief": b, "choice": choice,
             "premise": premise(b, bp), "material": material, "seconds": round(seconds, 1)}
     prep["answer"] = "" if choice.get("act") else compose(prep)
@@ -473,19 +603,93 @@ def _generated(b: Dict[str, Any], key: str, generate: Callable[[str, str], Dict[
                catalog: Dict[str, Any], grounds_text: str) -> Tuple[Dict[str, Any], str]:
     """The template's document from the brief, the grounds appended under their own heading when the template has
     no place for them (4.5). (gen, grounds) -- grounds GROUNDS_IN / GROUNDS_APPENDED."""
-    gen = dict(generate(brief_text(b), key) or {})
-    draft = str(gen.get("draft") or "")
+    gen = dict(generate(f"{FACTS_FIXED}\n\n{brief_text(b)}", key) or {})     # 79.19.40.39 (part 2d): facts fixed
+    draft, cleaned = template_clean(str(gen.get("draft") or ""), b, (catalog or {}).get(key))
+    _vlog("act_template_checks", {"template": key, **{k: (len(v) if isinstance(v, list) else v)
+                                                      for k, v in cleaned.items()}})
     if grounds_heading_in(_sections_of(catalog, key)) or not grounds_text.strip():
         return {**gen, "draft": draft}, GROUNDS_IN
-    return {**gen, "draft": f"{draft.rstrip()}\n\n## {GROUNDS_HEADING}\n\n{grounds_text.strip()}"}, GROUNDS_APPENDED
+    placed, at = place_grounds(draft, grounds_text, _sections_of(catalog, key))
+    _vlog("act_grounds_placed", {"at": at, "template": key})
+    return {**gen, "draft": placed}, GROUNDS_APPENDED
+
+
+def template_clean(draft: str, b: Dict[str, Any], entry: Optional[Dict[str, Any]]) -> Tuple[str, Dict[str, Any]]:
+    """Part 2d: the template generator's text checked as the text act is -- labels out (labels_out), then a sentence
+    citing an article that is not the brief's, the act's own (the table's) or the template's own dropped
+    (articles_only). (text, {labels_removed, titles_cited, articles_removed})."""
+    log: Dict[str, Any] = {}
+    text = labels_out(draft, log)
+    text, removed = articles_only(text, _given_norms(b, template_articles(entry)))
+    log["articles_removed"] = removed
+    return text, log
+
+
+AT_CONCLUSIONS, AT_SIGNATURE, AT_END = "before_conclusions", "before_signature", "end"
+
+
+def _patterns(key: str) -> List["re.Pattern[str]"]:
+    out = []
+    for p in skeleton().get(key) or []:
+        try:
+            out.append(re.compile(p, re.IGNORECASE))
+        except re.error as exc:
+            logger.warning("act_drafting: a pattern of %s does not compile: %s", key, exc)
+    return out
+
+
+def grounds_only(text: str) -> str:
+    """79.19.40.39 (part 2e): the grounds alone -- the reply's first section only (its own «## » heading out, everything
+    from a second «## » heading on out: no second title, authority, parties or facts)."""
+    body = re.sub(r"^\s*##\s*[^\n]*\n", "", text or "", count=1)
+    cut = re.search(r"^\s*##\s", body, re.MULTILINE)
+    return (body[:cut.start()] if cut else body).strip()
+
+
+def place_grounds(draft: str, grounds: str, sections: Sequence[Dict[str, Any]] = ()) -> Tuple[str, str]:
+    """79.19.40.39 (part 2e): the appended grounds placed inside the template's act -- before the conclusions when the
+    template has that section (a section heading, or a line of the draft, matching «conclusions_headings»), else as one
+    section before the signature and notifications (the first line, in the draft's last half, matching
+    «closing_lines»); never after them. (text, where: AT_CONCLUSIONS / AT_SIGNATURE / AT_END -- no such line found)."""
+    block = f"## {GROUNDS_HEADING}\n\n{grounds.strip()}"
+    lines = (draft or "").rstrip().split("\n")
+    concl = _patterns("conclusions_headings")
+    closing = _patterns("closing_lines")
+    heads = [str(s.get("heading") or "") for s in sections or [] if any(p.search(str(s.get("heading") or ""))
+                                                                       for p in concl)]
+
+    def is_heading(line: str) -> bool:
+        x = line.strip()
+        return bool(x) and (x.startswith("#") or (x.startswith("**") and x.endswith("**")) or
+                            (len(x) <= 60 and x.upper() == x and any(c.isalpha() for c in x)))
+    start = len(lines) // 3
+    at_line = None
+    for i in range(start, len(lines)):
+        x = lines[i].strip().strip("#*_ ").strip()
+        if not x:
+            continue
+        if any(h and " ".join(h.lower().split()) in x.lower() for h in heads) or \
+                (is_heading(lines[i]) and any(p.search(x) for p in concl)) or \
+                (len(x) <= 40 and any(p.fullmatch(x.rstrip(" :.")) or p.match(x) and len(x) <= 15 for p in concl)):
+            at_line = i
+            break
+    where = AT_CONCLUSIONS
+    if at_line is None:
+        where = AT_SIGNATURE
+        for i in range(len(lines) // 2, len(lines)):
+            if any(p.search(lines[i].strip().strip("*_# ")) for p in closing):
+                at_line = i
+                break
+    if at_line is None:
+        return "\n".join(lines + ["", block]), AT_END
+    return "\n".join(lines[:at_line] + [block, ""] + lines[at_line:]), where
 
 
 def _grounds_text(b: Dict[str, Any], call: Optional[Callable[[List[Any], int], str]],
                   material: Optional[Dict[str, Any]]) -> Tuple[str, Dict[str, Any]]:
     grounds = write_act(b, b.get("atto") or "", call, only=[skeleton().get("grounds") or "diritto"],
                         material=material)
-    text = re.sub(r"^\s*##\s*[^\n]*\n", "", grounds["text"] or "", count=1)     # its own heading is ours
-    return text.strip(), grounds
+    return grounds_only(grounds["text"] or ""), grounds     # its own heading is ours; the grounds only (part 2e)
 
 
 def on_template(prep: Dict[str, Any], classify: Callable[[str], Any], generate: Callable[[str, str], Dict[str, Any]],
@@ -533,7 +737,8 @@ def on_template(prep: Dict[str, Any], classify: Callable[[str], Any], generate: 
             gtext, g = _grounds_text(b, call, material)       # written now, while the analysis' material is in memory
             out["tokens"] = {k: g[k] for k in ("calls", "split", "tokens_in", "tokens_out")}
         out.update(used=USED_VARIANTS, body=variants_text(b.get("atto") or "", cands))
-        out["pending"] = {"brief": b, "premise": prep.get("premise") or "", "choice": prep.get("choice") or {},
+        out["pending"] = {"stage": STAGE_VARIANTS, "brief": b, "premise": prep.get("premise") or "",
+                          "choice": prep.get("choice") or {},
                           "candidates": [{k: c.get(k) for k in ("key", "label", "sublabel", "codice", "score")}
                                          for c in cands],
                           "grounds_text": gtext, "query": query}
@@ -555,6 +760,89 @@ def picked(pending: Dict[str, Any], message: str) -> Optional[Dict[str, Any]]:
     hits = [c for c in cands if str(c.get("label") or "").strip() and str(c["label"]).lower() in low]
     hits = hits or [c for c in cands if str(c.get("key") or "").lower() in low]
     return hits[0] if len(hits) == 1 else None
+
+
+# --- 79.19.40.39 (part 2c / 2f): the reply to a pending question read first as its answer --------------------------------
+STAGE_VARIANTS, STAGE_QUESTION, STAGE_OFFER = "variants", "act_question", "offer"
+REASK_LEAD = "Per redigere l'atto mi serve la tua scelta."                  # «bozza»
+OFFER_LINE = "Se vuoi, posso redigere l'atto adatto a questa posizione: rispondi «sì» oppure indicami quale atto."
+OFFER_LINE_NAMED = "Se vuoi, posso redigere {name}: rispondi «sì» per procedere oppure indicami un altro atto."
+_YES_RE = re.compile(r"^\W*(?:s[iì]|certo|ok(?:ay)?|va\s+bene|procedi|prosegui|redigil[oa]|redigi|fallo|sì\s+grazie|si\s+"
+                     r"grazie|d['’]accordo)\b[\W\w]{0,30}$", re.IGNORECASE)
+_ORDINALS = {"primo": 1, "prima": 1, "secondo": 2, "seconda": 2, "terzo": 3, "terza": 3, "quarto": 4, "quarta": 4,
+             "quinto": 5, "quinta": 5}
+
+
+def pending_of(prep: Dict[str, Any], stage: str) -> Dict[str, Any]:
+    """The pending question kept with the assistant message (never the material: in memory only) -- the brief, the
+    premise, the choice and the stage («act_question»: no act chosen; «offer»: an opinion's offer of the act)."""
+    return {"stage": stage, "brief": dict(prep.get("brief") or {}), "premise": str(prep.get("premise") or ""),
+            "choice": dict(prep.get("choice") or {}), "candidates": []}
+
+
+def answered(pending: Dict[str, Any], message: str) -> Optional[Dict[str, Any]]:
+    """The act a reply names for a pending question ({name, article, why, by}), None when it names none: a number or
+    an ordinal among the choice's acts, one of their names, «sì» when the choice holds exactly one act (the offer), or
+    an act's own name (request_blueprint.act_reading on «Si rediga » + the reply). The variants stage: None (picked)."""
+    p = pending or {}
+    if p.get("stage") not in (STAGE_QUESTION, STAGE_OFFER):
+        return None
+    acts = [a for a in (p.get("choice") or {}).get("acts") or [] if isinstance(a, dict) and a.get("name")]
+    low = " ".join((message or "").lower().split())
+    if not low:
+        return None
+    m = re.fullmatch(r"\W*(?:il\s+|la\s+|l['’]\s*|numero\s+|n\.?\s*)?(\d{1,2}|" + "|".join(_ORDINALS) + r")\W*", low)
+    if m and acts:
+        n = int(m.group(1)) if m.group(1).isdigit() else _ORDINALS[m.group(1)]
+        if 1 <= n <= len(acts):
+            return {**acts[n - 1], "by": "numero"}
+    hits = [a for a in acts if str(a["name"]).lower() in low]
+    if len(hits) == 1:
+        return {**hits[0], "by": "nome"}
+    if _YES_RE.match(low) and len(acts) == 1:
+        return {**acts[0], "by": "sì"}
+    from . import request_blueprint
+    got = request_blueprint.act_reading(f"Si rediga {message}")
+    if got.get("named") and got.get("name") and len(low.split()) <= int(
+            request_blueprint.kinds_data().get("act_max_words") or 8) + 3:
+        return {"name": got["name"], "article": "", "why": "", "by": "nome dell'atto"}
+    return None
+
+
+def reask(pending: Dict[str, Any]) -> str:
+    """The pending question again (no answer in the reply, no case of its own): the variants' list, the acts' list or
+    the open question, or the offer."""
+    p = pending or {}
+    if p.get("stage") == STAGE_VARIANTS:
+        b = p.get("brief") or {}
+        return "\n\n".join([REASK_LEAD, variants_text(b.get("atto") or "", p.get("candidates") or [])])
+    if p.get("stage") == STAGE_OFFER:
+        return "\n\n".join([REASK_LEAD, offer_line(p.get("choice") or {})])
+    return "\n\n".join([REASK_LEAD, ask_text(p.get("choice") or {})])
+
+
+def offer_line(choice: Dict[str, Any]) -> str:
+    """79.19.40.39 (part 2f): the opinion's closing line offering the act -- naming it when the table gives exactly
+    one."""
+    acts = [a for a in (choice or {}).get("acts") or [] if isinstance(a, dict) and a.get("name")]
+    return OFFER_LINE_NAMED.format(name=acts[0]["name"]) if len(acts) == 1 else OFFER_LINE
+
+
+def from_answer(pending: Dict[str, Any], act: Dict[str, Any]) -> Dict[str, Any]:
+    """The prep on_template drafts from, for the act the reply named: the kept brief with its act (and the table's
+    governing article), the choice now holding that act."""
+    b = dict(pending.get("brief") or {})
+    b["atto"] = str(act["name"])
+    if act.get("article"):
+        b["atto_articolo"] = str(act["article"])
+    else:
+        b.pop("atto_articolo", None)
+    source = SOURCE_TABLE if act.get("article") and act.get("why") else SOURCE_NAMED
+    acts = [{k: act.get(k, "") for k in ("name", "article", "why")}]
+    choice = {"source": source, "rows_matched": [], "acts": acts, "act": acts[0]}
+    _vlog("act_pending_answered", {"stage": pending.get("stage"), "act": act["name"], "by": act.get("by")})
+    return {"kind": "act", "brief": b, "choice": choice, "premise": str(pending.get("premise") or ""),
+            "material": {}, "answer": ""}
 
 
 def from_pending(pending: Dict[str, Any], key: str, generate: Callable[[str, str], Dict[str, Any]],

@@ -1302,6 +1302,8 @@ def tier_of(label: str, given: Dict[str, Any]) -> str:
     if label in (given.get("grade2") or []) or label in (given.get("general_part_possible") or []) \
             or label in (given.get("distinction_note") or []):              # 79.19.40.23
         return TIER_POSSIBLE
+    if label in (given.get("approved") or []):     # 79.19.40.39 (part 1e): the fit's «sì» confirmed, «dipende» possible
+        return TIER_POSSIBLE if (given.get("approved_fit") or {}).get(label) == "dipende" else TIER_CONFIRMED
     return ""
 
 
@@ -1761,7 +1763,8 @@ def writer_cited_tiers(text: str, given: Dict[str, Any]) -> Dict[str, str]:
     the prose's order; one cited from no group (the procedural block's) «nessun gruppo»."""
     from . import citations
     by_key: Dict[Tuple[str, str], str] = {}
-    for field in ("lines", "contract_type", "general_part", "grade3", "limiting", "grade2", "general_part_possible"):
+    for field in ("lines", "contract_type", "general_part", "grade3", "limiting", "grade2", "general_part_possible",
+                  "approved"):                                              # 79.19.40.39 (part 1e)
         for label in given.get(field) or []:
             by_key.setdefault(_key(label), label)
     out: Dict[str, str] = {}
@@ -3873,18 +3876,22 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     state.pop("rulings_on_rule", None)                  # 79.19.40.30 (part 3b): on_rule_passages sets it, when on
     state.pop("line_fixed", None)                       # 79.19.40.33 (part 1): annotate sets it, when on
     given_material = material(state, verified)          # v79.19.12 (item 2): lines + grade 3, grade 2 withheld
+    from . import fit_feed                              # 79.19.40.39 (parts 1b, 1e): what the fit check approved
+    given_material = fit_feed.writer_material(state, given_material)
     # 79.19.37.1 (addendum, «B»): the same unit's articles that limit a line or a «Confermato», under «Confermati»
     limiting_rows = limiting_material(state, given_material, list(rows or []) + reserve_rows(state), limits, fetch)
     # v79.19.13: and the grade-2 records a road hands over (article_labels' order)
     labels = (given_material["lines"] + given_material.get("contract_type", []) + given_material["general_part"]
               + given_material["grade3"] + given_material.get("limiting", [])       # 79.19.37.1 (addendum)
               + given_material["grade2"]                                            # v79.19.28: the contract type's
+              + given_material.get("approved", [])                          # 79.19.40.39 (parts 1a-1e)
               + given_material.get("general_part_possible", [])             # v79.19.35.1: the «Possibili»'s
               + given_material.get("distinction_note", []))                 # 79.19.40.23
     # v79.19.10 (item 2): a general-part article's row may be in the reserve only (general_part_grading reads both);
     # v79.19.13: a grade-2 record's too
     road_rows = given_material["grade2"] + given_material.get("contract_type", []) \
-        + given_material.get("distinction_note", [])       # v79.19.28: and the type's; 79.19.40.23: a note's
+        + given_material.get("distinction_note", []) \
+        + given_material.get("approved", [])       # v79.19.28: and the type's; 79.19.40.23: a note's; .39: approved
     wanted = {_key(x) for x in general_part_labels(verified)} | {_key(x) for x in road_rows}
     have = {_row_key(r) for r in rows or [] if r.get("_article")}
     extra = [r for r in reserve_rows(state) if r.get("_article") and _row_key(r) in wanted - have]
@@ -3909,6 +3916,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     fixed = block_figures(rendered) if body_figures() and (rendered or "").strip() else []
     asked = engine_questions(state)                       # v79.19.35 (row 128)
     no_procedure = procedure_unavailable(state) if not (rendered or "").strip() else ""     # 79.19.40.12 (F)
+    must = [x for x in fit_feed.must_address(state, given_material) if x in given]     # 79.19.40.39 (part 1e)
 
     def make_human(ts: Sequence[Dict[str, Any]]) -> str:      # 79.19.40.33 (part 1): rebuilt after a context cut
         out = human_message(case, ts, rendered, questions_line(state) or asked_line(state), reference,   # v79.19.16:
@@ -3916,6 +3924,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                             note=note,  # 79.19.40.23 (DISTINCTION_NOTES): before the material, never a source
                             cover=cover,    # 79.19.40.30 (part 2, WRITER_COVER_GIVEN)
                             figures=fixed)  # 79.19.40.31 (part 2, BODY_FIGURES_FROM_BLOCK)
+        out += f"\n\n{fit_feed.must_block(must)}" if must else ""       # 79.19.40.39 (part 1e, WRITER_APPROVED)
         return out + (f"\n\n{PROCEDURE_HEADING}:\n{PROCEDURE_NONE_WRITER}" if no_procedure else "")
     human = make_human(texts)
     sources = given_rulings(texts)                 # v79.19.33: the checked rulings given as sources
@@ -3954,6 +3963,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         system = istituti_system(istituti_client(state)) + ISTITUTI_ITEM_RULE      # 79.19.40.38 (part 6c)
     elif opening:
         system = system + PARERE_ISTITUTI_OPENING
+    if must and not form:                       # 79.19.40.39 (part 1e): each «sì» argued or set aside
+        system = system + fit_feed.MUST_ADDRESS_RULE
     messages = [SystemMessage(content=system), HumanMessage(content=human)]
     raw, error = "", ""
     material_chars = sum(int(t.get("chars") or 0) for t in texts)
@@ -4049,9 +4060,24 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         if log["repetition_removed"]:
             from .verbose_logger import vlog
             vlog("repetition_removed", {"where": "prose", "removed": log["repetition_removed"]})
+    duty = None
+    if must and not form and text:      # 79.19.40.39 (part 1e): the duty -- argued, set aside, ignored; one repair
+        duty = fit_feed.duty(text, must)
+        if duty["ignored"]:
+            added, rep_error = fit_feed.repair(text, duty["ignored"], texts, case, call)
+            if added:
+                added, rep_log = checks(added, given, rendered, verified, known=known, dated=dated, rulings=sources,
+                                        caselaw=caselaw_on())
+                log["repair_articles_removed"] = rep_log.get("articles_removed") or []
+                if added.strip():
+                    text = fit_feed.placed(text, added)
+            duty = {**fit_feed.duty(text, must), "repaired": bool(added and added.strip()),
+                    **({"repair_error": rep_error} if rep_error else {})}
     log["removals"] = removal_entries(log)         # 79.19.40.14 (item 4a): one line per removal, with the session
     log_removals(log["removals"])
     out_cover = {**coverage(text, to_cover), "asked": bool(cover)}          # 79.19.40.30 (part 2)
+    if duty is not None:                # 79.19.40.39 (part 1e): writer_coverage gains the duty
+        out_cover.update({k: v for k, v in duty.items()})
     if writer_sections():               # 79.19.40.31 (part 1): the list asked by the sections
         out_cover["sections"] = True
     log_answer(state, out_cover, sources, on_rule_given, list(log.get("rulings_cited") or []), texts)   # parts 2, 3a

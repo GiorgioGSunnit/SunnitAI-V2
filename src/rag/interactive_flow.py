@@ -2226,7 +2226,12 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                     _isolated("first_read_texts", lambda: article_text.fill_texts(session, added, store_))
                 article_rows = list(article_rows) + added
                 _isolated("retrieved_by", lambda: note_found(retrieved_by, found_rows, every))     # v79.19.17
-                search_log = {**search_log, "new": len(added), "s": round(time.time() - t_search, 1)}
+                search_log = {**search_log, "new": len(added), "s": round(time.time() - t_search, 1),
+                              # 79.19.40.39 (part 1d): each institute's sentence, and the documents searched
+                              "claims": {str(x.get("name")): str(x.get("claim") or "") for x in institutions
+                                         if isinstance(x, dict) and x.get("name")},
+                              "codes": list(order.get("codes") or []),
+                              "laws": [d.get("name") for d in order.get("laws") or [] if isinstance(d, dict)]}
                 if search_log.get("chapter"):       # v79.19.35 (row 144): the first read's chapter pulls
                     out.setdefault("chapter_pulls", {})["first_read"] = dict(search_log["chapter"])
                 _log("first_read_search", {"documents": {k: v for k, v in order.items() if k != "laws"} | {
@@ -2241,14 +2246,16 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             if read_procedural.search_on():     # 79.19.40.36 (part 2): by the event's sentence, not by title
                 have_keys = {_key(r["_article"]) for r in article_rows if r.get("_article")}
                 from . import issue_records, reranker
-                proc_rows, search_log = _isolated("procedural_search", lambda: read_procedural.search_rows(
+                # 79.19.40.39: its own log -- on 79.19.40.36-.38 it took the first read's name (search_log), and the
+                # first read's hits per institute were saved as the procedural search's
+                proc_rows, proc_log = _isolated("procedural_search", lambda: read_procedural.search_rows(
                     procedural, case, rito, issue_records.sentences(case), have_keys,
                     lambda q, code, n: procedural_nearest(session, q, code, n),
                     lambda refs: dg._fetch_any(session, documents, refs, store_),
                     lambda q, docs: reranker.score(q, docs), key_of=_key), ([], {})) or ([], {})
                 proc_places = {}
-                if search_log:
-                    out["procedural_search"] = search_log       # 79.19.40.38 (part 2a): kept, read after the fit
+                if proc_log:
+                    out["procedural_search"] = proc_log       # 79.19.40.38 (part 2a): kept, read after the fit
             else:
                 proc_rows, _ = _isolated("read_procedural", lambda: read_procedural.pool_rows(
                     procedural, case, rito, lambda insts, codes: first_read_search(
@@ -2395,9 +2402,20 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             # v79.19.32: the querela title (c.p. 120-131, 152, 155) goes on to grading in any penal case
             exempt = cenni.querela_title if penal_case(frame_matter, analysis) else None
             kept_general, general_out = cenni.general_part_gate(article_rows, named_keys, keep_set, kept_as, exempt)
+            from . import fit_feed
+            if not fit_feed.general_part_gate_on():
+                # 79.19.40.39 (part 1a, GENERAL_PART_GATE false): nothing cut -- what the gate would have cut goes on to
+                # the grading like any other, its fit asked last (fit_feed, 1f); the log line says so
+                kept_regime, regime_out = cenni.general_part_gate(regime_rows, named_keys, keep_set, [], exempt)
+                out["general_part_open"] = list(dict.fromkeys(general_out + regime_out))
+                out["general_part_gate"] = {"dropped": [], "off": True, "not_cut": out["general_part_open"]}
+                _log("general_part_gate", out["general_part_gate"])
+                general_out, regime_out, kept_as = [], [], []
+                kept_general, kept_regime = article_rows, regime_rows
             article_rows = demote_instead("general_part_gate", article_rows, kept_general, out)      # v79.19.1 (6a)
             track_gates("general_part_gate", article_rows)
-            kept_regime, regime_out = cenni.general_part_gate(regime_rows, named_keys, keep_set, kept_as, exempt)
+            if fit_feed.general_part_gate_on():
+                kept_regime, regime_out = cenni.general_part_gate(regime_rows, named_keys, keep_set, kept_as, exempt)
             regime_rows = demote_instead("general_part_gate", regime_rows, kept_regime, out)
             if general_out or regime_out or kept_as:
                 gone = {_key(_parse_label(x)) for x in general_out + regime_out}
@@ -2830,7 +2848,7 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
         if case_first:          # v60e: the rows read now checked too; the confirmed ones logged per code
             _isolated("misaligned", lambda: article_text.confirm_misaligned(session, rows))
             _isolated("misaligned_log", lambda: log_misaligned(list(article_rows) + rows))
-        out["topics"] = prune_abrogated(out["topics"], rows)       # v60c: their texts read, the abrogated ones out
+        out["topics"] = prune_abrogated(out["topics"], rows, out)  # v60c: their texts read, the abrogated ones out
         from . import procedural_facts           # v60 (C): the procedural facts of the topics' criminal / procedural articles
         stage_meter.mark("procedural_facts")
         _isolated("procedural_facts", lambda: procedural_facts.attach(session, rows))
@@ -3169,15 +3187,21 @@ def _case_branches_early(text: str, request: str):
     return dg.prefetch_case_branches(stage_meter.counted(driver), NEO4J_DATABASE, text, request)
 
 
-def prune_abrogated(topics: List[Dict[str, Any]], rows: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def prune_abrogated(topics: List[Dict[str, Any]], rows: Sequence[Dict[str, Any]],
+                    fates: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     """v60c: an article whose text is its abrogation (article_text.row_abrogated) is no topic's article, planned,
-    matched or anchor (the next article anchors); a topic left with none is gone. Logged."""
+    matched or anchor (the next article anchors); a topic left with none is gone. Logged. 79.19.40.39 (part 1g): fates
+    -- each one's fate recorded (fit_feed.note_fate)."""
     from .article_text import row_abrogated, row_misaligned
     gone = {_label(_key(r["_article"])) for r in rows if r.get("_article") and row_abrogated(r)}
     wrong = {_label(_key(r["_article"])) for r in rows if r.get("_article") and row_misaligned(r)}   # v60e
     gone |= wrong
     if not gone:
         return topics
+    if fates is not None:
+        from . import fit_feed
+        fit_feed.note_fate(fates, sorted(gone - wrong), "abrogated_out", "testo abrogato")
+        fit_feed.note_fate(fates, sorted(wrong), "abrogated_out", "rubrica non del suo testo")
     out = []
     for t in topics:
         arts = list(t.get("articles") or [])
@@ -3402,6 +3426,11 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
         "grade3_cited": _jsonable(found.get("grade3_cited") or {}),               # v79.19.16 (item 2)
         "topic_own_family": _jsonable(found.get("topic_own_family") or {}),       # v79.19.15 (item 1)
         "general_part_gate": _jsonable(found.get("general_part_gate") or {}),     # v79.19.14 (c)
+        # 79.19.40.39 (part 1): the gate-open general part (1a), the first read's log (1d), the pool's fates (1g)
+        **({"general_part_open": list(found["general_part_open"])} if found.get("general_part_open") else {}),
+        **({"first_read_search": _jsonable(found["first_read_search"])}
+           if isinstance(found.get("first_read_search"), dict) else {}),
+        **({"pool_fates": _jsonable(found["pool_fates"])} if found.get("pool_fates") else {}),
         "map_floor": _jsonable(found.get("map_floor") or {}),                     # v79.19.32 (3)
         "addebito_floor": _jsonable(found.get("addebito_floor") or {}),           # v79.19.35.2 (row 150)
         "gate_demoted_by": dict(found.get("gate_demoted_by") or {}),              # v79.19.1 (item 6a, GATES_DEMOTE)
@@ -5107,10 +5136,13 @@ def client_roles(state: Dict[str, Any]) -> List[str]:
     """(review, item 1) The client's procedural role words: the verified frame's «ruolo» when it holds one (CASE_FRAME),
     else intake's role, the posture's and the parties' role for the client (posture.client_role_words); an unknown
     role is none."""
-    from . import case_frame, posture as posture_mod
+    from . import case_frame, posture as posture_mod, request_blueprint
     st = state or {}
-    framed = case_frame.bound(st, "ruolo") if case_frame.held(st) is not None else None
-    if framed:
+    settled = request_blueprint.settled_role(st)        # 79.19.40.39 (part 3b): the settled role, one source
+    framed = case_frame.bound(st, "ruolo") if case_frame.held(st) is not None and not settled else None
+    if settled:
+        roles = [str(settled["role"])]
+    elif framed:
         roles = [str(framed)]
     else:
         roles = [str((st.get("intake") or {}).get("role") or ""), str((st.get("posture") or {}).get("role") or "")]
@@ -8246,6 +8278,11 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     if _bp_mod.enabled():
         _isolated("request_blueprint_stage", lambda: _bp_mod.sync_stage(state))
         posture["stage"] = state["posture"].get("stage", posture.get("stage"))
+        # 79.19.40.39 (part 2b / 3b): the blueprint client's role settled once -- the line step's side, the header and
+        # the act table read it (request_blueprint.settle_role; never «neutro»)
+        if _isolated("request_blueprint_role", lambda: _bp_mod.settle_role(state), None):
+            posture["role"] = state["posture"].get("role", posture.get("role"))
+            posture["role_why"] = state["posture"].get("role_why", posture.get("role_why"))
     _log("posture", posture)
     from . import case_frame as case_frame_mod      # v79.19.0 (item 2): the posture's correction pass, once
     _isolated("frame_settle_posture", lambda: case_frame_mod.settle_posture(state, posture))
@@ -8539,11 +8576,21 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
         state["act_material"] = {"verified": verified, "rows": list(all_rows), "case": case,
                                  "rendered": rendered or ""}
         return "", []
+    if offers_act(state):       # 79.19.40.39 (part 2f): the opinion offers the act -- its material kept for the brief
+        state["act_material"] = {"verified": verified, "rows": list(all_rows), "case": case,
+                                 "rendered": rendered or ""}
     if opinion_flag():
         from . import opinion_writer
         mark("co_cited_lines")      # v79.19.20 (item 4): each verified line's co-cited anchors, graded and judged
         all_rows = list(all_rows) + list(_isolated("co_cited_lines", lambda: line_anchors(
             state, verified, posture, all_rows, dead), []) or [])
+        # 79.19.40.39 (part 1): after the line step, the fit fed in the order of 1f (1c, grade 3, grade 2, 1d, the
+        # general part) within FIT_MAX_VERDICTS; then (1g) every pool article that did not reach the fit, one line each
+        from . import fit_feed
+        mark("fit_feed")
+        all_rows = list(all_rows) + list(_isolated("fit_feed", lambda: fit_feed.after_line(
+            state, verified, posture, all_rows, dead), []) or [])
+        _isolated("pool_fates", lambda: fit_feed.log_fates(state))
         mark("rulings_check")       # v79.19.20: the rulings checked against the case, before the writer and the section
         # v79.19.33: the material's articles the check before the step did not see (else, as before, all of them)
         _isolated("rulings_check", lambda: writer_rulings_after_step(state, verified, all_rows, case))
@@ -10945,6 +10992,17 @@ def applicability_fit(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequ
         from . import opinion_writer
         not_judged = [x for x in labels if opinion_writer.procedure_article(x, records.get(x))]
         labels = [x for x in labels if x not in not_judged]
+    from . import fit_feed
+    if fit_feed.bound_on():
+        # 79.19.40.39 (part 1f): today's labels first, at most FIT_MAX_VERDICTS (the gate-open general part held for
+        # the post-line feed's last place); (part 1g) a label with no row read from the graph -- on .38 a record past its
+        # topic's saved rows was skipped by the fit («testo dell'articolo mancante») and left no line of its own
+        labels = fit_feed.first_labels(state, labels)
+        missing = [x for x in labels if _key(_parse_label(x)) not in have]
+        if missing:
+            from . import opinion_writer
+            for r in opinion_writer.graph_rows(missing):
+                have.setdefault(_key(r["_article"]), r)
     norms = [applicability.norm_input(x, have.get(_key(_parse_label(x))), records.get(x), list(have.values()))
              for x in labels]
     sents = state.get("sentences") or case_sentences(state)
@@ -13369,6 +13427,31 @@ def request_form(state: Dict[str, Any]) -> str:
     return form if form in (FORM_ISTITUTI, FORM_ATTO) else ""
 
 
+def offers_act(state: Dict[str, Any]) -> bool:
+    """79.19.40.39 (part 2f, REQUEST_TYPES): the request is a parere with also [atto] («la soluzione e l'atto più
+    adeguato») -- the opinion closes with one line offering the act, and the act's brief is kept for the reply «sì»."""
+    from . import request_blueprint
+    if not request_blueprint.enabled() or state.get("request_form") == FORM_ATTO:
+        return False
+    bp = (state.get("intake") or {}).get("blueprint") or {}
+    return bp.get("asked") == "parere" and "atto" in (bp.get("also") or [])
+
+
+def act_offer(state: Dict[str, Any], seconds: float = 0.0) -> Optional[Dict[str, Any]]:
+    """79.19.40.39 (part 2f): {"line", "pending"} -- the opinion's closing line offering the act (naming it when the
+    act table gives exactly one) and the pending question kept with the answer (act_drafting.STAGE_OFFER: the brief,
+    the premise, the choice); None when the opinion offers none (offers_act) or its material was not kept."""
+    if not offers_act(state) or "act_material" not in state:
+        return None
+    from . import act_drafting
+    prep = act_drafting.prepared(state, seconds)
+    prep.pop("state", None)
+    line = act_drafting.offer_line(prep.get("choice") or {})
+    _log("act_offer", {"acts": [a.get("name") for a in (prep.get("choice") or {}).get("acts") or []],
+                       "named": len((prep.get("choice") or {}).get("acts") or []) == 1})
+    return {"line": line, "pending": act_drafting.pending_of(prep, act_drafting.STAGE_OFFER)}
+
+
 def single_shot(message: str, lang: str = "it", request: str = "", intake: Optional[Dict[str, Any]] = None,
                 case_id: str = "") -> Dict[str, Any]:
     """v60k: the complete parere for a narrative case -- {"answer", "interaction", "state", "citations", "kind"}, as
@@ -13400,6 +13483,10 @@ def single_shot(message: str, lang: str = "it", request: str = "", intake: Optio
     if state.get("request_form") == FORM_ATTO and "act_material" in state:
         from . import act_drafting       # 79.19.40.37 (REQUEST_TYPES, step 3): the brief and the act chosen, no opinion
         return act_drafting.prepared(state, time.time() - t0)
+    offer = _isolated("act_offer", lambda: act_offer(state, time.time() - t0), None)      # 79.19.40.39 (part 2f)
+    state.pop("act_material", None)
+    if offer and text:
+        text = f"{text.rstrip()}\n\n{offer['line']}"
     state["state"] = ANSWERED
     state["last_answer"], state["last_snapshot"] = text, _snapshot(state)
     touch(state, "single shot")
@@ -13416,6 +13503,8 @@ def single_shot(message: str, lang: str = "it", request: str = "", intake: Optio
            "kind": "answer", "article_citations": articles, "version": version.current()}
     if state.get("opinion_text"):       # v79.19.9 (Part 2, OPINION_WRITER): both texts, the page beside the opinion
         out["opinion_text"], out["page_text"] = state["opinion_text"], state.get("page_text") or ""
+    if offer and text:                  # 79.19.40.39 (part 2f): «sì» drafts the act from the kept brief
+        out["act_pending"] = offer["pending"]
     return out
 
 
@@ -14280,7 +14369,12 @@ def followup_side(state: Dict[str, Any]) -> str:
     frame's side. 79.19.40.6 (item 2): the administrative rite's sides in the frame's own words -- a verified
     «ricorrente» / «resistente» (the pipeline's attore / convenuto) as the frame wrote it (followup.in_view carries
     it over to the view's words)."""
-    from . import case_frame, followup
+    from . import case_frame, followup, request_blueprint
+    settled = request_blueprint.settled_role(state)     # 79.19.40.39 (part 3b): the header reads the settled role
+    if settled.get("role") in RECORDED_SIDE:
+        _log("conversation_side_recorded", {"role": RECORDED_SIDE[settled["role"]], "why": "ruolo stabilito",
+                                            "by": settled.get("by"), "client": settled.get("client")})
+        return RECORDED_SIDE[settled["role"]]
     got = case_frame.held(state)
     role = str(case_frame.bound(state, "ruolo") or "") if got is not None else ""
     unknown = str(case_frame.config().get("unknown") or "sconosciuto")

@@ -121,7 +121,8 @@ def test_part1_the_fit_keeps_its_own_format_and_the_line_step_never_gets_it(monk
 def test_part1_only_the_owners_write_a_reply_format():
     """A reply format written anywhere else is a format no switch's owner chose."""
     writers = sorted(p.name for p in (ROOT / "src").rglob("*.py") if '"response_format"' in p.read_text(encoding="utf-8"))
-    assert writers == ["applicability.py", "request_blueprint.py"]
+    # 79.19.40.39 (part 1c): fit_feed.same_unit_kwargs, FIT_SAME_UNIT's own call
+    assert writers == ["applicability.py", "fit_feed.py", "request_blueprint.py"]
 
 
 def test_part1_the_line_step_reads_its_array_with_the_fit_by_numbers_on(monkeypatch):

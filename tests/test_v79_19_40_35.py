@@ -273,9 +273,11 @@ from src.rag import case_frame as CF  # noqa: E402
 
 SCAN = ("UFFICIO INVENTATO\nAvviso. Si procede nei confronti di Alfa per il reato di cui agli a1t. 9 12 e 908 del "
         "D.Lgs. 4 1/2031 per avere emesso fattuve per operazioni inesistenti.\nAltro paragrafo senza numeri.")
+# 79.19.40.39 (part 3a): a quote with the scan's damage only now passes the quote check by similarity
+# (test_v79_19_40_39); the numbers path is for a quote whose wording is not the text's -- the reply's paraphrase here
 CHARGE = {"articolo": "912 d.lgs. 41/2031",
-          "frase": "«per il reato di cui agli artt. 912 e 908 del D.Lgs. 41/2031 per avere emesso fatture per "
-                   "operazioni inesistenti»",
+          "frase": "«per il reato di cui agli artt. 912 e 908 del D.Lgs. 41/2031 per aver fatturato operazioni mai "
+                   "avvenute nella realtà»",
           "descrizione": "emissione di fatture per operazioni inesistenti"}
 
 

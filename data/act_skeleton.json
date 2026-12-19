@@ -1,5 +1,5 @@
 {
-  "_about": "79.19.40.37 (REQUEST_TYPES, step 3): the generic skeleton of an act written as text from the brief -- its sections in order, each with the brief's parts it is written from and what it holds. «grounds» is the section that carries the argument (step 4 appends it after a template that has no place for it); «grounds_headings»: the headings of a catalogue template's sections that are such a place. Status «bozza»: drafts by Code, to be approved.",
+  "_about": "79.19.40.37 (REQUEST_TYPES, step 3): the generic skeleton of an act written as text from the brief -- its sections in order, each with the brief's parts it is written from and what it holds. «grounds» is the section that carries the argument (step 4 appends it after a template that has no place for it); «grounds_headings»: the headings of a catalogue template's sections that are such a place. Status «bozza»: drafts by Code, to be approved. 79.19.40.39 (part 2e): «conclusions_headings» (a template's section, or a line of its draft, that holds the conclusions: the appended grounds go before it) and «closing_lines» (the first line of the signature and notifications: with no conclusions, the grounds go before it, never after).",
   "status": "bozza",
   "grounds": "diritto",
   "sections": [
@@ -68,5 +68,23 @@
     "\\bargoment\\w*\\b",
     "\\bin\\s+fatto\\s+e\\s+in\\s+diritto\\b",
     "\\bfondatezza\\b"
+  ],
+  "conclusions_headings": [
+    "\\bconclusion\\w*\\b",
+    "\\bp\\.?\\s*q\\.?\\s*m\\.?(?=\\W|$)",
+    "\\bper\\s+questi\\s+motivi\\b",
+    "\\bvoglia\\b",
+    "\\bchiede\\b",
+    "\\bchiedono\\b",
+    "\\bsi\\s+chiede\\b",
+    "\\bconclude\\b"
+  ],
+  "closing_lines": [
+    "^\\W*(?:luogo|data)\\b",
+    "^\\W*(?:firma|in\\s+fede|con\\s+osservanza|distinti\\s+saluti)\\b",
+    "^\\W*(?:avv\\.|l['’]\\s*avvocato|il\\s+difensore|i\\s+difensori)\\b",
+    "^\\W*relat[ae]\\s+di\\s+notific\\w*",
+    "^\\W*(?:si\\s+notifichi|notifica\\w*\\s+a)\\b",
+    "^\\W*\\[?\\s*luogo\\s*,?\\s*data"
   ]
 }

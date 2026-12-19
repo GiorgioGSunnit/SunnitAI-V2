@@ -891,8 +891,8 @@ def _role_hits(text: Any, entries: Sequence[Any]) -> List[str]:
     return [str(x) for x in entries or [] if words(x) and f" {words(x)} " in low]
 
 
-def client_side(frame: Optional[Dict[str, Any]], client: str = "", client_roles: Sequence[str] = ()
-                ) -> Tuple[str, str]:
+def client_side(frame: Optional[Dict[str, Any]], client: str = "", client_roles: Sequence[str] = (),
+                settled: str = "") -> Tuple[str, str]:
     """v79.15.3 (item 2): (the client's side, why) from the VERIFIED frame only -- SIDE_CLAIMANT, SIDE_DEFENCE or
     SIDE_NEUTRAL (data «claimant», whole words, accent- and case-folded):
       1. the verified ruolo (valore and intake: «imputato/indagato» read as both words): a word of «claimant.roles»
@@ -909,6 +909,8 @@ def client_side(frame: Optional[Dict[str, Any]], client: str = "", client_roles:
     79.15.1's claimant() read «roles» (attore, ricorrente) on the ruolo only and «party_words» on the party only
     after no defendant ruolo; the brief's sets now read on both."""
     f = frame if isinstance(frame, dict) else {}
+    if settled in (SIDE_CLAIMANT, SIDE_DEFENCE):       # 79.19.40.39 (part 3b): the role settled for the blueprint
+        return settled, "ruolo stabilito"               # client decides first (request_blueprint.settle_role)
     cfg = config().get("claimant") or {}
     pro, contra = cfg.get("roles") or [], cfg.get("defendant_roles") or []
     role = f.get("ruolo") if isinstance(f.get("ruolo"), dict) else {}
@@ -981,7 +983,7 @@ def named_issues(frame: Optional[Dict[str, Any]], older: Sequence[str] = ()) -> 
 
 def make_input(frame: Optional[Dict[str, Any]], norms: Sequence[Dict[str, Any]], sentences: Sequence[Dict[str, Any]],
                questions: Sequence[str] = (), client: str = "", client_roles: Sequence[str] = (),
-               older_issues: Sequence[str] = ()) -> Dict[str, Any]:
+               older_issues: Sequence[str] = (), settled: str = "") -> Dict[str, Any]:
     """The step's input. frame: the verified frame's fields (only verified ones; {} none); norms: [{article, text,
     rubrica, elements: [{id, testo, schema_kind?, special?}]}] -- the fitted norms; sentences: [{id, text, certainty,
     source, alleged_by?}] numbered as the flow numbers them (a «sistema» one left out, the numbers kept); questions: the
@@ -1001,8 +1003,9 @@ def make_input(frame: Optional[Dict[str, Any]], norms: Sequence[Dict[str, Any]],
     charge_hyp = named_label if addebito.get("da_fatti") else ""
     client = _flat(client or (f.get("cliente") or {}).get("nome"))
     roles = [str(r) for r in client_roles or [] if str(r or "").strip()]
-    side, side_why = client_side(f, client, roles)  # v79.15.3 (item 2): the verified side; v79.19.5 (item 1): else the
-    #                                                 posture's role words; «claimant» its claimant
+    # 79.19.40.39: the settled role first; v79.15.3 (item 2): the verified side; v79.19.5 (item 1): else the posture's
+    # role words; «claimant» its claimant
+    side, side_why = client_side(f, client, roles, settled)
     # v79.19.12 (item 4): an accused's general-part set (in_defence_set) are records now -- never a line; v79.19.14 (c):
     # every general-part article
     accused = side == SIDE_DEFENCE and penal_frame(f, charge or charge_hyp)
@@ -1101,7 +1104,16 @@ def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
         roles = flow.client_roles(state)
     except Exception:           # noqa: BLE001 -- no role read: the client's name and side words only
         roles = []
-    out = make_input(frame, norms, sents, questions, client, roles, older_issues(state, sents))
+    from . import request_blueprint     # 79.19.40.39 (part 2b / 3b): the settled role's side; for a charged or
+    settled = request_blueprint.settled_role(state)     # convicted client no heavier qualification than the charge
+    named = "" if (frame.get("addebito_o_domanda") or {}).get("da_fatti") else cf.charge_label({"frame": frame})
+    heavier = set(request_blueprint.heavier_than_charge(state, [str(n.get("article") or "") for n in norms], rows,
+                                                        named))
+    if heavier:
+        norms = [n for n in norms if str(n.get("article") or "") not in heavier]
+        state["heavier_than_charge"] = sorted(heavier)
+    out = make_input(frame, norms, sents, questions, client, roles, older_issues(state, sents),
+                     settled=str(settled.get("side") or ""))
     # v79.19.4 (rule 2): the live records (not dropped) with their grade, for the accounting after the step; the aliases
     # v79.19.5 (item 5): with the rubrica and the live elements (issue_records.element_status) for the general-part section
     from . import issue_records

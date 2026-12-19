@@ -500,7 +500,7 @@ def test_above_the_floor_the_generator_gets_the_brief(logged):
     got = AD.on_template(_prep(), lambda q: [{"key": "appello_motivi", "score": 0.8}], gen, CATALOG, call=_never,
                          floor=0.62)
     (message, key), = gen.calls
-    assert key == "appello_motivi" and message.startswith("SCHEDA DELL'ATTO") and "S1 Alfa Rossi" in message
+    assert key == "appello_motivi" and message.startswith(AD.FACTS_FIXED + "\n\nSCHEDA DELL'ATTO")   # .39 (2d): facts fixed and "S1 Alfa Rossi" in message
     assert got["used"] == AD.USED_TEMPLATE and got["draft"] == "DOCUMENTO appello_motivi"
     (_, data), = [x for x in logged if x[0] == "act_template"]
     assert data == {"query": "Atto di appello penale", "best": 0.8, "floor": 0.62, "used": "template",
@@ -541,7 +541,7 @@ def test_the_variants_listed_and_kept_then_the_variants_turn_reuses_the_brief(lo
     assert AD.picked(pending, "Ho un'altra domanda sul caso") is None
     gen = _Gen()
     step = AD.from_pending(pending, pick["key"], gen, CATALOG)
-    assert gen.calls[0][0] == AD.brief_text(pending["brief"])
+    assert gen.calls[0][0] == f"{AD.FACTS_FIXED}\n\n{AD.brief_text(pending['brief'])}"   # .39 (2d)
     assert step["draft"].endswith(f"## {AD.GROUNDS_HEADING}\n\nMotivo.")
 
 
@@ -581,7 +581,8 @@ def test_api_the_variants_turn_generates_from_the_kept_brief(api, monkeypatch, o
     monkeypatch.setattr(flow, "single_shot", _never)
     session = _pending_session()
     got = asyncio.run(api._act_variant_turn(session, "sid", "1", None, None))
-    assert seen == [(AD.brief_text(session.messages[1].metadata["act_pending"]["brief"]), "appello_motivi")]
+    assert seen == [(f"{AD.FACTS_FIXED}\n\n" + AD.brief_text(session.messages[1].metadata["act_pending"]["brief"]),
+                     "appello_motivi")]   # .39 (2d): the facts fixed
     assert got.status_messages == ["act_mode"] and "DOC" in got.answer and got.answer.startswith("Atto redatto")
     assert "act_pending" not in (session.messages[-1].metadata or {})
 
@@ -628,7 +629,8 @@ def test_api_the_download_with_a_picked_variant_uses_the_kept_brief(api, monkeyp
         ok = client.post("/api/generate/download", json={"message": narrated, "session_id": "sid",
                                                          "doc_type": "appello_motivi"})
         assert ok.status_code == 200, ok.text
-        assert seen == [(AD.brief_text(session.messages[1].metadata["act_pending"]["brief"]), "appello_motivi")]
+        assert seen == [(f"{AD.FACTS_FIXED}\n\n" + AD.brief_text(session.messages[1].metadata["act_pending"]["brief"]),
+                     "appello_motivi")]   # .39 (2d): the facts fixed
         other = client.post("/api/generate/download", json={"message": narrated, "session_id": "sid",
                                                             "doc_type": "non_candidato"})
         assert other.status_code == 400

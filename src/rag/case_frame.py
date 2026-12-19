@@ -201,9 +201,184 @@ def quote_check(text: str, said: Any) -> Tuple[bool, List[str], str]:
         return False, [], "senza citazione"
     quoted = _ap().quotes(s) or [s.strip(" «»“”\"'")]
     for q in quoted:
-        if found_at(text, q) is None and not _shortened_found(text, q):
+        if found_at(text, q) is None and not _shortened_found(text, q) and not scan_found(text, q):
             return False, quoted, f"citazione non nel testo: «{q[:160]}»"
     return True, quoted, ""
+
+
+# 79.19.40.39 (part 3a): the quote check's own repair for scanned documents -- after the word match fails, the quote and
+# the text compared normalised (case, accents, line-break hyphenation, whitespace, punctuation, the characters a scan
+# commonly confuses); the quote passes when a window of the text of its own length matches it at QUOTE_MATCH_MIN or more.
+QUOTE_MATCH_SETTING = "QUOTE_MATCH_MIN"
+QUOTE_MATCH_DEFAULT = 0.9
+QUOTE_MATCH_MIN_CHARS = 20          # a shorter quote (normalised) is never matched by similarity: too little to tell
+_SCAN_CHARS = str.maketrans({"0": "o", "1": "l", "|": "l", "!": "l", "i": "l", "5": "s", "€": "e", "$": "s"})
+_SCAN_PAIRS = (("rn", "m"), ("vv", "w"), ("cl", "d"))
+_HYPHEN_BREAK_RE = re.compile(r"(\w)[-­¬]\s*\n\s*(\w)")
+
+
+def quote_match_min() -> float:
+    """QUOTE_MATCH_MIN (default 0.9); not a number, or outside (0, 1]: the default."""
+    raw = os.getenv(QUOTE_MATCH_SETTING)
+    if raw is None or not str(raw).strip():
+        return QUOTE_MATCH_DEFAULT
+    try:
+        value = float(str(raw).strip())
+    except ValueError:
+        return QUOTE_MATCH_DEFAULT
+    return value if 0 < value <= 1 else QUOTE_MATCH_DEFAULT
+
+
+def scan_normal(value: Any) -> str:
+    """The text as the similarity reads it: line-break hyphenation joined, accents folded, lower case, the scan's
+    confusions mapped on both sides (0/o, 1/l/i/|, 5/s, rn/m, vv/w, cl/d), every character but a-z and 0-9 out
+    (spaces too: a scan splits and joins words)."""
+    import unicodedata
+    s = _HYPHEN_BREAK_RE.sub(r"\1\2", str(value or "").replace("­", ""))
+    s = "".join(c for c in unicodedata.normalize("NFKD", s.lower()) if not unicodedata.combining(c))
+    s = s.translate(_SCAN_CHARS)
+    s = re.sub(r"[^a-z0-9]", "", s)
+    for a, b in _SCAN_PAIRS:
+        s = s.replace(a, b)
+    return s
+
+
+def scan_score(text: str, quote: str) -> float:
+    """The best similarity (difflib's ratio, 0..1) of the normalised quote with a window of the normalised text of the
+    same length; 0.0 for a quote shorter than QUOTE_MATCH_MIN_CHARS or an empty text."""
+    from difflib import SequenceMatcher
+    q, t = scan_normal(quote), scan_normal(text)
+    n = len(q)
+    if n < QUOTE_MATCH_MIN_CHARS or not t:
+        return 0.0
+    if len(t) <= n:
+        return SequenceMatcher(None, q, t, autojunk=False).ratio()
+    sm = SequenceMatcher(None, autojunk=False)
+    sm.set_seq2(q)
+    floor = quote_match_min() - 0.15         # the coarse pass keeps windows a refinement could lift over the bound
+    stride = max(1, n // 8)
+    best, at = 0.0, -1
+    for i in range(0, len(t) - n + 1, stride):
+        sm.set_seq1(t[i:i + n])
+        if sm.real_quick_ratio() < floor or sm.quick_ratio() < floor:
+            continue
+        r = sm.ratio()
+        if r > best:
+            best, at = r, i
+    if at >= 0:
+        for i in range(max(0, at - stride), min(len(t) - n, at + stride) + 1):
+            sm.set_seq1(t[i:i + n])
+            r = sm.ratio()
+            best = max(best, r)
+    return best
+
+
+def scan_numbers(value: Any) -> List[str]:
+    """The numbers of a text as a scan may write them: a space inside a digit run joined («4 1/2031» -> 41, 2031), an
+    O beside a digit read 0, an l or I beside a digit read 1 («64O» -> 640)."""
+    s = str(value or "")
+    for _ in range(2):
+        s = re.sub(r"(?<=\d)[oO]|[oO](?=\d)", "0", s)
+        s = re.sub(r"(?<=\d)[lI|]|[lI|](?=\d)", "1", s)
+    s = re.sub(r"(?<=\d) (?=\d)", "", s)
+    return re.findall(r"\d+", s)
+
+
+# the words a negation is read from, and the ones that may stand between it and the quote (scan-normalised as the text)
+_SCAN_NEGATIONS = ("non", "mai", "nessun", "nessuno", "nessuna", "nemmeno", "neanche", "neppure")
+_SCAN_NEG_AUX = ("e", "stato", "stata", "stati", "state", "era", "fu", "sono", "viene", "venne", "ha", "hanno",
+                 "aveva", "essere", "piu", "gia", "ancora", "affatto")
+
+
+def scan_tokens(value: Any) -> List[str]:
+    """The text's words as the similarity reads them (scan_normal, each word on its own; line-break hyphenation joined
+    first); empty ones out."""
+    s = _HYPHEN_BREAK_RE.sub(r"\1\2", str(value or "").replace("\u00ad", ""))
+    return [w for w in (scan_normal(x) for x in re.split(r"[\s/\-–—]+", s)) if w]
+
+
+def _one_edit(a: str, b: str) -> bool:
+    """a and b differ by one character at most (replaced, added or left out)."""
+    if a == b:
+        return True
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b)) == 1
+    short, long_ = (a, b) if len(a) < len(b) else (b, a)
+    return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)))
+
+
+def _scan_word(q: str, t: str) -> bool:
+    """One quote word against one text word: equal, or -- a word of five letters or more with no digit -- one character
+    off (a scan's confusion the normal form does not map)."""
+    if q == t:
+        return True
+    return len(q) >= 5 and len(t) >= 5 and not any(c.isdigit() for c in q + t) and _one_edit(q, t)
+
+
+def scan_align(q: Sequence[str], t: Sequence[str], k: int) -> Optional[Tuple[int, int]]:
+    """The quote's words matched one by one from the text's word k, nothing skipped on either side: each word equal (or
+    one character off, _scan_word), a quote word split by the scan into two or three of the text's, or two quote words
+    joined into one of the text's. (first, end) of the text's words matched; None when they do not match."""
+    j, start = 0, k
+    while j < len(q):
+        if k >= len(t):
+            return None
+        if _scan_word(q[j], t[k]):
+            j, k = j + 1, k + 1
+        elif k + 1 < len(t) and q[j] == t[k] + t[k + 1]:
+            j, k = j + 1, k + 2
+        elif k + 2 < len(t) and q[j] == t[k] + t[k + 1] + t[k + 2]:
+            j, k = j + 1, k + 3
+        elif j + 1 < len(q) and q[j] + q[j + 1] == t[k]:
+            j, k = j + 2, k + 1
+        else:
+            return None
+    return start, k
+
+
+def _scan_negated(t: Sequence[str], first: int, q: Sequence[str]) -> bool:
+    """A negation stands just before the matched words (behind at most two of _SCAN_NEG_AUX) and the quote does not
+    carry it: the quote says the opposite of the text (the word match's own rule, applicability._negated_before)."""
+    neg = {scan_normal(w) for w in _SCAN_NEGATIONS}
+    aux = {scan_normal(w) for w in _SCAN_NEG_AUX}
+    if q and q[0] in neg:
+        return False
+    k = first - 1
+    for _ in range(3):
+        if k < 0:
+            return False
+        if t[k] in neg:
+            return True
+        if t[k] not in aux:
+            return False
+        k -= 1
+    return False
+
+
+def scan_found(text: str, quote: str) -> bool:
+    """Part 3a: the quote found on a scanned text -- a window of the text of the quote's length similar at
+    QUOTE_MATCH_MIN or more (scan_score), the quote's words lined up one by one in the text with only a scan's
+    differences (scan_align: a word split or joined, one character off in a long word -- «o la» for «di una», a word
+    changed, a word added: no match), no negation of the text just before it (_scan_negated), and every number it holds
+    a number of the text (scan_numbers: a similarity never lets a number through). Logged «frame_quote_match» {score,
+    min, aligned, negated, passed, quote, numbers_missing}."""
+    score = scan_score(text, quote)
+    if score <= 0:
+        return False
+    bound = quote_match_min()
+    have = set(scan_numbers(text))
+    missing = [n for n in dict.fromkeys(scan_numbers(quote)) if n not in have]
+    q, t = scan_tokens(quote), scan_tokens(text)
+    spans = [got for k in range(len(t)) for got in [scan_align(q, t, k)] if got] if score >= bound else []
+    aligned = bool(spans)
+    negated = aligned and all(_scan_negated(t, first, q) for first, _ in spans)
+    passed = score >= bound and aligned and not negated and not missing
+    _log("frame_quote_match", {"score": round(score, 3), "min": bound, "aligned": aligned, "negated": negated,
+                               "passed": passed, "quote": _flat(quote)[:160],
+                               **({"numbers_missing": missing} if missing else {})})
+    return passed
 
 
 # v79.19.21 (item 1): the marks a quote is shortened with -- «…», «...», «[…]», «(…)»
@@ -750,15 +925,34 @@ _FRASE_ART_RE = re.compile(r"\bart(?:icol[oi]|t)?\.?\s*(\d+(?:\s*-?\s*(?:bis|ter
                            r"octies|novies|decies))?)\b[^\n«»]{0,40}", re.IGNORECASE)
 
 
+_FRASE_SUF = r"bis|ter|quater|quinquies|sexies|septies|octies|novies|decies"
+_FRASE_LIST_RE = re.compile(rf"\bart(?:icol[oi]|t)?\.?\s*((?:\d+(?:\s*-?\s*(?:{_FRASE_SUF}))?\s*(?:,|;|\be\b|\bed\b)\s*)+"
+                            rf"\d+(?:\s*-?\s*(?:{_FRASE_SUF}))?)\b([^\n«»]{{0,40}})", re.IGNORECASE)
+_FRASE_LIST_SEP = re.compile(r"\s*(?:,|;|\be\b|\bed\b)\s*", re.IGNORECASE)
+_FRASE_OF_RE = re.compile(r"^\s*(?:del(?:la|lo|l['’])?|dei|degli|delle)\s+", re.IGNORECASE)
+
+
 def _frase_articles(frase: Any) -> List[Dict[str, str]]:
     """v79.19.0 (item 2): the articles a charge sentence cites with their code («contestato l'art. 584 c.p.»), each
-    once, in order -- what the text names, against which the reply's number is checked."""
+    once, in order -- what the text names, against which the reply's number is checked. 79.19.40.39 (part 3a): a list
+    after one mark («artt. 912 e 908 del D.Lgs. 41/2031») is each of its numbers with the law after the last one -- on
+    .38 the whole list was read as one article (number 912, code «e908deldlgs41/2031»)."""
     out: List[Dict[str, str]] = []
-    for m in _FRASE_ART_RE.finditer(_flat(frase)):
-        got = parse_article(m.group(0))
+    flat = _flat(frase)
+    listed = {m.start(): m for m in _FRASE_LIST_RE.finditer(flat)}
+
+    def add(got: Dict[str, str]) -> None:
         if got["number"] and got["code"] and not any(x["number"] == got["number"] and x["code"] == got["code"]
                                                      for x in out):
             out.append(got)
+    for m in _FRASE_ART_RE.finditer(flat):
+        lm = listed.get(m.start())
+        if lm is not None:
+            tail = _FRASE_OF_RE.sub("", lm.group(2))
+            for number in [x for x in _FRASE_LIST_SEP.split(lm.group(1)) if x.strip()]:
+                add(parse_article(f"{number.strip()} {tail}"))
+            continue
+        add(parse_article(m.group(0)))
     return out
 
 
@@ -886,7 +1080,8 @@ def _verify_one_addebito(rep: _Report, raw: Any, rito: str) -> Optional[Dict[str
 # (a code's sigla or name, a law's number and year) in the same passage (the sentence, PASSAGE_CHARS at most around the
 # mark); (2) the wording is verified as before, never loosened; (3) numbers verified, wording not: the charge kept with
 # its articles (one entry each), «wording_unverified», no model wording passed on (descrizione kept only when its words
-# are the text's), its «frase» the document's own passage. Nothing fuzzy: no edit distance, no similarity. Logged:
+# are the text's), its «frase» the document's own passage. Nothing fuzzy here: no edit distance, no similarity (since
+# 79.19.40.39, part 3a, the quote check itself has its own scan-tolerant similarity -- scan_found -- before this). Logged:
 # case_frame_unverified gains numbers_ok; charge_numbers_kept {articles, law, wording_unverified}.
 CHARGE_NUMBERS_FLAG = "CHARGE_NUMBERS_CHECK"
 CHARGE_NUMBERS_EVENT = "charge_numbers_kept"

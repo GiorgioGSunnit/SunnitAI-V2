@@ -46,6 +46,9 @@ MODEL_TOKENS = 120
 MODEL_HEAD, MODEL_TAIL = 4, 14      # a long message: its first and last sentences, with their own ids
 FORMAT = {"type": "json_object"}    # the client's json mode (as the fit by numbers asks)
 ROUTE_ACT = "act_case"              # steps 3 and 4: the act from a narrated case or a document
+ROUTE_ASK = "ask_case"              # 79.19.40.39 (part 2c): a parere with nothing given -- the case asked for
+ASK_CASE = ("Per un parere mi serve il caso: descrivi i fatti (chi, cosa, quando), la posizione della persona che "
+            "assisti e, se ci sono, gli atti o i provvedimenti ricevuti.")          # «bozza»
 TODAY = "today"
 # the intake's deliverable in the closed list, for a request with nothing given the rules did not sort
 INTAKE_MAP = {"parere": "parere", "atto": "atto", "cenni": "quesito", "quesito": "quesito",
@@ -425,6 +428,162 @@ def sync_stage(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return changed or None
 
 
+# --- 79.19.40.39 (part 2b / 3b): the blueprint client's role, settled once ----------------------------------------------
+ROLE_EVENT = "request_blueprint_role"
+FAMILY_ROLES = {"penale": ("imputato", "persona_offesa")}       # (defending, claiming); every other family:
+OTHER_ROLES = ("convenuto", "attore")                           # the act table's words (data/act_by_stage.json)
+SIDE_DEFENCE, SIDE_CLAIM = "difesa", "attore"                   # analysis_step's side words
+DEFENCE_WORDS = ("imputato", "indagato", "condannato", "convenuto", "resistente", "appellato")
+CLAIM_WORDS = ("attore", "ricorrente", "persona_offesa", "parte_civile", "appellante")
+BY_TEXT, BY_POSTURE, BY_TASK, BY_READING = "testo", "posizione", "richiesta", "lettura"
+_NAME_SKIP = {"srl", "spa", "sas", "snc", "sapa", "scarl", "società", "societa", "sig", "signor", "signora", "dott",
+              "avv", "ing", "della", "dello", "degli", "delle"}
+
+
+def _name_rx(name: str) -> str:
+    """The client's name as a pattern: its full form (any spacing), or one of its words of three letters or more that
+    is no company form or title (a single capital letter, a placeholder, kept)."""
+    name = " ".join(str(name or "").split())
+    if not name:
+        return ""
+    words = [w for w in re.findall(r"[\wÀ-ÿ'’]+", name)
+             if (len(w) >= 3 and w.lower().strip(".") not in _NAME_SKIP) or re.fullmatch(r"[A-Z]", w)]
+    full = r"\s+".join(re.escape(w) for w in name.split())
+    alts = [full] + [re.escape(w) for w in words if w != name]
+    return r"(?<![\w])(?:" + "|".join(dict.fromkeys(alts)) + r")(?![\w])"
+
+
+def _role_patterns(kind: str, name: str) -> List["re.Pattern"]:
+    rx = _name_rx(name)
+    out = []
+    for p in ((kinds_data().get("role_reading") or {}).get(kind) or []):
+        try:
+            out.append(re.compile(str(p).replace("{name}", rx), re.IGNORECASE))
+        except re.error:
+            continue
+    return out
+
+
+def roles_of(family: str) -> tuple:
+    """(defending, claiming) role words of a family (FAMILY_ROLES, else OTHER_ROLES)."""
+    return FAMILY_ROLES.get(str(family or "").split("_")[0], OTHER_ROLES)
+
+
+def role_evidence(text: str, name: str) -> Dict[str, List[str]]:
+    """{"defence": [...], "claim": [...]}: the phrases of the case (one sentence each) that say what is done to the
+    client (sued, summoned, charged, convicted, served with a decision) or by the client (suing, appealing, applying) --
+    data/request_kinds.json «role_reading»."""
+    out: Dict[str, List[str]] = {"defence": [], "claim": []}
+    if not _name_rx(name):
+        return out
+    from . import intake
+    for sent in intake.sentences(text or ""):
+        for kind in ("defence", "claim"):
+            for p in _role_patterns(kind, name):
+                m = p.search(sent)
+                if m:
+                    out[kind].append(" ".join(m.group(0).split())[:160])
+                    break
+    return out
+
+
+def settle_role(state: Dict[str, Any], text: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """79.19.40.39 (part 2b, REQUEST_TYPES): with a blueprint client, the client's role read from what the case says is
+    done to or by that party (role_evidence): any defence evidence -> the family's defending role (a client against
+    whom a claim, a charge or a decision exists is never «attore»); else claim evidence -> the claiming role; else the
+    posture's role when it names a side (DEFENCE_WORDS / CLAIM_WORDS); else the request's task (intake.task_side);
+    else the claiming role as a reading -- never «neutro». Stored in state["role_settled"] {client, role, side, by,
+    why, evidence, was}; the posture's role (and state["posture"]) set to it, so the line step's side, the header and
+    the act table read one source (part 3b). Logged ROLE_EVENT. None: the switch off or no blueprint client."""
+    if not enabled():
+        return None
+    st = state or {}
+    bp = (st.get("intake") or {}).get("blueprint") or {}
+    client = str(bp.get("client") or "")
+    if not client or client == UNKNOWN:
+        return None
+    posture = st.get("posture") if isinstance(st.get("posture"), dict) else {}
+    family = str(posture.get("family") or posture.get("rito") or (st.get("intake") or {}).get("rito") or "")
+    defending, claiming = roles_of(family)
+    if text is None:
+        from . import interactive_flow
+        try:
+            text = interactive_flow.case_text(st)
+        except Exception:       # noqa: BLE001
+            text = str(st.get("text") or "")
+    ev = role_evidence(text or "", client)
+    was = str(posture.get("role") or "")
+    if ev["defence"]:
+        role, by, why = defending, BY_TEXT, ev["defence"][0]
+    elif ev["claim"]:
+        role, by, why = claiming, BY_TEXT, ev["claim"][0]
+    elif was in DEFENCE_WORDS:
+        role, by, why = defending, BY_POSTURE, was
+    elif was in CLAIM_WORDS:
+        role, by, why = claiming, BY_POSTURE, was
+    else:
+        from . import intake
+        task = intake.task_side(text or "")
+        if task:
+            role, by, why = (defending if task == "defending" else claiming), BY_TASK, task
+        else:
+            role, by, why = claiming, BY_READING, "nessuna azione contro il cliente risulta dal testo"
+    out = {"client": client, "role": role, "side": SIDE_DEFENCE if role == defending else SIDE_CLAIM, "by": by,
+           "why": why, "evidence": ev, "was": was, "family": family}
+    st["role_settled"] = out
+    if isinstance(st.get("posture"), dict):
+        st["posture"]["role"] = role
+        st["posture"]["role_why"] = f"{by}: {why}"
+    from .verbose_logger import vlog
+    vlog(ROLE_EVENT, {k: out[k] for k in ("client", "role", "side", "by", "why", "was", "family")})
+    return out
+
+
+def settled_role(state: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """The role settle_role stored ({} with none or the switch off)."""
+    got = (state or {}).get("role_settled")
+    return dict(got) if enabled() and isinstance(got, dict) and got.get("role") else {}
+
+
+def heavier_than_charge(state: Dict[str, Any], labels: Sequence[str], rows: Sequence[Dict[str, Any]] = (),
+                        charge: str = "") -> List[str]:
+    """79.19.40.39 (part 2b): for a client settled on the defending side of a penal matter, the labels whose maximum
+    pena (posture.max_pena, the procedural store) is above the charge's or the decision's (charge: the frame's
+    addebito, else state["charge"]) -- no line and no ground argues them. [] when the role is not the defence, the
+    matter is not penal, or the charge's pena is not stated."""
+    got = settled_role(state)
+    if not got or got.get("side") != SIDE_DEFENCE or not str(got.get("family") or "").startswith("penale"):
+        return []
+    if not charge:
+        c = (state or {}).get("charge")
+        charge = str(c.get("article") or "") if isinstance(c, dict) else str(c or "")
+    if not charge:
+        return []
+    from . import posture as posture_mod
+    base = posture_mod.max_pena(charge, rows)
+    if base is None:
+        return []
+    out = []
+    for label in labels or []:
+        p = posture_mod.max_pena(str(label), rows)
+        if p is not None and p > base:
+            out.append(str(label))
+    if out:
+        from .verbose_logger import vlog
+        vlog("heavier_than_charge", {"charge": charge, "charge_max": base, "removed": out})
+    return out
+
+
+def solution_act(text: str) -> bool:
+    """79.19.40.39 (part 2f): the request asks for the solution (data «parere_solution»: the solution, an opinion, the
+    line, the strategy) and for an act it does not name (act_reading: named False)."""
+    data = kinds_data().get("parere_solution") or {}
+    sol, act = _rx(data.get("solution")), _rx(data.get("act"))
+    if sol is None or act is None or not sol.search(text or "") or not act.search(text or ""):
+        return False
+    return not act_reading(text or "").get("named")
+
+
 def read(message: str, upload: str = "", intake_result: Optional[Dict[str, Any]] = None,
          call: Optional[Callable[[List[Any]], str]] = None, log: bool = True) -> Dict[str, Any]:
     """The blueprint of one request (see the module's doc)."""
@@ -461,6 +620,10 @@ def read(message: str, upload: str = "", intake_result: Optional[Dict[str, Any]]
         else:
             asked = INTAKE_MAP.get(str((intake_result or {}).get("deliverable") or ""), "altro")
             also, by, why = [], DEFAULT, f"modello: {got.get('error')}"
+    if solution_act(req_text) and (asked in ("atto", "parere", "altro", "quesito") or "atto" in also):
+        # 79.19.40.39 (part 2f): «la soluzione e l'atto più adeguato» -- a parere, also [atto] (the act offered)
+        also = ["atto"] + [k for k in ([asked] + list(also)) if k not in ("atto", "parere", "altro", "quesito")]
+        asked, by, why = "parere", RULE, "la soluzione e un atto non nominato"
     if case_given:              # 79.19.40.38 (part 4b): a question about a narrated case is no quesito
         asked, also, moved = case_primary(asked, also)
         if moved:
@@ -531,4 +694,6 @@ def applied(result: Dict[str, Any], message: str, upload: str = "", refers_to_up
         out["route"] = ROUTE_ACT
     elif row["route"] == "generation":
         out["route"] = intake.GENERATION
+    elif row["route"] == "ask":                 # 79.19.40.39 (part 2c): no case, no opinion
+        out["route"] = ROUTE_ASK
     return out
