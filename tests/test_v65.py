@@ -440,7 +440,7 @@ def test_each_term_is_read_per_comma_with_its_subject():
         "appello: sessanta giorni dalla notificazione della sentenza (co. 2)", "denuncia: otto giorni (co. 2)",
         "richiesta di riesame: dieci giorni dalla esecuzione o notificazione del provvedimento (co. 3)"]
     facts = procedural_facts.extract("645", "c.p.c.", commi)
-    assert facts["version"] == 4 and len(facts["termini"]) == 5 and facts["termine"] == "quaranta giorni (co. 1)"   # v67: 4
+    assert facts["version"] == 5 and len(facts["termini"]) == 5 and facts["termine"] == "quaranta giorni (co. 1)"   # v67: 4; 79.19.40.38 (6b): 5
     v2 = {"_article": ("641", "c.p.c."), "_proc": {"version": 2, "termine": "quaranta giorni (co. 1)"},
           "s": {"plain_text": commi[0][1]}}
     assert procedural_facts.by_number([v2], "c.p.c.")["641"]["termini"][0]["subject"] == "opposizione"

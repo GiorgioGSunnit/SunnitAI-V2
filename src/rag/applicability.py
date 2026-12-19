@@ -70,7 +70,8 @@ The verification (verify -- pure code, no model):
                                           "log"}; call(messages, kwargs) -> reply text replaces the model (tests)
   verify(item, norm, facts)              one reply item checked: the judgment record
   reviewed_note(label)                   the norm's reviewed note text (article_notes + a reviewed schema)
-  request_kwargs()                       the call's bind kwargs: temperature 0, max_tokens, thinking off
+  base_kwargs()                          the shared bind kwargs: temperature 0, max_tokens, thinking off (no format)
+  request_kwargs()                       the fit call's: base_kwargs, its json_object under FIT_BY_NUMBERS
   batches(items, size)                   the items in balanced batches of at most size
 
 Counters: fit_judged (norms sent to the model) = fit_si + fit_no + fit_dipende + fit_unverified; fit_added_content
@@ -939,12 +940,21 @@ def counts_for_no(verdict: Optional[Dict[str, Any]], grade: Any, procedure: bool
 
 # --- the call ---------------------------------------------------------------------------------------------------------
 
-def request_kwargs() -> Dict[str, Any]:
-    """The call's bind kwargs: temperature 0, the reply's budget, thinking off (Qwen3's chat template:
-    enable_thinking=False -- ai_chat's no-reasoning body). v79.19.24: under DETERMINISTIC_CALLS the seed too
-    (deterministic_calls.sampling)."""
+def base_kwargs() -> Dict[str, Any]:
+    """The bind kwargs every step that borrows the fit's body shares: temperature 0, the reply's budget, thinking off
+    (Qwen3's chat template: enable_thinking=False -- ai_chat's no-reasoning body); v79.19.24: under DETERMINISTIC_CALLS
+    the seed too (deterministic_calls.sampling). 79.19.40.38 (part 1): never a reply format -- the line step
+    (line_step.request_kwargs) and the analysis step (analysis_step.request_kwargs) start from here, and the fit's
+    json_object, inherited through request_kwargs on 79.19.40.36, made the line step's reply an object where it reads an
+    array («la risposta non è un array JSON di ruoli», 16 runs of 16)."""
     return {"temperature": 0, "max_tokens": int(config().get("max_tokens") or 1800),
-            "extra_body": {"chat_template_kwargs": {"enable_thinking": False}}, **deterministic_calls.sampling(0),
+            "extra_body": {"chat_template_kwargs": {"enable_thinking": False}}, **deterministic_calls.sampling(0)}
+
+
+def request_kwargs() -> Dict[str, Any]:
+    """The fit call's own bind kwargs: base_kwargs, and under FIT_BY_NUMBERS its reply format (json_object, 79.19.40.36
+    part 1) -- the fit's alone: no other step reads this."""
+    return {**base_kwargs(),
             **({"response_format": dict(BY_NUMBERS_FORMAT)} if by_numbers_on() else {})}     # 79.19.40.36 (part 1)
 
 

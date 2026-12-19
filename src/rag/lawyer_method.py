@@ -1398,6 +1398,7 @@ def pena_of(text: str) -> Dict[str, Any]:
     t = " ".join(str(text or "").split())
     out: Dict[str, Any] = {"known": False, "low": None, "high": None, "ergastolo": False, "pecuniary": False,
                            "contravvenzione": False, "text": t}     # (review, v79.12.7) the arresto: a contravvenzione
+    t = pf.own_pena_text(t)         # 79.19.40.38 (part 6b): the article's own pena -- from its sanction formula on
     q, unit = pf._QTY, r"(mes[ei]|ann[oi]|giorni)"
     found = []
     m = re.search(r"\bergastolo\b", t, re.I)

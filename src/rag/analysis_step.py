@@ -1536,7 +1536,7 @@ def reask_messages(messages: List[Any], reply: str, reasons: Sequence[str],
 def request_kwargs() -> Dict[str, Any]:
     """The call's bind kwargs: the fit's (temperature 0, thinking off -- applicability.request_kwargs; v79.19.24: under
     DETERMINISTIC_CALLS its seed too) with this step's reply budget."""
-    out = dict(_ap().request_kwargs())
+    out = dict(_ap().base_kwargs())         # 79.19.40.38 (part 1): the shared body, never the fit's reply format
     out["max_tokens"] = int(config().get("max_tokens") or 3000)
     return out
 

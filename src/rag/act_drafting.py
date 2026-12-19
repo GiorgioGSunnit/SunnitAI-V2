@@ -249,7 +249,8 @@ def choose(blueprint: Dict[str, Any], posture: Dict[str, Any], case: str) -> Dic
     else:
         family = str((posture or {}).get("family") or (posture or {}).get("rito") or "")
         family = "penale" if family.startswith("penale") else family
-        role, stage = str((posture or {}).get("role") or ""), str((posture or {}).get("stage") or "")
+        from . import request_blueprint        # 79.19.40.38 (part 3c): the title's stage when there is one
+        role, stage = str((posture or {}).get("role") or ""), request_blueprint.title_stage(blueprint, posture)
         stated = [s.lower() for s in _stated_sentences(case)]
         matched: List[int] = []
         acts: List[Dict[str, str]] = []
@@ -415,6 +416,8 @@ def prepared(state: Dict[str, Any], seconds: float = 0.0) -> Dict[str, Any]:
     """single_shot's end for the «atto» form: {"kind": "act", "state", "blueprint", "brief", "choice", "premise",
     "material" (in memory only: never saved), "answer" (the premise and the question when no act is chosen, else "")}."""
     material = state.pop("act_material", None) or {}
+    from . import request_blueprint            # 79.19.40.38 (part 3c): blueprint and posture on the title's stage
+    request_blueprint.sync_stage(state)
     bp = dict((state.get("intake") or {}).get("blueprint") or {})
     b = brief(state, material)
     choice = choose(bp, state.get("posture") or {}, str(material.get("case") or ""))

@@ -729,8 +729,9 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   «bozza»): a request worded outside them goes to one model call, and a reply that names no request sentence falls back
   to the intake's deliverable. The request is looked for in the message's last three sentences only. The sentence ids
   number the whole message (the facts check's splitter before its case-only filter), so they match the facts check's
-  ids only up to the request. The client keeps the existing reading: «nell'interesse di X» or «in favore di X» alone
-  names no client. The act's name is the words after the act noun up to a stop word, at most eight. The institutes
+  ids only up to the request. Since 79.19.40.38 «nell'interesse di / in favore di / per conto di / a tutela di X» and
+  «essendo il legale di X» name the client only when X is named in the story outside that phrase; a client named
+  otherwise (a surname the story spells differently) is not taken. The act's name is the words after the act noun up to a stop word, at most eight. The institutes
   form needs the case-first flow on.
 - **The act (79.19.40.37, REQUEST_TYPES, off).** `act_by_stage.json`'s ten rows are drafts as supplied; a stage or
   role the intake leaves unknown matches no row and the user is asked. The brief holds only what the analysis kept:
@@ -742,6 +743,25 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   switch: the stored assistant message held the bare question (now the numbered list), and the frontend's pick posts
   the narrated request to `/api/generate/download`, which refused it as «Not a generation request» (now the kept
   brief, when the picked key is one of the kept candidates). Token counts measured only on synthetic briefs.
+- **Repairs (79.19.40.38, each under its own switch, off).** Part 1: the line step's «malformed» was found by
+  reading the code (the fit's JSON-object format reached the line and analysis calls); that the retry then runs is not
+  verifiable offline (it runs only if the 25 s reserve has time left). Part 2: the procedural search's own places
+  hold at most `PROCEDURAL_SEARCH_K` × `PROCEDURAL_SEARCH_EVENTS` articles; on the writer's path (`OPINION_WRITER`)
+  the fit does not judge procedural articles, so their `fit` reads «non giudicato: procedura». An old reading-store
+  reply that copied a quote is still read by the quote. 3a: a law written in a form `canon_law` does not know (a law
+  named by its title alone) is matched as before. 3c: the stage is the title's only where a title is read
+  (`STAGE_FROM_TITLE`'s reader, in the upload, else the message); with no title, the intake's stage as before. 4b: the
+  cause of the three calcolo results was found by reading the patterns (the old `\bcalcol\w*\b` matched any word of
+  the family, «calcolato», «il calcolo del termine»), not on the 2,329 requests, which I do not see; the new patterns
+  need a compute verb on an object or a request verb. 4e: the cause of the 37 «niente» readings (the imperfect tense,
+  letter parties «X», «Y» and initials «sig. R.» not counted as narration) was found with synthetic messages only;
+  the 37 were not seen. 4a: the «Istituti in gioco» opening is built only on the writer's path (`OPINION_WRITER`), from
+  the articles the writer was given; an institute with no given article is not named. 6a: the header «Il parere è
+  scritto per …» names the posture's role for the request's client; a client the story names in no role keeps the
+  posture's side. 6b: the penalty is read from the first sanction formula on; an article whose sanction formula is
+  worded otherwise is read from its start, as before; stored entries are re-read at run time until
+  `scripts/fill_procedural_store.py` is run again (Flav's command). 6c: an institutes-form item is kept only when it
+  cites an article the writer was given; a correct item citing a norm not given is removed.
 - **Charge numbers (79.19.40.35, CHARGE_NUMBERS_CHECK, off).** Only numbers after an «art.» mark are read; a charge
   the document gives as «il reato previsto dal codice penale al numero …» is not found. The law must be in the same
   passage. The wording stays unverified (`wording_unverified`). Not measured on a run.

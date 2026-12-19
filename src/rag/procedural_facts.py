@@ -23,10 +23,12 @@ logger = logging.getLogger(__name__)
 
 PROPERTY = "proc_facts"
 VERSION_PROPERTY = "proc_version"
-VERSION = 4                     # v60h (1): the d'ufficio conditions and the querela's comma; v65: termini per comma;
-                                # v67: each term's subject the act that owns its number, a «1-bis» comma its own
-READ_VERSIONS = (1, 2, 3, VERSION)  # a v1 entry is read, its conditions computed from the row's text (attach); v2 / v3,
-                                    # its termini computed from the row's text (by_number)
+VERSION = 5                     # v60h (1): the d'ufficio conditions and the querela's comma; v65: termini per comma;
+                                # v67: each term's subject the act that owns its number, a «1-bis» comma its own;
+                                # 79.19.40.38 (part 6b): the pena from the sanction formula on (own_pena_text)
+READ_VERSIONS = (1, 2, 3, 4, VERSION)  # a v1 entry is read, its conditions computed from the row's text (attach); v2 / v3,
+                                       # its termini computed from the row's text (by_number); a v4 entry's c.p. pena
+                                       # and competenza computed from the row's text (attach: pena_now)
 CODES = ("c.p.", "c.p.p.", "c.p.a.", "c.p.c.")
 QUERELA_DEFAULT = "tre mesi (art. 124 c.p.)"
 REMISSIONE_DEFAULT = "remissibile (art. 152 c.p.)"
@@ -108,10 +110,29 @@ def _plus(whole: str, years: Optional[float]) -> Optional[float]:
     return years + n / 12 if years is not None and n else years
 
 
+# 79.19.40.38 (part 6b): the pena an article sets for its own conduct is the one its sanction formula introduces («è
+# punito con», «sono puniti con», «si applica la pena», «la pena è», «soggiace alla pena»). The cause of «pena:
+# ergastolo» on an offence punished with a term of imprisonment: the first pena word of the comma was read, and an
+# article that describes the offence of the person helped or the predicate offence («un delitto per il quale la legge
+# stabilisce la pena … dell'ergastolo») names it before its own «è punito con la reclusione …»; the Corte d'assise and
+# «no limitation period» followed from it. Now the pena is read from the sanction formula on; a text with none, as
+# before (the whole comma).
+_SANCTION_RE = re.compile(r"\b(?:(?:è|e'|sono|viene|vengono)\s+punit[oaie]\b|punit[oaie]\s+con\b|"
+                          r"si\s+applica(?:no)?\s+(?:la\s+pena|le\s+pene|la\s+reclusione|l['’]\s*ergastolo)|"
+                          r"la\s+pena\s+(?:è|e')\b|soggiac\w*\s+alla\s+pena|è\s+punibile\s+con)", re.IGNORECASE)
+
+
+def own_pena_text(text: str) -> str:
+    """79.19.40.38 (part 6b): the text from its first sanction formula on (_SANCTION_RE); the whole text with none."""
+    m = _SANCTION_RE.search(text or "")
+    return (text or "")[m.start():] if m else (text or "")
+
+
 def pena(text: str) -> Tuple[str, Optional[float], bool]:
     """(the first pena the text states, as written; its maximum in years -- «non inferiore a» has the reclusione's
-    general maximum, art. 23 c.p.; ergastolo)."""
-    m = _PENA_RE.search(text or "")
+    general maximum, art. 23 c.p.; ergastolo). 79.19.40.38 (part 6b): read from the sanction formula on
+    (own_pena_text)."""
+    m = _PENA_RE.search(own_pena_text(text))
     if not m:
         return "", None, False
     whole = " ".join(m.group(0).split())
@@ -684,6 +705,30 @@ def from_lines(facts: Optional[Dict[str, Any]], label: str) -> List[str]:
     return [x for x in out if x]
 
 
+def pena_now(row: Dict[str, Any], facts: Dict[str, Any]) -> Dict[str, Any]:
+    """79.19.40.38 (part 6b): a stored entry written before VERSION 5 with its «pena» and «competenza» computed again
+    from the row's text (from_row: the sanction formula's pena); a change logged procedural_pena_reread {article, was,
+    now}. Without a text to read: as stored."""
+    computed = from_row(row)
+    if not computed:
+        return facts
+    out = dict(facts)
+    for key in ("pena", "competenza"):
+        if computed.get(key):
+            out[key] = computed[key]
+        else:
+            out.pop(key, None)
+    if out.get("pena") != facts.get("pena") or out.get("competenza") != facts.get("competenza"):
+        try:
+            from .verbose_logger import vlog
+            vlog("procedural_pena_reread", {"article": f"{row['_article'][0]} {row['_article'][1]}",
+                                            "was": [facts.get("pena"), facts.get("competenza")],
+                                            "now": [out.get("pena"), out.get("competenza")]})
+        except Exception:       # noqa: BLE001
+            pass
+    return out
+
+
 def from_row(row: Dict[str, Any]) -> Dict[str, Any]:
     """The facts computed from the row's own text (extract) -- what scripts/fill_procedural_store.py writes; never the
     schema's procedibilità block (facts_of adds it at run time)."""
@@ -914,7 +959,10 @@ def lookup(session, rows: Iterable[Dict[str, Any]]) -> Dict[Tuple[str, str], Dic
     for rec in session.run(LOOKUP_QUERY, items=[{"doc": d, "num": n} for d, n in items]).data():
         if rec.get("facts") and rec.get("version") in READ_VERSIONS:
             try:
-                out[(rec["doc"], rec["num"])] = json.loads(rec["facts"])
+                got = json.loads(rec["facts"])
+                if isinstance(got, dict) and rec.get("version") is not None:
+                    got.setdefault("version", rec["version"])       # 79.19.40.38 (part 6b): attach reads it
+                out[(rec["doc"], rec["num"])] = got
             except (TypeError, ValueError):
                 continue
     return out
@@ -935,6 +983,8 @@ def attach(session, rows: List[Dict[str, Any]]) -> Dict[str, int]:
                 computed = from_row(row)
                 facts = {**facts, "ufficio_condizioni": computed.get("ufficio_condizioni") or [],
                          "querela_comma": computed.get("querela_comma") or ""}
+            if (facts.get("version") or 0) < VERSION and _code(row["_article"][1]) == "c.p.":
+                facts = pena_now(row, facts)    # 79.19.40.38 (part 6b): an older entry's pena read again
             row["_proc"] = with_schema(row, {**facts, "source": "store"})   # v79.12.3: the schema's block a source
             counts["store"] += 1
             if row["_proc"].get("procedibilita_source") in ("schema", "reviewed"):

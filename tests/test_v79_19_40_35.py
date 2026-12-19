@@ -247,11 +247,12 @@ def test_part2_the_call_is_a_reading_store_step_a_hit_makes_no_call(monkeypatch,
     token = answer_log.SID.set(f"t35-{time.time_ns()}")
     try:
         RS.open(CASE, True)
-        assert RP.call(CASE) == {"eventi": []} and len(calls) == 1
+        bare = lambda raw: {k: v for k, v in raw.items() if k != RP.SENTENCES_KEY}     # 79.19.40.38 (2b)  # noqa: E731
+        assert bare(RP.call(CASE)) == {"eventi": []} and len(calls) == 1
         assert calls[0][0].content == RP.SYSTEM
         RS.finish()
         RS.open(CASE, True)
-        assert RP.call(CASE) == {"eventi": []} and len(calls) == 1          # stored: no call
+        assert bare(RP.call(CASE)) == {"eventi": []} and len(calls) == 1    # stored: no call
         RS.finish()
     finally:
         RS.end()

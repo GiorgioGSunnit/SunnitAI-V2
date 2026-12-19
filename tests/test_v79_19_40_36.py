@@ -421,9 +421,10 @@ def test_3c_no_rito_of_the_role_no_settling(monkeypatch):
     state = {"frame_matters": [{"matter": "civile"}], "posture": {"family": "civile"}, "text": text, "request": ""}
     cs = FU.settle_side(state, lambda s: "imputato")
     assert cs["role"] == "" and cs["unfit"] == "imputato"
-    _framed(monkeypatch, rito="civile")                                         # the frame's verified rito binds
+    # 79.19.40.38 (3b): the frame's rito no longer binds alone -- the posture's penal family settles the verified role
+    _framed(monkeypatch, rito="civile")
     state = {"frame_matters": [{"matter": "civile"}], "posture": {"family": "penale"}, "text": "", "request": ""}
-    assert FU.settle_side(state, lambda s: "imputato")["role"] == ""
+    assert FU.settle_side(state, lambda s: "imputato")["role"] == "imputato"
 
 
 READER_FORMS = [

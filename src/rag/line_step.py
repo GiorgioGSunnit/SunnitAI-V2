@@ -290,7 +290,7 @@ def prompt_hash() -> str:
 def request_kwargs() -> Dict[str, Any]:
     """The fit's kwargs (temperature 0, thinking off) with this step's reply budget."""
     from . import applicability
-    out = dict(applicability.request_kwargs())
+    out = dict(applicability.base_kwargs())     # 79.19.40.38 (part 1): never the fit's json_object -- the reply is an array
     out["max_tokens"] = int(config().get("max_tokens") or 450)
     return out
 

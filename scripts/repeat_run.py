@@ -2,7 +2,7 @@
 """79.19.40.19 (item 2): one case sent N times to the test server, each as a new conversation's first turn, and the runs
 compared.
 
-    scripts/repeat_run.py CASE_FILE [--n 2] [--port P] [--out DIR]
+    scripts/repeat_run.py CASE_FILE [--n 2] [--port P] [--out DIR] [--then "<text>"]
 
 Run from the checkout scripts/serve_test.sh serves (/root/v38), with that server up. The exact text of CASE_FILE (read
 as UTF-8, nothing stripped) is POSTed to http://127.0.0.1:PORT/api/chat with no session id -- a new conversation, its
@@ -14,6 +14,10 @@ the channels, the grades, the lines, the lead), each run's Query line (from serv
 The port: only the one scripts/serve_test.sh recorded (serve_test.pid, its process alive); --port must be that one.
 Never the live service: 8000 and 8010 are refused whatever the pid file says, and no pid file is no run. The env file
 (ENV_FILE, default .env.v45, as serve_test.sh reads it) gives STATE_DIR, where the server writes the traces.
+
+79.19.40.38 (part 5b): --then "<text>" -- after each run's first answer, that text sent as the next turn of the same
+conversation (its session id) and both answers saved (run<i>_then.json, run<i>_then.md): an act request is tested past
+the question «quale atto» or «quale variante». The comparison stays on the first turns.
 
 DIR default: repeat_run_<YYYYmmdd_HHMMSS>/ in the checkout. Exit 0 when every run answered, 1 when one did not, 2 on
 bad arguments or a refused port."""
@@ -89,10 +93,13 @@ def choose_port(root: str, asked: Optional[int]) -> Tuple[Optional[int], str]:
     return port, ""
 
 
-def post_chat(port: int, message: str, timeout: float = TIMEOUT_S) -> Dict[str, Any]:
-    """POST /api/chat {"message"} on 127.0.0.1:port -- no session id: a new conversation. The reply's JSON (the
-    keep-alive spaces before it skipped)."""
-    body = json.dumps({"message": message}, ensure_ascii=False).encode("utf-8")
+def post_chat(port: int, message: str, session_id: str = "", timeout: float = TIMEOUT_S) -> Dict[str, Any]:
+    """POST /api/chat {"message"} on 127.0.0.1:port -- no session id: a new conversation; 79.19.40.38 (part 5b): with
+    one, the next turn of that conversation. The reply's JSON (the keep-alive spaces before it skipped)."""
+    payload: Dict[str, Any] = {"message": message}
+    if session_id:
+        payload["session_id"] = session_id
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(f"http://127.0.0.1:{port}/api/chat", data=body, method="POST",
                                  headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -124,7 +131,7 @@ def main(argv: Optional[Sequence[str]] = None, root: str = ROOT,
     rest: List[str] = []
     i = 0
     while i < len(args):
-        if args[i] in ("--n", "--port", "--out"):
+        if args[i] in ("--n", "--port", "--out", "--then"):
             if i + 1 >= len(args):
                 print(f"repeat_run: {args[i]} needs a value", file=sys.stderr)
                 return 2
@@ -157,6 +164,10 @@ def main(argv: Optional[Sequence[str]] = None, root: str = ROOT,
         return 2
     if not text.strip():
         print("repeat_run: the case file is empty", file=sys.stderr)
+        return 2
+    then = opts.get("then")
+    if then is not None and not then.strip():
+        print("repeat_run: --then needs a text", file=sys.stderr)
         return 2
 
     env = env_values(os.path.join(root, os.environ.get("ENV_FILE") or ".env.v45"))
@@ -203,6 +214,19 @@ def main(argv: Optional[Sequence[str]] = None, root: str = ROOT,
         line = query_line(os.path.join(root, "serve_test.log"), sid)
         runs.append({"n": k, "sid": sid, "seconds": seconds, "trace": trace, "query": line})
         print(f"run {k}: session {sid}, {seconds} s")
+        if then is not None:            # 79.19.40.38 (part 5b): the second turn of the same conversation
+            t1 = time.time()
+            try:
+                second = post(port, then, str(reply.get("session_id") or ""))
+            except (urllib.error.URLError, OSError, ValueError) as exc:
+                print(f"run {k} (--then): no answer after {round(time.time() - t1, 1)} s: {exc}", file=sys.stderr)
+                failed = True
+                continue
+            with open(os.path.join(out_dir, f"run{k}_then.json"), "w", encoding="utf-8") as f:
+                json.dump(second, f, ensure_ascii=False, indent=1)
+            with open(os.path.join(out_dir, f"run{k}_then.md"), "w", encoding="utf-8") as f:
+                f.write(str(second.get("answer") or ""))
+            print(f"run {k} (--then): {round(time.time() - t1, 1)} s")
 
     for one, two in itertools.combinations(runs, 2):
         print("")

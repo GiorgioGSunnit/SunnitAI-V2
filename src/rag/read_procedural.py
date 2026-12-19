@@ -25,6 +25,7 @@ Logged read_procedural {events, institutes, resolved, unresolved, dropped_no_quo
 from __future__ import annotations
 
 import logging
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -47,10 +48,12 @@ SYSTEM = (
     "raccolte (da chi, in quale veste, e se quella veste è poi cambiata); provvedimenti e misure; termini e date. Per "
     "ciascun evento indica l'istituto processuale che esso solleva, chiamandolo, quando puoi, con le parole della "
     "rubrica del codice di procedura. Non indicare mai numeri di articolo. Non considerare gli istituti di diritto "
-    "sostanziale: solo quelli processuali. Non inventare eventi: ogni evento deve essere detto dal testo, e per "
-    "ciascuno riporta, parola per parola, la frase del caso che lo racconta. Se il testo non racconta eventi "
-    "processuali, rispondi con una lista vuota. Rispondi SOLO con un JSON: {\"eventi\": [{\"evento\": \"…\", "
-    "\"frase\": \"…\", \"istituto\": \"…\", \"rubricato\": \"…\"}]}.")
+    "sostanziale: solo quelli processuali. Non inventare eventi: ogni evento deve essere detto dal testo. Le frasi del "
+    "caso sono numerate (S1, S2, …): per ciascun evento indica l'id della frase che lo racconta, senza copiarla. Se il "
+    "testo non racconta eventi processuali, rispondi con una lista vuota. Rispondi SOLO con un JSON: {\"eventi\": "
+    "[{\"evento\": \"…\", \"frase\": \"S…\", \"istituto\": \"…\", \"rubricato\": \"…\"}]}.")
+SENTENCES_KEY = "_frasi"        # 79.19.40.38 (part 2b): the numbered sentences the call was given, kept with its reply
+_SID_RE = re.compile(r"^\s*S\s*(\d+)\s*$", re.IGNORECASE)
 
 
 def enabled() -> bool:
@@ -75,35 +78,75 @@ def _log(data: Dict[str, Any]) -> None:
         pass
 
 
+def case_sentences(case: str) -> List[Dict[str, str]]:
+    """79.19.40.38 (part 2b): the case's own sentences numbered as the note facts check numbers them
+    (issue_records.sentences: S1, S2, …; the system's assumptions left out) -- [{id, text}]."""
+    from . import issue_records
+    return [{"id": str(s["id"]), "text": str(s.get("text") or "")} for s in issue_records.sentences(case or "")
+            if isinstance(s, dict) and s.get("id") and s.get("source") != "sistema"]
+
+
 def call(text: str, request: str = "") -> Any:
     """The reading call (the store's step «read_procedural»: the stored reply of this case, else the model, asked once
-    more on a failure)."""
+    more on a failure). 79.19.40.38 (part 2b): the case given as its numbered sentences (case_sentences); the reply
+    names each event's sentence by its id and copies nothing -- the sentences given kept with the reply
+    (SENTENCES_KEY), never stored with it."""
     from langchain_core.messages import HumanMessage, SystemMessage
     from . import defensive_generation as dg
     case = dg._case_text(text, request)
-    messages = [SystemMessage(content=SYSTEM), HumanMessage(content=f"CASO:\n{case}")]
-    return dg._reading_call(STEP, messages, lambda: dg._chat_json(messages, max_tokens=TOKENS, temperature=0),
-                            ok=lambda p: isinstance(p, dict))
+    sents = case_sentences(case)
+    numbered = "\n".join(f"{s['id']} {' '.join(s['text'].split())}" for s in sents)
+    messages = [SystemMessage(content=SYSTEM), HumanMessage(content=f"CASO (frasi numerate):\n{numbered}")]
+    raw = dg._reading_call(STEP, messages, lambda: dg._chat_json(messages, max_tokens=TOKENS, temperature=0),
+                           ok=lambda p: isinstance(p, dict))
+    if isinstance(raw, dict):
+        raw = {**raw, SENTENCES_KEY: sents}
+    return raw
+
+
+def _sentence_of(value: Any, sents: Sequence[Dict[str, str]], case: str) -> Tuple[str, str, str]:
+    """(sentence id, its text, how) of an event's «frase»: an id among the sentences given («id»); a copied sentence the
+    case holds (case_frame.quote_check), read as the sentence that holds it («citazione»: a reply in the old form);
+    ("", "", why) otherwise."""
+    from . import case_frame
+    by_id = {s["id"].upper(): s for s in sents}
+    text = _flat(value, 600)
+    m = _SID_RE.match(text)
+    if m:
+        got = by_id.get(f"S{int(m.group(1))}")
+        return (got["id"], got["text"], "id") if got else ("", "", f"id di frase inesistente: {text}")
+    if text:
+        ok, _, why = case_frame.quote_check(case, text)
+        if ok:
+            sid = sentence_id(text, sents)
+            got = by_id.get(sid.upper()) if sid else None
+            return (got["id"], got["text"], "citazione") if got else ("", text, "citazione")
+        return "", "", why
+    return "", "", "nessun id di frase"
 
 
 def items(raw: Any, case: str) -> Tuple[List[Dict[str, str]], List[Dict[str, str]]]:
-    """(the events kept, the events dropped for their quote): each {event, quote, institute, rubricated}; one with no
-    institute is no event; a quote the case's text does not hold (case_frame.quote_check) drops the event."""
-    from . import case_frame
+    """(the events kept, the events dropped): each {event, quote, institute, rubricated, sentence, by}; one with no
+    institute is no event. 79.19.40.38 (part 2b): the event's sentence is the case sentence its id names (the
+    sentences the call was given, else the case's own: case_sentences) -- «quote» that sentence's text; an id not
+    among them, or no id, drops the event (a copied sentence the case holds is still read: _sentence_of)."""
     events = raw.get("eventi") if isinstance(raw, dict) else None
+    sents = raw.get(SENTENCES_KEY) if isinstance(raw, dict) and isinstance(raw.get(SENTENCES_KEY), list) \
+        else case_sentences(case)
     kept: List[Dict[str, str]] = []
     dropped: List[Dict[str, str]] = []
     for e in events if isinstance(events, list) else []:
         if not isinstance(e, dict):
             continue
-        item = {"event": _flat(e.get("evento")), "quote": _flat(e.get("frase"), 600),
+        item = {"event": _flat(e.get("evento")), "quote": "", "sentence": "",
                 "institute": _flat(e.get("istituto"), 120), "rubricated": _flat(e.get("rubricato"), 120)}
         if not item["institute"]:
             continue
-        ok, _, why = case_frame.quote_check(case, item["quote"])
-        if not ok:
-            dropped.append({**item, "why": why})
+        sid, text, how = _sentence_of(e.get("frase"), sents, case)
+        if not text:
+            dropped.append({**item, "why": how})
             continue
+        item.update(quote=_flat(text, 600), sentence=sid, by=how)
         if len(kept) < MAX_EVENTS:
             kept.append(item)
     return kept, dropped
@@ -245,8 +288,12 @@ def in_text_order(kept: Sequence[Dict[str, str]], case: str) -> List[Dict[str, s
     from . import case_frame
     placed = []
     for i, e in enumerate(kept):
-        at = case_frame.found_at(case, e.get("quote") or "")
-        placed.append((at if at is not None else len(case) + i, i, e))
+        m = _SID_RE.match(str(e.get("sentence") or ""))    # 79.19.40.38 (part 2b): by the sentence's number
+        at = int(m.group(1)) if m else None
+        if at is None:
+            found = case_frame.found_at(case, e.get("quote") or "")
+            at = (found if found is not None else len(case) + i) + 10 ** 9      # after every numbered one
+        placed.append((at, i, e))
     return [e for _, _, e in sorted(placed, key=lambda x: (x[0], x[1]))]
 
 
@@ -294,10 +341,11 @@ def search_rows(pending: "Pending", case: str, rito: str, sentences: Sequence[Di
     if not code:
         log["why"] = "nessun codice di procedura per il rito"
     seen = set(have or ())
+    pooled = set(have or ())         # 79.19.40.38 (part 2a): a top article the pool already holds, tagged once
     for e in ordered[:cap] if code and k else []:
         query = query_of(e)
-        entry: Dict[str, Any] = {"sentence": sentence_id(e["quote"], sentences), "name": e["institute"], "top": [],
-                                 "added": []}
+        entry: Dict[str, Any] = {"sentence": e.get("sentence") or sentence_id(e["quote"], sentences),
+                                 "name": e["institute"], "top": [], "added": [], "in_pool": []}
         try:
             near = [h for h in nearest(query, code, OVERFETCH) or [] if tuple(h.get("ref") or ())[1:] == (code,)]
             refs = list(dict.fromkeys(tuple(h["ref"]) for h in near))[:RERANK_POOL]
@@ -324,6 +372,12 @@ def search_rows(pending: "Pending", case: str, rito: str, sentences: Sequence[Di
             label = f"{ref[0]} {ref[1]}"
             entry["top"].append([label, round(float(val), 4)])
             if key_of(ref) in seen:
+                if key_of(ref) in pooled:       # 79.19.40.38 (part 2a): in the pool already -- tagged, its own place
+                    pooled.discard(key_of(ref))
+                    rows.append({**got[ref], "_read_procedural": True, "_procedural_search": entry["sentence"] or True,
+                                 "_first_read": e["institute"], "_first_read_code": code,
+                                 "_first_read_channel": SEARCH_CHANNEL, "_procedural_in_pool": True})
+                    entry["in_pool"].append(label)
                 continue
             seen.add(key_of(ref))
             rows.append({**got[ref], "_read_procedural": True, "_procedural_search": entry["sentence"] or True,
@@ -339,10 +393,13 @@ def search_rows(pending: "Pending", case: str, rito: str, sentences: Sequence[Di
     return rows, log
 
 
-def merged(article_rows: Sequence[Dict[str, Any]], rows: Sequence[Dict[str, Any]], must: List[str]
-           ) -> List[Dict[str, Any]]:
+def merged(article_rows: Sequence[Dict[str, Any]], rows: Sequence[Dict[str, Any]], must: List[str],
+           places: Optional[Dict[Any, Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
     """The rows not yet in the pool (to add), as the first reading's are merged (interactive_flow._retrieve): one
-    already a candidate is tagged (_first_read, _read_procedural) and graded outside the cap too; each label in must."""
+    already a candidate is tagged (_first_read, _read_procedural) and graded outside the cap too; each label in must.
+    79.19.40.38 (part 2a): places (PROCEDURAL_SEARCH) -- the search's rows are not put in must (no place of the cap
+    taken): each pool row (the one already there, else the new one) kept in places by its key, tagged
+    _procedural_search; procedural_places gives them their own places after the gates and the cap."""
     from .interactive_flow import _key
     have = {_key(r["_article"]): r for r in article_rows if r.get("_article")}
     added: List[Dict[str, Any]] = []
@@ -353,10 +410,88 @@ def merged(article_rows: Sequence[Dict[str, Any]], rows: Sequence[Dict[str, Any]
             have[key].setdefault("_first_read_code", row.get("_first_read_code"))
             have[key].setdefault("_first_read_channel", row.get("_first_read_channel"))
             have[key]["_read_procedural"] = True
+            if row.get("_procedural_search"):
+                have[key].setdefault("_procedural_search", row["_procedural_search"])
         else:
             have[key] = row
             added.append(row)
+        if places is not None and row.get("_procedural_search"):
+            places.setdefault(key, have[key])
+            continue
         label = f"{row['_article'][0]} {row['_article'][1]}"
         if label not in must:
             must.append(label)
     return added
+
+
+def places_limit() -> int:
+    """79.19.40.38 (part 2a): the procedural search's own places -- PROCEDURAL_SEARCH_K x PROCEDURAL_SEARCH_EVENTS."""
+    return search_k() * search_events()
+
+
+def procedural_places(places: Dict[Any, Dict[str, Any]], capped: Sequence[Dict[str, Any]], dropped: Sequence[str],
+                      key_of: Callable[[Any], Any]) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """79.19.40.38 (part 2a): (the rows to grade beside the cap's, the log) -- every article of the procedural search
+    (places, in the search's order) the cap's set (capped) does not hold, at most places_limit(), whatever the gates
+    or the cap did to it: graded like any other, outside the cap. dropped: the cap's dropped labels (why «cap»; an
+    article neither in the cap's set nor among them was taken by a gate: «gate»). Log {limit, placed: [{article,
+    why}], in_cap: [articles], over_limit: [articles]}."""
+    have = {key_of(r["_article"]) for r in capped or [] if r.get("_article")}
+    cut = set(dropped or ())
+    limit = places_limit()
+    rows: List[Dict[str, Any]] = []
+    log: Dict[str, Any] = {"limit": limit, "placed": [], "in_cap": [], "over_limit": []}
+    for key, row in (places or {}).items():
+        label = f"{row['_article'][0]} {row['_article'][1]}"
+        if key in have:
+            log["in_cap"].append(label)
+            continue
+        if len(log["placed"]) >= limit:
+            log["over_limit"].append(label)
+            continue
+        row["_procedural_place"] = True
+        rows.append(row)
+        log["placed"].append({"article": label, "why": "cap" if label in cut else "gate"})
+    return rows, log
+
+
+def outcome(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """79.19.40.38 (part 2a): the procedural search's articles after the fit -- state["procedural_search"] (the
+    search's log, kept by analyse_case) gains «articles» [{article, event (its sentence), added (new to the pool),
+    graded (round 1's grade, None: not graded), fit (the fit's verdict; «non giudicato: procedura» for an article the
+    writer's path leaves out of the fit; None: no fit ran), placed (graded in a place of its own, outside the cap)}],
+    logged procedural_search {.., "phase": "esito"}. None
+    with no search."""
+    log = state.get("procedural_search")
+    if not isinstance(log, dict) or not log.get("events"):
+        return None
+    grades = dict(state.get("round1_graded") or {})
+    fit = state.get("applicability") if isinstance(state.get("applicability"), dict) else None
+    verdicts: Dict[str, str] = {}
+    if fit:
+        for j in fit.get("judgments") or []:
+            if isinstance(j, dict) and j.get("article"):
+                verdicts[str(j["article"])] = str(j.get("fit") or "")
+        for label, v in (fit.get("verdicts") or {}).items() if isinstance(fit.get("verdicts"), dict) else ():
+            verdicts.setdefault(str(label), str((v or {}).get("fit") if isinstance(v, dict) else v or ""))
+        for label in fit.get("not_judged") or []:
+            verdicts.setdefault(str(label), "non giudicato: procedura")
+    placed = {str(x.get("article")) for x in (log.get("places") or {}).get("placed") or [] if isinstance(x, dict)}
+    articles: List[Dict[str, Any]] = []
+    seen = set()
+    for e in log.get("events") or []:
+        for label, _score in e.get("top") or []:
+            if label in seen:
+                continue
+            seen.add(label)
+            articles.append({"article": label, "event": e.get("sentence") or "",
+                             "added": label in (e.get("added") or []), "placed": label in placed,
+                             "graded": grades.get(label), "fit": verdicts.get(label) if fit is not None else None})
+    out = {**log, "articles": articles, "phase": "esito"}
+    state["procedural_search"] = out
+    try:
+        from .verbose_logger import vlog
+        vlog(SEARCH_EVENT, out)
+    except Exception:           # noqa: BLE001
+        pass
+    return out

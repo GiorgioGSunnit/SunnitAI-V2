@@ -1959,7 +1959,8 @@ def sources_missing(session, documents: Sequence[Dict[str, Any]], analysis: Dict
     return missing
 
 
-ROUND1_MEASURE_KEYS = ("rerank_positions", "gates_removed", "gates_shadow", "gates_shadow_distinctive_s", "chapter_pulls")
+ROUND1_MEASURE_KEYS = ("rerank_positions", "gates_removed", "gates_shadow", "gates_shadow_distinctive_s", "chapter_pulls",
+                      "procedural_search")        # 79.19.40.38 (part 2a): the search's log, completed after the fit
 
 
 def in_force_rows(rows: Sequence[Dict[str, Any]], case: str, out: Optional[Dict[str, Any]] = None
@@ -2232,6 +2233,7 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                     "laws": [d.get("name") for d in order.get("laws") or []]},
                     "hits": search_log.get("hits") or {}, "seconds": search_log["s"]})
         procedural = getattr(pending, "procedural", None) if case_first and pending is not None else None
+        proc_places: Optional[Dict[Any, Dict[str, Any]]] = None      # 79.19.40.38 (part 2a): the search's own places
         if procedural is not None:          # 79.19.40.35 (part 2, READ_PROCEDURAL): its institutes, the rito's code
             stage_meter.mark("read_procedural")
             from . import read_procedural, rito_procedure
@@ -2239,17 +2241,20 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             if read_procedural.search_on():     # 79.19.40.36 (part 2): by the event's sentence, not by title
                 have_keys = {_key(r["_article"]) for r in article_rows if r.get("_article")}
                 from . import issue_records, reranker
-                proc_rows, _ = _isolated("procedural_search", lambda: read_procedural.search_rows(
+                proc_rows, search_log = _isolated("procedural_search", lambda: read_procedural.search_rows(
                     procedural, case, rito, issue_records.sentences(case), have_keys,
                     lambda q, code, n: procedural_nearest(session, q, code, n),
                     lambda refs: dg._fetch_any(session, documents, refs, store_),
                     lambda q, docs: reranker.score(q, docs), key_of=_key), ([], {})) or ([], {})
+                proc_places = {}
+                if search_log:
+                    out["procedural_search"] = search_log       # 79.19.40.38 (part 2a): kept, read after the fit
             else:
                 proc_rows, _ = _isolated("read_procedural", lambda: read_procedural.pool_rows(
                     procedural, case, rito, lambda insts, codes: first_read_search(
                         graph, NEO4J_DATABASE, documents, insts, codes, session, user_text=case)), ([], {})) \
                     or ([], {})
-            added = read_procedural.merged(article_rows, proc_rows, must)
+            added = read_procedural.merged(article_rows, proc_rows, must, places=proc_places)
             if added:
                 _isolated("read_procedural_texts", lambda: article_text.fill_texts(session, added, store_))
             article_rows = list(article_rows) + added
@@ -2583,6 +2588,21 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                 cap_log["dropped"] = [x for x in cap_log["dropped"] if x not in gone]
                 cap_log["cut"] = {k: v for k, v in (cap_log.get("cut") or {}).items() if k not in gone}
             _log("grade_top_rank", {"n": top_n, "added": top_added})
+            # 79.19.40.38 (part 2a, PROCEDURAL_SEARCH): the search's articles graded in places of their own, outside
+            # the cap -- whatever a gate or the cap did to them (read_procedural.procedural_places)
+            place_rows: List[Dict[str, Any]] = []
+            if proc_places:
+                from . import read_procedural
+                place_rows, place_log = read_procedural.procedural_places(proc_places, capped_rows,
+                                                                          cap_log["dropped"], _key)
+                if place_rows:
+                    capped_rows = list(capped_rows) + place_rows
+                    back = {_label(_key(r["_article"])) for r in place_rows}
+                    cap_log["dropped"] = [x for x in cap_log["dropped"] if x not in back]
+                    cap_log["cut"] = {k: v for k, v in (cap_log.get("cut") or {}).items() if k not in back}
+                if isinstance(out.get("procedural_search"), dict):
+                    out["procedural_search"]["places"] = place_log
+                _log("procedural_places", place_log)
             article_rows = demote_instead("grade_funnel", article_rows, capped_rows, out)        # v79.19.1 (item 6a)
             track_gates("grade_cap", article_rows)
             out["grade_funnel"] = {"retrieved": len({_key(r["_article"]) for r in picked["article_rows"]
@@ -2595,6 +2615,8 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
                                    # 79.19.40.20 (item 1): the order used, the reserved, each cut's rank, the last in
                                    **{k: cap_log[k] for k in ("by_rank", "reserved", "cut", "last_in")},
                                    "top_rank_n": top_n, "top_rank_added": top_added,   # 79.19.40.21 (item 1)
+                                   **({"procedural_places": [_label(_key(r["_article"])) for r in place_rows]}
+                                      if place_rows else {}),                          # 79.19.40.38 (part 2a)
                                    "cap": cap_n}                                       # v79.19.9 (C)
             # 79.19.40.20 (item 1b): by rank, the cap's set is what the grader grades -- no row past it, demoted or not
             cap_labels = list(dict.fromkeys(f"{r['_article'][0]} {r['_article'][1]}" for r in capped_rows
@@ -2614,6 +2636,9 @@ def _retrieve(text: str, request: str, lang: str, analysis: Dict[str, Any], pend
             if top_rows:                # 79.19.40.21 (item 1): graded first, past the prefilter, in either cap order
                 limits["prefilter_keep"] = list(dict.fromkeys(list(limits["prefilter_keep"]) + [
                     f"{r['_article'][0]} {r['_article'][1]}" for r in top_rows]))
+            if place_rows:              # 79.19.40.38 (part 2a): the procedural search's places, past the prefilter too
+                limits["prefilter_keep"] = list(dict.fromkeys(list(limits["prefilter_keep"]) + [
+                    f"{r['_article'][0]} {r['_article'][1]}" for r in place_rows]))
             t_grade = time.time()
             with dg.grading_limits(limits):
                 graded = _isolated("grading", lambda: dg._filter_applicable_articles(text, request, article_rows, analysis),
@@ -4124,6 +4149,10 @@ def client_question(facts: Dict[str, Any], answered: Sequence[str] = (), case: s
     if no_counsel:
         _log("assisted_party_options", {"offered": names, "left_out": no_counsel})
     if not names or "parte_assistita" in answered:
+        return []
+    from . import request_blueprint         # 79.19.40.38 (part 6a, REQUEST_TYPES): one option is no question
+    if len(names) == 1 and request_blueprint.enabled():
+        _log("assisted_party_not_asked", {"why": "una sola opzione", "option": names[0]})
         return []
     from . import party_names               # v60h (9): the options by role where the case names no one
     shown = [party_names.label(n, case) for n in names]
@@ -8213,6 +8242,10 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     # v79.10.2 (B1): the client read as resisting a demand -- the defending role, never the claimant
     state.setdefault("block_counters", {})["role_resisting"] = int(bool(posture.get("resisting")))
     state["posture"] = _jsonable(posture)
+    from . import request_blueprint as _bp_mod      # 79.19.40.38 (part 3c): the blueprint's stage the title's
+    if _bp_mod.enabled():
+        _isolated("request_blueprint_stage", lambda: _bp_mod.sync_stage(state))
+        posture["stage"] = state["posture"].get("stage", posture.get("stage"))
     _log("posture", posture)
     from . import case_frame as case_frame_mod      # v79.19.0 (item 2): the posture's correction pass, once
     _isolated("frame_settle_posture", lambda: case_frame_mod.settle_posture(state, posture))
@@ -8256,6 +8289,9 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
         if not topics:
             return C.NO_TOPIC_TO_ANSWER, []
         all_rows = [r for r in all_rows if not (r.get("_article") and _key(r["_article"]) in keys)]
+    if state.get("procedural_search"):      # 79.19.40.38 (part 2a): each search article's grade and fit, logged
+        from . import read_procedural
+        _isolated("procedural_search_outcome", lambda: read_procedural.outcome(state))
     mark("records_link")        # v60f: each chosen topic's requisites linked to the case's sentences, in parallel
     after_fit = _isolated("linked_after_fit", lambda: linked_after_fit(state, topics, dead), []) or []   # row 124
     if after_fit:
@@ -12957,6 +12993,34 @@ class _FramedRead:
         return getattr(self._pending, name)
 
 
+def request_said(state: Dict[str, Any], said: Dict[str, str]) -> Dict[str, str]:
+    """79.19.40.38 (parts 4f, 6a; REQUEST_TYPES): the client the request's blueprint names (request_blueprint.read:
+    «nell'interesse di X», «essendo il legale di X» …, X a party of the case; or the forms stated reads) is the
+    request's own -- «told», so bound_said keeps it over the frame's; logged client_by_blueprint. Unchanged with the
+    switch off, no blueprint client, or the same client stated."""
+    from . import request_blueprint
+    if not request_blueprint.enabled():
+        return said
+    bp = (state.get("intake") or {}).get("blueprint") or {}
+    name = str(bp.get("client") or "")
+    if not name or name == request_blueprint.UNKNOWN:
+        return said
+    if said.get("client") and (_low(name) in _low(said["client"]) or _low(said["client"]) in _low(name)):
+        return said if said.get("told") else {**said, "told": str(bp.get("client_phrase") or name)}
+    _log("client_by_blueprint", {"client": name, "stated": said.get("client") or "",
+                                 "phrase": str(bp.get("client_phrase") or "")[:160]})
+    return {**said, "client": name, "client_role": "", "told": str(bp.get("client_phrase") or name)}
+
+
+def blueprint_client(state: Dict[str, Any]) -> str:
+    """79.19.40.38 (part 6a): the blueprint's client ("" with the switch off or none)."""
+    from . import request_blueprint
+    if not request_blueprint.enabled():
+        return ""
+    name = str(((state.get("intake") or {}).get("blueprint") or {}).get("client") or "")
+    return "" if name == request_blueprint.UNKNOWN else name
+
+
 def bound_said(state: Dict[str, Any], said: Dict[str, str]) -> Dict[str, str]:
     """v79.14.0 (CASE_FRAME): the user's stated client (stated) bound to the frame's -- a different one is logged
     frame_conflict («interactive_flow.stated») and loses; unchanged with no frame client."""
@@ -13005,7 +13069,7 @@ def start(message: str, lang: str = "it", request: str = "", intake: Optional[Di
     t0 = time.time()
     state = analyse_case(message, request, lang, **framed_args(intake))      # v79.14.0: with its frame
     _isolated("intake", lambda: take_intake(state, intake, message, request))
-    said = bound_said(state, stated(request or message))        # v79.14.0: the frame's client, when it holds one
+    said = bound_said(state, request_said(state, stated(request or message)))   # v79.14.0; 79.19.40.38 (4f, 6a)
     _isolated("stated", lambda: apply_stated(state, said))
     _isolated("intake_client", lambda: apply_intake_client(state, said))     # v79.14.1 (item 1)
     reply, field = round1(state)
@@ -13319,10 +13383,11 @@ def single_shot(message: str, lang: str = "it", request: str = "", intake: Optio
         state["case_id"] = case_id
     _isolated("intake", lambda: take_intake(state, intake, message, request))
     form = request_form(state)          # 79.19.40.37 (REQUEST_TYPES): «istituti» / «atto» from the recipe, else ""
-    if form:
-        state["request_form"] = form
+    if form or blueprint_client(state):     # 79.19.40.38 (part 6a): a client the blueprint knows is never asked
+        if form:
+            state["request_form"] = form
         state["questions"] = [q for q in state.get("questions") or [] if q.get("id") != "parte_assistita"]
-    said = bound_said(state, stated(request or message))        # v79.14.0: the frame's client, when it holds one
+    said = bound_said(state, request_said(state, stated(request or message)))   # v79.14.0; 79.19.40.38 (4f, 6a)
     _isolated("stated", lambda: apply_stated(state, said))
     _isolated("intake_client", lambda: apply_intake_client(state, said))     # v79.14.1 (item 1)
     if not (state.get("answered") or {}).get("parte_assistita") and form != FORM_ISTITUTI:
@@ -14219,6 +14284,13 @@ def followup_side(state: Dict[str, Any]) -> str:
     got = case_frame.held(state)
     role = str(case_frame.bound(state, "ruolo") or "") if got is not None else ""
     unknown = str(case_frame.config().get("unknown") or "sconosciuto")
+    named = blueprint_client(state)         # 79.19.40.38 (part 6a): the header follows the client the request names
+    framed = str(case_frame.bound(state, "cliente") or "") if named and got is not None else ""   # read only when named
+    if named and not (framed and case_frame.same_party(named, framed)):
+        recorded = recorded_side(state)     # the role read for that client (the posture's, else the intake's)
+        _log("conversation_side_recorded", {"role": recorded, "frame": role or "", "why": "cliente della richiesta",
+                                            "client": named, "frame_client": framed})
+        return recorded
     if not role or role == unknown:
         # 79.19.40.15 (item 4): no side in the frame, but a role recorded for the client (the posture's, else the
         # intake's) -- that side; the note never says the case does not indicate the assisted party while one is

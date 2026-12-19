@@ -552,9 +552,12 @@ def own_rito_view(state: Dict[str, Any]) -> str:
 
 
 def own_rito_views(state: Dict[str, Any]) -> Tuple[List[str], Dict[str, str]]:
-    """79.19.40.36 (3c): (the views of the case's rito, {source: rito}) -- the frame's verified rito alone when it binds
-    one; else every rito the rules established: the posture's (its rito, else its family), the intake's, the rito rule
-    (intake.rito_rule) on the case's text. ([], {}) when none says."""
+    """79.19.40.36 (3c): (the views of the case's rito, {source: rito}) -- every rito the case's reading established:
+    the frame's verified one, the posture's (its rito, else its family), the intake's, the rito rule (intake.rito_rule)
+    on the case's text. ([], {}) when none says. 79.19.40.38 (3b): the frame's rito no longer stands alone (a frame
+    rito of another view -- a scanned penal notice read «civile» or «tributario» -- left the verified «imputato»
+    unfit, the views ['civile']), and the frame's own charge is a source: a penal provision charged
+    (case_frame.charges, is_penal) is the penal rito («addebito»)."""
     unknown = ("", "sconosciuto", "unknown")
     try:
         from . import case_frame
@@ -562,9 +565,15 @@ def own_rito_views(state: Dict[str, Any]) -> Tuple[List[str], Dict[str, str]]:
     except Exception:           # noqa: BLE001 -- no frame: the rules' rito
         framed = ""
     view = lambda r: _view_of("penale" if r.startswith("penale") else r)      # noqa: E731
-    if framed not in unknown:
-        return [view(framed)], {"frame": framed}
     sources: Dict[str, str] = {}
+    if framed not in unknown:
+        sources["frame"] = framed
+    try:
+        from . import case_frame
+        if any(case_frame.is_penal(case_frame.parse_article(c)) for c in case_frame.charges(state)):
+            sources["addebito"] = "penale"
+    except Exception:           # noqa: BLE001 -- no charge read
+        pass
     for name, source in (("posture", state.get("posture")), ("intake", state.get("intake"))):
         if isinstance(source, dict):
             got = str(source.get("rito") or "")

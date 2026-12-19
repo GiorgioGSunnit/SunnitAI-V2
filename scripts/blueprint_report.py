@@ -54,8 +54,10 @@ def line(name, bp):
     act = bp.get("act") or {}
     act_text = (f"named «{act.get('name')}»" if act.get("named") else "not named") if bp.get("asked") == "atto" else "-"
     also = ",".join(bp.get("also") or []) or "-"
+    hits = ";".join(f"{k}:{','.join(str(i) for i in v)}" for k, v in (bp.get("rule_hits") or {}).items()) or "-"
     return (f"{name}\tasked={bp['asked']}\talso={also}\tgiven={bp['given']}\tclient={bp['client']}\t"
-            f"stage={bp['stage']}\tact={act_text}\tsentences={','.join(bp['request_sentences'])}\tby={bp['by']}")
+            f"stage={bp['stage']}\tact={act_text}\tsentences={','.join(bp['request_sentences'])}\tby={bp['by']}"
+            f"\tpatterns={hits}")     # 79.19.40.38 (part 4b): which pattern of data/request_kinds.json sorted it
 
 
 def main(argv=None):

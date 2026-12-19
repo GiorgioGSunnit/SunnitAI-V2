@@ -3734,6 +3734,130 @@ def istituti_sections(text: str) -> str:
     return out
 
 
+# 79.19.40.38 (part 6c): in the institutes form every item names its norm -- a paragraph of the two sections that cites
+# no norm of the material (a given article) is taken out, logged «istituti_item_removed»; a section left with nothing
+# gets ISTITUTI_NONE.
+ISTITUTI_ITEM_RULE = (
+    "\n\nOgni istituto è un paragrafo che si apre con il nome dell'istituto in grassetto e cita la sua norma (l'articolo "
+    "e la fonte) tra quelle date; un istituto per cui il materiale non dà una norma non va scritto.")
+
+
+def _cites_given(paragraph: str, given: Sequence[str]) -> bool:
+    """The paragraph cites an article of the material (given labels; none given: any article)."""
+    from . import citations
+    from .interactive_flow import _key, _parse_label
+    refs = citations.article_refs(paragraph or "")
+    if not refs:
+        return False
+    if not given:
+        return True
+    keys = {_key(_parse_label(x)) for x in given}
+    return any(_key(r) in keys for r in refs)
+
+
+def _section_spans(text: str, titles: Sequence[str]) -> List[Tuple[str, int, int, int]]:
+    """(title, heading start, body start, body end) of each of the titled «#» sections in the text, in order."""
+    heads = [(m.start(), m.end()) for m in re.finditer(r"^\s*#{1,6}\s*[^\n]*$", text or "", re.MULTILINE)]
+    out = []
+    for i, (hs, he) in enumerate(heads):
+        line = (text or "")[hs:he]
+        title = next((t for t in titles if re.search(re.escape(t), line, re.IGNORECASE)), None)
+        if title:
+            out.append((title, hs, he, heads[i + 1][0] if i + 1 < len(heads) else len(text or "")))
+    return out
+
+
+def istituti_items(text: str, given: Sequence[str], titles: Sequence[str] = ISTITUTI_SECTIONS
+                   ) -> Tuple[str, List[str]]:
+    """79.19.40.38 (part 6c): (the text, the removed paragraphs' openings) -- in each titled section a paragraph (a
+    block between blank lines; a list's line each) that cites no given norm is taken out; a section left empty gets
+    ISTITUTI_NONE."""
+    removed: List[str] = []
+    out = text or ""
+    for title, hs, body_start, body_end in reversed(_section_spans(out, titles)):
+        body = out[body_start:body_end]
+        blocks = re.split(r"\n\s*\n", body.strip("\n"))
+        kept: List[str] = []
+        for block in blocks:
+            lines = block.split("\n")
+            item = [bool(re.match(r"\s*(?:[-*•]|\d+[.)])\s+", x)) for x in lines]
+            if any(item):           # a list: each item on its own; a line closing on «:» heads its items
+                good = [x for x, is_item in zip(lines, item) if not x.strip() or
+                        (_cites_given(x, given) if is_item else x.rstrip().endswith(":"))]
+                removed += [" ".join(x.split())[:80] for x in lines if x.strip() and x not in good]
+                if any(re.match(r"\s*(?:[-*•]|\d+[.)])\s+", x) for x in good):
+                    kept.append("\n".join(good))
+                continue
+            if block.strip() and not _cites_given(block, given):
+                removed.append(" ".join(block.split())[:80])
+                continue
+            if block.strip():
+                kept.append(block)
+        new_body = "\n\n".join(kept) if kept else ISTITUTI_NONE
+        out = f"{out[:body_start]}\n\n{new_body}\n\n{out[body_end:].lstrip(chr(10))}".rstrip() + \
+            ("\n" if out.endswith("\n") else "")
+    if removed:
+        from .verbose_logger import vlog
+        vlog("istituti_item_removed", {"removed": removed})
+    return out, removed
+
+
+# 79.19.40.38 (part 4a, REQUEST_TYPES): a parere that also asks for the institutes (blueprint asked «parere», also
+# [istituti]) opens with a short section naming them -- substantive and procedural, each with its norm; the writer is
+# told so (PARERE_ISTITUTI_OPENING, «bozza»); a section it leaves out is written by code from the records (each record's
+# rubrica and article), split by procedure_article; an item citing no given norm is taken out (istituti_items).
+OPENING_TITLE = "Istituti in gioco"
+OPENING_SUBSTANTIVE, OPENING_PROCEDURAL = "Diritto sostanziale", "Diritto processuale"
+OPENING_ITEM = "- {rubrica} (art. {article})"
+PARERE_ISTITUTI_OPENING = (
+    "\n\nApri il parere con una sezione breve, con il titolo esatto «## Istituti in gioco», su una riga propria: in "
+    "due elenchi puntati, preceduti dalle righe «Diritto sostanziale:» e «Diritto processuale:», gli istituti che il "
+    "caso solleva, ciascuno con il suo nome e la sua norma (l'articolo e la fonte) tra quelle date; senza argomentare, "
+    "l'argomentazione segue nel parere. Un istituto per cui il materiale non dà una norma non va scritto.")
+
+
+def parere_istituti(state: Dict[str, Any]) -> bool:
+    """REQUEST_TYPES on and the blueprint asks for a parere and also for the institutes."""
+    from . import request_blueprint
+    if not request_blueprint.enabled():
+        return False
+    bp = ((state or {}).get("intake") or {}).get("blueprint") or {}
+    return bp.get("asked") == "parere" and "istituti" in (bp.get("also") or [])
+
+
+def opening_by_code(state: Dict[str, Any], given: Sequence[str]) -> str:
+    """The opening section from the records: each live record given to the writer, its rubrica and article, under
+    «Diritto sostanziale» or «Diritto processuale» (procedure_article); "" with none."""
+    records = (state or {}).get("records") or {}
+    allowed = set(given or ())
+    subst, proc = [], []
+    for label, rec in records.items():
+        if not isinstance(rec, dict) or rec.get("dropped") or (allowed and label not in allowed):
+            continue
+        rubrica = " ".join(str(rec.get("rubrica") or "").split()).rstrip(".") or label
+        (proc if procedure_article(label, rec) else subst).append(OPENING_ITEM.format(rubrica=rubrica, article=label))
+    if not subst and not proc:
+        return ""
+    parts = [f"## {OPENING_TITLE}"]
+    for head, items in ((OPENING_SUBSTANTIVE, subst), (OPENING_PROCEDURAL, proc)):
+        if items:
+            parts.append(f"{head}:\n" + "\n".join(items))
+    return "\n\n".join(parts)
+
+
+def istituti_opening(text: str, state: Dict[str, Any], given: Sequence[str]) -> Tuple[str, Dict[str, Any]]:
+    """(the text, the log {by: writer | code | none, removed}) -- the opening section kept first (the writer's, its items
+    citing no given norm taken out), else written by code (opening_by_code)."""
+    spans = _section_spans(text or "", (OPENING_TITLE,))
+    if spans:
+        out, removed = istituti_items(text, given, (OPENING_TITLE,))
+        return out, {"by": "writer", "removed": removed}
+    block = opening_by_code(state, given)
+    if not block:
+        return text, {"by": "none", "removed": []}
+    return f"{block}\n\n{(text or '').lstrip()}", {"by": "code", "removed": []}
+
+
 def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Sequence[Dict[str, Any]], case: str,
           rendered: str, call: Optional[Callable[[List[Any], int], str]] = None,
           fetch: Optional[Callable[[List[Tuple[str, str]]], List[Dict[str, Any]]]] = None,
@@ -3825,8 +3949,11 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
             x["given"] = [e for e in x["handed"] if (label, e["id"]) not in set(gone)]
         fixed_log = line_fixed_entries(fixed_sets, gone, budget)
     form = istituti_form(state)         # 79.19.40.37 (REQUEST_TYPES): the institutes form's own instruction
+    opening = not form and parere_istituti(state)       # 79.19.40.38 (part 4a): a parere that names the institutes
     if form:
-        system = istituti_system(istituti_client(state))
+        system = istituti_system(istituti_client(state)) + ISTITUTI_ITEM_RULE      # 79.19.40.38 (part 6c)
+    elif opening:
+        system = system + PARERE_ISTITUTI_OPENING
     messages = [SystemMessage(content=system), HumanMessage(content=human)]
     raw, error = "", ""
     material_chars = sum(int(t.get("chars") or 0) for t in texts)
@@ -3884,6 +4011,9 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         if raw.strip() else ("", empty_log())
     if form and text:                   # 79.19.40.37: both sections of the institutes form
         text = istituti_sections(text)
+        text, log["istituti_items_removed"] = istituti_items(text, given)      # 79.19.40.38 (part 6c)
+    if opening and text:                # 79.19.40.38 (part 4a): the opening naming the institutes
+        text, log["istituti_opening"] = istituti_opening(text, state, given)
     # 79.19.40.24 (item 2): with a distinction note shown, a phrase pointing at it (an orientation indicated, the
     # guidance given, the note) taken out -- logged note_refs_removed
     log["note_refs_removed"] = []

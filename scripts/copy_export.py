@@ -121,7 +121,7 @@ EXTRA = (
                                             "della linea (RULINGS_LINE_FIXED, 79.19.40.34, parte 1)"),
     # 79.19.40.35: the drafts of parts 2, 6, 7 and 8a (instructions and printed lines, «bozza»)
     ("read_procedural", "SYSTEM", "Lettura procedurale (READ_PROCEDURAL): istruzione al modello per gli eventi "
-                                  "processuali e gli istituti che sollevano — bozza (79.19.40.35, parte 2)"),
+                                  "processuali e gli istituti che sollevano, con l'id della frase del caso — bozza (79.19.40.35, parte 2; 79.19.40.38, parte 2b)"),
     ("rulings", "SUCCESSION_LINE", "Parere, pronunce della linea (RULINGS_SUCCESSION): la riga che apre il passaggio "
                                    "di una pronuncia resa sull'articolo precedente — bozza (79.19.40.35, parte 6)"),
     ("applicability", "REASK_NOTE", "Giudizio di applicabilità (FIT_FORM_REASK): la nota della seconda chiamata dopo "
@@ -145,6 +145,13 @@ EXTRA = (
     ("opinion_writer", "ISTITUTI_CLOSING", "Istituti: la sezione finale per il cliente quando la richiesta chiede anche un parere — bozza (79.19.40.37, REQUEST_TYPES)"),
     ("opinion_writer", "ISTITUTI_SECTIONS", "Istituti: i titoli delle due sezioni — bozza (79.19.40.37, REQUEST_TYPES)"),
     ("opinion_writer", "ISTITUTI_NONE", "Istituti: la riga di una sezione che il redattore ha lasciato vuota — bozza (79.19.40.37, REQUEST_TYPES)"),
+    # 79.19.40.38 (REQUEST_TYPES, parts 4a and 6c): the parere's institutes opening, the institutes items' norm -- drafts
+    ("opinion_writer", "PARERE_ISTITUTI_OPENING", "Parere con istituti: istruzione al redattore sulla sezione iniziale che nomina gli istituti sostanziali e processuali — bozza (79.19.40.38, REQUEST_TYPES, parte 4a)"),
+    ("opinion_writer", "OPENING_TITLE", "Parere con istituti: il titolo della sezione iniziale — bozza (79.19.40.38, REQUEST_TYPES, parte 4a)"),
+    ("opinion_writer", "OPENING_SUBSTANTIVE", "Parere con istituti: la riga degli istituti sostanziali — bozza (79.19.40.38, REQUEST_TYPES, parte 4a)"),
+    ("opinion_writer", "OPENING_PROCEDURAL", "Parere con istituti: la riga degli istituti processuali — bozza (79.19.40.38, REQUEST_TYPES, parte 4a)"),
+    ("opinion_writer", "OPENING_ITEM", "Parere con istituti: la voce di un istituto (rubrica e norma) — bozza (79.19.40.38, REQUEST_TYPES, parte 4a)"),
+    ("opinion_writer", "ISTITUTI_ITEM_RULE", "Istituti: istruzione al redattore, ogni voce nomina la sua norma — bozza (79.19.40.38, REQUEST_TYPES, parte 6c)"),
     ("act_drafting", "ACT_SYSTEM", "Atto: istruzione al redattore per l'atto intero dalla scheda — bozza (79.19.40.37, REQUEST_TYPES)"),
     ("act_drafting", "SECTION_SYSTEM", "Atto: istruzione al redattore per una sezione dell'atto — bozza (79.19.40.37, REQUEST_TYPES)"),
     ("act_drafting", "PREMISE_HEAD", "Atto: titolo della premessa — bozza (79.19.40.37, REQUEST_TYPES)"),
@@ -785,6 +792,7 @@ def data_rows():
         if stem == "request_recipes":                    # 79.19.40.37: a row per kind of request
             for r in data.get("rows") or []:
                 given = f"/{','.join(r['given'])}" if r.get("given") else ""
+                given += f"+{','.join(r['also'])}" if r.get("also") else ""     # 79.19.40.38 (4a): a row with also
                 rows.append((f"data/{stem}[{r.get('asked')}{given}]",
                              f"via {r.get('route')}, forma {r.get('form')}"
                              + (f", deliverable {r['deliverable']}" if r.get("deliverable") else "")

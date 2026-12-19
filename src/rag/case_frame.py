@@ -943,8 +943,44 @@ def _law_pattern(art: Dict[str, str]) -> Optional["re.Pattern"]:
     if not m:
         return None
     spaced = lambda d: r" ?".join(re.escape(c) for c in d)
-    return re.compile(rf"(?<!\d){spaced(m.group(1))}(?!\d)\D{{0,25}}?(?<!\d){spaced(m.group(2))}(?!\d)",
+    # 79.19.40.38 (part 3a): the law as numbered («74/2000», «74 del 2000») or as dated («… 2000, n. 74»)
+    return re.compile(rf"(?<!\d){spaced(m.group(1))}(?!\d)\D{{0,25}}?(?<!\d){spaced(m.group(2))}(?!\d)"
+                      rf"|(?<!\d){spaced(m.group(2))}(?!\d)\s*,?\s*n\.?\s*{spaced(m.group(1))}(?!\d)",
                       re.IGNORECASE)
+
+
+# 79.19.40.38 (part 3a): a law written with its date -- «d.lgs. 10 marzo 2000, n. 74» -- or with «n.» before its number
+# («d.lgs. n. 74/2000», «l. n. 300 del 1970»): its kind, number and year read as «d.lgs. 74/2000». The cause of the
+# dropped charge: parse_article reads the day («10») as the law's number, so no article of «artt. N e M del d.lgs. …, n.
+# X» was verified, a number with a space inside it or not; the list after «artt.» was read (marked_numbers) as it is.
+_LAW_KINDS = ((r"d\.?\s?lgs?\.?|decreto\s+legislativo", "d.lgs."), (r"d\.?\s?p\.?\s?r\.?|decreto\s+del\s+presidente\s+della\s+"
+              r"repubblica", "d.P.R."), (r"d\.?\s?l\.?|decreto[\s-]legge", "d.l."), (r"r\.?\s?d\.?|regio\s+decreto", "r.d."),
+              (r"l\.|legge", "l."))
+_MONTHS = r"(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)"
+_SPACED = r"\d(?: ?\d)*"
+_DATED_LAW_RE = re.compile(rf"(?<![a-z])(?P<kind>{'|'.join(k for k, _ in _LAW_KINDS)})\s*(?:\d{{1,2}}\s*[°º]?\s+"
+                           rf"{_MONTHS}\s+(?P<y1>{_SPACED})\s*,?\s*n\.?\s*(?P<n1>{_SPACED})(?!\s*/)|n\.?\s*(?P<n2>{_SPACED})"
+                           rf"\s*(?:/|\bdel\s+)\s*(?P<y2>{_SPACED}))", re.IGNORECASE)
+
+
+def canon_law(text: Any) -> str:
+    """79.19.40.38 (part 3a): «kind number/year» of the first law of the text written with its date or with «n.» --
+    «d.lgs. 10 marzo 2000, n. 74» and «d.lgs. n. 74/2000» -> «d.lgs. 74/2000» (spaces inside the digits removed); ""
+    when the text writes neither."""
+    m = _DATED_LAW_RE.search(_flat(text))
+    if not m:
+        return ""
+    kind = next(name for pattern, name in _LAW_KINDS if re.fullmatch(pattern, m.group("kind"), re.IGNORECASE))
+    number = re.sub(r"\s", "", m.group("n1") or m.group("n2") or "")
+    year = re.sub(r"\s", "", m.group("y1") or m.group("y2") or "")
+    return f"{kind} {number}/{year}" if number and year else ""
+
+
+def _canon_article(art: Dict[str, str], written: str) -> Dict[str, str]:
+    """The parsed article with its law read by canon_law from the words written after its number (part 3a); as it was
+    when they write no such law."""
+    law = canon_law(written)
+    return parse_article(f"{art['number']} {law}") if law and art.get("number") else art
 
 
 def _passage(text: str, start: int, end: int) -> Tuple[int, int]:
@@ -962,12 +998,12 @@ def charge_numbers(rep: "_Report", raw: Dict[str, Any], rito: str) -> Optional[D
     wanted: List[Dict[str, str]] = []
     article_raw = _get(raw, "articolo", "article")
     if not _blank(article_raw):
-        wanted.append(parse_article(article_raw))
+        wanted.append(_canon_article(parse_article(article_raw), _flat(article_raw)))     # 79.19.40.38 (part 3a)
     frase = _flat(_get(raw, "frase", "perche", "perché"))
     runs = marked_numbers(frase)
     for number, start, _ in runs:
         last = max(e for _, s_, e in runs if s_ == start)        # the law follows the run's last number
-        law = parse_article(f"{number} {frase[last:last + 60]}")
+        law = _canon_article(parse_article(f"{number} {frase[last:last + 60]}"), frase[last:last + 80])
         if law["code"]:
             wanted.append(law)
     text = rep.text

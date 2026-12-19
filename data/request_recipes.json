@@ -1,19 +1,87 @@
 {
-  "_about": "79.19.40.37 (REQUEST_TYPES, step 2): what runs for each «asked» (and «given» where it matters) and what comes out. With the switch on the code routes from this table and from nothing else. A row: asked, given (absent: any), route («case_first»: the case-first analysis; «act_case»: steps 3 and 4, the act from the case or the document; «generation»: today's generation route; «today»: the intake's own deliverable and route, unchanged), form («parere», «istituti», «atto», «today»), deliverable (the intake's field the later steps read). Status «bozza»: drafts by Code, to be approved.",
+  "_about": "79.19.40.37 (REQUEST_TYPES, step 2): what runs for each «asked» (and «given» where it matters) and what comes out. With the switch on the code routes from this table and from nothing else. A row: asked, given (absent: any), route («case_first»: the case-first analysis; «act_case»: steps 3 and 4, the act from the case or the document; «generation»: today's generation route; «today»: the intake's own deliverable and route, unchanged), form («parere», «istituti», «atto», «today»), deliverable (the intake's field the later steps read). Status «bozza»: drafts by Code, to be approved. 79.19.40.38 (part 4a): a row may name «also» -- it matches when the blueprint's also holds every kind it lists; the neutral institutes form only when the request asks for nothing else (istituti is after parere in the precedence).",
   "status": "bozza",
   "rows": [
-    {"asked": "parere", "route": "case_first", "form": "parere", "deliverable": "parere",
-     "out": "the opinion, as today (an upload's text is the case, as today)"},
-    {"asked": "istituti", "route": "case_first", "form": "istituti", "deliverable": "parere",
-     "out": "the institutes form: substantive and procedural institutes, no side, no party question"},
-    {"asked": "atto", "given": ["caso", "documento", "entrambi"], "route": "act_case", "form": "atto", "deliverable": "atto",
-     "out": "a short premise, then the act"},
-    {"asked": "atto", "given": ["niente"], "route": "generation", "form": "today", "deliverable": "atto",
-     "out": "today's document"},
-    {"asked": "quesito", "route": "today", "form": "today", "deliverable": "", "out": "as today"},
-    {"asked": "ricerca_giurisprudenza", "route": "today", "form": "today", "deliverable": "", "out": "as today"},
-    {"asked": "calcolo", "route": "today", "form": "today", "deliverable": "", "out": "as today"},
-    {"asked": "revisione_documento", "route": "today", "form": "today", "deliverable": "", "out": "as today"},
-    {"asked": "altro", "route": "today", "form": "today", "deliverable": "", "out": "as today"}
+    {
+      "asked": "parere",
+      "also": [
+        "istituti"
+      ],
+      "route": "case_first",
+      "form": "parere",
+      "deliverable": "parere",
+      "out": "the opinion, opening with a short section naming the substantive and procedural institutes, each with its norm (79.19.40.38, part 4a)"
+    },
+    {
+      "asked": "parere",
+      "route": "case_first",
+      "form": "parere",
+      "deliverable": "parere",
+      "out": "the opinion, as today (an upload's text is the case, as today)"
+    },
+    {
+      "asked": "istituti",
+      "route": "case_first",
+      "form": "istituti",
+      "deliverable": "parere",
+      "out": "the institutes form: substantive and procedural institutes, no side, no party question"
+    },
+    {
+      "asked": "atto",
+      "given": [
+        "caso",
+        "documento",
+        "entrambi"
+      ],
+      "route": "act_case",
+      "form": "atto",
+      "deliverable": "atto",
+      "out": "a short premise, then the act"
+    },
+    {
+      "asked": "atto",
+      "given": [
+        "niente"
+      ],
+      "route": "generation",
+      "form": "today",
+      "deliverable": "atto",
+      "out": "today's document"
+    },
+    {
+      "asked": "quesito",
+      "route": "today",
+      "form": "today",
+      "deliverable": "",
+      "out": "as today"
+    },
+    {
+      "asked": "ricerca_giurisprudenza",
+      "route": "today",
+      "form": "today",
+      "deliverable": "",
+      "out": "as today"
+    },
+    {
+      "asked": "calcolo",
+      "route": "today",
+      "form": "today",
+      "deliverable": "",
+      "out": "as today"
+    },
+    {
+      "asked": "revisione_documento",
+      "route": "today",
+      "form": "today",
+      "deliverable": "",
+      "out": "as today"
+    },
+    {
+      "asked": "altro",
+      "route": "today",
+      "form": "today",
+      "deliverable": "",
+      "out": "as today"
+    }
   ]
 }

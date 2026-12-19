@@ -156,6 +156,21 @@ def rule_kinds(text: str, upload: bool = False) -> List[str]:
     return [k for k in order if k in found] + [k for k in found if k not in order]
 
 
+def rule_hits(text: str, upload: bool = False) -> Dict[str, List[int]]:
+    """79.19.40.38 (part 4b): {kind: [the index, in the file's «kinds» list, of each pattern that matched]} -- which
+    pattern sorted a request (scripts/blueprint_report.py prints it)."""
+    data = kinds_data()
+    only = set(data.get("upload_only") or [])
+    out: Dict[str, List[int]] = {}
+    for k, pats in (data.get("kinds") or {}).items():
+        if k not in ASKED or (k in only and not upload):
+            continue
+        hit = [i for i, x in enumerate(pats or []) if (_rx(x) is not None and _rx(x).search(text or ""))]
+        if hit:
+            out[k] = hit
+    return out
+
+
 def act_reading(text: str) -> Dict[str, Any]:
     """{"named", "name"} of the act the request asks to draft: the first act noun after a drafting verb (the «atto»
     kind's own pattern), to the file's «act_stop», at most «act_max_words» words; named False when the phrase is only
@@ -176,10 +191,15 @@ def act_reading(text: str) -> Dict[str, Any]:
             phrase = " ".join(rest[:cut.start() if cut else len(rest)].split())
             words = phrase.split()[:int(data.get("act_max_words") or 8)]
             phrase = " ".join(words).strip(" ,;:.")
+            phrase = re.sub(r"\s+(?:più|maggiormente)$", "", phrase, flags=re.IGNORECASE)    # «il ricorso più idoneo»
             if not phrase:
                 continue
             tail = (text or "")[start:start + len(phrase) + 60]
-            named = not (bare and bare.match(phrase)) and not any(u.search(phrase) or u.search(tail) for u in unnamed)
+            # 79.19.40.38 (part 4d): the words after a name the stop cut («il ricorso idoneo a …») leave it named; they
+            # make it no name only after a bare «atto» («l'atto, ritenuto più opportuno»)
+            is_bare = bool(bare and bare.match(phrase))
+            named = not is_bare and not any(u.search(phrase) or (phrase.lower().split()[-1] in ("atto", "atti")
+                                                                 and u.search(tail)) for u in unnamed)
             return {"named": bool(named), "name": phrase if named else ""}
     return {"named": False, "name": ""}
 
@@ -236,10 +256,62 @@ def model_read(sents: Sequence[Dict[str, str]], call: Optional[Callable[[List[An
 
 # --- the blueprint -------------------------------------------------------------------------------------------------------
 
+CASE_GIVEN = ("caso", "entrambi")         # a narrated case in the message
+
+
+def case_primary(asked: str, also: Sequence[str]) -> tuple:
+    """79.19.40.38 (part 4b): (asked, also, the kind moved or "") on a narrated case -- the file's
+    «given_case_never_primary» (quesito, ricerca_giurisprudenza, calcolo) never primary: the next kind read that may
+    be, else «parere»; of the kinds so moved only «given_case_kept_in_also» (ricerca_giurisprudenza: the orientamenti
+    asked on a case) stays in «also»."""
+    data = kinds_data()
+    never = set(data.get("given_case_never_primary") or ())
+    keep = set(data.get("given_case_kept_in_also") or ())
+    if asked not in never:
+        return asked, list(also), ""
+    rest = [k for k in also if k not in never]
+    new = rest[0] if rest else "parere"
+    moved = [asked] + [k for k in also if k in never]
+    out_also = [k for k in rest if k != new] + [k for k in moved if k in keep]
+    return new, out_also, asked
+
+
+# 79.19.40.38 (part 4e): the forms of a narrated case intake.narrates_facts does not count -- it counts an event by the
+# router's past tenses (compound past, remote past, «è/viene + participle»), dates and sequence words, and a party by a
+# capitalised name of three letters or more, a role noun with its article or a public body. Missed: a narrative in the
+# imperfect («consegnava», «rifiutava», «veniva notificato»), the usual tense of a narrated case; parties written as
+# letters («X conclude con Y …») or as initials («il sig. R.»). These are read here, for the blueprint only.
+_IMPERFECT_RE = re.compile(r"\b\w{3,}(?:ava|avano|eva|evano|ivano)\b", re.IGNORECASE)
+_LETTER_PARTY_RE = re.compile(r"(?<![\w'’.])(?![AEIO]\b)[A-Z](?![\w'’.])")
+_INITIAL_PARTY_RE = re.compile(r"\b(?:sig(?:\.ra|\.na|nor[ae]?)?|dott(?:\.ssa)?|avv|ing|geom|rag|prof)\.?\s+[A-Z]\.",
+                               re.IGNORECASE)
+
+
+def narrated(message: str) -> Dict[str, Any]:
+    """79.19.40.38 (part 4e): {narrated, events, parties} by the forms narrates_facts misses -- an event in a sentence
+    that is no question (the imperfect, or one narrates_facts' own events), two parties (names, role nouns, letters,
+    initials)."""
+    from . import intake
+    story = intake._story(message or "")
+    sentences = [x for x in intake.sentences(story) if not x.rstrip().endswith("?")]
+    body = " ".join(sentences)
+    sig = intake._signals(body)
+    events = int(sig.get("events") or 0) + sum(len(_IMPERFECT_RE.findall(x)) for x in sentences)
+    # a statement about a party written as a letter or an initial (the router's own rule for a named party)
+    events += sum(1 for x in sentences if len(x.split()) >= 4
+                  and (_LETTER_PARTY_RE.search(x) or _INITIAL_PARTY_RE.search(x)))
+    parties = set(sig.get("parties") or []) | intake._names(body) | intake._role_nouns(body)
+    parties |= {f"lettera:{m.group(0)}" for m in _LETTER_PARTY_RE.finditer(body)}
+    parties |= {f"iniziale:{' '.join(m.group(0).split()).lower()}" for m in _INITIAL_PARTY_RE.finditer(body)}
+    return {"narrated": bool(events) and len(parties) >= 2, "events": events, "parties": sorted(parties)}
+
+
 def _narrates(message: str) -> bool:
     from . import intake
     try:
-        return bool(message and intake.narrates_facts(message))
+        if message and intake.narrates_facts(message):
+            return True
+        return bool(message and narrated(message)["narrated"])      # 79.19.40.38 (part 4e)
     except Exception:           # noqa: BLE001
         return False
 
@@ -253,26 +325,104 @@ def given_of(message: str, upload: str) -> str:
 def client_of(message: str, intake_result: Optional[Dict[str, Any]]) -> str:
     """The party the request names as the reader's client (interactive_flow.stated, 79.19.40.36's reader_lawyer_of
     among its forms); else the party the intake's client rule reads in the case; "" unknown."""
-    try:
-        from . import interactive_flow
-        named = str(interactive_flow.stated(message or "").get("client") or "")
-    except Exception:           # noqa: BLE001
-        named = ""
+    got = client_named(message)                   # 79.19.40.38 (part 4f): the request's own forms first
+    named = got["name"]
+    if not named:
+        try:
+            from . import interactive_flow
+            named = str(interactive_flow.stated(message or "").get("client") or "")
+        except Exception:       # noqa: BLE001
+            named = ""
+        if named and any(n.lower() in named.lower() or named.lower() in n.lower() for n in got["not_party"]):
+            named = ""          # one of these forms named someone who is no party of the case
     return named or str(((intake_result or {}).get("client") or {}).get("name") or "")
 
 
-def stage_of(upload: str, intake_result: Optional[Dict[str, Any]]) -> str:
-    """From the document's title (stage_title.title) when there is a document; else the intake's stage (what the case
-    states happened)."""
-    if (upload or "").strip():
-        from . import stage_title
+def _party_of_case(name: str, story: str) -> bool:
+    """X is a party of the case: one of its words (three letters or more, a letter placeholder alone) stands in the
+    story outside the phrase that names it."""
+    words = [w for w in re.findall(r"[\wÀ-ÿ'’]+", name) if len(w) >= 3 or re.fullmatch(r"[A-Z]", w)]
+    return bool(words) and any(re.search(rf"(?<![\w]){re.escape(w)}(?![\w])", story) for w in words)
+
+
+def client_named(message: str) -> Dict[str, str]:
+    """79.19.40.38 (part 4f): {"name", "phrase"} of the party the request names as the reader's client -- «nell'interesse
+    di X», «in favore di X», «per conto di X», «a tutela di X», «essendo il legale di X» (the file's «client_forms») --
+    when X is a party of the case (its name in the story outside that phrase); {"name": ""} otherwise."""
+    pattern = _rx(kinds_data().get("client_forms"))
+    out = {"name": "", "phrase": "", "not_party": []}
+    if pattern is None:
+        return out
+    text = message or ""
+    for m in pattern.finditer(text):
+        name = " ".join(str(m.group("name") or m.group("name2") or "").split()).strip(" ,;:")
+        name = re.sub(r"^(?:sig\.(?:ra)?|signor[ae]?|societ[àa]|dott\.(?:ssa)?)\s+", "", name, flags=re.IGNORECASE)
+        if not name:
+            continue
+        story = text[:m.start()] + " " + text[m.end():]
+        if _party_of_case(name, story):
+            return {**out, "name": name, "phrase": " ".join(m.group(0).split())}
+        out["not_party"].append(name)
+    return out
+
+
+STAGE_FROM_TITLE, STAGE_FROM_INTAKE, STAGE_FROM_PROCEDURE = "title", "intake", "procedure_stage"
+
+
+def stage_reading(upload: str, intake_result: Optional[Dict[str, Any]], message: str = "") -> Dict[str, str]:
+    """{stage, from, title_article}: the stage of the act's title (stage_title.title) -- in the uploaded document, else
+    in the message (79.19.40.38 part 3c: an act pasted into the message has its title too, which procedure_stage
+    read and the blueprint did not); else the intake's stage (what the case states happened)."""
+    from . import stage_title
+    for text in (upload, message):
+        if not (text or "").strip():
+            continue
         try:
-            got = stage_title.title(upload)
+            got = stage_title.title(text)
         except Exception:       # noqa: BLE001
             got = None
         if got and got.get("stage"):
-            return str(got["stage"])
-    return str((intake_result or {}).get("stage") or UNKNOWN)
+            return {"stage": str(got["stage"]), "from": STAGE_FROM_TITLE, "title_article": str(got.get("article") or "")}
+    return {"stage": str((intake_result or {}).get("stage") or UNKNOWN), "from": STAGE_FROM_INTAKE, "title_article": ""}
+
+
+def stage_of(upload: str, intake_result: Optional[Dict[str, Any]], message: str = "") -> str:
+    """The blueprint's stage (stage_reading)."""
+    return stage_reading(upload, intake_result, message)["stage"]
+
+
+def title_stage(blueprint: Optional[Dict[str, Any]], posture: Optional[Dict[str, Any]]) -> str:
+    """79.19.40.38 (part 3c): the stage everything after the blueprint reads (the act table included) -- the title's
+    stage when there is one: the posture's when procedure_stage read it from the title (stage_reading «from»
+    «title»), else the blueprint's when it did; else the posture's stage, else the blueprint's."""
+    p, b = posture or {}, blueprint or {}
+    if str((p.get("stage_reading") or {}).get("from") or "") == STAGE_FROM_TITLE and p.get("stage"):
+        return str(p["stage"])
+    if b.get("stage_from") == STAGE_FROM_TITLE and b.get("stage"):
+        return str(b["stage"])
+    return str(p.get("stage") or b.get("stage") or "")
+
+
+def sync_stage(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """79.19.40.38 (part 3c): the blueprint (state["intake"]["blueprint"]) given the title's stage procedure_stage read
+    (posture «stage_reading» from «title») when it holds another; the posture given the blueprint's title stage when
+    the posture read none from a title. Logged request_blueprint_stage {was, now, from}; None when nothing changed."""
+    bp = ((state or {}).get("intake") or {}).get("blueprint")
+    posture = (state or {}).get("posture")
+    if not isinstance(bp, dict) or not isinstance(posture, dict):
+        return None
+    now = title_stage(bp, posture)
+    changed: Dict[str, Any] = {}
+    if now and now != bp.get("stage"):
+        changed = {"was": bp.get("stage"), "now": now, "from": STAGE_FROM_PROCEDURE}
+        bp["stage"], bp["stage_from"] = now, STAGE_FROM_TITLE
+    if now and now != posture.get("stage") and bp.get("stage_from") == STAGE_FROM_TITLE:
+        changed = changed or {"was": posture.get("stage"), "now": now, "from": STAGE_FROM_TITLE, "posture": True}
+        posture["stage"] = now
+    if changed:
+        from .verbose_logger import vlog
+        vlog("request_blueprint_stage", changed)
+    return changed or None
 
 
 def read(message: str, upload: str = "", intake_result: Optional[Dict[str, Any]] = None,
@@ -288,8 +438,13 @@ def read(message: str, upload: str = "", intake_result: Optional[Dict[str, Any]]
     # no sentence asks: the last one is the story's -- its words decide nothing (the model names the request)
     kinds = rule_kinds(req_text, has_upload) if asking else []
     why = ""
+    case_given = given in CASE_GIVEN
     if kinds:
         asked, also, by = kinds[0], kinds[1:], RULE
+    elif case_given and not asking:     # 79.19.40.38 (part 4e): a narrated case and no request sentence
+        asked, also, by, why = "parere", [], RULE, "un caso narrato, nessuna richiesta"
+    elif case_given and any(s["text"].rstrip().endswith("?") for s in req):
+        asked, also, by, why = "parere", [], RULE, "una domanda su un caso narrato"      # 79.19.40.38 (part 4b)
     elif given == "niente":
         q = _rx(kinds_data().get("question_no_case"))
         if q is not None and q.search(req_text):
@@ -306,12 +461,25 @@ def read(message: str, upload: str = "", intake_result: Optional[Dict[str, Any]]
         else:
             asked = INTAKE_MAP.get(str((intake_result or {}).get("deliverable") or ""), "altro")
             also, by, why = [], DEFAULT, f"modello: {got.get('error')}"
+    if case_given:              # 79.19.40.38 (part 4b): a question about a narrated case is no quesito
+        asked, also, moved = case_primary(asked, also)
+        if moved:
+            why = why or f"«{moved}» su un caso narrato"
     order = [k for k in kinds_data().get("precedence") or ASKED]
     also = [k for k in order if k in set(also) and k != asked]
     out = {"asked": asked, "also": also, "given": given,
            "act": act_reading(" ".join(s["text"] for s in req)) if asked == "atto" else {"named": False, "name": ""},
            "request_sentences": [s["id"] for s in req], "client": client_of(message, intake_result) or UNKNOWN,
-           "stage": stage_of(upload, intake_result), "by": by}
+           "by": by}
+    named = client_named(message)                                  # 79.19.40.38 (part 4f): the form that named it
+    if named["name"] and out["client"] == named["name"]:
+        out["client_phrase"] = named["phrase"]
+    if kinds:
+        out["rule_hits"] = rule_hits(req_text, has_upload)         # 79.19.40.38 (part 4b): the patterns that sorted it
+    reading = stage_reading(upload, intake_result, message)       # 79.19.40.38 (part 3c): its source kept
+    out["stage"], out["stage_from"] = reading["stage"], reading["from"]
+    if reading["title_article"]:
+        out["stage_title"] = reading["title_article"]
     if why:
         out["why"] = why
     if log:
@@ -329,6 +497,8 @@ def recipe(blueprint: Dict[str, Any]) -> Dict[str, Any]:
         if row.get("asked") != blueprint.get("asked"):
             continue
         if row.get("given") and blueprint.get("given") not in row["given"]:
+            continue
+        if row.get("also") and not set(row["also"]) <= set(blueprint.get("also") or ()):     # 79.19.40.38 (4a)
             continue
         return dict(row)
     return {"asked": blueprint.get("asked"), "route": TODAY, "form": TODAY, "deliverable": ""}

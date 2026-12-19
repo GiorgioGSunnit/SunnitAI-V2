@@ -2,33 +2,200 @@
  "_about": "Quale atto quando la richiesta non lo nomina. Bozza — da approvare dall'avvocato. Una riga vale quando rito, ruolo e stadio coincidono e, se «when_any» è presente, almeno una delle sue espressioni compare in una frase del caso che enuncia un fatto (non in un passaggio generale o condizionale). Con un solo atto risultante, il sistema lo redige e dice quale e perché; con nessuno o più di uno, chiede.",
  "status": "bozza",
  "rows": [
-  {"rito": "penale", "role": "imputato", "stage": ["primo_grado", "impugnazione"],
-   "when_any": ["condannat", "sentenza di condanna", "condanna alla pena", "dichiarava colpevole", "dichiarato colpevole"],
-   "acts": [{"name": "Atto di appello", "article": "art. 593 c.p.p.", "why": "L'assistito è stato condannato in primo grado: il rimedio è l'appello contro la sentenza."}]},
-  {"rito": "penale", "role": "imputato", "stage": ["indagini", "primo_grado"],
-   "when_any": ["custodia cautelare", "arresti domiciliari", "misura cautelare", "ordinanza cautelare", "ordinanza applicativa"],
-   "acts": [{"name": "Richiesta di riesame", "article": "art. 309 c.p.p.", "why": "All'assistito è stata applicata una misura coercitiva: il rimedio è il riesame dell'ordinanza."}]},
-  {"rito": "penale", "role": "imputato", "stage": ["indagini"],
-   "when_any": ["415-bis", "415 bis", "conclusione delle indagini"],
-   "acts": [{"name": "Memoria difensiva", "article": "art. 415-bis, co. 3, c.p.p.", "why": "All'assistito è stato notificato l'avviso di conclusione delle indagini: entro il termine può presentare memorie e chiedere l'interrogatorio."}]},
-  {"rito": "penale", "role": "imputato", "stage": ["indagini", "primo_grado"],
-   "when_any": ["sequestro"],
-   "acts": [{"name": "Richiesta di riesame del sequestro", "article": "art. 324 c.p.p.", "why": "È stato disposto un sequestro: il rimedio è il riesame del decreto."}]},
-  {"rito": "penale", "role": "persona_offesa", "stage": ["indagini"],
-   "when_any": ["richiesta di archiviazione", "chiede l'archiviazione", "chiesto l'archiviazione"],
-   "acts": [{"name": "Opposizione alla richiesta di archiviazione", "article": "art. 410 c.p.p.", "why": "Il pubblico ministero ha chiesto l'archiviazione: la persona offesa può opporsi chiedendo la prosecuzione delle indagini."}]},
-  {"rito": "penale", "role": "persona_offesa", "stage": ["pre_filing"],
-   "acts": [{"name": "Denuncia-querela", "article": "artt. 333 e 336 c.p.p.", "why": "Il fatto non è ancora stato portato all'autorità: l'atto è la denuncia-querela."}]},
-  {"rito": "civile", "role": "convenuto", "stage": ["primo_grado"],
-   "when_any": ["citazione", "citato in giudizio", "conviene in giudizio", "convenuto in giudizio", "conveniva in giudizio"],
-   "acts": [{"name": "Comparsa di costituzione e risposta", "article": "art. 167 c.p.c.", "why": "L'assistito è stato citato in giudizio: si costituisce con la comparsa di risposta."}]},
-  {"rito": "civile", "role": "attore", "stage": ["pre_filing"],
-   "acts": [{"name": "Atto di citazione", "article": "art. 163 c.p.c.", "why": "Rito ordinario di cognizione."},
-            {"name": "Ricorso", "article": "art. 281-undecies c.p.c.", "why": "Rito semplificato di cognizione, quando i fatti non sono controversi o la causa è di pronta soluzione."}]},
-  {"rito": "amministrativo", "role": "attore", "stage": ["pre_filing", "primo_grado"],
-   "when_any": ["provvedimento", "esclusione", "diniego", "revoca", "annullamento", "decadenza", "ordinanza", "aggiudicazione"],
-   "acts": [{"name": "Ricorso al TAR", "article": "artt. 29 e 40 c.p.a.", "why": "L'assistito è leso da un provvedimento dell'amministrazione: il rimedio è il ricorso per l'annullamento."}]},
-  {"rito": "amministrativo", "role": "convenuto", "stage": ["primo_grado"],
-   "acts": [{"name": "Memoria di costituzione", "article": "art. 46 c.p.a.", "why": "All'assistito è stato notificato un ricorso: si costituisce con memoria."}]}
+  {
+   "rito": "penale",
+   "role": "imputato",
+   "stage": [
+    "primo_grado",
+    "impugnazione"
+   ],
+   "when_any": [
+    "condann",
+    "dichiara colpevole",
+    "dichiarava colpevole",
+    "dichiarato colpevole",
+    "ritenuto responsabile"
+   ],
+   "acts": [
+    {
+     "name": "Atto di appello",
+     "article": "art. 593 c.p.p.",
+     "why": "L'assistito è stato condannato in primo grado: il rimedio è l'appello contro la sentenza."
+    }
+   ]
+  },
+  {
+   "rito": "penale",
+   "role": "imputato",
+   "stage": [
+    "indagini",
+    "primo_grado"
+   ],
+   "when_any": [
+    "custodia cautelare",
+    "arresti domiciliari",
+    "misura cautelare",
+    "ordinanza cautelare",
+    "ordinanza applicativa",
+    "misura coercitiva"
+   ],
+   "acts": [
+    {
+     "name": "Richiesta di riesame",
+     "article": "art. 309 c.p.p.",
+     "why": "All'assistito è stata applicata una misura coercitiva: il rimedio è il riesame dell'ordinanza."
+    }
+   ]
+  },
+  {
+   "rito": "penale",
+   "role": "imputato",
+   "stage": [
+    "indagini"
+   ],
+   "when_any": [
+    "415-bis",
+    "415 bis",
+    "conclusione delle indagini"
+   ],
+   "acts": [
+    {
+     "name": "Memoria difensiva",
+     "article": "art. 415-bis, co. 3, c.p.p.",
+     "why": "All'assistito è stato notificato l'avviso di conclusione delle indagini: entro il termine può presentare memorie e chiedere l'interrogatorio."
+    }
+   ]
+  },
+  {
+   "rito": "penale",
+   "role": "imputato",
+   "stage": [
+    "indagini",
+    "primo_grado"
+   ],
+   "when_any": [
+    "sequestr"
+   ],
+   "acts": [
+    {
+     "name": "Richiesta di riesame del sequestro",
+     "article": "art. 324 c.p.p.",
+     "why": "È stato disposto un sequestro: il rimedio è il riesame del decreto."
+    }
+   ]
+  },
+  {
+   "rito": "penale",
+   "role": "persona_offesa",
+   "stage": [
+    "indagini"
+   ],
+   "when_any": [
+    "richiesta di archiviazione",
+    "chiede l'archiviazione",
+    "chiesto l'archiviazione",
+    "chiedeva l'archiviazione"
+   ],
+   "acts": [
+    {
+     "name": "Opposizione alla richiesta di archiviazione",
+     "article": "art. 410 c.p.p.",
+     "why": "Il pubblico ministero ha chiesto l'archiviazione: la persona offesa può opporsi chiedendo la prosecuzione delle indagini."
+    }
+   ]
+  },
+  {
+   "rito": "penale",
+   "role": "persona_offesa",
+   "stage": [
+    "pre_filing"
+   ],
+   "acts": [
+    {
+     "name": "Denuncia-querela",
+     "article": "artt. 333 e 336 c.p.p.",
+     "why": "Il fatto non è ancora stato portato all'autorità: l'atto è la denuncia-querela."
+    }
+   ]
+  },
+  {
+   "rito": "civile",
+   "role": "convenuto",
+   "stage": [
+    "primo_grado"
+   ],
+   "acts": [
+    {
+     "name": "Comparsa di costituzione e risposta",
+     "article": "art. 167 c.p.c.",
+     "why": "L'assistito è convenuto in un giudizio di primo grado: si costituisce con la comparsa di risposta."
+    }
+   ]
+  },
+  {
+   "rito": "civile",
+   "role": "attore",
+   "stage": [
+    "pre_filing"
+   ],
+   "acts": [
+    {
+     "name": "Atto di citazione",
+     "article": "art. 163 c.p.c.",
+     "why": "Rito ordinario di cognizione."
+    },
+    {
+     "name": "Ricorso",
+     "article": "art. 281-undecies c.p.c.",
+     "why": "Rito semplificato di cognizione, quando i fatti non sono controversi o la causa è di pronta soluzione."
+    }
+   ]
+  },
+  {
+   "rito": "amministrativo",
+   "role": "attore",
+   "stage": [
+    "pre_filing",
+    "primo_grado",
+    "esecuzione",
+    "sconosciuto"
+   ],
+   "when_any": [
+    "provvediment",
+    "esclus",
+    "dinieg",
+    "revoc",
+    "annull",
+    "decadenz",
+    "ordinanza",
+    "aggiudic",
+    "non accoglie",
+    "rigett",
+    "respinge",
+    "nega",
+    "silenzio"
+   ],
+   "acts": [
+    {
+     "name": "Ricorso al TAR",
+     "article": "artt. 29 e 40 c.p.a.",
+     "why": "L'assistito è leso da un provvedimento, da un diniego o dall'inerzia dell'amministrazione: il rimedio è il ricorso al tribunale amministrativo regionale."
+    }
+   ]
+  },
+  {
+   "rito": "amministrativo",
+   "role": "convenuto",
+   "stage": [
+    "primo_grado"
+   ],
+   "acts": [
+    {
+     "name": "Memoria di costituzione",
+     "article": "art. 46 c.p.a.",
+     "why": "All'assistito è stato notificato un ricorso: si costituisce con memoria."
+    }
+   ]
+  }
  ]
 }

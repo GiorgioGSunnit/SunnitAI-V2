@@ -133,7 +133,7 @@ def test_326_cpc_co_1_decorrenza_once():
 
 
 def test_an_older_entry_is_read_again():
-    assert pf.VERSION == 4 and 3 in pf.READ_VERSIONS
+    assert pf.VERSION == 5 and 3 in pf.READ_VERSIONS and 4 in pf.READ_VERSIONS     # 79.19.40.38 (part 6b): 5
     row = {"_article": ("641", "c.p.c."), "_proc": {"version": 3, "termini": [{"subject": "opposizione", "qty": 30}]},
            "s": {"plain_text": _text("641 c.p.c.")}}
     assert pf.by_number([row], "c.p.c.")["641"]["termini"][0]["subject"] == "emissione del decreto"

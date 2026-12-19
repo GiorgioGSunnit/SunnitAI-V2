@@ -1,20 +1,21 @@
 {
-  "_about": "79.19.40.37 (REQUEST_TYPES, step 1): the forms of speech that say what a request asks -- read only on the sentences that carry the request (the last sentence, the one before it when it asks too, any of the last three opening with «il candidato» or holding a direct question), never on the narrative. Patterns are case-insensitive regular expressions. «kinds»: per closed choice of «asked», the patterns that name it; «precedence»: the primary kind when several appear (the others kept in «also»); «upload_only»: kinds a rule names only when the system says a document was uploaded; «unnamed_act»: what makes an act asked for no act's name («l'atto ritenuto più opportuno»); «act_noun» / «act_stop»: where the act's name starts (the first act noun after the drafting verb) and where it stops; «act_bare»: a name that is only «atto». These are forms of speech, not law. Status «bozza»: drafts by Code, to be approved.",
+  "_about": "79.19.40.37 (REQUEST_TYPES, step 1): the forms of speech that say what a request asks -- read only on the sentences that carry the request (the last sentence, the one before it when it asks too, any of the last three opening with «il candidato» or holding a direct question), never on the narrative. Patterns are case-insensitive regular expressions. «kinds»: per closed choice of «asked», the patterns that name it; «precedence»: the primary kind when several appear (the others kept in «also»); «upload_only»: kinds a rule names only when the system says a document was uploaded; «unnamed_act»: what makes an act asked for no act's name («l'atto ritenuto più opportuno»); «act_noun» / «act_stop»: where the act's name starts (the first act noun after the drafting verb) and where it stops; «act_bare»: a name that is only «atto» or a generic phrase («atto difensivo», «l'atto più idoneo», with or without words after it). 79.19.40.38: precedence atto, parere, istituti (part 4a); «proponga», «presenti», «depositi», «predisponga» with an act or a remedy are atto (4c); the name stops before a gerund, a comma, «per» (not «per cassazione», «per decreto ingiuntivo», «per revocazione»: names of acts), «a tutela», «idoneo», «avverso», «nell'interesse» (4d); «given_case_never_primary»: with a narrated case these kinds are never the primary one (4b); «calcolo» only as a request to compute (4b); «client_forms»: the forms that name the reader's client (4f). These are forms of speech, not law. Status «bozza»: drafts by Code, to be approved.",
   "status": "bozza",
   "precedence": [
     "atto",
-    "istituti",
     "parere",
+    "istituti",
     "revisione_documento",
     "calcolo",
     "ricerca_giurisprudenza",
     "quesito",
     "altro"
   ],
-  "request_marker": "\\?|\\bil candidat[oa]\\b|\\b(?:redig\\w*|predispon\\w*|prepar[aie]\\b|prepari\\b|scriv[aie]\\b|stend[aie]\\b|formul[aie]\\b|elabor[aie]\\b|dica\\b|dic[ah]i\\b|esprim\\w*|illustr\\w*|individu\\w*|prospett\\w*|indich\\w*|indic[ai]\\b|espong\\w*|esponi\\b|valut[aie]\\b|esamin[aie]\\b|analizz[aie]\\b|spieg[aih]\\w*|chiarisc\\w*|delin\\w*|calcol\\w*|cerc[ah]i?\\b|trov[aie]\\b|rived[aie]\\b|si\\s+(?:individu|indich|illustr|redig|esprim|prospett|esamin|valut)\\w*|vorrei|voglio|mi\\s+serve|ho\\s+bisogno|puoi|potresti)",
+  "request_marker": "\\?|\\bil candidat[oa]\\b|\\b(?:redig\\w*|predispon\\w*|prepar[aie]\\b|prepari\\b|scriv[aie]\\b|stend[aie]\\b|formul[aie]\\b|elabor[aie]\\b|dica\\b|dic[ah]i\\b|esprim\\w*|illustr\\w*|individu\\w*|prospett\\w*|indich\\w*|indic[ai]\\b|espong\\w*|esponi\\b|valut[aie]\\b|esamin[aie]\\b|analizz[aie]\\b|spieg[aih]\\w*|chiarisc\\w*|delin\\w*|calcol\\w*|cerc[ah]i?\\b|trov[aie]\\b|rived[aie]\\b|si\\s+(?:individu|indich|illustr|redig|esprim|prospett|esamin|valut)\\w*|propon(?:ga|gano|i)\\b|present(?:i|ino)\\b|deposit(?:i|ino)\\b|vorrei|voglio|mi\\s+serve|ho\\s+bisogno|puoi|potresti)",
   "kinds": {
     "atto": [
-      "\\b(?:redig(?:a|ano|i|ere|ete)|predispon(?:ga|gano|i|ere|ete)|prepar(?:i|ino|a|are|ate)|scriv(?:a|ano|i|ere|ete)|stend(?:a|ano|i|ere)|formul(?:i|ino|a|are)|elabor(?:i|ino|a|are)|curi\\s+la\\s+redazione\\s+(?:di|del|della|dell['’]))\\b(?:(?!parer)[^.?!;]){0,50}?\\b(?:att[oi]|ricors[oi]|appello|comparsa|memori[ae]|citazione|querela|denuncia(?:-querela)?|opposizione|istanza|diffida|reclamo|precetto|esposto|controricorso|motivi\\s+aggiunti|richiesta\\s+di\\s+riesame|atto\\s+introduttivo)\\b"
+      "\\b(?:redig(?:a|ano|i|ere|ete)|predispon(?:ga|gano|i|ere|ete)|prepar(?:i|ino|a|are|ate)|scriv(?:a|ano|i|ere|ete)|stend(?:a|ano|i|ere)|formul(?:i|ino|a|are)|elabor(?:i|ino|a|are)|curi\\s+la\\s+redazione\\s+(?:di|del|della|dell['’]))\\b(?:(?!parer)[^.?!;]){0,50}?\\b(?:att[oi]|ricors[oi]|appello|comparsa|memori[ae]|citazione|querela|denuncia(?:-querela)?|opposizione|istanza|diffida|reclamo|precetto|esposto|controricorso|motivi\\s+aggiunti|richiesta\\s+di\\s+riesame|atto\\s+introduttivo)\\b",
+      "\\b(?:propon(?:ga|gano|i|ete|ere)|present(?:i|ino|are|ate)|deposit(?:i|ino|are|ate)|predispon(?:ga|gano|i|ere|ete))\\b(?:(?!parer)[^.?!;]){0,40}?\\b(?:incidente\\s+di\\s+esecuzione|gravame|appello|ricors[oi]|opposizione|reclamo|istanza|memori[ae])\\b"
     ],
     "istituti": [
       "\\b(?:individu|indich|indic[ah]|illustr|evidenz|esamin|elenc|tratt|espong|delin|ricostru|inquadr|richiam|accenn|dica|dic[ah]i|quali)\\w*\\b[^.?!;]{0,80}?\\bistitut[oi]\\b",
@@ -40,7 +41,8 @@
       "\\b(?:rived|esamin|analizz|controll|verific|corregg|riassum|riepilog)\\w*\\b[^.?!;]{0,40}?\\b(?:document\\w*|contratto|allegat\\w*|file|testo|bozza|atto\\s+(?:caricato|allegato))\\b"
     ],
     "calcolo": [
-      "\\bcalcol\\w*\\b",
+      "\\b(?:calcol(?:i|ino|are|ate)|quantific(?:hi|hino|are|ate)|determin(?:i|ino|are)\\s+(?:l['’]\\s*importo|la\\s+somma|il\\s+termine|la\\s+pena|gli\\s+interessi))\\b",
+      "\\b(?:effettu|esegu|svolg|procedi|proceda|indich|fornisc|riport)\\w*\\s+(?:al\\s+|il\\s+|un\\s+)?calcolo\\s+(?:del|della|dello|dei|delle|degli)\\b",
       "\\bquanto\\s+(?:spetta|spettano|deve|devono|dovrà|costa|costano|si\\s+paga)\\b",
       "\\bimporto\\s+(?:dovuto|spettante)\\b"
     ],
@@ -62,8 +64,17 @@
     "\\b(?:il\\s+)?necessario\\b",
     "\\bdel\\s+caso\\b"
   ],
-  "act_noun": "\\b(?:att[oi]|ricors[oi]|appello|comparsa|memori[ae]|citazione|querela|denuncia(?:-querela)?|opposizione|istanza|diffida|reclamo|precetto|esposto|controricorso|motivi|richiesta|atto\\s+introduttivo)\\b",
-  "act_stop": "\\s*(?:[,;:.?!()]|\\b(?:nell['’]\\s*interesse|per\\s+conto|in\\s+favore|a\\s+favore|in\\s+difesa|nei\\s+confronti|avverso|contro|da\\s+(?:depositare|notificare|proporre|presentare)|per\\s+(?:il|la|lo|l['’])\\s*(?:cliente|assistit\\w*|sig\\w*)|per\\s+(?-i:[A-ZÀ-Ü])|ai\\s+sensi|ex\\s+art|premess\\w*|tenuto\\s+conto|alla\\s+luce|e\\s+(?:dica|indichi|illustri|esprima|prospetti|individui|valuti)|in\\s+cui|nel\\s+quale|nella\\s+quale|che\\s+))",
-  "act_bare": "^(?:l['’]\\s*|il\\s+|un\\s+|uno\\s+)?(?:att[oi]|atto\\s+(?:giudiziari[oa]|processual[ei]|difensiv[oa]|introduttiv[oa]))$",
-  "act_max_words": 8
+  "act_noun": "\\b(?:att[oi]|ricors[oi]|appello|comparsa|memori[ae]|citazione|querela|denuncia(?:-querela)?|opposizione|istanza|diffida|reclamo|precetto|esposto|controricorso|motivi|richiesta|atto\\s+introduttivo|incidente\\s+di\\s+esecuzione|gravame)\\b",
+  "act_stop": "\\s*(?:[,;:.?!()]|\\b\\w{2,}(?:ando|endo)(?:si|ne|lo|la|li|le|gli|ci|vi)?\\b|\\b(?:a\\s+tutela|idone\\w*|per(?!\\s+(?:cassazione|decreto\\s+ingiuntivo|revocazione))\\b|nell['’]\\s*interesse|per\\s+conto|in\\s+favore|a\\s+favore|in\\s+difesa|nei\\s+confronti|avverso|contro|da\\s+(?:depositare|notificare|proporre|presentare)|per\\s+(?:il|la|lo|l['’])\\s*(?:cliente|assistit\\w*|sig\\w*)|per\\s+(?-i:[A-ZÀ-Ü])|ai\\s+sensi|ex\\s+art|premess\\w*|tenuto\\s+conto|alla\\s+luce|e\\s+(?:dica|indichi|illustri|esprima|prospetti|individui|valuti)|in\\s+cui|nel\\s+quale|nella\\s+quale|che\\s+))",
+  "act_bare": "^(?:l['’]\\s*|il\\s+|un\\s+|uno\\s+)?(?:att[oi]$|att[oi]\\s+(?:richiest|difensiv|defensional|giudiziari|processual|introduttiv|più\\s+(?:idone|opportun|adatt|utile|efficac|appropriat|corrett|conferent))\\w*(?:\\s|$))",
+  "act_max_words": 8,
+  "given_case_never_primary": [
+    "quesito",
+    "ricerca_giurisprudenza",
+    "calcolo"
+  ],
+  "given_case_kept_in_also": [
+    "ricerca_giurisprudenza"
+  ],
+  "client_forms": "\\b(?:nell['’]\\s*interesse|in\\s+favore|a\\s+favore|per\\s+conto|a\\s+tutela|in\\s+difesa)\\s+(?:di|del|della|dello|dei|delle|dell['’])\\s*(?P<name>[^,.;:?!]{1,60}?)(?=\\s*(?:[,.;:?!]|\\s(?:e|ed|che|il|la|per|in|si|rediga|predisponga|indichi|illustri|valuti|individui)\\b|$))|\\bessendo\\s+(?:il|la|l['’])\\s*(?:legale|avvocat[oa]|difensore|patrocinatore)\\s+(?:di|del|della|dello|dei|delle|dell['’])\\s*(?P<name2>[^,.;:?!]{1,60}?)(?=\\s*(?:[,.;:?!]|\\s(?:e|ed|che|il|la|per|in|si|rediga|predisponga|indichi|illustri|valuti|individui)\\b|$))"
 }

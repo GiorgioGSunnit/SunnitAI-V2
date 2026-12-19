@@ -373,7 +373,9 @@ def test_round_one_s_state_keeps_the_measure_s_fields(monkeypatch):
     monkeypatch.setattr(flow, "_case_branches_early", lambda *a: __import__("contextlib").nullcontext())
     monkeypatch.setattr(TCF.render_computed, "render", lambda *a, **k: "")
     state = flow.analyse_case("Tizio spara al ladro.", "Sei l'avvocato di Tizio. Che atto?")
-    assert {k: state.get(k) for k in flow.ROUND1_MEASURE_KEYS} == measure
+    # 79.19.40.38 (part 2a): ROUND1_MEASURE_KEYS also carries procedural_search, absent here (no search ran)
+    assert {k: state.get(k) for k in flow.ROUND1_MEASURE_KEYS if k != "procedural_search"} == measure
+    assert state.get("procedural_search") is None
     sys.path.insert(0, str(ROOT / "scripts"))
     import retrieval_recall as R
     view = R.round1_view(state)

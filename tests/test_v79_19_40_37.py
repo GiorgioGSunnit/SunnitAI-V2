@@ -68,9 +68,11 @@ KINDS = [
     ("Il candidato illustri gli istituti giuridici sottesi alla vicenda.", "istituti", []),
     ("Si individuino gli istituti di diritto sostanziale e processuale coinvolti.", "istituti", []),
     ("Indichi quali istituti vengono in rilievo.", "istituti", []),
-    ("Calcoli gli interessi moratori dovuti da Beta.", "calcolo", []),
-    ("Mi trovi le sentenze della Cassazione su casi simili.", "ricerca_giurisprudenza", []),
-    ("Cerchi la giurisprudenza di legittimità sul punto.", "ricerca_giurisprudenza", []),
+    # 79.19.40.38 (part 4b): on a narrated case calcolo / ricerca_giurisprudenza are never primary -- a parere; the
+    # case law asked for stays in «also» (test_v79_19_40_38 keeps them primary with no case)
+    ("Calcoli gli interessi moratori dovuti da Beta.", "parere", []),
+    ("Mi trovi le sentenze della Cassazione su casi simili.", "parere", ["ricerca_giurisprudenza"]),
+    ("Cerchi la giurisprudenza di legittimità sul punto.", "parere", ["ricerca_giurisprudenza"]),
 ]
 
 
@@ -84,14 +86,15 @@ def test_each_kind_read_from_the_request_sentence_by_rule(ending, asked, also):
 @pytest.mark.parametrize("ending, asked, also", [
     ("Premessi brevi cenni sugli istituti di diritto sostanziale e processuale, il candidato rediga l'atto più "
      "idoneo.", "atto", ["istituti"]),
-    ("Il candidato dica quali istituti vengono in rilievo e prospetti la linea difensiva.", "istituti", ["parere"]),
+    # 79.19.40.38 (part 4a): precedence atto, parere, istituti
+    ("Il candidato dica quali istituti vengono in rilievo e prospetti la linea difensiva.", "parere", ["istituti"]),
     ("Il candidato rediga parere motivato e predisponga l'atto di citazione.", "atto", ["parere"]),
 ])
 def test_two_asks_ordered_by_the_data_file_s_precedence(ending, asked, also):
     bp = RB.read(BODY + ending, "", INTAKE, call=_never, log=False)
     assert (bp["asked"], bp["also"]) == (asked, also)
     order = RB.kinds_data()["precedence"]
-    assert order.index("atto") < order.index("istituti") < order.index("parere")
+    assert order.index("atto") < order.index("parere") < order.index("istituti")     # 79.19.40.38 (part 4a)
 
 
 @pytest.mark.parametrize("ending, named, name", [
@@ -114,7 +117,9 @@ def test_no_asking_sentence_the_model_reads_it_and_must_name_a_sentence():
     def call(messages):
         seen["messages"] = messages
         return '{"asked": "istituti", "also": ["parere"], "frase": "S4"}'
-    bp = RB.read(BODY + "Grazie mille a tutti.", "", INTAKE, call=call, log=False)
+    # 79.19.40.38 (part 4e): a narrative with no request sentence is a parere by rule -- the model reads a request
+    # sentence no rule sorts
+    bp = RB.read(BODY + "Il candidato si soffermi sui profili rilevanti.", "", INTAKE, call=call, log=False)
     assert (bp["asked"], bp["also"], bp["by"]) == ("istituti", ["parere"], RB.MODEL)
     assert "S4" in seen["messages"][-1].content
 
@@ -122,7 +127,7 @@ def test_no_asking_sentence_the_model_reads_it_and_must_name_a_sentence():
 @pytest.mark.parametrize("reply", ['{"asked": "istituti", "also": [], "frase": "S99"}',
                                    '{"asked": "romanzo", "also": [], "frase": "S1"}', "non è json"])
 def test_an_invalid_model_reply_falls_back_to_the_intake(reply):
-    bp = RB.read(BODY + "Grazie mille a tutti.", "", INTAKE, call=lambda m: reply, log=False)
+    bp = RB.read(BODY + "Il candidato si soffermi sui profili rilevanti.", "", INTAKE, call=lambda m: reply, log=False)
     assert (bp["asked"], bp["by"]) == ("parere", RB.DEFAULT) and bp["why"].startswith("modello")
 
 
@@ -258,7 +263,7 @@ def test_the_institutes_form_two_sections_no_side_no_party_question(monkeypatch,
     state = {**R33._state(), "request_form": "istituti", "intake": {"form": "istituti", "blueprint": {"also": []}}}
     out, seen = _istituti_write(monkeypatch, "## Istituti di diritto sostanziale\nLa servitù (art. 1062 c.c.).",
                                 state)
-    assert seen["system"] == O.ISTITUTI_SYSTEM
+    assert seen["system"] == O.ISTITUTI_SYSTEM + O.ISTITUTI_ITEM_RULE      # 79.19.40.38 (part 6c)
     assert "## Istituti di diritto sostanziale" in out["text"] and "## Istituti di diritto processuale" in out["text"]
     assert O.ISTITUTI_NONE in out["text"] and "Iniziative per" not in seen["system"]
     assert "quale parte" in O.ISTITUTI_SYSTEM and "Non prendi le parti" in O.ISTITUTI_SYSTEM
@@ -269,7 +274,7 @@ def test_also_parere_with_a_named_client_adds_the_closing_section(monkeypatch, o
              "intake": {"form": "istituti", "blueprint": {"also": ["parere"]}}}
     out, seen = _istituti_write(monkeypatch, "## Istituti di diritto sostanziale\nx (art. 1062 c.c.).\n"
                                              "## Iniziative per Alfa\ny.", state)
-    assert seen["system"] == O.ISTITUTI_SYSTEM + O.ISTITUTI_CLOSING.format(client="Alfa")
+    assert seen["system"] == O.ISTITUTI_SYSTEM + O.ISTITUTI_CLOSING.format(client="Alfa") + O.ISTITUTI_ITEM_RULE
     text = out["text"]
     assert text.index("## Istituti di diritto processuale") < text.index("## Iniziative per Alfa")
 
