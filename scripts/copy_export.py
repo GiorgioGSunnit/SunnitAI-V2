@@ -342,6 +342,34 @@ EXTRA = (
                                         "indica nessuna frase e il cliente è nominato — bozza (79.19.40.44, parte 3)"),
     ("opinion_writer", "SELF_TALK_RE", "Parere: frasi sulle istruzioni del redattore (fonti, norme escluse, data di "
                                        "riferimento), tolte — bozza (79.19.40.44, parte 5a)"),
+    # 79.19.40.45: the line from what the fit approved, a guessed charge, the fallback -- all drafts
+    ("fit_feed", "CHARGE_ALT_SYSTEM", "Ipotesi di reato (CHARGE_GUESS_OPEN): istruzione al modello per scegliere, "
+                                      "nella stessa partizione, le altre qualificazioni possibili — bozza (79.19.40.45, "
+                                      "parte 2b)"),
+    ("fit_feed", "CHARGE_ALT_TITLE", "Ipotesi di reato (CHARGE_GUESS_OPEN): etichetta del reato ipotizzato nel "
+                                     "messaggio — bozza (79.19.40.45, parte 2b)"),
+    ("interactive_flow", "LINE_RECORD_WHY", "Scheda costruita per una linea: perché i suoi elementi non sono stati "
+                                            "letti (riga di log line_record) — bozza (79.19.40.45, parte 1d)"),
+    ("line_step", "GUESS_ROAD", "Passo della linea: strada dell'ipotesi della prima lettura, mai fissata — bozza "
+                                "(79.19.40.45, parte 2a)"),
+    ("line_step", "ALT_ROAD", "Passo della linea: strada di un'alternativa all'ipotesi approvata dal giudizio — bozza "
+                              "(79.19.40.45, parte 2b)"),
+    ("line_step", "APPROVED_ROAD", "Passo della linea: strada di un articolo approvato dal giudizio — bozza "
+                                   "(79.19.40.45, parte 1b)"),
+    ("line_step", "FED_ROAD", "Passo della linea: strada di un articolo senza scheda approvato dal giudizio — bozza "
+                              "(79.19.40.45, parte 1b)"),
+    ("line_step", "NO_CHARGE_NOTE", "Passo della linea, rito penale senza addebito: istruzione a scegliere la "
+                                    "qualificazione — bozza (79.19.40.45, parte 2c)"),
+    ("line_step", "ALLOWED_NOTE", "Passo della linea, seconda domanda: i candidati ancora ammessi come «linea» — bozza "
+                                  "(79.19.40.45, parte 3)"),
+    ("line_step", "REFUSED_NOTE", "Passo della linea, seconda domanda: il candidato rifiutato — bozza (79.19.40.45, "
+                                  "parte 3)"),
+    ("interactive_flow", "LINE_RECORD_TOPIC", "Scheda costruita per una linea senza scheda: titolo del tema — bozza "
+                                              "(79.19.40.45, parte 1d)"),
+    ("interactive_flow", "LINE_RECORD_KEPT", "Scheda costruita per una linea senza scheda: perché è tenuta — bozza "
+                                             "(79.19.40.45, parte 1d)"),
+    ("opinion_writer", "ELEMENTS_UNREAD_LINE", "Materiale del redattore: elementi di una linea non letti — bozza "
+                                               "(79.19.40.45, parte 1d)"),
     ("article_answer", "EXPLAIN_SYSTEM", "Domanda su un articolo: istruzione al modello per la breve spiegazione del "
                                          "testo (79.19.40.17, parte A)"),
     ("render_computed", "_fact_lines", "Risposta, «Profili processuali»: «Procedibilità e competenza»"),

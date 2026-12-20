@@ -481,6 +481,11 @@ def civil_input(inp: Dict[str, Any], matters: Sequence[Dict[str, Any]]) -> Optio
     # v79.19.34: the civil part's settled article -- its pretesa's claim article (settled_line, when its step fails)
     civ["aliases"], civ["settled_charge"] = {}, next(iter((civ.get("institution_claim") or {}).get("articles") or []), "")
     civ["places"], civ["contract_type"] = dict(inp.get("places") or {}), dict(inp.get("contract_type") or {})   # .36
+    from . import fit_feed
+    if fit_feed.before_line_on():       # 79.19.40.45 (parts 1b, 2): each view its own codes; the pretesa no guess
+        civ["civil_view"] = True
+        civ["fed"] = [n for n in inp.get("fed") or [] if civil_norm(n.get("article"))]
+        civ["fed_sources"] = dict(inp.get("fed_sources") or {})
     return civ
 
 
@@ -1189,7 +1194,76 @@ def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
         out["contract_type"] = opinion_writer.contract_type(state) or {}
     except Exception:           # noqa: BLE001 -- no type read: no such candidate
         out["contract_type"] = {}
+    from . import fit_feed
+    if fit_feed.before_line_on():           # 79.19.40.45 (parts 1b, 2): the fit's verdicts before the line step
+        fed_input(state, out, rows, have, removed)
     return out
+
+
+def verdict_check(v: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """79.19.40.45 (part 1b): a second judge's verdict (applicability.second_judge: fit, state, why) as fit_checks
+    gives a judgment -- {fit, state, cita_fatti (the ids a «cita_fatti: …» why names), perche}; {} for none."""
+    if not isinstance(v, dict) or not v.get("state"):
+        return {}
+    fit = str(v.get("fit") or "")
+    why = " ".join(str(v.get("why") or "").split())
+    cited = re.match(r"cita_fatti:\s*(.*)$", why)          # the verification's own why: the S-ids the judgment cited
+    return {"fit": fit if fit in ("si", "no", "dipende") else "", "state": str(v["state"]),
+            "cita_fatti": [x.strip() for x in cited.group(1).split(",") if x.strip()] if cited else [],
+            "perche": "" if cited else why}
+
+
+def fed_input(state: Dict[str, Any], out: Dict[str, Any], rows: Sequence[Dict[str, Any]],
+              have: Dict[Any, Dict[str, Any]], removed: set) -> None:
+    """79.19.40.45 (parts 1b, 2): the line step's input with the fit fed before it (fit_feed.before_line). A norm with
+    no judgment of its own gets its verdict from state["applicability"]["verdicts"] (verdict_check; its «fit» when the
+    state is verified, «fit_no_verified» on a verified «no»). «fed»: every article fed before the line step that has no
+    live record -- the name step's, the guess's alternatives, the general part's -- as a norm (applicability.norm_input
+    on its row; no element: no record), «no_record» True, «fed_source» its feed source; never a verified charge's, a
+    removed one's, a heavier qualification's. «fed_sources» {label: source} (records too); «charge_alternatives»."""
+    from . import interactive_flow as flow, fit_feed
+    ap = _ap()
+    fit = state.get("applicability") if isinstance(state.get("applicability"), dict) else {}
+    by_key = {}
+    for label, v in ((fit or {}).get("verdicts") or {}).items():
+        try:
+            by_key[flow._key(flow._parse_label(str(label)))] = v
+        except Exception:       # noqa: BLE001 -- an unparseable label: unjudged
+            continue
+    charged = set(out.get("frame_charged") or [])
+    for n in out.get("norms") or []:
+        if n.get("fit_check") or n.get("article") in charged:
+            continue
+        v = by_key.get(flow._key(flow._parse_label(str(n.get("article")))))
+        check = verdict_check(v)
+        if check:
+            n["fit_check"] = check
+            if check["state"] == ap.STATE_VERIFIED:
+                n["fit"] = n.get("fit") or check["fit"]
+                n["fit_no_verified"] = bool(n.get("fit_no_verified")) or check["fit"] == "no"
+    before = state.get("fit_feed_before") if isinstance(state.get("fit_feed_before"), dict) else {}
+    sources = {str(k): str(v) for k, v in (before.get("sources") or {}).items()}
+    out["fed_sources"] = sources
+    out["charge_alternatives"] = [str(x) for x in before.get("alternatives") or []]
+    records = state.get("records") or {}
+    live = {flow._key(flow._parse_label(x)) for x, r in records.items() if isinstance(r, dict) and not r.get("dropped")}
+    heavier = set(state.get("heavier_than_charge") or [])
+    fed: List[Dict[str, Any]] = []
+    for label, source in sources.items():
+        key = flow._key(flow._parse_label(label))
+        if key in live or key in removed or label in heavier or label in charged or key not in have:
+            continue
+        n = ap.norm_input(label, have.get(key), None, rows)
+        check = verdict_check(by_key.get(key))
+        n["fit"] = check.get("fit", "") if check.get("state") == ap.STATE_VERIFIED else ""
+        n["fit_no_verified"] = check.get("fit") == "no" and check.get("state") == ap.STATE_VERIFIED
+        if check:
+            n["fit_check"] = check
+        fed.append(n)
+    shaped = make_input(out.get("frame"), fed, [])["norms"] if fed else []
+    for n, src in zip(shaped, [sources[str(x["article"])] for x in fed]):
+        n.update(no_record=True, fed_source=src)
+    out["fed"] = shaped
 
 
 RULING_ELEMENT_LEAD = "giurisprudenza"

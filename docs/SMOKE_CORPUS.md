@@ -2,14 +2,15 @@
 
 `same_unit`, the search by meaning and the charge fetch each passed their synthetic tests and failed, or were first exercised, on the real corpus during a long run. This script runs one such step alone, on the real graph, before a long run does.
 
-- **Read-only.** Every graph read is a READ session. Nothing is written to the graph, the reading store, `data/` or any file.
+- **Read-only.** Every graph read is a READ session. Nothing is written to the graph, the reading store, `data/` or any file. `line` reads the reading store and never writes it (`reading_store.no_write`).
 - **Settings.** They are read as the app reads them: the environment, then `--env FILE` loaded with dotenv (variables already exported win). They are never printed.
 - **Same code as the pipeline.** Each subcommand calls the functions the pipeline calls, not a copy:
   - `interactive_flow._charge_fetch` and `charge_store_label`;
   - `fit_feed.same_unit_read`;
   - `interactive_flow.first_read_search` and `fit_feed.meaning_nearest`;
   - `case_frame.read`;
-  - `request_blueprint.role_by_numbers` and `role_from_kinds`.
+  - `request_blueprint.role_by_numbers` and `role_from_kinds`;
+  - `line` (79.19.40.45): `interactive_flow.request_case_first`, stopped when `analysis_step_run` returns.
 - **Model calls.** `frame` and `role` make the same model call the pipeline makes, and its one re-ask when the pipeline would make one.
 - **Output.** JSON lines: one per article, institute or field, then a summary.
 - **Exit codes:**
@@ -84,4 +85,35 @@ The output gives the client, the ids and their kinds, and the side and role they
 
 ```
 {"client": "Alfa S.r.l.", "rito": "civile", "ids": ["S2"], "kinds": {"S2": "claim_against_client"}, "side": "difesa", "role": "convenuto", "mixed": false, "reasked": false, "dropped": []}
+```
+
+## line: the pipeline up to the line step (79.19.40.45, part 5)
+
+```
+venv/bin/python scripts/smoke_corpus.py line --case /tmp/caso_prova.txt --env .env.v45 --compare
+```
+
+`--env` may also stand before the subcommand, as for the others (`smoke_corpus.py --env .env.v45 line --case …`).
+
+The case file holds the case as a user would send it. `line` runs the pipeline's own functions on it, as the API serves one request: intake, frame, first reading, retrieval, grading, the fit, the «before_line» feed, the line step. It stops when the line step returns, so the writer, the rulings check and the article trace never run, and no answer is written. It takes most of an answer's time.
+
+It prints six JSON lines:
+
+1. the frame's rito, the stated charge (the frame's verified charge) or the guess, and the three switches as the app reads them;
+2. the «before_line» feed: whether it ran, how many articles it judged, by source, its seconds and its verdicts;
+3. `charge_alternatives`, only when it ran (CHARGE_GUESS_OPEN, a penal frame, a guess);
+4. `line_pool` in full: each member, its source, grade, verdict, and whether it took a slot (only with LINE_FROM_APPROVED);
+5. the roles the line step gave, and whether it fell back (and by what);
+6. the lead. With `--compare`, also the lead with the three switches off: the line step run once more, in this process only, on the state as it was before the «before_line» feed.
+
+Exit code 1 when the line step was not reached (the intake routed the request elsewhere) or there is no lead.
+
+An invented case (`/tmp/caso_prova.txt`): «Alfa ha venduto a Beta un'auto dicendo che non aveva difetti. Dopo un mese il motore si è rotto. Beta chiede cosa può fare.» The lines below show the shape only; they are not results.
+
+```
+{"frame": {"rito": "civile", "stated_charge": [], "guess": "", "readings": []}, "switches": {"LINE_FROM_APPROVED": true, "CHARGE_GUESS_OPEN": false, "LINE_FALLBACK_APPROVED": false}}
+{"before_line": {"ran": true, "judged": 5, "by_source": {"grado_3": 2, "alternativa_all_ipotesi": 0, "grado_2": 2, "nome_per_significato": 1, "parte_generale": 0}, "seconds": 6.4, "verdicts": {"1490 c.c.": "si", "1492 c.c.": "dipende", "2043 c.c.": "no", "1495 c.c.": "si", "1494 c.c.": "si"}}}
+{"line_pool": [{"article": "1490 c.c.", "source": "grado 3", "road": "grado 3", "grade": 3, "verdict": "si", "slot": true}, {"article": "1495 c.c.", "source": "giudizio di applicabilità «si»", "road": "giudizio di applicabilità «si»", "grade": 2, "verdict": "si", "slot": true}, {"article": "1494 c.c.", "source": "nome_per_significato", "road": "giudizio di applicabilità «si»: nome_per_significato", "grade": null, "verdict": "si", "slot": true}, {"article": "1492 c.c.", "source": "pretesa o istituto del caso", "road": "pretesa o istituto del caso", "grade": 3, "verdict": "dipende", "slot": true}], "slots": 8}
+{"roles": [{"id": "C1", "article": "1490 c.c.", "ruolo": "linea", "perche": "…"}, {"id": "C4", "article": "1492 c.c.", "ruolo": "subordinata", "perche": "…"}], "fallback": false, "fallback_by": ""}
+{"lead": "1490 c.c.", "reached": true, "lead_all_off": "1490 c.c."}
 ```

@@ -256,6 +256,70 @@ def list_key(c: Dict[str, Any], places: Dict[str, Any], order: Dict[str, int]) -
     return first + (-g if isinstance(g, int) else 1, fit_rank(c)) + _place(c["article"], places, order)
 
 
+# 79.19.40.45 (part 1, LINE_FROM_APPROVED: fit_feed.line_from_approved): every article the fit approved before the line
+# step is a candidate -- one pool, sorted by pool_key, APPROVED_SLOTS slots; logged «line_pool». Part 2
+# (CHARGE_GUESS_OPEN): a guessed charge (no charge verified by the frame) enters by GUESS_ROAD, never fixed. Part 3
+# (LINE_FALLBACK_APPROVED): the re-ask lists the candidates still allowed as «linea»; a second invalid reply leads with
+# the first verified «sì», else the first «dipende», else candidate 1 (logged «fallback_by»). Lines «bozza».
+APPROVED_SLOTS = 8
+VERDICT_ORDER = {"si": 0, "dipende": 1}         # then not judged (2)
+GUESS_ROAD = "ipotesi della prima lettura"
+APPROVED_ROAD = "giudizio di applicabilità «{fit}»"
+FED_ROAD = "giudizio di applicabilità «{fit}»: {source}"
+ALT_ROAD = "alternativa all'ipotesi: {fit}"
+NO_CHARGE_NOTE = ("Nessun addebito è stato formulato: l'ipotesi della prima lettura non è fissata. Scegli come «linea» "
+                  "la qualificazione dei fatti che le frasi sostengono, tra i reati candidati C.")
+FALLBACK_FLAG = "LINE_FALLBACK_APPROVED"
+ALLOWED_NOTE = "Possono essere la «linea»: {ids}."
+REFUSED_NOTE = "{id} può essere solo «subordinata» o «esclusa»."
+FALLBACK_SI, FALLBACK_DIPENDE, FALLBACK_FIRST = "si", "dipende", "candidato_1"
+
+
+def from_approved() -> bool:
+    from . import fit_feed
+    return fit_feed.line_from_approved()
+
+
+def guess_open() -> bool:
+    from . import fit_feed
+    return fit_feed.charge_guess_open()
+
+
+def fallback_approved() -> bool:
+    return _flag_enabled(FALLBACK_FLAG, default=False)
+
+
+def guessed(inp: Dict[str, Any]) -> bool:
+    """Part 2: CHARGE_GUESS_OPEN on, no charge verified by the frame (the input's «frame_charge»: every article of it,
+    read or not) and a charge read all the same (the settled charge, the readings' offences) -- each is a guess."""
+    return guess_open() and not inp.get("civil_view") and not [x for x in inp.get("frame_charge") or [] if x] and \
+        bool(inp.get("settled_charge") or inp.get("read_charges"))
+
+
+def verdict_of(n: Optional[Dict[str, Any]]) -> str:
+    """Part 1b: «si» / «dipende» for a norm the fit approved (its fit_check verified or verified weak: fit_feed.approved),
+    "" otherwise (not judged, unverified, «no»)."""
+    from . import fit_feed
+    if not isinstance(n, dict):
+        return ""
+    check = n.get("fit_check") if isinstance(n.get("fit_check"), dict) else None
+    if check is None:
+        return str(n.get("fit") or "") if str(n.get("fit") or "") in fit_feed.APPROVED else ""
+    return fit_feed.approved(check)
+
+
+def pool_key(c: Dict[str, Any], places: Dict[str, Any], order: Dict[str, int], fed: Dict[str, int]) -> tuple:
+    """Part 1c: a stated charge first (in the charge's order); then the verdict (sì, dipende, not judged); inside a
+    verdict the grade (3, 2, none), then the existing place key (_place); an article with no place after those with
+    one, in the feed's order."""
+    g = c.get("grade")
+    first = (0, int(c.get("charged_at") or 0)) if c.get("charged") else (1, 0)
+    grade = {3: 0, 2: 1}.get(g, 2) if isinstance(g, int) else 2
+    placed = 0 if c["article"] in places else 1
+    return first + (VERDICT_ORDER.get(str(c.get("verdict") or ""), 2), grade, placed) + \
+        _place(c["article"], places, order) + (fed.get(c["article"], 0),)
+
+
 def config() -> Dict[str, Any]:
     if not _CONFIG:
         with open(DATA_FILE, encoding="utf-8") as fh:
@@ -580,10 +644,15 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
     A = _A()
     cfg = config()
     roads = cfg.get("roads") or {}
-    cap = int(cfg.get("max_candidates") or 6)
+    approved_on = from_approved()           # 79.19.40.45 (part 1)
+    cap = APPROVED_SLOTS if approved_on else int(cfg.get("max_candidates") or 6)
     labels, by_label, grades, places, order = _book(inp)
     took = candidate_order(inp)
     ordered = list_order()                  # 79.19.40.21 (item 2)
+    guess = guessed(inp)                    # 79.19.40.45 (part 2a)
+    guess_road = str(roads.get("guess") or GUESS_ROAD)
+    fed_norms = [n for n in inp.get("fed") or [] if isinstance(n, dict) and n.get("article")]
+    fed_at = {n["article"]: i for i, n in enumerate(fed_norms)}
     text = " ".join(str(s.get("text") or "") for s in inp.get("sentences") or [] if isinstance(s, dict))
     # 4 Dec review (row 171): a penal frame with a civil matter beside it runs the step twice (analysis_step.civil_input:
     # the civil view takes the civil norms) -- the penal view then takes no c.c. / c.p.c. article: they are the civil
@@ -624,6 +693,10 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
             return
         seen.add(n["article"])
         c = _candidate(n, f"C{len(out) + 1}", road, grades.get(n["article"]), inp)
+        if approved_on or guess:                # 79.19.40.45 (part 1c): the verdict the pool sorts by, the source
+            c["verdict"] = verdict_of(n)
+            if n.get("no_record"):
+                c.update(no_record=True, fed_source=str(n.get("fed_source") or ""))
         if charged:             # 79.19.40.42 (part 1): a verified charge -- charged, never subject to the fit's verdict
             c.update({"charged": True, "fit_no": False, "fit_said_no": False,
                       "charged_at": sum(1 for x in out if x.get("charged"))})
@@ -645,12 +718,21 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
         # defences, not among charges
         for art in frame_charged(inp):
             add(find(art), str(roads.get("settled_charge") or "addebito definito"), charged=True)
-        add(find(inp.get("settled_charge")), str(roads.get("settled_charge") or "addebito definito"))
+        # 79.19.40.45 (part 2a, CHARGE_GUESS_OPEN): a guess never takes the «addebito definito» road, is never fixed
+        add(find(inp.get("settled_charge")), guess_road if guess else str(roads.get("settled_charge")
+                                                                           or "addebito definito"))
+    elif guess:                 # part 2a: on a civil or administrative frame too, by its own road
+        add(find(inp.get("settled_charge")), guess_road)
     # 79.19.38 (B, READ_TWICE): the two first readings apart (no settled charge) -- each reading's offence, in the
     # readings' order, with its fit verdict; the step chooses
-    if "read_charges" in took["order"]:
+    if "read_charges" in took["order"] or guess:
         for art in inp.get("read_charges") or []:
-            add(find(art), str(roads.get("read_charge") or "ipotesi di una lettura del caso"))
+            add(find(art), guess_road if guess else str(roads.get("read_charge") or "ipotesi di una lettura del caso"))
+    if guess:                   # part 2b: the guess's unit's other offences the fit approved, beside it
+        for art in inp.get("charge_alternatives") or []:
+            n = find(art) or next((x for x in fed_norms if _A().same_article(x["article"], art)), None)
+            if verdict_of(n):
+                add(n, str(roads.get("charge_alternative") or ALT_ROAD).format(fit=verdict_of(n)))
     for art in (inp.get("institution_claim") or {}).get("articles") or []:
         add(find(art), str(roads.get("claim") or "pretesa o istituto del caso"))
     room = int(cfg.get("max_matter_floor") or 0)       # the map's articles that may take a place (0: no bound)
@@ -669,6 +751,16 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
     # 79.19.40.23 (DISTINCTION_NOTES): an applied note's «fetch» records the fit did not refuse (distinction_notes.apply)
     for art in (inp.get("distinction") or {}).get("articles") or []:
         add(find(art), str(roads.get("distinction") or "nota di distinzione"))
+    if approved_on:
+        # 79.19.40.45 (part 1b): every article the fit approved -- any source, any grade -- the «sì» first, then the
+        # «dipende»; the exclusions as for any road (usable; a penal view's offences only, below); a «no» never
+        for want in ("si", "dipende"):
+            for label in labels:
+                if verdict_of(by_label[label]) == want:
+                    add(by_label[label], str(roads.get("approved") or APPROVED_ROAD).format(fit=want))
+            for n in fed_norms:
+                if verdict_of(n) == want:
+                    add(n, str(roads.get("fed") or FED_ROAD).format(fit=want, source=n.get("fed_source") or ""))
     # 79.19.40.28 (part 2, NOTE_LEAD): an applied note's «lead» articles (distinction_notes.apply: set with the switch
     # on) -- candidates whatever the fit said of them, never held back as a «no» nor cut from the six; check_roles lets
     # them take the «linea». The fit's judgment stays on the candidate, as it is
@@ -683,6 +775,8 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
             seen.add(n["article"])
             c = _candidate(n, f"C{len(out) + 1}", str(roads.get("note_lead") or "nota di distinzione: linea"),
                            grades.get(n["article"]), inp)
+            if approved_on or guess:            # 79.19.40.45 (part 1c)
+                c["verdict"] = verdict_of(n)
         elif c in held_no:
             held_no.remove(c)
         c["note_lead"] = True
@@ -711,7 +805,9 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
                                                "titoli": sorted(units)})
             out = [c for c in out if c["article"] not in set(other_titolo) | set(not_offence)]
             held_no = [c for c in held_no if c["article"] not in set(not_offence)]
-        pool = sorted(out, key=lambda c: list_key(c, places, order))
+        def sort_key(c: Dict[str, Any]) -> tuple:       # 79.19.40.45 (part 1c): pool_key with the switch on
+            return pool_key(c, places, order, fed_at) if approved_on else list_key(c, places, order)
+        pool = sorted(out, key=sort_key)
         chosen: List[List[Dict[str, Any]]] = []
         for g in grouped(pool, inp):
             if len(chosen) < cap:
@@ -729,7 +825,15 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
             out += held_no[:max(0, cap - len(grouped(out, inp)))]
         elif held_no:
             _log("line_fit_no_unlisted", {"articles": [c["article"] for c in held_no]})
-        out = [c for g in grouped(sorted(out, key=lambda c: list_key(c, places, order)), inp) for c in g]
+        out = [c for g in grouped(sorted(out, key=sort_key), inp) for c in g]
+        if approved_on:         # 79.19.40.45 (part 1c): the pool, uncut -- each member, its source, and its slot
+            _log("line_pool", {"slots": cap, "pool": [
+                {"article": c["article"], "source": c.get("fed_source") or c.get("road") or "",
+                 "road": c.get("road") or "", "grade": c.get("grade"), "verdict": c.get("verdict") or "",
+                 "slot": c in out} for c in pool] + [
+                {"article": c["article"], "source": c.get("fed_source") or c.get("road") or "",
+                 "road": c.get("road") or "", "grade": c.get("grade"), "verdict": "no", "slot": c in out}
+                for c in held_no]})
         for i, c in enumerate(out):
             c["id"] = f"C{i + 1}"
         for g in grouped(out, inp):                         # 79.19.40.22 (item 1c): shown together, one slot
@@ -857,6 +961,12 @@ def fixed_charge(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]]) -> Dict[s
         first = next(c for c in cands if c["id"] == ids[0])
         return {"id": ids[0], "article": first["article"], "fixed": True, "why": "", "charged_ids": ids,
                 "frame_charged": True}
+    if guessed(inp):            # 79.19.40.45 (part 2a): a guess is never fixed -- reported, the step chooses
+        g_road = str((config().get("roads") or {}).get("guess") or GUESS_ROAD)
+        mine = [c for c in cands if c.get("road") == g_road]
+        g = next((c for c in mine if _A().same_article(c["article"], inp.get("settled_charge"))), None) or \
+            next(iter(mine), None)
+        return {"id": g["id"], "article": g["article"], "fixed": False, "why": "guess"} if g else {}
     c = next((c for c in cands if c.get("road") == road), None)
     if c is None:
         return {}
@@ -1027,6 +1137,8 @@ def human_text(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others: Seq
             note += " " + str(labels.get("charge_fixed_defence") or
                               "Tra gli articoli D puoi indicare una «linea difensiva».")
         parts += ["", note]
+    elif penal_view(inp) and guessed(inp):      # 79.19.40.45 (part 2c): no charge brought -- the step qualifies
+        parts += ["", str(labels.get("no_charge") or NO_CHARGE_NOTE)]
     elif penal_view(inp):           # 79.19.40.24 (item 1a): in a penal rito the «linea» is an offence
         parts += ["", str(labels.get("penal_lead") or
                           "Rito penale: la «linea» è uno dei reati candidati C; un altro articolo può sostenere al più "
@@ -1389,7 +1501,8 @@ def record_elements(label: str, inp: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def _line(c: Dict[str, Any], inp: Dict[str, Any], why: str, stato: str) -> Dict[str, Any]:
-    n = next((x for x in inp.get("norms") or [] if x.get("article") == c["article"]), None) or {}
+    n = next((x for x in list(inp.get("norms") or []) + list(inp.get("fed") or [])       # 79.19.40.45: a fed article
+              if x.get("article") == c["article"]), None) or {}
     return {"articolo": c["article"], "elemento_in_gioco": None, "elemento_id": None, "eid": None, "tesi": why,
             "tesi_modello": why, "cita_fatti": [], "cita_norma": [], "stato": stato, "candidato": c["id"],
             "strada": c.get("road") or (f"altro, {_grade_word(c.get('grade'))}" if str(c["id"]).startswith("R")
@@ -1549,6 +1662,43 @@ def given_list(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others: Seq
     return out
 
 
+def allowed_lead(cands: Sequence[Dict[str, Any]], penal: bool, lead_only: Sequence[str] = (), fixed_id: str = "",
+                 refused: Sequence[str] = ()) -> List[Dict[str, Any]]:
+    """79.19.40.45 (part 3): the C candidates still allowed as the «linea», in the candidates' order -- the fixed charge
+    or act alone when one is fixed; else none the fit said «no» to (verified or not), none refused in an attempt, on a
+    penal view an offence (or a charged article) only, with a note's lead offered one of them only."""
+    if fixed_id:
+        return [c for c in cands if c["id"] == fixed_id]
+    out = [c for c in cands if not c.get("fit_no") and not c.get("fit_said_no") and c["id"] not in set(refused)]
+    if penal:
+        out = [c for c in out if c.get("charged") or offence(c["article"])]
+    if lead_only:
+        out = [c for c in out if c["id"] in set(lead_only)]
+    return out
+
+
+def approved_fallback(allowed: Sequence[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], str]:
+    """79.19.40.45 (part 3): (the lead after a second invalid reply, fallback_by) -- the first allowed candidate with
+    the fit's verified «sì» («si»), else the first with a verified «dipende» («dipende»), else candidate 1 of them
+    («candidato_1»); (None, "") with none allowed."""
+    for want in (FALLBACK_SI, FALLBACK_DIPENDE):
+        c = next((x for x in allowed if str(x.get("fit") or "") == want), None)
+        if c is not None:
+            return c, want
+    return (allowed[0], FALLBACK_FIRST) if allowed else (None, "")
+
+
+def allowed_note(allowed: Sequence[Dict[str, Any]], refused: str = "") -> str:
+    """79.19.40.45 (part 3): the re-ask's lines -- the candidates still allowed as «linea», by id; the refused one
+    «subordinata» or «esclusa» only."""
+    labels = config().get("labels") or {}
+    note = str(labels.get("retry_allowed") or ALLOWED_NOTE).format(
+        ids=", ".join(f"{c['id']} (art. {c['article']})" for c in allowed) or "—")
+    if refused:
+        note += " " + str(labels.get("retry_refused") or REFUSED_NOTE).format(id=refused)
+    return note
+
+
 def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, Any]], str]] = None,
             started: Optional[float] = None) -> Dict[str, Any]:
     """B: the step on a ready input (analysis_step.inputs / civil_input) -- analysis_step.analyse's result keys and
@@ -1579,6 +1729,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
     replies: List[Dict[str, Any]] = []          # 79.19.40.20 (item 2b): every attempt's raw reply, for ARTICLE_TRACE
     status, error, analysis, got = A.NO_INPUT, "", None, None
     retry_note = ""
+    fallback_by = ""                            # 79.19.40.45 (part 3)
     if cands:
         messages = build_messages(inp, cands, others, defences)
         kwargs = request_kwargs()
@@ -1591,6 +1742,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
         # 79.19.40.29 (part 2b, NOTE_LEAD_ONLY): the note's lead candidates -- the «linea» one of them
         lead_only = [c["id"] for c in cands if c.get("note_lead")] if note_lead_only() else []
         lead_led: List[Dict[str, Any]] = []
+        refused_ids: List[str] = []                 # 79.19.40.45 (part 3): refused in an attempt
         records_led: List[Dict[str, Any]] = []      # 79.19.40.21 (item 2c): the R records named the «linea»
         non_offence_led: List[Dict[str, Any]] = []  # 79.19.40.24 (item 1c): the non-offences named the «linea»
         ordered = list_order()
@@ -1623,6 +1775,16 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
                                                             records_led[-1] if led_first else None,
                                                             non_offence_led[-1] if non_first else None,
                                                             lead_refused)
+                if fallback_approved():         # 79.19.40.45 (part 3): the ids still allowed as «linea», by id
+                    gone = next((r for r in reversed(list(over)) if r.get("outcome") == "refused"), None)
+                    refused_id = str((lead_refused or {}).get("id") or (non_offence_led[-1] if non_first else {}).get(
+                        "id") or (records_led[-1] if led_first else {}).get("id") or (gone or {}).get("id") or "")
+                    refused_ids.append(refused_id)
+                    extra = allowed_note(allowed_lead(cands, penal, lead_only, fixed_id, refused_ids), refused_id)
+                    from langchain_core.messages import HumanMessage
+                    again_messages = list(again_messages[:-1]) + [
+                        HumanMessage(content=f"{again_messages[-1].content}\n\n{extra}")]
+                    retry_note = f"{retry_note} {extra}".strip()
                 again = A.call_once(again_messages, call, remaining, attempt=2, kwargs=kwargs, parse=parse_for(False))
                 calls.append(_entry(2, again))
                 replies.append(_reply_entry(2, again))
@@ -1661,6 +1823,15 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
                 # 79.19.40.29 (part 2b, NOTE_LEAD_ONLY): the failed step's lead is the note's lead -- the first offered
                 lead_c = next(c for c in cands if c["id"] == lead_only[0])
                 counters["line_step_note_lead_fallback"] = 1
+            if fallback_approved():
+                # 79.19.40.45 (part 3, LINE_FALLBACK_APPROVED): the first allowed candidate with a verified «sì», else
+                # «dipende», else candidate 1 -- a fixed charge or act leads as before
+                if fixed_id:
+                    fallback_by = "addebito_fissato"
+                    lead_c = next((c for c in cands if c["id"] == fixed_id), lead_c)
+                else:
+                    pick, fallback_by = approved_fallback(allowed_lead(cands, penal, lead_only, "", refused_ids))
+                    lead_c = pick or lead_c
             analysis = fallback_analysis(inp, lead_c) if lead_c else None
         counters["line_step_over_fit_no"] = len(over)
         counters["line_step_note_lead_only"] = len(lead_led)
@@ -1706,6 +1877,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
              "charge_fixed": fixed, "defence_unlisted": unlisted,                            # 79.19.37.1
              "act_fixed": act,                                                                # 79.19.40.14
              "fallback": bool(counters["line_step_fallback"]), "tokens_out": counters["line_step_tokens_out"],
+             **({"fallback_by": fallback_by} if fallback_by else {}),                       # 79.19.40.45 (part 3)
              "record_lead_refused": list(records_led) if cands else [],                       # 79.19.40.21 (2c)
              "non_offence_lead_refused": list(non_offence_led) if cands else [],              # 79.19.40.24 (1c)
              "note_lead_only": list(lead_led) if cands else [],                               # 79.19.40.29 (2b)
@@ -1731,6 +1903,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
                        **({"tentato": trace["tentato"]} if "tentato" in trace else {}),
                        "subordinate": trace["subordinate"], "subordinates": trace["subordinates"],
                        "truncated": trace["truncated"], "fallback": trace["fallback"],
+                       **({"fallback_by": fallback_by} if fallback_by else {}),
                        "subs_dropped": trace["subs_dropped"], "defence": trace["defence"],
                        "over_fit_no": trace["over_fit_no"], "retry_note": trace["retry_note"],
                        "charge_forced": trace["charge_forced"], "charge_fixed": trace["charge_fixed"],

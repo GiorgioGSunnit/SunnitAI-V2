@@ -1909,6 +1909,19 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
         out["on_rule_pool"] = {k: [entry(r) for r in sorted(graded[k], key=kept_order) if r.get("passage")]
                                for k in records if k in graded}
     _log("rulings_for_record", log, (time.time() - t0) * 1000)
+    _log("rulings_filters", filter_sums(log, short))       # 79.19.40.45 (part 4b): uncut (verbose_logger)
+    return out
+
+
+def filter_sums(log: Dict[str, Any], short: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """79.19.40.45 (part 4b, a diagnostic): the record's sums over its articles of every FILTERS key (no_principle and
+    off_element among them), of «with_sentences», and the shortlisted rulings with no candidate sentence."""
+    arts = [a for a in (log.get("articles") or {}).values() if isinstance(a, dict)]
+    out: Dict[str, Any] = {f: sum(int((a.get("filters") or {}).get(f) or 0) for a in arts) for f in FILTERS}
+    out["with_sentences"] = sum(int(a.get("with_sentences") or 0) for a in arts)
+    out["shortlisted"] = len(short or [])
+    out["shortlisted_no_sentence"] = sum(1 for r in short or [] if not r.get("candidates"))
+    out["articles"] = len(arts)
     return out
 
 

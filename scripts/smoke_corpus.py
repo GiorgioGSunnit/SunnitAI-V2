@@ -18,13 +18,27 @@ Subcommands (docs/SMOKE_CORPUS.md has one example of each):
   frame --file PATH [--rito RITO]      the frame call alone: the frame_call line, each field with its ids and verified
   role --file PATH --client NAME [--rito RITO]
                                        the role call alone: client, ids, kinds, role
+  line --case PATH [--env F] [--compare]
+                                       79.19.40.45 (part 5): the pipeline on the case up to the line step, stopped
+                                       there (no answer written): the frame's rito and the stated charge or the
+                                       guess, the «before_line» feed, charge_alternatives, line_pool in full, the
+                                       roles, the lead with LINE_FROM_APPROVED / CHARGE_GUESS_OPEN /
+                                       LINE_FALLBACK_APPROVED as set -- with --compare the lead with all three off too
+                                       (the line step once more, on the state as it was before the «before_line» feed)
 
 Exit code: 0 done; 1 the step found nothing (fetch: an article not read; same-unit: no unit; name-step: nothing by
-either road; frame: status not ok; role: no id); 2 the step could not run (settings, graph, model).
+either road; frame: status not ok; role: no id; line: the line step not reached, or no lead); 2 the step could not
+run (settings, graph, model).
+
+«line» runs the pipeline's own functions (interactive_flow.request_case_first, as the API serves one request) and
+stops it when the line step returns: the writer, the rulings check and the article trace never run, and the reading
+store is read but not written (its no_write guard). The log lines are captured, not printed; the JSON lines below are
+what it prints.
 """
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import sys
 from pathlib import Path
@@ -163,6 +177,103 @@ def cmd_role(args) -> int:
     return 0 if got["ids"] else 1
 
 
+# --- line (79.19.40.45, part 5) -----------------------------------------------------------------------------------------
+
+class StopAtLine(BaseException):
+    """Raised when the line step returns: past every «except Exception» of the pipeline (_isolated), so nothing after
+    the line step runs."""
+
+
+def _lead(view: Any) -> str:
+    return str((((view or {}).get("analysis") or {}).get("linea_principale") or {}).get("articolo") or "")
+
+
+def run_to_line(text: str, run_flow=None) -> Dict[str, Any]:
+    """The pipeline up to the line step (run_flow: tests; else interactive_flow.request_case_first): {"seen": the log
+    lines [(event, data)], "state": the answer's state as the line step left it, "view": the step's view, "before":
+    a copy of the state before the «before_line» feed (or before the step, the feed not run), "reached": bool}."""
+    from src.rag import fit_feed, interactive_flow as flow, reading_store, verbose_logger
+    seen: List[tuple] = []
+    got: Dict[str, Any] = {"reached": False}
+    own = (verbose_logger.vlog, flow.analysis_step_run, fit_feed.before_line)
+
+    def keep(event, data=None, duration_ms=None):          # captured, never printed
+        seen.append((event, copy.deepcopy(data)))
+
+    def before(state, *a, **k):
+        got["before"] = copy.deepcopy(state)
+        return own[2](state, *a, **k)
+
+    def step(state):
+        got.setdefault("before", copy.deepcopy(state))
+        view = own[1](state)
+        got.update(state=state, view=view, reached=True)
+        raise StopAtLine()
+
+    verbose_logger.vlog, flow.analysis_step_run, fit_feed.before_line = keep, step, before
+    try:
+        with reading_store.no_write():                      # read-only: the store is read, never written
+            (run_flow or (lambda t: flow.request_case_first(t, "it", "")))(text)
+    except StopAtLine:
+        pass
+    finally:
+        verbose_logger.vlog, flow.analysis_step_run, fit_feed.before_line = own
+    got["seen"] = seen
+    return got
+
+
+def switches() -> Dict[str, bool]:
+    """The three switches as the app reads them (never the environment's text)."""
+    from src.rag import fit_feed, line_step
+    return {"LINE_FROM_APPROVED": fit_feed.line_from_approved(), "CHARGE_GUESS_OPEN": fit_feed.charge_guess_open(),
+            "LINE_FALLBACK_APPROVED": line_step.fallback_approved()}
+
+
+def lead_all_off(before: Dict[str, Any]) -> str:
+    """--compare: the line step once more on the state before the «before_line» feed, the three switches read off in
+    this process alone (the environment untouched)."""
+    from src.rag import fit_feed, interactive_flow as flow, line_step
+    own = (fit_feed.line_from_approved, fit_feed.charge_guess_open, line_step.fallback_approved)
+    off = lambda: False             # noqa: E731
+    fit_feed.line_from_approved = fit_feed.charge_guess_open = line_step.fallback_approved = off
+    try:
+        return _lead(flow.analysis_step_run(copy.deepcopy(before)))
+    finally:
+        fit_feed.line_from_approved, fit_feed.charge_guess_open, line_step.fallback_approved = own
+
+
+def cmd_line(args, run_flow=None) -> int:
+    from src.rag import fit_feed
+    text = Path(args.case).read_text(encoding="utf-8")
+    got = run_to_line(text, run_flow)
+    seen = got["seen"]
+    state = got.get("state") or {}
+    posture = state.get("posture") if isinstance(state.get("posture"), dict) else {}
+    guess = fit_feed.charge_guess(state) if state else {}
+    emit({"frame": {"rito": str(posture.get("rito") or posture.get("family") or ""),
+                    "stated_charge": guess.get("stated") or [], "guess": guess.get("guess") or "",
+                    "readings": guess.get("readings") or []},
+          "switches": switches()})
+    feed = next((d for e, d in seen if e == "fit_feed" and (d or {}).get("phase") == fit_feed.PHASE_BEFORE), None)
+    emit({"before_line": {"ran": feed is not None, "judged": len((feed or {}).get("judged") or []),
+                          "by_source": (feed or {}).get("by_source") or {}, "seconds": (feed or {}).get("seconds"),
+                          "verdicts": (feed or {}).get("verdicts") or {}}})
+    alts = next((d for e, d in seen if e == "charge_alternatives"), None)
+    if alts is not None:
+        emit({"charge_alternatives": alts})
+    pool = next((d for e, d in reversed(seen) if e == "line_pool"), None)
+    emit({"line_pool": (pool or {}).get("pool"), "slots": (pool or {}).get("slots")})
+    trace = ((state.get("analysis_step") or {}).get("line_step") or {}) if state else {}
+    emit({"roles": [{k: r.get(k) for k in ("id", "article", "ruolo", "perche")} for r in trace.get("roles") or []],
+          "fallback": bool(trace.get("fallback")), "fallback_by": trace.get("fallback_by") or ""})
+    lead = _lead(got.get("view"))
+    out = {"lead": lead, "reached": got["reached"]}
+    if args.compare and got.get("before") is not None:
+        out["lead_all_off"] = lead_all_off(got["before"])
+    emit(out)
+    return 0 if got["reached"] and lead else 1
+
+
 def main(argv: Sequence[str] = ()) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--env", default="", help="an env file loaded first (never printed)")
@@ -182,10 +293,14 @@ def main(argv: Sequence[str] = ()) -> int:
     p.add_argument("--file", required=True)
     p.add_argument("--client", required=True)
     p.add_argument("--rito", default="")
+    p = sub.add_parser("line")
+    p.add_argument("--case", required=True, help="a text file with the case, as a user would send it")
+    p.add_argument("--compare", action="store_true", help="also the lead with the three switches off")
+    p.add_argument("--env", dest="env_after", default=None, help="an env file loaded first (never printed)")
     args = ap.parse_args(list(argv) or None)
-    _setup(args.env)
+    _setup(getattr(args, "env_after", None) or args.env)
     run = {"fetch": cmd_fetch, "same-unit": cmd_same_unit, "name-step": cmd_name_step, "frame": cmd_frame,
-           "role": cmd_role}[args.cmd]
+           "role": cmd_role, "line": cmd_line}[args.cmd]
     try:
         return run(args)
     except Exception as exc:        # noqa: BLE001 -- the step could not run: said, the settings never printed

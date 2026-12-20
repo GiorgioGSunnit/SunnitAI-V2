@@ -1480,11 +1480,17 @@ def status_line(label: str, given: Dict[str, Any], verified: Optional[Dict[str, 
     return f"grado 2, {why}" if why else "grado 2"
 
 
+ELEMENTS_UNREAD_LINE = "- elementi non letti: il testo dell'articolo non è stato scomposto per questo caso"  # «bozza»
+
+
 def element_lines(verified: Optional[Dict[str, Any]], label: str) -> List[str]:
     """v79.19.20: a line's elements as the step verified them -- «- <element>: provato (S2, S4)», «… : da provare».
     v79.19.34: a matter part's line its part's."""
     items = next((v for _, a in _analyses(verified) for k, v in (a.get("elementi") or {}).items()
                   if _key(str(k)) == _key(label)), None) or []
+    if not items and any(_key(str(x)) == _key(label) for _, a in _analyses(verified)
+                         for x in a.get("elementi_non_letti") or []):
+        return [ELEMENTS_UNREAD_LINE]       # 79.19.40.45 (part 1d): a fed line whose record could not be read
     out = []
     for e in items:
         if not isinstance(e, dict):

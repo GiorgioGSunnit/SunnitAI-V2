@@ -60,11 +60,21 @@ MUST_SETTING, MUST_DEFAULT = "WRITER_MUST_ADDRESS", 8
 # governs the opinion form only.
 MUST_FORM_SETTING, MUST_FORM_DEFAULT = "WRITER_MUST_ADDRESS_FORM", 0
 MAX_SETTING, MAX_DEFAULT = "FIT_MAX_VERDICTS", 60
+# 79.19.40.45 (part 1, LINE_FROM_APPROVED, default off): the fit fed before the line step for every source that does
+# not need the line (before_line); the same unit after it, as today (after_line)
+LINE_FROM_APPROVED_FLAG = "LINE_FROM_APPROVED"
+# 79.19.40.45 (part 2, CHARGE_GUESS_OPEN, default off): a guessed charge is never fixed; on a penal frame its unit's
+# other offences (at most CHARGE_GUESS_K) are judged before the line step (charge_alternatives)
+CHARGE_GUESS_FLAG = "CHARGE_GUESS_OPEN"
+CHARGE_GUESS_K_SETTING, CHARGE_GUESS_K_DEFAULT = "CHARGE_GUESS_K", 3
+PHASE_BEFORE, PHASE_AFTER = "before_line", "after_line"
 
 # the fit's feed, in the order of 1f (the first: today's line candidates and records)
 SRC_RECORDS, SRC_SAME_UNIT, SRC_GRADE3, SRC_GRADE2, SRC_NAME, SRC_GENERAL = (
     "record", "stessa_unita", "grado_3", "grado_2", "nome_per_significato", "parte_generale")
+SRC_CHARGE_ALT = "alternativa_all_ipotesi"          # 79.19.40.45 (part 2b)
 FEED_ORDER = (SRC_SAME_UNIT, SRC_GRADE3, SRC_GRADE2, SRC_NAME, SRC_GENERAL)
+BEFORE_ORDER = (SRC_GRADE3, SRC_CHARGE_ALT, SRC_GRADE2, SRC_NAME, SRC_GENERAL)     # 79.19.40.45 (part 1a, 2b)
 APPROVED = ("si", "dipende")
 APPROVED_STATES = ("verified", "verified_weak")
 SAME_UNIT_FORMAT = {"type": "json_object"}
@@ -76,6 +86,15 @@ SAME_UNIT_SYSTEM = (
     "quali di queste rubriche potrebbero escludere, ridurre o estinguere la responsabilità o la pretesa su questi "
     "fatti. Rispondi solo con un oggetto JSON: {\"scelte\": [\"R…\", …]} (al più {k} id; nessuno se nessuna). Non "
     "copiare le rubriche.")
+# 79.19.40.45 (part 2b): the guessed charge's unit, read with another question (CHARGE_GUESS_OPEN's own call, the
+# same reply format as SAME_UNIT_SYSTEM's)
+CHARGE_ALT_SYSTEM = (
+    "Sei un avvocato penalista italiano. Ricevi le frasi del caso numerate (S1, S2, …), il reato ipotizzato dalla prima "
+    "lettura (nessun addebito è stato formulato) e le rubriche degli altri articoli della stessa partizione del codice, "
+    "numerate (R1, R2, …). Indica quali di questi altri reati potrebbero essere la qualificazione giuridica corretta "
+    "dei fatti. Rispondi solo con un oggetto JSON: {\"scelte\": [\"R…\", …]} (al più {k} id; nessuno se nessuna). Non "
+    "copiare le rubriche.")
+CHARGE_ALT_TITLE = "REATO IPOTIZZATO"             # 79.19.40.45 (part 2b): the guess's label in that call's message
 MUST_ADDRESS_LEAD = "Articoli da trattare uno per uno"
 MUST_ADDRESS_RULE = (
     "\nPer ciascuno degli «Articoli da trattare uno per uno»: argomentalo sul caso, oppure accantonalo in una frase che "
@@ -158,6 +177,20 @@ def must_address_form_n() -> int:
 
 def max_verdicts() -> int:
     return _int(MAX_SETTING, MAX_DEFAULT, 1)
+
+
+def line_from_approved() -> bool:
+    """79.19.40.45 (part 1): LINE_FROM_APPROVED, default off."""
+    return _flag(LINE_FROM_APPROVED_FLAG)
+
+
+def charge_guess_open() -> bool:
+    """79.19.40.45 (part 2): CHARGE_GUESS_OPEN, default off."""
+    return _flag(CHARGE_GUESS_FLAG)
+
+
+def charge_guess_k() -> int:
+    return _int(CHARGE_GUESS_K_SETTING, CHARGE_GUESS_K_DEFAULT, 1)
 
 
 def bound_on() -> bool:
@@ -262,16 +295,19 @@ def _same_unit_call(messages: List[Any]) -> str:
 
 
 def same_unit_choice(lead: str, rubrica: str, headings: Sequence[Dict[str, str]], facts: Sequence[Dict[str, Any]],
-                     k: int, call: Optional[Callable[[List[Any]], str]] = None) -> Tuple[List[str], str]:
-    """One call: (the chosen article numbers, at most k, in the reply's order; the error when the reply is invalid)."""
+                     k: int, call: Optional[Callable[[List[Any]], str]] = None,
+                     system: str = "", lead_title: str = "") -> Tuple[List[str], str]:
+    """One call: (the chosen article numbers, at most k, in the reply's order; the error when the reply is invalid).
+    79.19.40.45 (part 2b): system / lead_title -- charge_alternatives' own question (CHARGE_ALT_SYSTEM, «REATO
+    IPOTIZZATO»); empty: same_unit's, unchanged."""
     from langchain_core.messages import HumanMessage, SystemMessage
     ids = {f"R{i}": h["number"] for i, h in enumerate(headings, 1)}
     human = ("FRASI DEL CASO:\n" + "\n".join(f"{f.get('id')} {f.get('text')}" for f in facts or [])
-             + f"\n\nARTICOLO DELLA LINEA: {lead}{' — ' + rubrica if rubrica else ''}\n\nRUBRICHE:\n"
+             + f"\n\n{lead_title or 'ARTICOLO DELLA LINEA'}: {lead}{' — ' + rubrica if rubrica else ''}\n\nRUBRICHE:\n"
              + "\n".join(f"R{i} art. {h['number']} — {h['heading'] or '(senza rubrica)'}"
                          for i, h in enumerate(headings, 1)))
     try:
-        raw = str((call or _same_unit_call)([SystemMessage(content=SAME_UNIT_SYSTEM.replace("{k}", str(k))),
+        raw = str((call or _same_unit_call)([SystemMessage(content=(system or SAME_UNIT_SYSTEM).replace("{k}", str(k))),
                                              HumanMessage(content=human)]) or "")
     except Exception as exc:        # noqa: BLE001 -- no choice: nothing added, logged
         return [], f"chiamata fallita: {type(exc).__name__}"
@@ -446,6 +482,199 @@ def graded_unjudged(state: Dict[str, Any], grade: int) -> List[str]:
     return out
 
 
+# --- 79.19.40.45 (part 2): a guessed charge ---------------------------------------------------------------------------------
+
+def stated_charge(state: Dict[str, Any]) -> List[str]:
+    """Part 2: the charge the frame verified (interactive_flow.frame_charged: the «charged» candidates); [] none."""
+    try:
+        return [str(x) for x in _flow().frame_charged(state) if x]
+    except Exception:           # noqa: BLE001 -- nothing read: no stated charge
+        return []
+
+
+def charge_guess(state: Dict[str, Any]) -> Dict[str, Any]:
+    """Part 2: {"guess": the first reading's charge with no verified charge behind it -- posture.choose_charge's
+    article (state["charge"]), else the first of the readings' offences --, "readings", "stated": the verified charge,
+    "penal": the held frame is penal on it}. «guess» "" with a stated charge or none read."""
+    from . import analysis_step, case_frame
+    charge = state.get("charge") if isinstance(state.get("charge"), dict) else {}
+    readings = [str(x) for x in (charge or {}).get("readings") or [] if x]
+    stated = stated_charge(state)
+    guess = "" if stated else str((charge or {}).get("article") or "") or next(iter(readings), "")
+    try:
+        held = case_frame.held(state)
+        frame = case_frame._frame(held) if held else {}
+        penal = bool(guess) and analysis_step.penal_frame(frame, guess)
+    except Exception:           # noqa: BLE001 -- the frame unread: not penal
+        penal = False
+    return {"guess": guess, "readings": readings, "stated": stated, "penal": penal}
+
+
+def charge_alternatives(state: Dict[str, Any], guess: str, have: Dict[Tuple[str, str], Dict[str, Any]],
+                        query: Optional[Callable[[str, str], List[Dict[str, Any]]]] = None,
+                        call: Optional[Callable[[List[Any]], str]] = None,
+                        fetch: Optional[Callable] = None) -> Tuple[List[str], Dict[str, Any]]:
+    """Part 2b: (the labels the call chose in the guess's smallest unit -- same_unit_read --, at most CHARGE_GUESS_K;
+    the log {guess, unit, headings, chosen, verdicts, seconds} -- the verdicts added by before_line). One call, by
+    numbers, same_unit's call and deadline with CHARGE_ALT_SYSTEM's question. A text with no unit: nothing, its why."""
+    from . import applicability
+    t0 = time.time()
+    log: Dict[str, Any] = {"guess": guess, "unit": "", "headings": 0, "chosen": [], "verdicts": {}, "seconds": 0.0}
+    num, code = _flow()._parse_label(guess)
+    unit, row, why = same_unit_read(guess, have, query, fetch)
+    if why:
+        log.update(why=why, seconds=round(time.time() - t0, 2))
+        return [], log
+    log.update(unit=f"{unit['level']} {unit['name']}".strip(), headings=len(unit["headings"]))
+    rubrica = str(((row or {}).get("s") or {}).get("titolo_articolo") or "")
+    facts = applicability.facts_input(state.get("sentences") or _flow().case_sentences(state))
+    chosen, error = same_unit_choice(guess, rubrica, unit["headings"], facts, charge_guess_k(), call,
+                                     system=CHARGE_ALT_SYSTEM, lead_title=CHARGE_ALT_TITLE)
+    if error:
+        log["why"] = error
+    labels = [label_of((n, code)) for n in chosen]
+    log.update(chosen=labels, seconds=round(time.time() - t0, 2))
+    return labels, log
+
+
+# --- 79.19.40.45 (part 1a): the fit before the line step ------------------------------------------------------------------
+
+def before_line_on() -> bool:
+    """Part 1a / 2b: the «before_line» phase runs -- LINE_FROM_APPROVED, or CHARGE_GUESS_OPEN (its alternatives only)."""
+    return line_from_approved() or charge_guess_open()
+
+
+def _phase_log(state: Dict[str, Any], phase: str, feed_log: Dict[str, Any], send: Sequence[Tuple[str, str]],
+               order: Sequence[str]) -> None:
+    b = budget(state)
+    _vlog("fit_feed", {**{k: v for k, v in feed_log.items() if k != "sources"}, "phase": phase,
+                       "by_source": {s: sum(1 for _, y in send if y == s) for s in order}})
+    _vlog("fit_budget", {**b, "phase": phase})
+
+
+def before_line(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequence[Dict[str, Any]], dead: set,
+                judge: Optional[Callable] = None, fetch: Optional[Callable] = None,
+                query: Optional[Callable] = None, call: Optional[Callable] = None,
+                nearest: Optional[Callable] = None) -> List[Dict[str, Any]]:
+    """Part 1a: the fit fed before the line step, for every source that does not need the line -- the records graded
+    3 then 2 the fit has not judged (FIT_GRADE2), the guessed charge's alternatives (part 2b: CHARGE_GUESS_OPEN, a
+    penal frame, after grade 3), the name step (NAME_STEP_BY_MEANING), the general part (GENERAL_PART_GATE false) --
+    in BEFORE_ORDER, under the FIT_MAX_VERDICTS bound, with after_line's judge and log lines (phase «before_line»).
+    LINE_FROM_APPROVED off: the alternatives alone. What the judge reads: the rows (have), the records, the sentences,
+    the held frame's context, the posture's role and the case text -- nothing the line step produces. The verdicts
+    merged into state["applicability"]["verdicts"], the judge's judgments (when it gives them: _co_cited_judge under
+    state["_fit_keep_judgments"]) appended to its «judgments» (the line step reads the cited facts there); the rows read
+    kept in state["rows"] (analysis_step.inputs reads an article with no record from them) and returned (the writer's).
+    state["fit_feed_before"] {sources, judged} -- the line step's feed (analysis_step.inputs: «fed»)."""
+    from . import opinion_writer
+    if not before_line_on():
+        return []
+    flow = _flow()
+    t0 = time.time()
+    records = state.get("records") or {}
+    have = {flow._key(r["_article"]): r for r in rows or [] if r.get("_article")}
+    for r in flow._restored_rows(list(state.get("reserve") or []) + list(state.get("general_part_rows") or [])):
+        if r.get("_article"):
+            have.setdefault(flow._key(r["_article"]), r)
+    full = line_from_approved()
+    feed: List[Tuple[str, str]] = []
+    phases: Dict[str, float] = {}
+    if full and grade2_on():
+        feed += [(x, SRC_GRADE3) for x in graded_unjudged(state, 3)]
+    alt_log: Optional[Dict[str, Any]] = None
+    guess = charge_guess(state) if charge_guess_open() else {}
+    if guess.get("guess") and guess.get("penal"):          # part 2b: penal only
+        t = time.time()
+        alts, alt_log = charge_alternatives(state, guess["guess"], have, query, call, fetch)
+        feed += [(x, SRC_CHARGE_ALT) for x in alts]
+        phases["charge_alternatives"] = round(time.time() - t, 2)
+    if full and grade2_on():
+        feed += [(x, SRC_GRADE2) for x in graded_unjudged(state, 2)]
+    named: Dict[str, str] = {}
+    if full and name_step_on():
+        t = time.time()
+        for x, inst in name_step(state, nearest):
+            feed.append((x, SRC_NAME))
+            named[x] = inst
+        phases["name_step"] = round(time.time() - t, 2)
+    if full and not general_part_gate_on():
+        feed += [(x, SRC_GENERAL) for x in state.get("general_part_open") or []]
+    judged = judged_keys(state)
+    seen: set = set()
+    todo: List[Tuple[str, str]] = []
+    skipped: List[Dict[str, str]] = []
+    for label, source in feed:
+        k = key_of(label)
+        if k in seen:
+            continue
+        seen.add(k)
+        if k in judged:
+            continue
+        if k in dead:
+            skipped.append({"article": label, "source": source, "why": "escluso (abrogato o rimosso)"})
+            continue
+        if opinion_writer.procedure_article(label, records.get(label)):
+            skipped.append({"article": label, "source": source, "why": "procedura: non giudicato"})
+            continue
+        todo.append((label, source))
+    b = budget(state)
+    room = max(0, b["limit"] - b["judged"])
+    send, left = todo[:room], todo[room:]
+    b["left_out"] += [{"article": x, "source": s} for x, s in left]
+    missing = [x for x, _ in send if key_of(x) not in have]
+    t = time.time()
+    added = opinion_writer.graph_rows(missing, fetch) if missing else []
+    if missing:
+        phases["rows"] = round(time.time() - t, 2)
+    for r in added:
+        have.setdefault(flow._key(r["_article"]), r)
+    labels = [x for x, _ in send if key_of(x) in have]
+    no_text = [x for x, _ in send if key_of(x) not in have]
+    got: Dict[str, Dict[str, Any]] = {}
+    calls: List[Dict[str, Any]] = []
+    if labels:
+        t = time.time()
+        state.pop("fit_calls_last", None)
+        state["_fit_keep_judgments"] = True
+        try:
+            got = (judge or flow._co_cited_judge)(state, posture, labels, have) or {}
+        finally:
+            state.pop("_fit_keep_judgments", None)
+        phases["judge"] = round(time.time() - t, 2)
+        calls = [{k: c.get(k) for k in ("batch", "norms", "seconds", "status", "retried", "retry", "deadline_s")
+                  if c.get(k) is not None} for c in state.pop("fit_calls_last", None) or [] if isinstance(c, dict)]
+        fit = state.setdefault("applicability", {"judge": "writer", "verdicts": {}})
+        fit.setdefault("verdicts", {}).update(got)
+        new = [j for j in state.pop("fit_judgments_last", None) or [] if isinstance(j, dict)]
+        if new:
+            fit["judgments"] = list(fit.get("judgments") or []) + new
+    if added:
+        state["rows"] = list(state.get("rows") or []) + [flow._compact_row(r) for r in added]
+    b["judged"] += len(labels)
+    seconds = round(time.time() - t0, 2)
+    b["seconds"] = round(float(b.get("seconds") or 0) + seconds, 2)
+    sources = {x: s for x, s in send}
+    feed_log = {"sources": sources, "judged": labels, "left_out": [{"article": x, "source": s} for x, s in left],
+                "no_text": no_text, "skipped": skipped,
+                "verdicts": {x: (got.get(x) or {}).get("fit") for x in labels}, "seconds": seconds,
+                "phases": phases, **({"calls": calls} if calls else {})}
+    prior = state.get("fit_feed") if isinstance(state.get("fit_feed"), dict) else {}
+    state["fit_feed"] = {**prior, **feed_log, "sources": {**(prior.get("sources") or {}), **sources}}
+    state["fit_feed_before"] = {"sources": dict(sources), "judged": list(labels),
+                                "alternatives": list((alt_log or {}).get("chosen") or [])}
+    if named and isinstance(state.get("name_step"), dict):
+        for e in state["name_step"]["institutes"]:
+            if e["by"] == "meaning":
+                e["verdicts"] = {x: (got.get(x) or {}).get("fit") for x in e["candidates"]}
+        _vlog("name_step", state["name_step"])
+    if alt_log is not None:
+        alt_log["verdicts"] = {x: (got.get(x) or verdicts(state).get(x) or {}).get("fit") for x in alt_log["chosen"]}
+        state["charge_alternatives"] = alt_log
+        _vlog("charge_alternatives", alt_log)
+    _phase_log(state, PHASE_BEFORE, feed_log, send, BEFORE_ORDER)
+    return added
+
+
 def after_line(state: Dict[str, Any], verified: Optional[Dict[str, Any]], posture: Dict[str, Any],
                rows: Sequence[Dict[str, Any]], dead: set, judge: Optional[Callable] = None,
                fetch: Optional[Callable] = None, query: Optional[Callable] = None,
@@ -472,17 +701,18 @@ def after_line(state: Dict[str, Any], verified: Optional[Dict[str, Any]], postur
     if same_unit_on() and lines:
         feed += [(x, SRC_SAME_UNIT) for x in same_unit(state, lines[0], have, query, call, fetch)]
         phases["same_unit"] = round(time.time() - t, 2)
-    if grade2_on():
+    moved = line_from_approved()        # 79.19.40.45 (part 1a): every source but the same unit fed before the line
+    if grade2_on() and not moved:
         feed += [(x, SRC_GRADE3) for x in graded_unjudged(state, 3)]
         feed += [(x, SRC_GRADE2) for x in graded_unjudged(state, 2)]
     named: Dict[str, str] = {}
-    if name_step_on():
+    if name_step_on() and not moved:
         t = time.time()
         for x, inst in name_step(state, nearest):
             feed.append((x, SRC_NAME))
             named[x] = inst
         phases["name_step"] = round(time.time() - t, 2)
-    if not general_part_gate_on():
+    if not general_part_gate_on() and not moved:
         feed += [(x, SRC_GENERAL) for x in state.get("general_part_open") or []]
     judged = judged_keys(state)
     line_keys = {key_of(x) for x in lines}
@@ -537,11 +767,14 @@ def after_line(state: Dict[str, Any], verified: Optional[Dict[str, Any]], postur
                 "phases": phases, **({"calls": calls} if calls else {})}
     prior = state.get("fit_feed") if isinstance(state.get("fit_feed"), dict) else {}
     state["fit_feed"] = {**prior, **feed_log, "sources": {**(prior.get("sources") or {}), **sources}}
-    if name_step_on() and isinstance(state.get("name_step"), dict):
+    if name_step_on() and not moved and isinstance(state.get("name_step"), dict):
         for e in state["name_step"]["institutes"]:
             if e["by"] == "meaning":
                 e["verdicts"] = {x: (got.get(x) or {}).get("fit") for x in e["candidates"]}
         _vlog("name_step", state["name_step"])
+    if "fit_feed_before" in state:      # 79.19.40.45 (part 1a): once per phase, each with its «phase»
+        _phase_log(state, PHASE_AFTER, feed_log, send, FEED_ORDER)
+        return added
     _vlog("fit_feed", {**{k: v for k, v in feed_log.items() if k != "sources"},
                        "by_source": {s: sum(1 for _, y in send if y == s) for s in FEED_ORDER}})
     _vlog("fit_budget", b)

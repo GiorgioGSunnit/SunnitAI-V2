@@ -397,9 +397,14 @@ def test_part4_role_and_frame_print_their_lines(monkeypatch, capsys, tmp_path):
 
 def test_part4_the_script_writes_nothing_and_prints_no_setting():
     text = SCRIPT.read_text(encoding="utf-8")
-    for word in ("CREATE ", "MERGE ", "DETACH", "DELETE ", " SET ", "write_text", "open(", "reading_store",
+    import re
+    for word in ("CREATE ", "MERGE ", "DETACH", "DELETE ", " SET ", "write_text",
                  "os.environ[", "print(os.", "getenv("):
         assert word not in text, word
+    assert not re.search(r"(?<!\w)open\(", text)      # the builtin (79.19.40.45: not charge_guess_open)
+    # 79.19.40.45 (part 5): the reading store named only to keep it unwritten (its no_write guard, «line»)
+    assert set(re.findall(r"reading_store(?:\.(\w+))?", text)) <= {"", "no_write"}
+    assert "with reading_store.no_write():" in text
     out = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True, cwd=str(ROOT))
     assert out.returncode == 0 and "fetch" in out.stdout and "same-unit" in out.stdout
     doc = (ROOT / "docs" / "SMOKE_CORPUS.md").read_text(encoding="utf-8")

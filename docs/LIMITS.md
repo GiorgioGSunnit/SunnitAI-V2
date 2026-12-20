@@ -852,6 +852,31 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   2d: the aggravating test reads the method's circumstance table and the rubrica only; a special law's aggravating
   article with another rubrica is taken as a ground. 2e: the defence line is read by rule -- an article cited (the
   first), else a reply of 2 words to 400 characters; a longer reply is not read as a line.
+- **The line from what the fit approved, a guessed charge, the fallback (79.19.40.45; LINE_FROM_APPROVED,
+  CHARGE_GUESS_OPEN, LINE_FALLBACK_APPROVED, all off).**
+  - **More calls before the line step.** With LINE_FROM_APPROVED the fit calls on grade 3, grade 2, the name step and
+    the general part run before the line step instead of after it: the line step starts later by that time. Nothing
+    ran beside the line step before, so nothing that ran side by side now runs in sequence; the seconds move, the
+    bound (FIT_MAX_VERDICTS) is the same.
+  - **A record built late.** A lead or subordinate with no record gets one after the line step's reply: one link call
+    (issue_records.link), inside what is left of the step's reserve. When the reserve is spent, or the text splits
+    into no element, the line keeps its role and the writer reads «elementi non letti»: no element of it is argued
+    from the facts.
+  - **The same unit after the line.** The same unit's articles are judged after the line step, as before: they are
+    never candidates for the line.
+  - **«Sì» means the fit's verified or weak-verified «sì».** A «sì» the verification did not confirm counts as not
+    judged; a «no» never enters the pool.
+  - **The guess.** A guess is any charge the frame did not verify, including one the user wrote and the frame did
+    not confirm. It is never fixed. When the line step itself produces no analysis (every candidate a verified «no»),
+    the old fallback (analysis_step.settled_line) can still lead with it.
+  - **The alternatives.** They come from the guess's smallest unit (Sezione, else Capo) only. A guess in a text with
+    no unit gets none; an offence in another Capo is never proposed.
+  - **The fallback.** A fixed charge or act still leads after two invalid replies (fallback_by «addebito_fissato»).
+  - **Diagnostics.** The uncut lines (line_pool, line_candidates, line_candidate_order, the line step's roles,
+    writer_coverage, the fit feed's verdicts, rulings_filters) make the log longer on cases with many articles.
+  - **smoke_corpus.py line.** It runs the pipeline up to the line step: the model and the graph are called as in an
+    answer (intake, frame, first reading, retrieval, grading, the fit, the line step), so it takes most of an
+    answer's time. The reading store is read and not written.
 - **Charge fetch, number check, role and smoke check (79.19.40.44).**
   - **The charge's law.** It is resolved only through data/special_laws.json and data/corpus_expected.json (their archive
     names), else through a document's name. A special law neither table names, and whose citation no document's name

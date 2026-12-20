@@ -11,6 +11,10 @@ logger = logging.getLogger("sunnitai.verbose")
 # dry run cannot be read without (27 Oct).
 FULL_KEYS = {"facts", "rules", "issues", "traceback", "prompt", "partial_reply", "late_reply",   # v79.19.1 (item 2)
              "opinion_text", "opinion_checks"}                                                   # v79.19.9 (Part 2)
+# 79.19.40.45 (part 4a): printed whole for these events only -- None: every field; a set: those fields. The 100-character
+# cut (_emit) stays for every other event and field.
+FULL_EVENT_KEYS = {"line_pool": None, "line_candidates": None, "line_candidate_order": None, "line_step": {"roles"},
+                   "writer_coverage": None, "fit_feed": {"verdicts"}, "rulings_filters": None}
 # Printed whatever VERBOSE_LOGGING says: an exception the pipeline caught, with its traceback (v45d: a run failed with
 # only "'bool' object is not iterable" to go on).
 ALWAYS_EVENTS = {"pipeline_exception", "intake"}     # v61: the request's intake, whatever VERBOSE_LOGGING says
@@ -47,8 +51,9 @@ def _emit(event: str, data: dict = None, duration_ms: float = None):
     if duration_ms is not None:
         parts.append(f"duration={duration_ms:.1f}ms")
     if data:
+        whole = FULL_EVENT_KEYS.get(event, ()) if event in FULL_EVENT_KEYS else ()
         for k, v in data.items():
-            if k in FULL_KEYS:
+            if k in FULL_KEYS or whole is None or k in whole:
                 parts.append(f"{k}={json.dumps(v, ensure_ascii=False, default=str)}")
             else:
                 parts.append(f"{k}={repr(v)[:100]}")

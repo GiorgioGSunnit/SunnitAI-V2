@@ -457,12 +457,33 @@ def _merge_values(values: List[Any], who: List[int], contributed: List[Dict[str,
 
 # --- the turn's end ----------------------------------------------------------------------------------------------------
 
+# 79.19.40.45 (part 5): a read-only run (scripts/smoke_corpus.py line) -- the store read as ever, never written
+_NO_WRITE: "contextvars.ContextVar[bool]" = contextvars.ContextVar("reading_store_no_write", default=False)
+
+
+class no_write:
+    """with reading_store.no_write(): finish unbinds the turn's entry and writes nothing (logged «not_saved», why
+    «read-only run»)."""
+
+    def __enter__(self):
+        self._token = _NO_WRITE.set(True)
+        return self
+
+    def __exit__(self, *exc):
+        _NO_WRITE.reset(self._token)
+        return False
+
+
 def finish() -> Optional[str]:
-    """The entry written (its path) when this turn made any call and no step went missing; then unbound. Never fails."""
+    """The entry written (its path) when this turn made any call and no step went missing; then unbound. Never fails.
+    79.19.40.45: inside no_write, nothing written."""
     entry = active()
     if entry is None:
         return None
     _bind(None)
+    if _NO_WRITE.get():
+        _log(EVENT, {"result": "not_saved", "key": entry.key, "why": "read-only run"})
+        return None
     from . import channel_guard
     gone = channel_guard.seen()
     _set_status(REFUSED if entry.refused else (HIT if entry.hit and not entry.made else (PARTIAL if entry.hit else MISS)),

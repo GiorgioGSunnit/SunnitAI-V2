@@ -8528,10 +8528,19 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     state.pop("rulings_check", None)        # v79.19.33: the check may run before the step (step_rulings)
     state.pop("rulings_funnel", None)       # 79.19.40.30 (part 3a): this answer's own
     state.pop("rulings_on_rule", None)      # 79.19.40.30 (part 3b): the writer's, this answer's own
+    state.pop("fit_feed_before", None)      # 79.19.40.45 (part 1a): this answer's own
+    state.pop("charge_alternatives", None)
     if analysis_flag():
         if opinion_flag():          # v79.19.33 (RULINGS_REASONING): the rulings on the step's likely lines, checked
             mark("rulings_check")   # against the case before it -- a kept one's rule an element the step may take
             _isolated("rulings_before_step", lambda: step_rulings(state, all_rows, case))
+        from . import fit_feed
+        if opinion_flag() and fit_feed.before_line_on():
+            # 79.19.40.45 (part 1a, LINE_FROM_APPROVED; 2b, CHARGE_GUESS_OPEN): the fit fed before the line step for
+            # every source that does not need the line -- its verdicts are the line step's (line_candidates)
+            mark("fit_feed_before")
+            all_rows = list(all_rows) + list(_isolated("fit_feed_before", lambda: fit_feed.before_line(
+                state, posture, all_rows, dead), []) or [])
         mark("analysis_step")
         from . import analysis_step         # a step that raised: the leading line «da determinare», never the old one
         verified = _isolated("analysis_step", lambda: analysis_step_run(state), None) or analysis_step.view(None, None)
@@ -10444,6 +10453,8 @@ def _co_cited_judge(state: Dict[str, Any], posture: Dict[str, Any], labels: List
     # 79.19.40.39.1 (part 5d): the calls' own times (status, seconds, a retry, the form re-ask) for fit_feed's log
     state["fit_calls_last"] = list(((result or {}).get("timing") or {}).get("calls") or []) \
         if isinstance(result, dict) else []
+    if state.get("_fit_keep_judgments") and isinstance(result, dict):   # 79.19.40.45 (part 1a): fit_feed.before_line
+        state["fit_judgments_last"] = [{k: r.get(k) for k in FIT_KEPT_KEYS} for r in result.get("judgments") or [] if r]
     return applicability.second_judge(result)
 
 
@@ -11211,6 +11222,126 @@ def analysis_flag() -> bool:
     return analysis_step.enabled()
 
 
+LINE_RECORD_TOPIC = "linea dal giudizio di applicabilità"      # 79.19.40.45 (part 1d): the built record's topic «bozza»
+LINE_RECORD_KEPT = "linea scelta tra gli articoli approvati dal giudizio"   # its «kept» reason «bozza»
+LINE_RECORD_EVENT = "line_record"
+LINE_RECORD_WHY = {"no_row": "testo dell'articolo non letto", "reserve": "riserva del passo esaurita",      # «bozza»
+                   "build": "costruzione fallita: {error}", "no_element": "nessun elemento letto nel testo",
+                   "link": "collegamento ai fatti fallito: {error}"}
+
+
+def line_record(state: Dict[str, Any], label: str, row: Optional[Dict[str, Any]], seconds: float,
+                link: Optional[Callable] = None) -> Tuple[Optional[Dict[str, Any]], str]:
+    """79.19.40.45 (part 1d): (the record of an article with none, built as any record is -- issue_records.build on one
+    topic of it, its requisites numbered after the records', then linked to the case's sentences by
+    issue_records.link, one bounded call --, why its elements could not be read: "" when read). The record (when
+    built) kept in state["records"]; None when the row is missing or the build raised."""
+    from . import issue_records
+    if row is None:
+        return None, LINE_RECORD_WHY["no_row"]
+    if seconds <= 1:
+        return None, LINE_RECORD_WHY["reserve"]
+    try:
+        analysis = _restored_analysis(state.get("analysis") or {})
+        built = issue_records.build([{"title": LINE_RECORD_TOPIC, "articles": [label], "planned": 1}], [row],
+                                    analysis, state.get("questions") or [])
+        rec = built.get(label) or next(iter(built.values()), None)
+    except Exception as exc:        # noqa: BLE001 -- the build failing: the role stands, the elements unread
+        return None, LINE_RECORD_WHY["build"].format(error=type(exc).__name__)
+    if not isinstance(rec, dict):
+        return None, LINE_RECORD_WHY["build"].format(error="nessuna scheda")
+    rec["kept"] = list(dict.fromkeys(list(rec.get("kept") or []) + [LINE_RECORD_KEPT]))
+    records = state.setdefault("records", {})
+    n = max([int(m.group(1)) for r in records.values() if isinstance(r, dict) for q in r.get("requisites") or []
+             for m in [re.match(r"R(\d+)$", str(q.get("id") or ""))] if m] or [0])
+    p = max([int(m.group(1)) for r in records.values() if isinstance(r, dict) for q in r.get("procedibilita") or []
+             for m in [re.match(r"P(\d+)$", str(q.get("id") or ""))] if m] or [0])
+    for q in rec.get("requisites") or []:
+        n += 1
+        q["id"] = f"R{n}"
+    for q in rec.get("procedibilita") or []:
+        p += 1
+        q["id"] = f"P{p}"
+    why = ""
+    if not rec.get("requisites"):
+        why = LINE_RECORD_WHY["no_element"]
+    else:
+        sents = state.get("sentences") or case_sentences(state)
+        try:
+            log = (link or issue_records.link)({label: rec}, [{"title": LINE_RECORD_TOPIC}], [[label]], sents,
+                                               seconds=min(issue_records.LINK_SECONDS, seconds))
+            err = next((e.get("error") for e in (log or {}).get("topics") or [] if e.get("error")), "")
+            why = LINE_RECORD_WHY["link"].format(error=err) if err else ""
+        except Exception as exc:    # noqa: BLE001 -- the link failing: the elements unread
+            why = LINE_RECORD_WHY["link"].format(error=type(exc).__name__)
+        by_id = {x["id"]: x for x in sents if isinstance(x, dict) and x.get("id")}
+        for q in list(rec.get("requisites") or []) + list(rec.get("procedibilita") or []):
+            issue_records.settle(q, by_id)
+        rec["verdict"] = issue_records.verdict(rec)
+    records[label] = issue_records.jsonable({label: rec})[label]
+    return records[label], why
+
+
+def line_records(state: Dict[str, Any], inp: Optional[Dict[str, Any]], result: Dict[str, Any], started: float,
+                 build: Optional[Callable] = None) -> List[Dict[str, Any]]:
+    """79.19.40.45 (part 1d, LINE_FROM_APPROVED): each candidate with no record (a fed article: the name step's, the
+    guess's alternatives, the general part's) the step named «linea» or «subordinata» gets a record (line_record; build:
+    tests), inside the step's reserve (line_step.reserve_s from the step's start). The input then holds it as a norm
+    and a graded record, and the analysis' «elementi» of the line are read from it (line_step.record_elements). A build
+    that fails leaves the role; the analysis lists the article in «elementi_non_letti» (the writer: «elementi non
+    letti»). Logged line_record {article, role, built, read, why, elements, seconds} per article."""
+    from . import analysis_step, fit_feed, line_step
+    analysis = (result or {}).get("analysis")
+    if not fit_feed.line_from_approved() or not isinstance(inp, dict) or not isinstance(analysis, dict):
+        return []
+    cands = {c["article"]: c for c in ((result or {}).get("line_step") or {}).get("candidates") or []
+             if isinstance(c, dict) and c.get("no_record")}
+    out: List[Dict[str, Any]] = []
+    rows = _restored_rows(state.get("rows") or [])
+    have = {_key(r["_article"]): r for r in rows if r.get("_article")}
+    for kind, line in analysis_step.line_entries(analysis):
+        label = str(line.get("articolo") or "")
+        if kind == analysis_step.DEFENCE_LINE or label not in cands:
+            continue
+        t = time.time()
+        left = line_step.reserve_s() - (time.time() - started)
+        row = have.get(_key(_parse_label(label)))
+        rec, why = (build or line_record)(state, label, row, left)
+        elements: List[Dict[str, Any]] = []
+        if rec is not None:
+            fed = next((n for n in inp.get("fed") or [] if n.get("article") == label), {})
+            norm = _ap_norm(label, row, rec, rows, fed)
+            shaped = analysis_step.make_input(inp.get("frame"), [norm], [])["norms"]
+            inp["norms"] = [n for n in inp.get("norms") or [] if n.get("article") != label] + shaped
+            inp["graded"] = [g for g in inp.get("graded") or [] if g.get("article") != label] + [
+                {"article": label, "grade": rec.get("grade"), "rubrica": str(rec.get("rubrica") or ""),
+                 "elements": [{"id": str(q.get("id") or ""), "text": str(q.get("text") or ""),
+                               "status": str(q.get("status") or ""), "contested": bool(q.get("contested_by"))}
+                              for q in rec.get("requisites") or [] if isinstance(q, dict)]}]
+            elements = line_step.record_elements(label, inp)
+        analysis.setdefault("elementi", {})[label] = elements
+        if why or not elements:
+            unread = analysis.setdefault("elementi_non_letti", [])
+            if label not in unread:
+                unread.append(label)
+        entry = {"article": label, "role": kind, "built": rec is not None, "read": not why and bool(elements),
+                 "why": why, "elements": len(elements), "seconds": round(time.time() - t, 2)}
+        out.append(entry)
+        _log(LINE_RECORD_EVENT, entry)
+    return out
+
+
+def _ap_norm(label: str, row: Optional[Dict[str, Any]], rec: Dict[str, Any], rows: Sequence[Dict[str, Any]],
+             fed: Dict[str, Any]) -> Dict[str, Any]:
+    """79.19.40.45 (part 1d): the new record as the step's norm (applicability.norm_input), its fit as the fed one's."""
+    from . import applicability
+    n = applicability.norm_input(label, row, rec, rows)
+    for k in ("fit", "fit_check", "fit_no_verified"):
+        if fed.get(k) not in (None, ""):
+            n[k] = fed[k]
+    return n
+
+
 def analysis_step_run(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """v79.15.0 (build B, ANALYSIS_STEP): the verified analysis step on the answer's state (analysis_step.run: the held
     frame's verified fields, the records left after applicability_fit, the sentences, the questions) -- its result in
@@ -11251,6 +11382,8 @@ def analysis_step_run(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                             line_step.analyse if line_step.enabled() else analysis_step.analyse, civ_inp)
         pool.shutdown(wait=False)
     result = analysis_step.run(state, inp=inp, started=t0)
+    # 79.19.40.45 (part 1d): a line with no record gets one, inside the step's reserve
+    _isolated("line_records", lambda: line_records(state, inp, result, t0))
     for taken in ((result.get("analysis") or {}).get("element_from_ruling") or []):      # v79.19.33
         _log("element_from_ruling", {k: taken.get(k) for k in ("article", "ruling", "sids", "esito", "eid")})
     state["analysis_step"] = _jsonable({k: result.get(k) for k in ("status", "error", "analysis", "counters",

@@ -1,0 +1,251 @@
+{
+ "administrative": {
+  "cands": [],
+  "fixed": {},
+  "human": "CLIENTE\nIl caso non dice da quale parte stia il cliente, Gamma S.r.l.,.\n\nFATTI DEL CASO\nS1. Alfa ha venduto a Beta un'auto dichiarandola senza difetti.\nS2. Beta ha pagato il prezzo e dopo un mese il motore si è rotto.\n\nDOMANDE\n- Il diniego si può impugnare?\n\nARTICOLI CANDIDATI (in ordine)\n\nALTRI ARTICOLI DI GRADO 2 O 3 (solo per id)\n[R1] art. 30 c.p.a. — Rubrica 30 c.p.a. (grado 2)\n[R2] art. 97 cost. — Rubrica 97 cost. (grado 2)",
+  "logs": [
+   [
+    "line_rito_procedure_out",
+    {
+     "articles": [
+      "29 c.p.a."
+     ]
+    }
+   ],
+   [
+    "line_candidate_order",
+    {
+     "candidates": [],
+     "frame": "civile",
+     "list_order": true,
+     "order": [
+      "claim",
+      "matter_floor",
+      "contract_type",
+      "grade3"
+     ],
+     "settled_as": "",
+     "settled_charge": ""
+    }
+   ]
+  ],
+  "others": [
+   {
+    "article": "30 c.p.a.",
+    "grade": 2,
+    "id": "R1",
+    "rubrica": "Rubrica 30 c.p.a."
+   },
+   {
+    "article": "97 cost.",
+    "grade": 2,
+    "id": "R2",
+    "rubrica": "Rubrica 97 cost."
+   }
+  ]
+ },
+ "civil": {
+  "cands": [
+   {
+    "article": "1490 c.c.",
+    "fit": "si",
+    "fit_ids": [
+     "S1"
+    ],
+    "fit_no": false,
+    "fit_note": "Giudizio di applicabilità: sì; fatti citati: S1 «Alfa ha venduto a Beta un'auto dichiarandola senza difetti.»",
+    "fit_reason": "",
+    "fit_said_no": false,
+    "grade": 3,
+    "id": "C1",
+    "road": "grado 3",
+    "rubrica": "Rubrica 1490 c.c.",
+    "text": "Testo sintetico dell'art. 1490 c.c..",
+    "text_chars": 36
+   },
+   {
+    "article": "1492 c.c.",
+    "fit": "dipende",
+    "fit_ids": [
+     "S1"
+    ],
+    "fit_no": false,
+    "fit_note": "Giudizio di applicabilità: dipende; fatti citati: S1 «Alfa ha venduto a Beta un'auto dichiarandola senza difetti.»",
+    "fit_reason": "",
+    "fit_said_no": false,
+    "grade": 3,
+    "id": "C2",
+    "road": "pretesa o istituto del caso",
+    "rubrica": "Rubrica 1492 c.c.",
+    "text": "Testo sintetico dell'art. 1492 c.c..",
+    "text_chars": 36
+   },
+   {
+    "article": "1470 c.c.",
+    "fit": "",
+    "fit_ids": [],
+    "fit_no": false,
+    "fit_note": "Giudizio di applicabilità: non verificato",
+    "fit_reason": "",
+    "fit_said_no": false,
+    "grade": 2,
+    "id": "C3",
+    "road": "tipo di contratto: vendita",
+    "rubrica": "Rubrica 1470 c.c.",
+    "text": "Testo sintetico dell'art. 1470 c.c..",
+    "text_chars": 36
+   }
+  ],
+  "fixed": {},
+  "human": "CLIENTE\nIl caso non dice da quale parte stia il cliente, Beta,.\n\nFATTI DEL CASO\nS1. Alfa ha venduto a Beta un'auto dichiarandola senza difetti.\nS2. Beta ha pagato il prezzo e dopo un mese il motore si è rotto.\n\nDOMANDE\n- Può Beta ottenere la riduzione del prezzo?\n\nARTICOLI CANDIDATI (in ordine)\n[C1] art. 1490 c.c. — Rubrica 1490 c.c. (grado 3; strada: grado 3)\nGiudizio di applicabilità: sì; fatti citati: S1 «Alfa ha venduto a Beta un'auto dichiarandola senza difetti.»\nTesto: Testo sintetico dell'art. 1490 c.c..\n[C2] art. 1492 c.c. — Rubrica 1492 c.c. (grado 3; strada: pretesa o istituto del caso)\nGiudizio di applicabilità: dipende; fatti citati: S1 «Alfa ha venduto a Beta un'auto dichiarandola senza difetti.»\nTesto: Testo sintetico dell'art. 1492 c.c..\n[C3] art. 1470 c.c. — Rubrica 1470 c.c. (grado 2; strada: tipo di contratto: vendita)\nGiudizio di applicabilità: non verificato\nTesto: Testo sintetico dell'art. 1470 c.c..\n\nALTRI ARTICOLI DI GRADO 2 O 3 (solo per id)\n[R1] art. 1495 c.c. — Rubrica 1495 c.c. (grado 2)\n[R2] art. 2043 c.c. — Rubrica 2043 c.c. (grado 2)",
+  "logs": [
+   [
+    "line_candidate_order",
+    {
+     "candidates": [
+      {
+       "article": "1490 c.c.",
+       "id": "C1",
+       "road": "grado 3"
+      },
+      {
+       "article": "1492 c.c.",
+       "id": "C2",
+       "road": "pretesa o istituto del caso"
+      },
+      {
+       "article": "1470 c.c.",
+       "id": "C3",
+       "road": "tipo di contratto: vendita"
+      }
+     ],
+     "frame": "civile",
+     "list_order": true,
+     "order": [
+      "claim",
+      "matter_floor",
+      "contract_type",
+      "grade3"
+     ],
+     "settled_as": "",
+     "settled_charge": ""
+    }
+   ]
+  ],
+  "others": [
+   {
+    "article": "1495 c.c.",
+    "grade": 2,
+    "id": "R1",
+    "rubrica": "Rubrica 1495 c.c."
+   },
+   {
+    "article": "2043 c.c.",
+    "grade": 2,
+    "id": "R2",
+    "rubrica": "Rubrica 2043 c.c."
+   }
+  ]
+ },
+ "penal_stated": {
+  "cands": [
+   {
+    "article": "640 c.p.",
+    "charged": true,
+    "charged_at": 0,
+    "fit": "",
+    "fit_ids": [],
+    "fit_no": false,
+    "fit_note": "Giudizio di applicabilità: non verificato",
+    "fit_reason": "",
+    "fit_said_no": false,
+    "grade": 3,
+    "id": "C1",
+    "road": "addebito definito",
+    "rubrica": "Rubrica 640 c.p.",
+    "text": "Testo sintetico dell'art. 640 c.p..",
+    "text_chars": 35
+   },
+   {
+    "article": "483 c.p.",
+    "fit": "dipende",
+    "fit_ids": [
+     "S1"
+    ],
+    "fit_no": false,
+    "fit_note": "Giudizio di applicabilità: dipende; fatti citati: S1 «Alfa ha venduto a Beta un'auto dichiarandola senza difetti.»",
+    "fit_reason": "",
+    "fit_said_no": false,
+    "grade": 3,
+    "id": "C2",
+    "road": "grado 3",
+    "rubrica": "Rubrica 483 c.p.",
+    "text": "Testo sintetico dell'art. 483 c.p..",
+    "text_chars": 35
+   }
+  ],
+  "fixed": {
+   "article": "640 c.p.",
+   "charged_ids": [
+    "C1"
+   ],
+   "fixed": true,
+   "frame_charged": true,
+   "id": "C1",
+   "why": ""
+  },
+  "human": "CLIENTE\nIl cliente, Alfa, è l'indagato o l'imputato: il parere ne sostiene la difesa.\n\nFATTI DEL CASO\nS1. Alfa ha venduto a Beta un'auto dichiarandola senza difetti.\nS2. Beta ha pagato il prezzo e dopo un mese il motore si è rotto.\n\nDOMANDE\n- Come può difendersi Alfa?\n\nARTICOLI CANDIDATI (in ordine)\n[C1] art. 640 c.p. — Rubrica 640 c.p. (grado 3; strada: addebito definito)\nGiudizio di applicabilità: non verificato\nTesto: Testo sintetico dell'art. 640 c.p..\n[C2] art. 483 c.p. — Rubrica 483 c.p. (grado 3; strada: grado 3)\nGiudizio di applicabilità: dipende; fatti citati: S1 «Alfa ha venduto a Beta un'auto dichiarandola senza difetti.»\nTesto: Testo sintetico dell'art. 483 c.p..\n\nALTRI ARTICOLI DI GRADO 2 O 3 (solo per id)\n[R1] art. 646 c.p. — Rubrica 646 c.p. (grado 2)\n[R2] art. 479 c.p. — Rubrica 479 c.p. (grado 2)\n\nC1 (art. 640 c.p.) è la «linea»: è l'addebito definito, già fissato. Agli altri candidati assegna «subordinata» o «esclusa».",
+  "logs": [
+   [
+    "line_rito_procedure_out",
+    {
+     "articles": [
+      "380 c.p.p."
+     ]
+    }
+   ],
+   [
+    "line_candidate_order",
+    {
+     "candidates": [
+      {
+       "article": "640 c.p.",
+       "id": "C1",
+       "road": "addebito definito"
+      },
+      {
+       "article": "483 c.p.",
+       "id": "C2",
+       "road": "grado 3"
+      }
+     ],
+     "frame": "penale",
+     "list_order": true,
+     "order": [
+      "settled_charge",
+      "read_charges",
+      "claim",
+      "matter_floor",
+      "grade3"
+     ],
+     "settled_as": "C1",
+     "settled_charge": "640 c.p."
+    }
+   ]
+  ],
+  "others": [
+   {
+    "article": "646 c.p.",
+    "grade": 2,
+    "id": "R1",
+    "rubrica": "Rubrica 646 c.p."
+   },
+   {
+    "article": "479 c.p.",
+    "grade": 2,
+    "id": "R2",
+    "rubrica": "Rubrica 479 c.p."
+   }
+  ]
+ }
+}
