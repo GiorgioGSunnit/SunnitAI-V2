@@ -201,10 +201,41 @@ def _store_log(where: str, entries: List[Dict[str, Any]]) -> None:
         pass
 
 
-def _tool_line(tool: Dict[str, Any]) -> str:
+_REQUEST_WORD_RE = re.compile(r"[a-zà-ÿ]{4,}", re.IGNORECASE)
+
+
+def from_request(matched: Any, request: Sequence[str]) -> bool:
+    """79.19.40.44 (part 5b): a «Nel caso:» quote that is a sentence of the request (the frame's: case_frame.
+    request_texts) -- one holding the other, or most of its words (70%, words of four letters or more) one request
+    sentence's."""
+    m = " ".join(str(matched or "").lower().split()).strip(" .;:")
+    words = set(_REQUEST_WORD_RE.findall(m))
+    for r in request or ():
+        r_n = " ".join(str(r or "").lower().split()).strip(" .;:")
+        if not r_n or not m:
+            continue
+        if m in r_n or r_n in m:
+            return True
+        own = set(_REQUEST_WORD_RE.findall(r_n))
+        if words and own and len(words & own) >= 0.7 * len(words):
+            return True
+    return False
+
+
+def _tool_line(tool: Dict[str, Any], request: Sequence[str] = ()) -> str:
     # a rubrica-based text ("Foro per le cause relative a diritti reali. (art. 21 c.p.c.).") without its inner stop
     text = _sentence(re.sub(r"\.\s+\((artt?\.)", r" (\1", str(tool.get("text") or "")))
     matched = [str(m).strip() for m in tool.get("matched") or [] if str(m).strip()]
+    if request:                 # 79.19.40.44 (part 5b): the case's sentences only, never the request's
+        kept = [m for m in matched if not from_request(m, request)]
+        if len(kept) < len(matched):
+            try:
+                from .verbose_logger import vlog
+                vlog("nel_caso_request_dropped", {"tool": tool.get("id"),
+                                                  "dropped": [m for m in matched if m not in kept]})
+            except Exception:           # noqa: BLE001 -- logging never fails the render
+                pass
+        matched = kept
     return text + (f" Nel caso: {'; '.join(matched).rstrip('.')}." if matched else "")
 
 
@@ -1177,7 +1208,8 @@ def blocks(analysis: Dict[str, Any], party: str = "") -> List[Tuple[str, str]]:
     general = [t for t in tools if t.get("id") not in _SEPARATE and t.get("id") != fact_signals.CRIMINAL_TOOL
                and not (t.get("id") == _LITIS and parties)]
     if general:
-        out.append(("Strumenti processuali", "\n".join(f"- {_tool_line(t)}" for t in general)))
+        out.append(("Strumenti processuali", "\n".join(f"- {_tool_line(t, (analysis or {}).get('request_sentences') or ())}"
+                                                       for t in general)))
     if not parties_allowed(posture):            # v62: civile / attore / pre_filing only
         parties = ""
     if parties:
@@ -1205,7 +1237,7 @@ def blocks(analysis: Dict[str, Any], party: str = "") -> List[Tuple[str, str]]:
             out.append((TRASCRIZIONE_TITLE, line))
     criminal = next((t for t in tools if t.get("id") == fact_signals.CRIMINAL_TOOL), None)
     if criminal and not store_only(analysis) and penal_rito(posture):          # v75b: the intake rito's only
-        out.append(("Profilo penale", _tool_line(criminal)))
+        out.append(("Profilo penale", _tool_line(criminal, (analysis or {}).get("request_sentences") or ())))
     procedure = criminal_procedure(analysis) if penal_rito(posture) else ""
     if procedure:
         out.append((PROCEDURE_TITLE, procedure))
@@ -1349,17 +1381,41 @@ CHARGE_MISSING_LINE = ("L'addebito comprende {articles}, che il corpus non conti
                        "procedibilità non sono calcolati.")
 
 
+# 79.19.40.44 (part 1): an article of a text the corpus holds that could not be read, and a repealed one -- named so,
+# never «che il corpus non contiene» (bozza)
+CHARGE_NOT_READ_LINE = ("Non è stato possibile leggere {articles} dell'addebito, benché il corpus ne contenga il testo: "
+                        "su {which} pena, riti alternativi e procedibilità non sono calcolati.")
+CHARGE_ABROGATED_LINE = ("Nel testo del corpus {articles} dell'addebito {verb} abrogat{ending}: su {which} pena, riti "
+                         "alternativi e procedibilità non sono calcolati.")
+
+
 def charge_missing_block(analysis: Dict[str, Any]) -> Optional[Tuple[str, str]]:
-    """79.19.40.42 (part 1): (CHARGE_MISSING_TITLE, the line) for the verified charge's articles charge_fetch could not
-    read (analysis["charge_missing"], each named with its law), else None."""
-    missing = [str(x) for x in (analysis or {}).get("charge_missing") or [] if x]
-    if not missing:
-        return None
+    """79.19.40.42 (part 1): (CHARGE_MISSING_TITLE, the lines) for the verified charge's articles charge_fetch could not
+    read, each named with its law, else None. 79.19.40.44 (part 1): analysis["charge_missing"] -- the text not in the
+    corpus (CHARGE_MISSING_LINE); «charge_not_read» -- the text there, the article not read (CHARGE_NOT_READ_LINE);
+    «charge_abrogated» -- repealed (CHARGE_ABROGATED_LINE)."""
     from . import corpus_laws
-    arts = [f"art. {corpus_laws.cited_label(x)}" for x in missing]
-    return CHARGE_MISSING_TITLE, CHARGE_MISSING_LINE.format(articles=", ".join(arts),
-                                                            which="questo articolo" if len(arts) == 1
-                                                            else "questi articoli")
+
+    def named(key: str) -> List[str]:
+        return [f"art. {corpus_laws.cited_label(str(x))}" for x in (analysis or {}).get(key) or [] if x]
+
+    def which(arts: List[str]) -> str:
+        return "questo articolo" if len(arts) == 1 else "questi articoli"
+    lines = []
+    arts = named("charge_missing")
+    if arts:
+        lines.append(CHARGE_MISSING_LINE.format(articles=", ".join(arts), which=which(arts)))
+    arts = named("charge_not_read")
+    if arts:
+        lines.append(CHARGE_NOT_READ_LINE.format(articles=", ".join(arts), which=which(arts)))
+    arts = named("charge_abrogated")
+    if arts:
+        lines.append(CHARGE_ABROGATED_LINE.format(articles=", ".join(arts), which=which(arts),
+                                                  verb="risulta" if len(arts) == 1 else "risultano",
+                                                  ending="o" if len(arts) == 1 else "i"))
+    if not lines:
+        return None
+    return CHARGE_MISSING_TITLE, " ".join(lines)
 
 
 def hypothesis_block(analysis: Dict[str, Any]) -> Optional[Tuple[str, str]]:

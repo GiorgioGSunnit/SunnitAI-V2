@@ -285,15 +285,14 @@ def same_unit_choice(lead: str, rubrica: str, headings: Sequence[Dict[str, str]]
     return out[:k], ""
 
 
-def same_unit(state: Dict[str, Any], lead: str, have: Dict[Tuple[str, str], Dict[str, Any]],
-              query: Optional[Callable[[str, str], List[Dict[str, Any]]]] = None,
-              call: Optional[Callable[[List[Any]], str]] = None,
-              fetch: Optional[Callable] = None) -> List[str]:
-    """1c: the labels the call chose in the lead's smallest unit (at most FIT_SAME_UNIT_K). Logged same_unit {article,
-    unit, headings_n, chosen, already_present} (and why, when nothing could be asked)."""
-    from . import applicability, opinion_writer
-    log: Dict[str, Any] = {"article": lead, "unit": "", "headings_n": 0, "chosen": [], "already_present": []}
-    num, code = _flow()._parse_label(lead)
+def same_unit_read(lead: str, have: Dict[Tuple[str, str], Dict[str, Any]],
+                   query: Optional[Callable[[str, str], List[Dict[str, Any]]]] = None,
+                   fetch: Optional[Callable] = None) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]], str]:
+    """1c's read, before any call (79.19.40.44, part 4: scripts/smoke_corpus.py reads it alone): (the lead's smallest
+    unit -- smallest_unit --, its row, why nothing could be read: "" when the unit has headings). The row from have,
+    else the graph (opinion_writer.graph_rows; kept in have)."""
+    from . import opinion_writer
+    num, _ = _flow()._parse_label(lead)
     row = have.get(key_of(lead))
     if row is None:
         got = opinion_writer.graph_rows([lead], fetch)
@@ -302,17 +301,28 @@ def same_unit(state: Dict[str, Any], lead: str, have: Dict[Tuple[str, str], Dict
             have[key_of(lead)] = row
     doc = str(((row or {}).get("d") or {}).get("id") or "")
     if not doc:
-        log["why"] = "documento della linea non letto"
-        _vlog("same_unit", log)
-        return []
+        return {}, row, "documento della linea non letto"
     try:
         unit = smallest_unit((query or unit_query)(doc, str(num)), str(num))
     except Exception as exc:            # noqa: BLE001 -- the graph unread: nothing found
-        log["why"] = f"lettura delle partizioni fallita: {type(exc).__name__}"
-        _vlog("same_unit", log)
-        return []
+        return {}, row, f"lettura delle partizioni fallita: {type(exc).__name__}"
     if not unit or not unit.get("headings"):
-        log["why"] = "nessuna partizione per l'articolo"
+        return unit or {}, row, "nessuna partizione per l'articolo"
+    return unit, row, ""
+
+
+def same_unit(state: Dict[str, Any], lead: str, have: Dict[Tuple[str, str], Dict[str, Any]],
+              query: Optional[Callable[[str, str], List[Dict[str, Any]]]] = None,
+              call: Optional[Callable[[List[Any]], str]] = None,
+              fetch: Optional[Callable] = None) -> List[str]:
+    """1c: the labels the call chose in the lead's smallest unit (at most FIT_SAME_UNIT_K). Logged same_unit {article,
+    unit, headings_n, chosen, already_present} (and why, when nothing could be asked)."""
+    from . import applicability
+    log: Dict[str, Any] = {"article": lead, "unit": "", "headings_n": 0, "chosen": [], "already_present": []}
+    num, code = _flow()._parse_label(lead)
+    unit, row, why = same_unit_read(lead, have, query, fetch)
+    if why:
+        log["why"] = why
         _vlog("same_unit", log)
         return []
     log.update(unit=f"{unit['level']} {unit['name']}".strip(), headings_n=len(unit["headings"]))

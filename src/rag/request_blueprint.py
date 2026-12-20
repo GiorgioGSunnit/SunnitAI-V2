@@ -563,22 +563,29 @@ _ROLE_ITEM_RE = re.compile(r"\{\s*\"id\"\s*:\s*\"([^\"]{1,12})\"\s*,\s*\"tipo\"\
 ROLE_DEADLINE_S = 20.0
 BY_NUMBERS = "numeri"
 ROLE_SYSTEM = (                                                                                            # «bozza»
+    # 79.19.40.44 (part 3): each kind defined in one line (an order of the administration was read as a charge, a
+    # report against the client as nothing, a denial as a claim)
     "Sei un avvocato italiano. Ricevi le frasi numerate di un caso (S1, S2, …) e il cliente dell'avvocato, scritto "
     "come nella richiesta. Indica le frasi che dicono che cosa viene fatto al cliente o che cosa fa il cliente, e per "
     "ciascuna uno solo di questi tipi:\n"
-    "- claim_against_client: altri chiedono qualcosa al cliente (un risarcimento, un pagamento, una restituzione, un "
-    "adempimento) o lo citano o lo convengono in giudizio;\n"
-    "- charge_against_client: al cliente è contestato un reato (denuncia, querela, indagine, imputazione, rinvio a "
-    "giudizio);\n"
-    "- decision_against_client: un provvedimento condanna il cliente o gli impone qualcosa (sentenza, decreto, "
-    "ordinanza, sanzione, atto dell'amministrazione);\n"
-    "- client_claims: il cliente chiede qualcosa ad altri o agisce contro di loro (denuncia, querela, citazione, "
-    "domanda di risarcimento);\n"
-    "- client_appeals_or_applies: il cliente impugna un provvedimento o presenta un'istanza o un ricorso.\n"
+    "- charge_against_client: un'accusa penale contro il cliente: una denuncia o una querela alla polizia o al "
+    "pubblico ministero che nomina il cliente, un'indagine, un'imputazione, un processo penale;\n"
+    "- decision_against_client: un atto di un giudice o di un'amministrazione che va contro il cliente: una sentenza, "
+    "un'ordinanza, un ordine, una sanzione, un diniego, una revoca;\n"
+    "- claim_against_client: un'altra parte chiede a un giudice, o al cliente, qualcosa dal cliente: un pagamento, un "
+    "risarcimento, una restituzione, la risoluzione di un contratto;\n"
+    "- client_claims: il cliente chiede a un giudice o all'altra parte qualcosa. Un diniego, un'obiezione o una difesa "
+    "non sono una domanda;\n"
+    "- client_appeals_or_applies: il cliente impugna una decisione o presenta un'istanza o un ricorso a un giudice o a "
+    "un'amministrazione.\n"
     "Non elencare le frasi che non dicono nessuna di queste cose. Elenca al massimo {max_items} frasi, le più chiare, "
     "nell'ordine del testo.\n"
     "Rispondi solo con un oggetto JSON: {{\"frasi\": [{{\"id\": \"S…\", \"tipo\": \"…\"}}]}}; nessuna frase: "
     "{{\"frasi\": []}}. Non copiare le frasi.")
+# 79.19.40.44 (part 3): an empty reply with a named client is a form fault -- asked once more (bozza)
+ROLE_REASK = ("La risposta non indica nessuna frase, ma il cliente {client} è nominato nel testo. Rileggi le frasi e "
+              "indica quelle che dicono che cosa viene fatto al cliente o che cosa fa il cliente, ciascuna con il suo "
+              "tipo. Se davvero nessuna frase lo dice, rispondi {{\"frasi\": []}}.")
 
 
 def role_system() -> str:
@@ -622,17 +629,32 @@ def described_client(text: str) -> str:
     return " ".join(m.group(0).split()) if m else ""
 
 
-def role_by_numbers(text: str, client: str, call: Optional[Callable[[List[Any]], str]] = None) -> Dict[str, Any]:
+def role_by_numbers(text: str, client: str, call: Optional[Callable[[List[Any]], str]] = None,
+                    named: bool = False) -> Dict[str, Any]:
     """The one call: {"ids": [...], "kinds": {id: kind}, "dropped": [{id, tipo, why}], "error"?}. An id not among the
-    sentences, a kind outside ROLE_KINDS: that item dropped. Never raises."""
-    from concurrent.futures import ThreadPoolExecutor
-    import contextvars
-    from langchain_core.messages import HumanMessage, SystemMessage
+    sentences, a kind outside ROLE_KINDS: that item dropped. Never raises. 79.19.40.44 (part 3): named -- the client is
+    named: a reply that lists no sentence (empty, or no JSON) is a form fault, asked once more (ROLE_REASK, the reply
+    kept in the conversation); «reasked» in the result."""
+    from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
     from . import case_frame
     sents = case_frame.numbered_sentences(text or "")
-    out: Dict[str, Any] = {"ids": [], "kinds": {}, "dropped": [], "sentences": len(sents)}
     human = f"CLIENTE: {client}\nFRASI:\n" + "\n".join(f"{x['id']} {x['text']}" for x in sents)
     messages = [SystemMessage(content=role_system()), HumanMessage(content=human)]
+    out, raw = _role_ask(messages, sents, call)
+    if named and not out["ids"] and not str(out.get("error") or "").startswith("chiamata fallita"):
+        again, raw2 = _role_ask(messages + [AIMessage(content=str(raw or "")),
+                                            HumanMessage(content=ROLE_REASK.format(client=client))], sents, call)
+        out = {**again, "reasked": True, **({"first_error": out["error"]} if out.get("error") else {})}
+    return out
+
+
+def _role_ask(messages: List[Any], sents: Sequence[Dict[str, Any]], call: Optional[Callable[[List[Any]], str]]
+              ) -> Tuple[Dict[str, Any], str]:
+    """One role call and its reading: (the result as role_by_numbers gives it, the raw reply)."""
+    from concurrent.futures import ThreadPoolExecutor
+    import contextvars
+    from . import case_frame
+    out: Dict[str, Any] = {"ids": [], "kinds": {}, "dropped": [], "sentences": len(sents)}
     pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="role_by_numbers")
     try:
         raw = pool.submit(contextvars.copy_context().run, call or _role_default_call, messages
@@ -641,7 +663,7 @@ def role_by_numbers(text: str, client: str, call: Optional[Callable[[List[Any]],
         raw = cut_content(exc)      # 79.19.40.41 (part 2c): a reply cut by its length keeps its complete items
         if not raw:
             out["error"] = f"chiamata fallita: {type(exc).__name__}"
-            return out
+            return out, ""
         out["cut"] = type(exc).__name__
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
@@ -655,7 +677,7 @@ def role_by_numbers(text: str, client: str, call: Optional[Callable[[List[Any]],
         salvaged = [{"id": a, "tipo": b} for a, b in _ROLE_ITEM_RE.findall(str(raw or ""))]
         if not salvaged:
             out["error"] = "risposta non JSON" if not isinstance(data, dict) else "manca «frasi»"
-            return out
+            return out, str(raw or "")
         items = salvaged            # 79.19.40.41 (part 2c): the complete items of a cut reply
         out["salvaged"] = len(salvaged)
     known = {x["id"] for x in sents}
@@ -677,25 +699,71 @@ def role_by_numbers(text: str, client: str, call: Optional[Callable[[List[Any]],
         elif sid[0] not in out["kinds"]:
             out["ids"].append(sid[0])
             out["kinds"][sid[0]] = kind
-    return out
+    return out, str(raw or "")
+
+
+def kinds_family(family: str) -> str:
+    """79.19.40.44 (part 3): the rule set a family (or a rito) reads the kinds by -- «penale» (penale, penale_gdp),
+    «pubblico» (amministrativo, tributario), «civile» (the civil riti, lavoro, famiglia, esecuzione, fallimentare);
+    "" unknown."""
+    f = str(family or "").lower()
+    if f.startswith("penale"):
+        return "penale"
+    if f in ("amministrativo", "tributario"):
+        return "pubblico"
+    if f in ("civile", "lavoro", "famiglia", "esecuzione", "fallimentare"):
+        return "civile"
+    return ""
 
 
 def role_from_kinds(kinds: Sequence[str], family: str) -> Tuple[str, str]:
-    """(side, family) the kinds give, defence first: a charge, or a decision in a penal matter -> «difesa» (a charge
-    with no claim against the client makes the matter penal); a claim against the client -> «difesa»; with neither, the
-    client's own claims, appeals or applications -> «attore» (a decision outside a penal matter decides nothing: an
-    administrative act or a tax assessment the client challenges leaves it the ricorrente); nothing else -> "" (the
-    intake's)."""
+    """(side, family) the kinds give; the family is never changed (79.19.40.44, part 3: the family is the frame's
+    rito -- a charge no longer moves it). By the family's rule set (kinds_family):
+    penale -- a charge or a decision against the client: «difesa» (the accused); none of them: "" (the intake's);
+    pubblico -- a decision against the client (a charge read as one) or the client's appeal or application: «attore»
+    (the applicant); else "";
+    civile -- only a claim against the client: «difesa» (the defendant); only the client's claims, appeals or
+    applications: «attore» (the claimant); both: "" («misto», mixed_kinds); else "";
+    unknown -- as civile, and a charge: «difesa»."""
+    got = {str(k) for k in kinds} - {ROLE_NONE}
+    rules = kinds_family(family)
+    if rules == "penale":
+        return (SIDE_DEFENCE if got & {"charge_against_client", "decision_against_client"} else ""), family
+    if rules == "pubblico":
+        if "charge_against_client" in got:
+            got = (got - {"charge_against_client"}) | {"decision_against_client"}
+        return (SIDE_CLAIM if got & {"decision_against_client", "client_appeals_or_applies"} else ""), family
+    if not rules and "charge_against_client" in got:
+        return SIDE_DEFENCE, family
+    defends = "claim_against_client" in got
+    claims = bool(got & {"client_claims", "client_appeals_or_applies"})
+    if defends and claims:
+        return "", family
+    return (SIDE_DEFENCE if defends else SIDE_CLAIM if claims else ""), family
+
+
+def mixed_kinds(kinds: Sequence[str], family: str) -> bool:
+    """79.19.40.44 (part 3): a civil (or unknown) family's reading with a claim against the client and a claim of the
+    client's own -- «misto»: the intake's role stays."""
     got = set(kinds)
-    if "charge_against_client" in got and "claim_against_client" not in got and not family.startswith("penale"):
-        family = "penale"
-    if "charge_against_client" in got or ("decision_against_client" in got and family.startswith("penale")):
-        return SIDE_DEFENCE, family
-    if "claim_against_client" in got:
-        return SIDE_DEFENCE, family
-    if got & {"client_claims", "client_appeals_or_applies"}:
-        return SIDE_CLAIM, family
-    return "", family
+    return kinds_family(family) in ("civile", "") and "claim_against_client" in got and \
+        bool(got & {"client_claims", "client_appeals_or_applies"})
+
+
+def rule_family(state: Dict[str, Any], posture: Dict[str, Any]) -> Tuple[str, str]:
+    """79.19.40.44 (part 3): (the family or rito the kinds are read by, where it comes from): the frame's verified rito
+    («quadro»), else the posture's rito («posizione»), else its family."""
+    from . import case_frame
+    try:
+        rito = case_frame.bound(state, "rito")
+    except Exception:           # noqa: BLE001 -- no frame: the posture's
+        rito = None
+    if rito:
+        return str(rito), "quadro"
+    rito = str(posture.get("intake_rito") or posture.get("rito") or "")
+    if kinds_family(rito):
+        return rito, "posizione"
+    return str(posture.get("family") or ""), "posizione"
 
 
 def settle_role(state: Dict[str, Any], text: Optional[str] = None) -> Optional[Dict[str, Any]]:
@@ -739,17 +807,26 @@ def settle_role(state: Dict[str, Any], text: Optional[str] = None) -> Optional[D
     family_was = family
     nb: Optional[Dict[str, Any]] = None
     nb_side = ""
+    mixed = False
+    by_family, family_from = family, ""
     if numbers and not convicted:
         who = client if named else described
         key = hashlib.sha1(f"{who}\n{text or ''}".encode("utf-8")).hexdigest()[:16]
         nb = dict(earlier["numbers"]) if isinstance(earlier.get("numbers"), dict) and \
-            earlier["numbers"].get("key") == key else {**role_by_numbers(text or "", who), "key": key, "client": who}
-        nb_side, family = role_from_kinds(list(nb["kinds"].values()), family)
+            earlier["numbers"].get("key") == key else {**role_by_numbers(text or "", who, named=named), "key": key,
+                                                       "client": who}
+        # 79.19.40.44 (part 3): the kinds read by the frame's rito; the family never changed by the role call
+        by_family, family_from = rule_family(st, posture)
+        kinds = list(nb["kinds"].values())
+        nb_side = role_from_kinds(kinds, by_family)[0]
+        mixed = mixed_kinds(kinds, by_family)
     penal = (bool(convicted) or any(PENAL_EVIDENCE_RE.search(x) for x in ev["defence"])) and \
         not any(CIVIL_EVIDENCE_RE.search(x) for x in ev["defence"])
-    if penal and not family.startswith("penale"):
+    if penal and not family.startswith("penale") and not numbers:      # .44 (part 3): never with ROLE_BY_NUMBERS
         family = "penale"
     defending, claiming = roles_of(family)
+    if numbers and nb is not None and not kinds_family(by_family) and "charge_against_client" in nb["kinds"].values():
+        defending, claiming = roles_of("penale")        # an unknown family: a charged client is the accused
     if convicted:
         role, by, why = defending, BY_CONVICTION, convicted
     elif nb_side:
@@ -778,11 +855,14 @@ def settle_role(state: Dict[str, Any], text: Optional[str] = None) -> Optional[D
                                                                     "why": why if by in read_by else ""},
            "intake": was, "won": "lettura" if by in read_by else "posizione" if by == BY_POSTURE
            else by, **({"family_was": family_was} if family != family_was else {}),
+           **({"mixed": True} if mixed else {}),
            **({"numbers": nb} if nb is not None else {})}
     if nb is not None:
         from .verbose_logger import vlog as _vlog
         _vlog(ROLE_NUMBERS_EVENT, {"client": nb.get("client"), "ids": nb["ids"], "kinds": nb["kinds"], "role": role,
-                                   "intake": was, "won": out["won"], "by": by,
+                                   "intake": was, "won": out["won"], "by": by, "family": by_family,
+                                   "family_from": family_from, **({"mixed": True} if mixed else {}),
+                                   **({"reasked": True} if nb.get("reasked") else {}),
                                    **({"dropped": nb["dropped"]} if nb.get("dropped") else {}),
                                    **({"error": nb["error"]} if nb.get("error") else {})})
     if by in read_by and intake_side and intake_side != side:

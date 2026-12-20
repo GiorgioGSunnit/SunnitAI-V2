@@ -852,6 +852,26 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   2d: the aggravating test reads the method's circumstance table and the rubrica only; a special law's aggravating
   article with another rubrica is taken as a ground. 2e: the defence line is read by rule -- an article cited (the
   first), else a reply of 2 words to 400 characters; a longer reply is not read as a line.
+- **Charge fetch, number check, role and smoke check (79.19.40.44).**
+  - **The charge's law.** It is resolved only through data/special_laws.json and data/corpus_expected.json (their archive
+    names), else through a document's name. A special law neither table names, and whose citation no document's name
+    carries, is still fetched as written, and its article is read as not read (never «not in the corpus», since the
+    documents are known). With the documents not read, no article is said to be outside the corpus.
+  - **The line on an unread article.** A charge whose articles were none of them read leads by its label: no element,
+    no rubrica, the tesi on «art. N». The block computes nothing on it.
+  - **The reading of parts.** A part after a plural marker («commi 1 e 2, 3») is read as a part only while it is smaller
+    than the article before it. An ordinal written out («primo comma») is left to the code reader as before.
+  - **The role's rules.** They follow the frame's rito, else the posture's. A rito neither gives (unknown) reads as
+    civil, with a charge giving the accused. A claim against the client in an administrative case, and a charge or a
+    decision in a civil case, give no role (the intake's stays). The re-ask is one call more on every empty reply with a
+    named client.
+  - **The self-talk patterns.** They are word patterns: a sentence about the instructions in other words stays, and a
+    sentence about the case that opens with «La data di riferimento» goes.
+  - **«Nel caso:».** It is compared with the frame's quesiti only (their own words, or 70% of the quote's words). With
+    no frame, nothing is filtered.
+  - **The smoke script's name step.** It searches the rito's codes only (the pipeline adds the laws the first read
+    orders), and the meaning query is the name, plus the claim when given.
+  - **Not measured on a run.**
 - **Frame call on long documents (79.19.40.43, FRAME_BY_NUMBERS, off).** The growth (10 tokens a sentence past 80, at
   50 tokens a second) is an estimate from one logged run (a 1500-token reply in about 20 s), not a measurement; past
   320 sentences the allowance stops at 4000 tokens and a reply that needs more is cut -- its complete fields kept, the

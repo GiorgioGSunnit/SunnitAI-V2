@@ -2134,7 +2134,8 @@ def empty_log() -> Dict[str, Any]:
             "orphan_removed": [], "empty_list_removed": [],
             "label_only_removed": [], "letter_body_removed": [], "letters_renumbered": [],      # 79.19.40.31 (6b, 6c)
             "figure_removed": [], "claim_removed": [],                                     # 79.19.40.31 (2, 3b)
-            "unbounded_removed": []}                                                       # 79.19.40.35 (part 8b)
+            "unbounded_removed": [],                                                       # 79.19.40.35 (part 8b)
+            "self_talk_removed": []}                                                       # 79.19.40.44 (part 5a)
 
 
 # 79.19.40.14 (item 4b, c): a citation stripped from a sentence (rulings_stripped, rulings_ungrounded) takes its clause
@@ -2508,6 +2509,7 @@ REMOVAL_REASONS = {
     "caselaw_removed": "frase sulla giurisprudenza senza una pronuncia data al redattore",           # .33 (part 3)
     "figure_removed": "cifra (pena, riduzione, termine, prescrizione) che il blocco processuale non contiene: {figures}",
     "unbounded_removed": "frase che una rimozione avrebbe lasciato monca ({why})",                  # .35 (part 8b)
+    "self_talk_removed": "frase sulle istruzioni del redattore, non sul caso",                      # .44 (part 5a)
 }
 
 
@@ -3028,6 +3030,25 @@ def tidy_touched(before: str, after: str) -> str:
     return "\n".join(lines)
 
 
+# 79.19.40.44 (part 5a): a sentence about the writer's own instructions -- the sources it was limited to, the norms it
+# was told to leave out, the reference date it was given -- never about the case; removed with the other removals
+# (an opinion ended with a «Note:» block of them). Each pattern a sentence's own words («bozza»).
+SELF_TALK_RE = re.compile(
+    r"\b(?:il\s+(?:presente\s+)?parere|la\s+(?:presente\s+)?(?:analisi|risposta))\s+si\s+(?:fonda|basa)\s+"
+    r"(?:esclusivamente|unicamente|soltanto|solo)\b"
+    r"|\bsono\s+stat[ei]\s+(?:ignorat[ei]|esclus[ei]|tralasciat[ei])\s+(?:le\s+norme|gli\s+articoli|le\s+pronunce)"
+    r"|\b(?:norme|articoli|pronunce)\s+(?:segnat[ei]|indicat[ei]|contrassegnat[ei])\s+come\b"
+    r"|^(?:[-*•]\s*|\d{1,2}[.)]\s*)?(?:\*\*)?\s*(?:la\s+)?data\s+di\s+riferimento\b"
+    r"|\b(?:secondo|come\s+da|in\s+base\s+alle|nel\s+rispetto\s+delle)\s+(?:le\s+)?istruzioni\b"
+    r"|\b(?:testi|fonti|norme|pronunce|materiali)\s+(?:fornit[ei]|dat[ei])\s+(?:al\s+redattore|per\s+(?:il|la)\s+"
+    r"(?:redazione|stesura))", re.IGNORECASE)
+
+
+def self_talk(sentence: str) -> bool:
+    """79.19.40.44 (part 5a): the sentence speaks of the writer's instructions (SELF_TALK_RE)."""
+    return bool(SELF_TALK_RE.search(" ".join(str(sentence or "").split())))
+
+
 def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Dict[str, Any]], known: str = "",
            dated: str = "", rulings: Sequence[str] = (), passages: Optional[Dict[str, str]] = None,
            rites: Sequence[Dict[str, Any]] = (), offences: Optional[Dict[str, Dict[str, Any]]] = None,
@@ -3109,6 +3130,10 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
             if sentence.strip() == VERIFY_MARK:         # v79.19.30: a mark whose sentence is gone
                 log["bare_marks"].append(paragraph[:200])
                 changed = True
+                continue
+            if self_talk(sentence):     # 79.19.40.44 (part 5a): about the writer's instructions, not the case
+                log["self_talk_removed"].append({"sentence": sentence[:200]})
+                dropped(sentence)
                 continue
             if judged_no and _one_line(sentence) in judged_no:     # 79.19.40.31 (part 3b): its text does not hold it
                 log["claim_removed"].append({"sentence": sentence[:200]})

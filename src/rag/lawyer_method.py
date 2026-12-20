@@ -2246,10 +2246,14 @@ CRIMINAL_ROLES = ("imputato", "indagato", "persona_offesa", "parte_civile")
 
 
 def criminal(posture: Optional[Dict[str, Any]]) -> bool:
-    """v79 (E2): a criminal matter -- the penal family, or no family and a criminal role: «l'accusa», «aggravante»
-    and the penal lines only then."""
-    family = str((posture or {}).get("family") or "")
-    return family == "penale" or (not family and str((posture or {}).get("role") or "") in CRIMINAL_ROLES)
+    """v79 (E2): a criminal matter -- the penal family: «l'accusa», «aggravante» and the penal lines only then.
+    79.19.40.44 (part 3): chosen from the family, never from the role -- no family: the rito's (posture.family); a
+    criminal role with neither no longer makes the method penal (an administrative order read as a charge made the
+    client «imputato», and the answer said «L'accusa contesterà…»)."""
+    from . import posture as posture_mod
+    p = posture or {}
+    family = str(p.get("family") or "") or posture_mod.family(str(p.get("intake_rito") or p.get("rito") or ""))
+    return family == "penale"
 
 
 def _family_key(posture: Dict[str, Any]) -> str:

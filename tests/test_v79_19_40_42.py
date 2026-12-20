@@ -60,6 +60,12 @@ def _row(number, text):
 
 ROW_322 = _row("322", "È punito con la reclusione da tre a dieci anni l'imprenditore che ha distratto i beni.")
 ROW_323 = _row("323", "È punito con la reclusione da sei mesi a due anni l'imprenditore che ha aggravato il dissesto.")
+# 79.19.40.44 (part 1): the store keys a special law's rows by its document's name, never by the law as written -- the
+# fetch reads «323» of that document (the alias data/special_laws.json gives «d.lgs. 14/2019»)
+DOC = "Codice della crisi d'impresa e dell'insolvenza 2026"
+STORE_323 = f"323 {DOC}"
+ROW_323_STORE = {**ROW_323, "_article": ("323", DOC), "d": {"id": "d1", "name": DOC}}
+DOCS = lambda: [{"id": "d1", "name": DOC}]          # noqa: E731
 
 
 @pytest.fixture
@@ -78,24 +84,26 @@ def _state():
 def test_part1_a_charge_search_missed_is_fetched_into_the_pool(frame_on, logged):
     asked = []
     state = _state()
-    got = flow.charge_fetch(state, fetch=lambda refs: asked.append(list(refs)) or [ROW_323])
-    assert asked == [[flow._key(flow._parse_label(A323))]]                  # only the one search did not return
-    assert got == {"charged": [A322, A323], "fetched": [A323], "missing": []}
+    got = flow.charge_fetch(state, fetch=lambda refs: asked.append(list(refs)) or [ROW_323_STORE], documents=DOCS)
+    assert asked == [[flow._key(("323", DOC))]]                 # only the one search did not return, by its store name
+    assert (got["charge"], got["charged"], got["fetched"], got["missing"]) == \
+        ([A322, STORE_323], [A322, STORE_323], [STORE_323], [])
     assert {flow._key(r["_article"]) for r in flow._restored_rows(state["rows"])} == \
-        {flow._key(ROW_322["_article"]), flow._key(ROW_323["_article"])}
-    rec = state["records"][A323]
+        {flow._key(ROW_322["_article"]), flow._key(ROW_323_STORE["_article"])}
+    rec = state["records"][STORE_323]
     assert rec["charged_by_frame"] and rec["grade"] == 3 and rec["kept"] == [flow.CHARGE_RECORD_KEPT]
     assert state["records"][A322]["charged_by_frame"] and state["records"][A322]["grade"] == 2   # kept as it was
-    assert state["retrieved"] == [A322, A323] and flow.frame_charged(state) == [A322, A323]
+    assert state["retrieved"] == [A322, STORE_323] and flow.frame_charged(state) == [A322, STORE_323]
     fates = FF.fates(state)
-    assert fates[A323] == {"step": flow.CHARGE_FATE_STEP, "why": flow.CHARGE_FATE_WHY}
-    assert _events(logged, flow.CHARGE_FETCH_EVENT) == [got]
+    assert fates[STORE_323] == {"step": flow.CHARGE_FATE_STEP, "why": flow.CHARGE_FATE_WHY}
+    assert _events(logged, flow.CHARGE_FETCH_EVENT) == [got] and state["charge_aliases"][A323] == STORE_323
 
 
 def test_part1_an_article_the_corpus_lacks_is_logged_and_named_in_the_block(frame_on, logged):
     state = _state()
-    got = flow.charge_fetch(state, fetch=lambda refs: [])
-    assert got["charged"] == [A322] and got["missing"] == [{"article": A323, "why": "non presente nel corpus"}]
+    got = flow.charge_fetch(state, fetch=lambda refs: [], documents=lambda: [{"id": "d9", "name": "Codice Penale"}])
+    assert got["charged"] == [A322] and got["missing"] == [{"article": A323, "why": "non presente nel corpus",
+                                                            "kind": "not_in_corpus", "document": DOC}]
     title, line = RC.charge_missing_block({"charge_missing": [A323]})
     assert title == RC.CHARGE_MISSING_TITLE and f"art. {A323}" in line and "questo articolo" in line
 
@@ -129,9 +137,9 @@ def test_part1_the_fit_never_judges_a_verified_charge(frame_on, monkeypatch):
 
 def test_part1_the_exposure_reads_the_charge_and_no_lead_is_not_asked(frame_on):
     state = _state()
-    flow.charge_fetch(state, fetch=lambda refs: [ROW_323])
+    flow.charge_fetch(state, fetch=lambda refs: [ROW_323_STORE], documents=DOCS)
     src = flow.exposure_sources(state, {"analysis": {}}, {"rito": "penale"})
-    assert src[flow.EXPOSURE_STATED][:2] == [A322, A323]
+    assert src[flow.EXPOSURE_STATED][:2] == [A322, STORE_323]
     malformed = {"analysis": {"linea_principale": {}}, "status": "malformed"}
     state["analysis_step"] = {"status": "malformed"}
     assert flow.lead_unsettled(state, malformed, {"rito": "penale"}) == ""

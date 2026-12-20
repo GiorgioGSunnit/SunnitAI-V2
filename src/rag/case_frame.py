@@ -1272,9 +1272,14 @@ _LAW_KINDS = ((r"d\.?\s?lgs?\.?|decreto\s+legislativo", "d.lgs."), (r"d\.?\s?p\.
               (r"l\.|legge", "l."))
 _MONTHS = r"(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)"
 _SPACED = r"\d(?: ?\d)*"
-_DATED_LAW_RE = re.compile(rf"(?<![a-z])(?P<kind>{'|'.join(k for k, _ in _LAW_KINDS)})\s*(?:\d{{1,2}}\s*[°º]?\s+"
-                           rf"{_MONTHS}\s+(?P<y1>{_SPACED})\s*,?\s*n\.?\s*(?P<n1>{_SPACED})(?!\s*/)|n\.?\s*(?P<n2>{_SPACED})"
-                           rf"\s*(?:/|\bdel\s+)\s*(?P<y2>{_SPACED}))", re.IGNORECASE)
+# 79.19.40.44 (part 2): and the other ways an act's date and number are written -- a date in figures («12/01/2019, n.
+# 14», «12.1.2019 n. 14»), the number before the date with or without «n.» («n. 14 del 12 gennaio 2019», «14 del 2019»,
+# «14 del 12 gennaio 2019»): the day, the year and the act's number are never an article
+_DATE_BEFORE = rf"(?:\d{{1,2}}\s*[°º]?\s+{_MONTHS}\s+|\d{{1,2}}\s*[./-]\s*\d{{1,2}}\s*[./-]\s*)"
+_DATED_LAW_RE = re.compile(rf"(?<![a-z])(?P<kind>{'|'.join(k for k, _ in _LAW_KINDS)})\s*(?:{_DATE_BEFORE}"
+                           rf"(?P<y1>{_SPACED})\s*,?\s*(?:n\.?|nr\.?|numero)\s*(?P<n1>{_SPACED})(?!\s*/)"
+                           rf"|(?:n\.?|nr\.?|numero)\s*(?P<n2>{_SPACED})\s*(?:/|\bdel\s+)\s*{_DATE_BEFORE}?(?P<y2>{_SPACED})"
+                           rf"|(?P<n3>\d{{1,4}})\s+del\s+{_DATE_BEFORE}?(?P<y3>\d{{4}})(?!\d))", re.IGNORECASE)
 
 
 def lead_law(text: Any) -> Tuple[str, int]:
@@ -1295,8 +1300,8 @@ def canon_law(text: Any) -> str:
     if not m:
         return ""
     kind = next(name for pattern, name in _LAW_KINDS if re.fullmatch(pattern, m.group("kind"), re.IGNORECASE))
-    number = re.sub(r"\s", "", m.group("n1") or m.group("n2") or "")
-    year = re.sub(r"\s", "", m.group("y1") or m.group("y2") or "")
+    number = re.sub(r"\s", "", m.group("n1") or m.group("n2") or m.group("n3") or "")
+    year = re.sub(r"\s", "", m.group("y1") or m.group("y2") or m.group("y3") or "")
     return f"{kind} {number}/{year}" if number and year else ""
 
 
@@ -2083,7 +2088,14 @@ _VALUE_LAW_RE = re.compile(
     r"codice\b|cod\.|cost\.?|costituzione|d\.?\s?lgs\.?|decreto|d\.?\s?p\.?\s?r\.?|d\.?\s?l\.|r\.?\s?d\.|l\.|legge|"
     r"t\.?\s?u\.|testo\s+unico|regio)(?![a-zà-ü])", re.IGNORECASE)
 _VALUE_NUMBER_RE = re.compile(rf"(?<![\w.])(\d+(?:\s*-?\s*(?:{_SUFFIXES}))?)(?![\w])", re.IGNORECASE)
-_VALUE_PART_RE = re.compile(r"(?:\bn\.|\bnn\.|\bnum\w*|\bcomm[ai]|\bco\.|\blett\w*\.?|\blettera)\s*$", re.IGNORECASE)
+_VALUE_PART_RE = re.compile(r"(?:\bn\.|\bnn\.|\bnr\.|\bnum\w*|\bcomm[ai]|\bco\.?|\bc\.|\blett\w*\.?|\blettera|"
+                            r"\bpar\w*\.?|\bpunt[oi])\s*$", re.IGNORECASE)
+# 79.19.40.44 (part 2): a part written as an ordinal («1° comma») is the article's before it; a plural
+# marker («commi 1 e 2», «nn. 1, 2», «lettere a e b») makes the numbers joined to it parts too
+_VALUE_PART_AFTER_RE = re.compile(r"^\s*[°º]", re.IGNORECASE)
+_VALUE_PARTS_RE = re.compile(r"(?:\bcommi|\bnn\.|\bnumeri|\blettere)\s*(?:\d+\s*[°º]?|[a-z]\)|(?!e\b)[a-z]\b)"
+                             r"(?:\s*(?:,|e|ed|-)\s*(?:\d+\s*[°º]?|[a-z]\)|(?!e\b)[a-z]\b))*(?:\s*(?:,|e|ed|-))?\s*$",
+                             re.IGNORECASE)
 
 
 def value_articles(value: Any) -> List[Dict[str, str]]:
@@ -2099,7 +2111,12 @@ def value_articles(value: Any) -> List[Dict[str, str]]:
         law_m = _VALUE_LAW_RE.search(flat, pos)
         num_m = _VALUE_NUMBER_RE.search(flat, pos)
         if num_m and (not law_m or num_m.start() < law_m.start()):
-            if not _VALUE_PART_RE.search(flat[max(0, num_m.start() - 14):num_m.start()]):
+            before = flat[max(0, num_m.start() - 40):num_m.start()]
+            digits = int(re.match(r"\d+", num_m.group(1)).group(0))
+            listed = bool(_VALUE_PARTS_RE.search(before)) and not (       # a list's part: never past the article
+                pending and digits > int(re.match(r"\d+", pending[-1]).group(0)))
+            if not (_VALUE_PART_RE.search(before[-14:]) or listed
+                    or _VALUE_PART_AFTER_RE.match(flat[num_m.end():num_m.end() + 8])):
                 pending.append(re.sub(r"\s+", "", num_m.group(1)))
             pos = num_m.end()
             continue
@@ -2761,6 +2778,20 @@ def charges(holder: Optional[Dict[str, Any]]) -> List[str]:
                                                     if a.get("articolo") else "")
         if label and label not in out:
             out.append(label)
+    return out
+
+
+def request_texts(holder: Optional[Dict[str, Any]]) -> List[str]:
+    """79.19.40.44 (part 5b): the sentences the frame marks as the request -- its quesiti (each the request's own
+    sentences, by numbers its cited sentences), each cut into its sentences; [] with no frame."""
+    got = held(holder)
+    if got is None:
+        return []
+    out: List[str] = []
+    for q in got["frame"].get("quesiti") or []:
+        for piece in re.split(r"(?<=[.?!])\s+|\s+\|\s+|\n+", _flat(q)):
+            if piece.strip() and piece.strip() not in out:
+                out.append(piece.strip())
     return out
 
 

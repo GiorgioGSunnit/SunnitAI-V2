@@ -235,14 +235,20 @@ def test_part2_a_client_others_claim_damages_from_is_the_defendant(role_on, monk
 
 
 def test_part2_a_client_reported_who_also_claims_is_on_the_defence_side(role_on, monkeypatch):
+    # 79.19.40.44 (part 3): the role call never changes the family -- a civil matter reads only the civil kinds (the
+    # charge is not one of them: the client's claim makes it the claimant); a penal one makes the client the accused
     text = ("Assisto Caio. Mevio ha sporto querela nei confronti di Caio per lesioni. Caio a sua volta chiede a "
             "Mevio la restituzione dell'auto. Cosa posso fare?")
     _answer(monkeypatch, lambda s: [(_find(s, "Mevio ha sporto"), "charge_against_client"),
                                     (_find(s, "Caio a sua volta"), "client_claims")])
     state = {"intake": {"blueprint": {"client": "Caio"}}, "posture": {"role": "attore", "family": "civile"}}
     out = RB.settle_role(state, text)
+    assert out["side"] == RB.SIDE_CLAIM and out["role"] == "attore" and out["family"] == "civile"
+    assert "family_was" not in out and state["posture"]["family"] == "civile"
+    state = {"intake": {"blueprint": {"client": "Caio"}}, "posture": {"role": "persona_offesa", "family": "penale",
+                                                                      "rito": "penale"}}
+    out = RB.settle_role(state, text)
     assert out["side"] == RB.SIDE_DEFENCE and out["role"] == "imputato" and out["family"] == "penale"
-    assert out["family_was"] == "civile"
 
 
 def test_part2_a_client_no_sentence_speaks_of_keeps_the_intake_s_role(role_on, monkeypatch, logged):

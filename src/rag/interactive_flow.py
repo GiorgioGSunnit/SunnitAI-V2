@@ -151,10 +151,12 @@ def method_mode(state: Optional[Dict[str, Any]]) -> bool:
 
 # --- logging and isolation -------------------------------------------------------------------------------------------
 
-def _log(event: str, data: Any, duration_ms: Optional[float] = None) -> None:
+def _log(event: str, data: Any, duration_ms: Optional[float] = None, bare: bool = False) -> None:
+    """vlog «interactive_<event>»; bare (79.19.40.44, part 1): the event under its own name, as the other steps log
+    theirs («charge_fetch», as «frame_call» and «line_step»)."""
     try:
         from .verbose_logger import vlog
-        vlog(f"interactive_{event}", data, duration_ms)
+        vlog(event if bare else f"interactive_{event}", data, duration_ms)
     except Exception:           # logging never fails a turn
         logger.debug("interactive: %s not logged", event, exc_info=True)
 
@@ -8505,9 +8507,17 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
             _log("labour_list", labour)
     store_terms = _isolated("store_terms", lambda: store_terms_for(posture, analysis_p, all_rows), {}) or {}
     analysis_p = {**analysis_p, "store_terms": store_terms}        # v66: §4's terms are the store's
+    from . import case_frame as _cf_req     # 79.19.40.44 (part 5b): «Nel caso:» never quotes the request
+    analysis_p["request_sentences"] = _isolated("request_sentences", lambda: _cf_req.request_texts(state), []) or []
     if frame_charged(state) or ((state.get("charge_fetch") or {}).get("missing")):      # 79.19.40.42 (part 1)
-        analysis_p = {**analysis_p, "charge_missing": [m["article"] for m in (state.get("charge_fetch") or {}).get(
-            "missing") or []], "frame_charged": frame_charged(state),
+        # 79.19.40.44 (part 1): «che il corpus non contiene» only for a text the corpus lacks; an article of a text
+        # it holds that was not read, named as not read; a repealed one as repealed
+        gone = (state.get("charge_fetch") or {}).get("missing") or []
+        analysis_p = {**analysis_p, "charge_missing": [m["article"] for m in gone
+                                                       if m.get("kind", "not_in_corpus") == "not_in_corpus"],
+                      "charge_not_read": [m["article"] for m in gone if m.get("kind") in CHARGE_UNREAD_KINDS],
+                      "charge_abrogated": [m["article"] for m in gone if m.get("kind") == "abrogated"],
+                      "frame_charged": frame_charged(state),
                       "charge_unread": bool(state.get("charge_unread"))}         # 79.19.40.43 (part 1)
     mark("render")
     rendered = render_procedure(state, analysis_p, who, single)
@@ -9335,20 +9345,25 @@ CHARGE_FATE_STEP = "addebito"
 CHARGE_FATE_WHY = "addebito verificato dal quadro: né graduato né giudicato"           # «bozza»
 CHARGE_RECORD_KEPT = "addebito verificato dal quadro del caso"                         # «bozza»
 CHARGE_MISSING_WHY = {"not_in_corpus": "non presente nel corpus", "fetch_failed": "lettura dal grafo non riuscita",
-                      "abrogated": "abrogato"}                                         # «bozza»
+                      "abrogated": "abrogato",
+                      # 79.19.40.44 (part 1): the text is in the corpus, the article was not read from it
+                      "unread": "testo presente nel corpus, articolo non letto"}          # «bozza»
+CHARGE_UNREAD_KINDS = ("unread", "fetch_failed")       # the block names these «not read», never «not in the corpus»
 
 
-def frame_charged(state: Dict[str, Any]) -> List[str]:
-    """79.19.40.42 (part 1): the verified charge's articles as the pipeline names them (their store label: charge_fetch's
-    «charged», in the charge's order); [] before charge_fetch ran, with FRAME_BY_NUMBERS or CASE_FRAME off, or no
-    verified charge."""
+def frame_charged(state: Dict[str, Any], read_only: bool = False) -> List[str]:
+    """79.19.40.42 (part 1): the verified charge's articles as the pipeline names them, in the charge's order; [] before
+    charge_fetch ran, with FRAME_BY_NUMBERS or CASE_FRAME off, or no verified charge. 79.19.40.44 (part 1): every
+    article of the charge (charge_fetch's «charge»: the store's label where it was read, the frame's label where it
+    was not) -- the charge the defence answers, read or not; read_only: the ones read (charge_fetch's «charged»)."""
     got = (state or {}).get("charge_fetch")
     if not isinstance(got, dict):
         return []
     from . import case_frame
     if not (case_frame.enabled() and case_frame.numbers_on()):
         return []
-    return [str(x) for x in got.get("charged") or []]
+    labels = got.get("charged") if read_only or "charge" not in got else got.get("charge")
+    return [str(x) for x in labels or []]
 
 
 def frame_charged_keys(state: Dict[str, Any]) -> set:
@@ -9361,17 +9376,62 @@ def frame_charged_keys(state: Dict[str, Any]) -> set:
     return out
 
 
-def charge_fetch(state: Dict[str, Any], posture: Optional[Dict[str, Any]] = None, fetch=None) -> Dict[str, Any]:
+def charge_store_label(label: str, documents: Optional[Sequence[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """79.19.40.44 (part 1): where an article of the charge is read in the corpus -- {label, store (the label the
+    store's rows carry: its number and the document's name), alias (the law's entry), document, in_corpus (True / False;
+    None when the documents are not known)}. A main code (the fetch's own path): the label as written. A special law:
+    its entry in data/special_laws.json (special_laws.law_of: the same alias the labels use -- «d.lgs. 14/2019»,
+    «CCII», «codice della crisi» are one law), else in data/corpus_expected.json (corpus_laws.law_for), its archive
+    names; else the documents' names (issue_spotting.resolve_code). The document: the first archive name among the
+    documents (the first archive name when they are not known); in_corpus: whether that document is one of them."""
+    from . import corpus_laws, special_laws
+    from .defensive_generation import _CODE_PREFIXES
+    number, code = _parse_label(label)
+    out: Dict[str, Any] = {"label": label, "store": label, "alias": "", "document": "", "in_corpus": None}
+    key = _key((number, code))
+    if key[1] in _CODE_PREFIXES:
+        out["in_corpus"] = True if documents is None else any(
+            str(d.get("name") or "").startswith(_CODE_PREFIXES[key[1]]) for d in documents)
+        return out
+    names: List[str] = []
+    law = special_laws.law_of(code)
+    if law and law.get("archive_names"):
+        names, out["alias"] = [str(x) for x in law["archive_names"]], str(law.get("id") or "")
+    if not names:
+        cited = corpus_laws.law_for(code)
+        if cited and corpus_laws.archive_names(cited):
+            names, out["alias"] = corpus_laws.archive_names(cited), str(cited)
+    have = [str(d.get("name") or "") for d in documents or [] if d.get("name")]
+    if not names and documents is not None:
+        from .issue_spotting import resolve_code
+        doc = resolve_code(code, list(documents))
+        if doc and doc.get("name"):
+            names, out["alias"] = [str(doc["name"])], "documento"
+    if not names:
+        out["in_corpus"] = None if documents is None else False
+        return out
+    held = [n for n in names if corpus_laws.norm(n) in {corpus_laws.norm(x) for x in have}]
+    out["document"] = held[0] if held else names[0]
+    out["store"] = f"{number} {out['document']}"
+    out["in_corpus"] = bool(held) if documents is not None else None
+    return out
+
+
+def charge_fetch(state: Dict[str, Any], posture: Optional[Dict[str, Any]] = None, fetch=None,
+                 documents: Optional[Callable[[], List[Dict[str, Any]]]] = None) -> Dict[str, Any]:
     """79.19.40.42 (part 1, FRAME_BY_NUMBERS): every article of the verified charge (case_frame.charges, in order) read
-    from the graph by its number and law when the rows lack it (fetch: cenni.graph_tools' by default), a special law's
-    label matched to its store document (special_law_aliases, kept in state["charge_aliases"]); each one found joins the
-    rows, the pool (state["retrieved"], fate «addebito»: fit_feed.fates) and the records -- a new record carries
-    CHARGE_RECORD_KEPT and grade 3 as given (the grader is not asked), an existing one is kept (a dropped one revived),
-    each marked «charged_by_frame». An article that cannot be read is logged with why (not in the corpus, the read
-    failed, repealed) and listed «missing» (the block names it: render_computed.charge_missing_block). Kept in
-    state["charge_fetch"] {charged, fetched, missing}; logged CHARGE_FETCH_EVENT. {} with the switch off or no charge."""
-    from . import case_frame, cenni, fit_feed
-    from .article_text import row_abrogated
+    from the graph when the rows lack it (fetch: cenni.graph_tools' by default); each one found joins the rows, the pool
+    (state["retrieved"], fate «addebito»: fit_feed.fates) and the records -- a new record carries CHARGE_RECORD_KEPT and
+    grade 3 as given (the grader is not asked), an existing one is kept (a dropped one revived), each marked
+    «charged_by_frame». 79.19.40.44 (part 1): the law resolved to the corpus's own text first (charge_store_label: the
+    alias the labels use -- the fetch asked the graph for «322 d.lgs. 14/2019», a name no document carries, and found
+    nothing); a row search already returned is used (the label's own key, a known alias, the store's label, the same
+    law's row: special_law_aliases). An article not read is listed «missing» with its kind: the text not in the corpus
+    («not_in_corpus»), the text there and the article not read («unread»), the read failed, repealed. Kept in
+    state["charge_fetch"] {charge (every article, in order: the store's label where read), charged, fetched, missing,
+    resolved}; logged «charge_fetch» (its own name) in every run with a verified penal charge, a failure too.
+    {} with the switch off or no charge."""
+    from . import case_frame
     if not (case_frame.enabled() and case_frame.numbers_on()) or case_frame.held(state) is None:
         state.pop("charge_fetch", None)
         return {}
@@ -9379,47 +9439,79 @@ def charge_fetch(state: Dict[str, Any], posture: Optional[Dict[str, Any]] = None
     if not labels:
         state.pop("charge_fetch", None)
         return {}
+    try:
+        return _charge_fetch(state, labels, fetch, documents)
+    except Exception as exc:        # noqa: BLE001 -- logged under its own name all the same, then the step's failure
+        _log(CHARGE_FETCH_EVENT, {"charge": labels, "error": f"{type(exc).__name__}: {exc}"[:300]}, bare=True)
+        raise
+
+
+def _charge_fetch(state: Dict[str, Any], labels: List[str], fetch, documents,
+                  rows_out: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """charge_fetch's work on the labels (79.19.40.44, part 4: scripts/smoke_corpus.py calls it on a state of its own);
+    rows_out: {label: the row read for it}."""
+    from . import cenni, fit_feed
+    from .article_text import row_abrogated
     rows = _restored_rows(state.get("rows") or [])
     have = {_key(r["_article"]): r for r in rows if r.get("_article")}
-    keys = {label: _key(_parse_label(label)) for label in labels}
+    try:
+        docs = (documents or _documents)()
+    except Exception as exc:        # noqa: BLE001 -- the documents not known: no article is said absent from the corpus
+        logger.info("charge_fetch: the documents were not read: %s", exc)
+        docs = None
+    resolved = {label: charge_store_label(label, docs) for label in labels}
     aliases = {**(state.get("charge_aliases") or {})}
-    for label in labels:            # an alias already known: its store key
-        if label in aliases:
+    keys: Dict[str, Tuple[str, str]] = {}
+    for label in labels:            # the row search returned (its own key, a known alias), else the store's label
+        own = _key(_parse_label(label))
+        if own in have:
+            keys[label] = own
+        elif label in aliases and _key(_parse_label(aliases[label])) in have:
             keys[label] = _key(_parse_label(aliases[label]))
+        else:
+            keys[label] = _key(_parse_label(resolved[label]["store"]))
+    found = special_law_aliases({x: k for x, k in keys.items() if k not in have}, have)    # the same law's row
+    for label, alias in found.items():
+        keys[label] = _key(_parse_label(alias))
     wanted = [k for k in dict.fromkeys(keys.values()) if k not in have]
     failed = False
     fetched_rows: List[Dict[str, Any]] = []
     if wanted:
         try:
-            fetch = fetch or cenni.graph_tools(_documents)[0]
+            fetch = fetch or cenni.graph_tools(lambda: docs if docs is not None else _documents())[0]
             fetched_rows = [r for r in fetch(wanted) or [] if r.get("_article")]
         except Exception as exc:    # noqa: BLE001 -- what was read stays; the rest is logged missing
             logger.info("charge_fetch: the graph read failed: %s", exc)
             failed = True
         for r in fetched_rows:
             have.setdefault(_key(r["_article"]), r)
-    found = special_law_aliases({x: k for x, k in keys.items() if x not in aliases}, have)
-    if found:
-        aliases.update(found)
-        state["charge_aliases"] = {**(state.get("charge_aliases") or {}), **found}
-        for label, alias in found.items():
-            keys[label] = _key(_parse_label(alias))
     records = state.get("records")
     if not isinstance(records, dict):
         records = state["records"] = {}
-    charged, fetched, missing = [], [], []
+    charge, charged, fetched, missing = [], [], [], []
     new_rows: List[Dict[str, Any]] = []
     known = {_key(r["_article"]) for r in rows if r.get("_article")}
+    named: Dict[str, str] = {}
     for label in labels:
         key = keys[label]
         row = have.get(key)
-        name = aliases.get(label, label)
         if row is None:
-            missing.append({"article": label, "why": CHARGE_MISSING_WHY["fetch_failed" if failed else "not_in_corpus"]})
+            res = resolved[label]
+            kind = "fetch_failed" if failed else "not_in_corpus" if res["in_corpus"] is False else "unread"
+            missing.append({"article": label, "why": CHARGE_MISSING_WHY[kind], "kind": kind,
+                            "document": res["document"]})
+            charge.append(label)
             continue
         if row_abrogated(row):
-            missing.append({"article": label, "why": CHARGE_MISSING_WHY["abrogated"]})
+            missing.append({"article": label, "why": CHARGE_MISSING_WHY["abrogated"], "kind": "abrogated",
+                            "document": resolved[label]["document"]})
+            charge.append(label)
             continue
+        if rows_out is not None:
+            rows_out[label] = row
+        name = label if key == _key(_parse_label(label)) else _label(key)      # the store's label, as search's
+        if name != label:
+            named[label] = name
         if key not in known:
             new_rows.append(row)
             known.add(key)
@@ -9435,13 +9527,17 @@ def charge_fetch(state: Dict[str, Any], posture: Optional[Dict[str, Any]] = None
                 rec["dropped"] = None
             rec["charged_by_frame"] = True
         charged.append(name)
+        charge.append(name)
+    if named:
+        state["charge_aliases"] = {**(state.get("charge_aliases") or {}), **named}
     if new_rows:
         state["rows"] = list(state.get("rows") or []) + [_compact_row(r) for r in new_rows]
     state["retrieved"] = list(dict.fromkeys(list(state.get("retrieved") or []) + charged))
     fit_feed.note_fate(state, charged, CHARGE_FATE_STEP, CHARGE_FATE_WHY)
-    out = {"charged": charged, "fetched": fetched, "missing": missing}
+    out = {"charge": charge, "charged": charged, "fetched": fetched, "missing": missing,
+           "resolved": {x: {k: r[k] for k in ("store", "alias", "document", "in_corpus")} for x, r in resolved.items()}}
     state["charge_fetch"] = out
-    _log(CHARGE_FETCH_EVENT, out)
+    _log(CHARGE_FETCH_EVENT, out, bare=True)
     return out
 
 
@@ -9491,7 +9587,7 @@ def exposure_sources(state: Dict[str, Any], verified: Optional[Dict[str, Any]], 
     charged = lawyer_method._charged(records)
     # 79.19.40.42 (part 1): the frame's verified charge (charge_fetch's list) first -- the one list the block, the
     # exposure and the writer read
-    stated = [x for x in frame_charged(state)]
+    stated = [x for x in frame_charged(state, read_only=True)]     # .44 (part 1): the block computes on rows read
     stated += [x for x in charged if (records.get(x) or {}).get("side_why") == posture_mod.NAMED_WHY
                and x not in stated]
     stated += [x for x in posture_mod.intake_charges(posture or {}) + posture_mod.charge_labels(case_text(state))

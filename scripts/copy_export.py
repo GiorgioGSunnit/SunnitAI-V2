@@ -243,7 +243,8 @@ EXTRA = (
                                     "parte 1; 79.19.40.43, parte 1)"),
     ("request_blueprint", "ROLE_SYSTEM", "Ruolo del cliente (ROLE_BY_NUMBERS): istruzione al modello, le frasi e i tipi "
                                          "dell'elenco chiuso; 79.19.40.41 (parte 2c): niente «none», al massimo "
-                                         "{max_items} frasi — bozza (79.19.40.40, parte 2)"),
+                                         "{max_items} frasi; 79.19.40.44: ogni tipo definito in una riga — bozza "
+                                         "(79.19.40.40, parte 2; 79.19.40.44, parte 3)"),
     ("request_blueprint", "ROLE_KINDS", "Ruolo del cliente (ROLE_BY_NUMBERS): l'elenco chiuso dei tipi — bozza "
                                         "(79.19.40.40, parte 2)"),
     ("act_drafting", "_BODY_SECTION_RE", "Atto: i titoli che aprono il corpo dell'atto (prima di essi l'intestazione, "
@@ -269,8 +270,8 @@ EXTRA = (
                                    "parte 1)"),
     ("case_frame", "_VALUE_LAW_RE", "Addebito: dove un valore nomina la sua legge (codice o tipo di atto) — bozza "
                                     "(79.19.40.41, parte 2a)"),
-    ("case_frame", "_VALUE_PART_RE", "Addebito: un numero dopo «n.», «comma», «lett.» è parte dell'articolo — bozza "
-                                     "(79.19.40.41, parte 2a)"),
+    ("case_frame", "_VALUE_PART_RE", "Addebito: un numero dopo «n.», «comma», «co», «c.», «lett.», «par.», «punto» "
+                                     "è parte dell'articolo — bozza (79.19.40.41, parte 2a; 79.19.40.44, parte 2)"),
     ("opinion_writer", "CHARGED_LEAD", "Scrittore: titolo del blocco fisso degli articoli contestati — bozza "
                                        "(79.19.40.41, parte 2b)"),
     ("opinion_writer", "CHARGED_RULE", "Scrittore: solo gli articoli elencati sono contestati, gli altri difesa o "
@@ -288,8 +289,9 @@ EXTRA = (
                                             "(79.19.40.42, parte 1)"),
     ("interactive_flow", "CHARGE_RECORD_KEPT", "Addebito verificato: perché la scheda è tenuta — bozza (79.19.40.42, "
                                                "parte 1)"),
-    ("interactive_flow", "CHARGE_MISSING_WHY", "Addebito verificato: perché un articolo non è stato letto — bozza "
-                                               "(79.19.40.42, parte 1)"),
+    ("interactive_flow", "CHARGE_MISSING_WHY", "Addebito verificato: perché un articolo non è stato letto; 79.19.40.44: "
+                                               "testo presente, articolo non letto — bozza (79.19.40.42, parte 1; "
+                                               "79.19.40.44, parte 1)"),
     ("line_step", "CHARGE_FIXED_MANY", "Passo della linea: più articoli contestati, tutti fissi — bozza (79.19.40.42, "
                                        "parte 1)"),
     ("render_computed", "CHARGE_MISSING_TITLE", "Blocco calcolato: titolo per l'articolo contestato non letto — bozza "
@@ -325,6 +327,21 @@ EXTRA = (
                                                "come tale — bozza (79.19.40.43, parte 1)"),
     ("interaction_copy", "CLIENT_SIDE_ONLY", "Intestazione: per quale parte è scritto il parere, senza il nome del "
                                              "cliente — bozza (79.19.40.43, parte 2)"),
+    # 79.19.40.44: the charge fetch, the number check, the role, the writer's self-talk -- all drafts
+    ("render_computed", "CHARGE_NOT_READ_LINE", "Blocco calcolato: articolo contestato di un testo presente nel corpus, "
+                                                "non letto — bozza (79.19.40.44, parte 1)"),
+    ("render_computed", "CHARGE_ABROGATED_LINE", "Blocco calcolato: articolo contestato abrogato nel testo del corpus — "
+                                                 "bozza (79.19.40.44, parte 1)"),
+    ("case_frame", "_DATED_LAW_RE", "Addebito: una legge scritta con data e numero in ogni forma (giorno, anno e numero "
+                                    "dell'atto non sono articoli) — bozza (79.19.40.38, parte 3a; 79.19.40.44, parte 2)"),
+    ("case_frame", "_VALUE_PARTS_RE", "Addebito: un elenco dopo «commi», «nn.», «lettere» è di parti dell'articolo — "
+                                      "bozza (79.19.40.44, parte 2)"),
+    ("case_frame", "_VALUE_PART_AFTER_RE", "Addebito: un numero ordinale («1° comma») è parte dell'articolo — bozza "
+                                           "(79.19.40.44, parte 2)"),
+    ("request_blueprint", "ROLE_REASK", "Ruolo del cliente (ROLE_BY_NUMBERS): seconda domanda quando la risposta non "
+                                        "indica nessuna frase e il cliente è nominato — bozza (79.19.40.44, parte 3)"),
+    ("opinion_writer", "SELF_TALK_RE", "Parere: frasi sulle istruzioni del redattore (fonti, norme escluse, data di "
+                                       "riferimento), tolte — bozza (79.19.40.44, parte 5a)"),
     ("article_answer", "EXPLAIN_SYSTEM", "Domanda su un articolo: istruzione al modello per la breve spiegazione del "
                                          "testo (79.19.40.17, parte A)"),
     ("render_computed", "_fact_lines", "Risposta, «Profili processuali»: «Procedibilità e competenza»"),

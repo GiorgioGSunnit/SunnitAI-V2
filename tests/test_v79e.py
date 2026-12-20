@@ -133,7 +133,10 @@ def test_accusa_and_aggravante_only_in_a_criminal_matter():
     assert M.reader_wording(text, {}, True) == text
     assert M.wording_hits(text, [], False) == ["«L'accusa»", "«l'accusa»", "«aggravant…»"]
     assert not M.criminal({"family": "civile", "role": "convenuto"}) and M.criminal({"family": "penale"})
-    assert M.criminal({"family": "", "role": "imputato"}) and not M.criminal({"family": "", "role": "attore"})
+    # 79.19.40.44 (part 3): the method from the family (or the rito's), never from the role
+    assert not M.criminal({"family": "", "role": "imputato"}) and not M.criminal({"family": "", "role": "attore"})
+    assert M.criminal({"family": "", "rito": "penale", "role": "imputato"})
+    assert not M.criminal({"family": "amministrativo", "role": "imputato"})
 
 
 def test_the_registro_sentence_never_reaches_the_reader():

@@ -1138,6 +1138,9 @@ def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
     # fit verdict (an earlier answer's cleared on their norms)
     charged = [x for x in flow.frame_charged(state) if any(n.get("article") == x for n in out.get("norms") or [])]
     out["frame_charged"] = charged
+    # 79.19.40.44 (part 1): every article of the verified charge, read or not -- the charge fixes the line even when an
+    # article of it could not be fetched (frame_charge_line); never a search article in its place
+    out["frame_charge"] = [str(x) for x in flow.frame_charged(state)]
     for n in out.get("norms") or []:
         if n.get("article") in charged:
             n["fit_no_verified"], n["fit"] = False, ""
@@ -1364,6 +1367,28 @@ def fitted_fallback(inp: Dict[str, Any], skip: Sequence[str] = ()) -> Optional[D
     return {"articolo": n["article"], "elemento_in_gioco": None, "elemento_id": None, "eid": None,
             "tesi": tesi.format(rubrica=_stop(n.get("rubrica") or f"art. {n['article']}")), "cita_fatti": [],
             "cita_norma": [], "stato": FIT_LINE, "fit": str(n.get("fit") or "")}
+
+
+FRAME_CHARGE_RULE = "frame_charge"      # 79.19.40.44 (part 1): the verified charge leads (frame_charge_line)
+CHARGE_LEAD_EVENT = "charge_lead"
+
+
+def frame_charge_line(inp: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """79.19.40.44 (part 1): with the client on the defence side of a penal frame and a verified charge (the input's
+    «frame_charge», every article of it in the charge's order, read or not), the line the charge fixes: its first
+    article with a norm in the input, else its first article by its label (not read: «non_letto», no element, no
+    rubrica) -- stato FRAME_LINE, «regola» FRAME_CHARGE_RULE, tesi FALLBACK_TESI's penal one. None otherwise."""
+    labels = [str(x) for x in inp.get("frame_charge") or [] if x]
+    if not labels or inp.get("side") != SIDE_DEFENCE or not penal_frame(inp.get("frame"), str(
+            inp.get("settled_charge") or inp.get("charge") or labels[0])):
+        return None
+    norms = {str(n.get("article")): n for n in inp.get("norms") or [] if n.get("article")}
+    label = next((x for x in labels if x in norms), labels[0])
+    n = norms.get(label) or {}
+    return {"articolo": label, "elemento_in_gioco": None, "elemento_id": None, "eid": None,
+            "tesi": FALLBACK_TESI["penale"].format(rubrica=_stop(n.get("rubrica") or f"art. {label}")),
+            "cita_fatti": [], "cita_norma": [], "stato": FRAME_LINE, "regola": FRAME_CHARGE_RULE,
+            "fit": str(n.get("fit") or ""), **({} if n else {"non_letto": True})}
 
 
 SETTLED_RULE = "settled_charge"         # v79.19.34: the step failed -- the settled charge leads (settled_line)
@@ -2769,15 +2794,28 @@ def view(result: Optional[Dict[str, Any]], inp: Optional[Dict[str, Any]]) -> Dic
     inp = inp or {}
     # v79.19.36 (line_step): its analysis stands whatever its call's status -- a failed call's is candidate 1's
     analysis = result.get("analysis") if result.get("status") == OK or result.get("line_step") else None
+    charged = frame_charge_line(inp)      # 79.19.40.44 (part 1): a verified charge fixes the line, read or not
+    if isinstance(analysis, dict) and charged and not any(
+            same_article((analysis.get("linea_principale") or {}).get("articolo"), x) for x in inp["frame_charge"]):
+        _log(CHARGE_LEAD_EVENT, {"article": charged["articolo"], "read": not charged.get("non_letto"),
+                                 "replaced": str((analysis.get("linea_principale") or {}).get("articolo") or ""),
+                                 "status": result.get("status")})
+        analysis = {**analysis, "linea_principale": charged}
     if not isinstance(analysis, dict):
         # v79.19.0 (item 6): the step not run or failed -- still never «da determinare» while a fitted article exists;
         # v79.19.34: the settled charge first (settled_line), the graded articles only without one
+        # 79.19.40.44 (part 1): a verified charge before both -- never a search article («no_input» led with another
+        # code's article)
         lead = settled_line(inp) if result.get("status") not in (None, NO_INPUT, OFF) else None
-        lead = lead or fitted_fallback(inp)
+        lead = charged or lead or fitted_fallback(inp)
+        if charged:
+            _log(CHARGE_LEAD_EVENT, {"article": charged["articolo"], "read": not charged.get("non_letto"),
+                                     "replaced": "", "status": result.get("status") or NO_INPUT})
         # 79.19.40.35 (part 8e): after the line step ran on candidates, an article that is not one is never the line --
         # its own fallback (line_step.fallback_candidate) left none (every candidate a verified «no»): «da determinare»
         cands = [str(c.get("article") or "") for c in (result.get("line_step") or {}).get("candidates") or []]
-        outside = bool(cands and lead and not any(same_article(lead.get("articolo"), a) for a in cands))
+        outside = bool(cands and lead and lead is not charged and not any(same_article(lead.get("articolo"), a)
+                                                                           for a in cands))
         if result.get("status") not in (None, NO_INPUT, OFF):
             _log("analysis_step_fallback", {"status": result.get("status"),
                                             "by": SETTLED_RULE if lead and lead.get("regola") == SETTLED_RULE
