@@ -885,12 +885,42 @@ def settled_role(state: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     return dict(got) if enabled() and isinstance(got, dict) and got.get("role") else {}
 
 
+HEAVIER_FLAG = "HEAVIER_ONLY_STATED"
+
+
+def heavier_only_stated() -> bool:
+    """79.19.40.47 (HEAVIER_ONLY_STATED, default off)."""
+    from .feature_flags import enabled as _enabled
+    return _enabled(HEAVIER_FLAG, False)
+
+
+def charge_stated(state: Dict[str, Any], charge: str) -> bool:
+    """79.19.40.47: the charge is among the stated ones -- interactive_flow.exposure_stated, the list the computed part
+    reads (the frame's verified charge, a charge named in the case, the intake's contestazione, the case's charge
+    sentences), compared by article and law; nothing read: not stated."""
+    from . import interactive_flow as flow
+    st = state or {}
+    try:
+        stated = flow.exposure_stated(st, st.get("posture") or {})
+    except Exception:           # noqa: BLE001 -- nothing read: none stated
+        return False
+
+    def key(label: str) -> Any:
+        try:
+            return flow._key(flow._parse_label(str(label)))
+        except Exception:       # noqa: BLE001 -- not a label: the text itself
+            return str(label)
+    return key(charge) in {key(x) for x in stated}
+
+
 def heavier_than_charge(state: Dict[str, Any], labels: Sequence[str], rows: Sequence[Dict[str, Any]] = (),
                         charge: str = "") -> List[str]:
     """79.19.40.39 (part 2b): for a client settled on the defending side of a penal matter, the labels whose maximum
     pena (posture.max_pena, the procedural store) is above the charge's or the decision's (charge: the frame's
     addebito, else state["charge"]) -- no line and no ground argues them. [] when the role is not the defence, the
-    matter is not penal, or the charge's pena is not stated."""
+    matter is not penal, or the charge's pena is not stated. 79.19.40.47 (HEAVIER_ONLY_STATED): only against a stated
+    charge (charge_stated); another -- the first reading's hypothesis, any guess -- removes nothing, logged
+    {skipped «ipotesi», charge, would_remove}."""
     got = settled_role(state)
     if not got or got.get("side") != SIDE_DEFENCE or not str(got.get("family") or "").startswith("penale"):
         return []
@@ -910,6 +940,10 @@ def heavier_than_charge(state: Dict[str, Any], labels: Sequence[str], rows: Sequ
             out.append(str(label))
     from . import established          # 79.19.40.46 (part 1, STATED_ONLY): a guess removes nothing, logged
     if established.guess_skip(state, charge, out):
+        return []
+    if heavier_only_stated() and not charge_stated(state, charge):     # 79.19.40.47: only against a stated charge
+        from .verbose_logger import vlog
+        vlog("heavier_than_charge", {"skipped": established.GUESS_SKIPPED, "charge": charge, "would_remove": out})
         return []
     if out:
         from .verbose_logger import vlog

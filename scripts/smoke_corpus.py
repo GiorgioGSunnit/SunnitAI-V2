@@ -24,7 +24,9 @@ Subcommands (docs/SMOKE_CORPUS.md has one example of each):
                                        guess, the «before_line» feed, charge_alternatives, line_pool in full, the
                                        roles, the lead with LINE_FROM_APPROVED / CHARGE_GUESS_OPEN /
                                        LINE_FALLBACK_APPROVED as set -- with --compare the lead with all three off too
-                                       (the line step once more, on the state as it was before the «before_line» feed)
+                                       (the line step once more, on the state as it was before the «before_line» feed);
+                                       79.19.40.47: HEAVIER_ONLY_STATED among the switches, the heavier_than_charge
+                                       line when the rule ran or was skipped, --compare with every switch off
 
 Exit code: 0 done; 1 the step found nothing (fetch: an article not read; same-unit: no unit; name-step: nothing by
 either road; frame: status not ok; role: no id; line: the line step not reached, or no lead); 2 the step could not
@@ -224,28 +226,32 @@ def run_to_line(text: str, run_flow=None) -> Dict[str, Any]:
 
 def switches() -> Dict[str, bool]:
     """The switches as the app reads them (never the environment's text) -- 79.19.40.45's three and 79.19.40.46's
-    three."""
-    from src.rag import established, fit_feed, line_step
+    three, 79.19.40.47's HEAVIER_ONLY_STATED."""
+    from src.rag import established, fit_feed, line_step, request_blueprint
     return {"LINE_FROM_APPROVED": fit_feed.line_from_approved(), "CHARGE_GUESS_OPEN": fit_feed.charge_guess_open(),
             "LINE_FALLBACK_APPROVED": line_step.fallback_approved(), "STATED_ONLY": established.stated_only(),
             "REMEDY_BY_FUNCTION": established.remedy_by_function(),
-            "LINE_BY_ELEMENTS": established.line_by_elements()}
+            "LINE_BY_ELEMENTS": established.line_by_elements(),
+            "HEAVIER_ONLY_STATED": request_blueprint.heavier_only_stated()}
 
 
 def lead_all_off(before: Dict[str, Any]) -> str:
-    """--compare: the line step once more on the state before the «before_line» feed, the three switches read off in
-    this process alone (the environment untouched)."""
-    from src.rag import established, fit_feed, interactive_flow as flow, line_step
+    """--compare: the line step once more on the state before the «before_line» feed, every switch switches() prints
+    read off in this process alone (the environment untouched)."""
+    from src.rag import established, fit_feed, interactive_flow as flow, line_step, request_blueprint
     own = (fit_feed.line_from_approved, fit_feed.charge_guess_open, line_step.fallback_approved,
-           established.stated_only, established.remedy_by_function, established.line_by_elements)
+           established.stated_only, established.remedy_by_function, established.line_by_elements,
+           request_blueprint.heavier_only_stated)
     off = lambda: False             # noqa: E731
     fit_feed.line_from_approved = fit_feed.charge_guess_open = line_step.fallback_approved = off
     established.stated_only = established.remedy_by_function = established.line_by_elements = off    # 79.19.40.46
+    request_blueprint.heavier_only_stated = off                                                       # 79.19.40.47
     try:
         return _lead(flow.analysis_step_run(copy.deepcopy(before)))
     finally:
         (fit_feed.line_from_approved, fit_feed.charge_guess_open, line_step.fallback_approved,
-         established.stated_only, established.remedy_by_function, established.line_by_elements) = own
+         established.stated_only, established.remedy_by_function, established.line_by_elements,
+         request_blueprint.heavier_only_stated) = own
 
 
 def cmd_line(args, run_flow=None) -> int:
@@ -272,6 +278,9 @@ def cmd_line(args, run_flow=None) -> int:
     trace = ((state.get("analysis_step") or {}).get("line_step") or {}) if state else {}
     emit({"roles": [{k: r.get(k) for k in ("id", "article", "ruolo", "perche")} for r in trace.get("roles") or []],
           "fallback": bool(trace.get("fallback")), "fallback_by": trace.get("fallback_by") or ""})
+    # 79.19.40.47: heavier_than_charge's line, the rule run (removed) or skipped (skipped, would_remove)
+    for heavier in [d for e, d in seen if e == "heavier_than_charge"]:
+        emit({"heavier_than_charge": heavier})
     # 79.19.40.46 (part 4): the procedure articles by function, the element test, the lead fixed or the qualification
     remedy = next((d for e, d in seen if e == "remedy_by_function"), None)
     if remedy is not None:
@@ -327,7 +336,7 @@ def main(argv: Sequence[str] = ()) -> int:
     p.add_argument("--rito", default="")
     p = sub.add_parser("line")
     p.add_argument("--case", required=True, help="a text file with the case, as a user would send it")
-    p.add_argument("--compare", action="store_true", help="also the lead with the three switches off")
+    p.add_argument("--compare", action="store_true", help="also the lead with every switch off")
     p.add_argument("--env", dest="env_after", default=None, help="an env file loaded first (never printed)")
     args = ap.parse_args(list(argv) or None)
     _setup(getattr(args, "env_after", None) or args.env)

@@ -9596,12 +9596,11 @@ def charge_unread(state: Dict[str, Any], posture: Optional[Dict[str, Any]]) -> D
     return out
 
 
-def exposure_sources(state: Dict[str, Any], verified: Optional[Dict[str, Any]], posture: Dict[str, Any]
-                     ) -> Dict[str, List[str]]:
-    """79.19.40.16 (item 3): {source: labels} -- stated (the records charged as named in the case: posture.NAMED_WHY;
-    the intake's contestazione; the case's charge sentences), user (the offences the user's text names, user_named,
-    not stated), lead (the step's leading line, when an offence: lead_offence), hypothesis (every other charged record).
-    Each list in its order, an offence only where the source can hold another article (stated: the charge as before)."""
+def exposure_stated(state: Dict[str, Any], posture: Optional[Dict[str, Any]]) -> List[str]:
+    """exposure_sources' «stated» list, in its order: the frame's verified charge (frame_charged, the rows read), the
+    records charged as named in the case (posture.NAMED_WHY: the user's article, one the case names by its rubrica),
+    the intake's contestazione, the case's charge sentences. 79.19.40.47: its own function, so the computed part and
+    request_blueprint.heavier_than_charge (HEAVIER_ONLY_STATED) read the one definition."""
     from . import lawyer_method, posture as posture_mod
     records = state.get("records") or {}
     charged = lawyer_method._charged(records)
@@ -9612,6 +9611,19 @@ def exposure_sources(state: Dict[str, Any], verified: Optional[Dict[str, Any]], 
                and x not in stated]
     stated += [x for x in posture_mod.intake_charges(posture or {}) + posture_mod.charge_labels(case_text(state))
                if x not in stated]
+    return stated
+
+
+def exposure_sources(state: Dict[str, Any], verified: Optional[Dict[str, Any]], posture: Dict[str, Any]
+                     ) -> Dict[str, List[str]]:
+    """79.19.40.16 (item 3): {source: labels} -- stated (the records charged as named in the case: posture.NAMED_WHY;
+    the intake's contestazione; the case's charge sentences), user (the offences the user's text names, user_named,
+    not stated), lead (the step's leading line, when an offence: lead_offence), hypothesis (every other charged record).
+    Each list in its order, an offence only where the source can hold another article (stated: the charge as before)."""
+    from . import lawyer_method, posture as posture_mod
+    records = state.get("records") or {}
+    charged = lawyer_method._charged(records)
+    stated = exposure_stated(state, posture)
     try:
         named = [_label(k) for k in user_named(state)]
     except Exception:           # noqa: BLE001 -- nothing read: no named offence

@@ -852,6 +852,18 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   2d: the aggravating test reads the method's circumstance table and the rubrica only; a special law's aggravating
   article with another rubrica is taken as a ground. 2e: the defence line is read by rule -- an article cited (the
   first), else a reply of 2 words to 400 characters; a longer reply is not read as a line.
+- **The heavier-offence rule only against a stated charge (79.19.40.47; HEAVIER_ONLY_STATED, off).**
+  - **The frame's charge counts only when verified.** «Stated» is `exposure_stated`: the frame's charge enters it only
+    through `frame_charged` (CASE_FRAME and FRAME_BY_NUMBERS on, `charge_fetch` run). With FRAME_BY_NUMBERS off, a
+    charge only the frame reads -- not in the intake's contestazione, not in a charge sentence, not named by its
+    rubrica -- is treated as a guess and removes nothing.
+  - **A charge named in words counts only through its record.** A charge the case names with no number is stated when
+    the posture charged a record as named (`posture.NAMED_WHY`, by its rubrica); a name the rubrica match misses is
+    not a stated charge.
+  - **The charge, not any stated one.** The rule skips when the charge it compares against is not stated, even when the
+    case states another charge: it never switches to the stated one.
+  - **A guess's heavier offence may lead.** With the rule skipped, a heavier offence is a candidate like any other; the
+    line step decides.
 - **Three items on 79.19.40.46.1 (79.19.40.46.2; no new switch).**
   - **The passage reused only within one answer.** The key is the ruling's article, its section(s) and the case's
     sentences and questions: a build with another article set, or after a follow-up that changed a sentence, asks

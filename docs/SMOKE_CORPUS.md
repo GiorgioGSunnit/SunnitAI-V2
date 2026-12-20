@@ -110,6 +110,8 @@ It prints six JSON lines:
 
 79.19.40.46 (part 4): the first line's switches add STATED_ONLY, REMEDY_BY_FUNCTION and LINE_BY_ELEMENTS. Before the lead, up to three lines more, each only when its part ran: `{"remedy_by_function": {judged, remedies, procedura, condotta}}`, `{"elements_test": {tested, bound, links, seconds, candidates}}`, and `{"lead_fixed": {by, article, …}, "qualification": {status, …}}` (the lead fixed, or the qualification open). With `--compare`, `lead_all_off` is the lead with the six switches (this build's and 79.19.40.45's) off. Nothing is written.
 
+79.19.40.47: the first line's switches add HEAVIER_ONLY_STATED. Before those lines, one line `{"heavier_than_charge": …}` each time the rule ran or was skipped: `{charge, charge_max, removed}` when it removed offences, `{skipped: "ipotesi", charge, would_remove}` when it removed nothing because the charge is not stated (this switch, or STATED_ONLY). No line when the rule did not apply (the client not on the defence side, the matter not penal, no charge, or the charge's pena not known) or removed nothing. With `--compare`, `lead_all_off` is the lead with all seven switches off.
+
 An invented case (`/tmp/caso_prova.txt`): «Alfa ha venduto a Beta un'auto dicendo che non aveva difetti. Dopo un mese il motore si è rotto. Beta chiede cosa può fare.» The lines below show the shape only; they are not results.
 
 ```
