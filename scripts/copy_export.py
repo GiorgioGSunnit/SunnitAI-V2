@@ -405,6 +405,23 @@ EXTRA = (
                                                "candidato — bozza (79.19.40.46, parte 3c)"),
     ("established", "QUALIFICATION_OPEN_QUESTION", "Risposta, «Qualificazione da chiarire»: la domanda della scheda — "
                                                    "bozza (79.19.40.46, parte 3c)"),
+    # 79.19.40.46.1: three repairs and the passage by number -- all drafts
+    ("established", "AMBITO_SYSTEM", "Funzione di un articolo di procedura (rimedio, fattispecie, procedura…): "
+                                     "istruzione al modello, chiamata propria — bozza (79.19.40.46.1, parte 1)"),
+    ("established", "BY_BOTH", "elements_test: «class_by» quando elementi e giudizio concordano — bozza "
+                               "(79.19.40.46.1, parte 2)"),
+    ("established", "FIT_NOT_CONFIRMED", "elements_test e qualificazione: elementi provati che il giudizio di "
+                                         "applicabilità non conferma — bozza (79.19.40.46.1, parte 2)"),
+    ("established", "QUALIFICATION_PENDING_LINE", "Risposta, parte calcolata: un solo candidato «da provare» — bozza "
+                                                  "(79.19.40.46.1, parte 3)"),
+    ("rulings", "PASSAGE_SYSTEM", "Pronunce, passaggio scelto per numero di frase: istruzione al modello — bozza "
+                                  "(79.19.40.46.1, parte 4)"),
+    ("rulings", "PASSAGE_ARTICLE_TEMPLATE", "Pronunce, passaggio per numero: l'articolo, gli elementi, le domande e "
+                                            "i fatti nel messaggio — bozza (79.19.40.46.1, parte 4)"),
+    ("rulings", "PASSAGE_RULING_TEMPLATE", "Pronunce, passaggio per numero: una pronuncia con le frasi numerate — "
+                                           "bozza (79.19.40.46.1, parte 4)"),
+    ("rulings", "PASSAGE_NONE", "Pronunce, passaggio per numero: una parte vuota del messaggio — bozza "
+                                "(79.19.40.46.1, parte 4)"),
     ("article_answer", "EXPLAIN_SYSTEM", "Domanda su un articolo: istruzione al modello per la breve spiegazione del "
                                          "testo (79.19.40.17, parte A)"),
     ("render_computed", "_fact_lines", "Risposta, «Profili processuali»: «Procedibilità e competenza»"),

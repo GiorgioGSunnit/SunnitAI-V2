@@ -1450,7 +1450,7 @@ def render(analysis: Dict[str, Any], party: str = "") -> str:
     qualified = established.qualification_block(analysis) if established.line_by_elements() else None
     if qualified:
         found = [qualified] + found
-    return _named("\n\n".join(f"**{title}**\n\n{body}" for title, body in found), analysis)
+    return _named("\n\n".join(f"**{title}**\n\n{body}" if title else body for title, body in found), analysis)
 
 
 def read_only_block(rendered: str, title: str = "") -> str:

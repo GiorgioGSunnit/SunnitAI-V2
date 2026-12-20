@@ -14,7 +14,7 @@ FULL_KEYS = {"facts", "rules", "issues", "traceback", "prompt", "partial_reply",
 # 79.19.40.45 (part 4a): printed whole for these events only -- None: every field; a set: those fields. The 100-character
 # cut (_emit) stays for every other event and field.
 FULL_EVENT_KEYS = {"line_pool": None, "line_candidates": None, "line_candidate_order": None, "line_step": {"roles"},
-                   "writer_coverage": None, "fit_feed": {"verdicts"}, "rulings_filters": None,
+                   "writer_coverage": None, "fit_feed": {"verdicts"}, "rulings_filters": None, "passage_by_numbers": None,
                    "remedy_by_function": None, "elements_test": None, "lead_fixed": None}      # 79.19.40.46
 # Printed whatever VERBOSE_LOGGING says: an exception the pipeline caught, with its traceback (v45d: a run failed with
 # only "'bool' object is not iterable" to go on).

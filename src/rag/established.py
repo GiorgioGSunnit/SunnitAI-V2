@@ -52,13 +52,30 @@ CONDOTTA_SYSTEM = (                                                             
 CONDOTTA_FIT_LINE = "Condotta dell'amministrazione (verificata sulle frasi {ids}): {kind}."           # «bozza»
 CONDOTTA_STEP_LINE = "Condotta dell'amministrazione: {kind} (frasi {ids})."                          # «bozza»
 CONDOTTA_TOKENS = 120
+# 79.19.40.46.1 (part 1): the ambito asked in a call of its own when the fit's judgment carries none (FIT_BY_NUMBERS'
+# reply has no ambito field: BY_NUMBERS_SYSTEM does not ask for it, numbers_item does not read it)
+AMBITO_SYSTEM = (                                                                                        # «bozza»
+    "Sei un avvocato italiano. Per ogni articolo che ricevi indica la sua funzione rispetto ai fatti del caso, con una "
+    "sola di queste parole: «rimedio» se dà al cliente un'azione, un ricorso o un'altra tutela contro ciò che è "
+    "accaduto; «fattispecie» se descrive il fatto da cui la legge fa discendere le conseguenze; «procedura» se regola "
+    "soltanto come si svolge il processo o il procedimento (forme, termini, competenza); «scriminante», «circostanza» "
+    "o «definizione» negli altri casi. Giudica ogni articolo sul suo testo. Rispondi solo con un oggetto JSON: "
+    "{\"ambiti\": [{\"articolo\": l'articolo come ti è dato, \"ambito\": una delle sei parole}]}.")
+AMBITO_FROM_FIT, AMBITO_FROM_CALL = "giudizio", "chiamata"           # judged[].ambito_from
 
 # part 3
 ACCERTATO, DA_PROVARE, ESCLUSO, NON_PROVATO = "accertato", "da provare", "escluso", "non provato"
+# 79.19.40.46.1 (part 2): how the class was reached -- the elements and the fit's verified «sì» agree, the fit's
+# verified «no», the elements alone (no «sì» to agree with: at most «da provare»)
+BY_BOTH = "elementi e giudizio"                                                                          # «bozza»
+BY_FIT_NO = "giudizio no"
+BY_ELEMENTS_ONLY = "elementi"
+FIT_NOT_CONFIRMED = "il giudizio di applicabilità non lo conferma"                                       # «bozza»
 ELEMENTS_EVENT = "elements_test"
 LEAD_FIXED_EVENT = "lead_fixed"
 BY_ELEMENTS = "elementi"
 OPEN = "aperta"
+PENDING = "da provare"                      # 79.19.40.46.1 (part 3): one candidate left
 ESTABLISHED = "accertata"
 ELEMENT_TEXT_CHARS = 140
 ELEMENTS_KEPT = "scheda costruita per la prova degli elementi della linea"                              # «bozza»
@@ -72,6 +89,7 @@ OPEN_NOTE = ("Nessun candidato ha tutti gli elementi accertati sui fatti: la qua
 QUALIFICATION_KEY = "qualification"
 QUALIFICATION_TITLE = "Qualificazione"                                                                   # «bozza»
 QUALIFICATION_LINE = "Qualificazione: art. {article} — elementi accertati sui fatti."                    # «bozza»
+QUALIFICATION_PENDING_LINE = "Qualificazione: art. {article} — da provare: {element}."             # «bozza»
 QUALIFICATION_OPEN_TITLE = "Qualificazione da chiarire"                                                  # «bozza»
 QUALIFICATION_OPEN_ITEM = ("Art. {article}: l'elemento «{element}» non risulta ancora dai fatti{question}.")  # «bozza»
 QUALIFICATION_OPEN_QUESTION = "; lo chiarirebbe sapere: {question}"                                       # «bozza»
@@ -246,6 +264,47 @@ def condotta(state: Dict[str, Any], call: Optional[Callable[[List[Any]], str]] =
     return {"kind": kind, "ids": ids}
 
 
+def ambito_messages(state: Dict[str, Any], norms: Sequence[Dict[str, Any]]) -> List[Any]:
+    """Part 1 (79.19.40.46.1): the ambito call's messages -- the case's numbered sentences, the conduct's line (when
+    read), then each article with its rubrica and its text."""
+    from langchain_core.messages import HumanMessage, SystemMessage
+    sents = [s for s in (state.get("sentences") or []) if isinstance(s, dict) and s.get("id")]
+    facts = "\n".join(f"{s['id']}. {s.get('text') or ''}" for s in sents)
+    line = condotta_line(state)
+    arts = "\n\n".join(f"art. {n['article']}{' — ' + n['rubrica'] if n.get('rubrica') else ''}\n{n.get('text') or ''}"
+                        for n in norms)
+    return [SystemMessage(content=AMBITO_SYSTEM),
+            HumanMessage(content=f"FATTI DEL CASO\n{facts}" + (f"\n{line}" if line else "") + f"\n\nARTICOLI\n{arts}")]
+
+
+def ambito_call(state: Dict[str, Any], labels: Sequence[str], have: Dict[Any, Dict[str, Any]],
+                call: Optional[Callable[[List[Any]], str]] = None) -> Tuple[Dict[str, str], str]:
+    """Part 1 (79.19.40.46.1): ({label: ambito}, error) -- one call of its own (REMEDY_BY_FUNCTION owns it; the fit's
+    calls unchanged) for the judged articles whose judgment carries no ambito. An ambito outside the fit's own set
+    (data/applicability.json «ambiti») or an article not asked: not read."""
+    from . import applicability
+    records = state.get("records") or {}
+    rows = list(have.values())
+    norms = [applicability.norm_input(x, have.get(_key(x)), records.get(x), rows) for x in labels]
+    try:
+        raw = (call or _condotta_call)(ambito_messages(state, norms))
+        data = json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", str(raw or "").strip()))
+    except Exception as exc:    # noqa: BLE001 -- the call failing: no ambito read
+        return {}, f"chiamata non riuscita: {type(exc).__name__}"
+    items = (data or {}).get("ambiti") if isinstance(data, dict) else None
+    allowed = set(applicability.config().get("ambiti") or [])
+    by_key = {_key(x): x for x in labels}
+    out: Dict[str, str] = {}
+    for it in items if isinstance(items, list) else []:
+        if not isinstance(it, dict):
+            continue
+        label = by_key.get(_key(str(it.get("articolo") or "")))
+        amb = str(it.get("ambito") or "").strip().lower()
+        if label and amb in allowed and label not in out:
+            out[label] = amb
+    return out, "" if isinstance(items, list) else "risposta senza «ambiti»"
+
+
 def condotta_line(state: Dict[str, Any], template: str = CONDOTTA_FIT_LINE) -> str:
     """Part 2: the one line that gives the conduct's kind (the fit's context, the line step's message); "" with none."""
     c = state.get("condotta") if isinstance(state, dict) and isinstance(state.get("condotta"), dict) else {}
@@ -281,7 +340,7 @@ def ambito_of(state: Dict[str, Any], label: str) -> str:
 def by_function(state: Dict[str, Any], inp: Optional[Dict[str, Any]], posture: Optional[Dict[str, Any]] = None,
                 rows: Sequence[Dict[str, Any]] = (), judge: Optional[Callable] = None, fetch: Optional[Callable] = None,
                 call: Optional[Callable] = None, build: Optional[Callable] = None,
-                started: Optional[float] = None) -> Dict[str, Any]:
+                started: Optional[float] = None, ambito_ask: Optional[Callable] = None) -> Dict[str, Any]:
     """Part 2 (REMEDY_BY_FUNCTION): before the line step, after the distinction notes. The conduct read on an
     administrative frame (condotta). The procedure articles of procedure_sources the fit has not judged, sent to it (the
     fit's own judge, interactive_flow._co_cited_judge, its judgments kept), within the fit budget's room
@@ -291,7 +350,7 @@ def by_function(state: Dict[str, Any], inp: Optional[Dict[str, Any]], posture: O
     any other (ambito «procedura», a «no», no verified verdict) left as today -- its verdict is logged, not kept.
     Logged remedy_by_function {judged, remedies, procedura, condotta} once, uncut; state["remedy_by_function"]."""
     from . import analysis_step, fit_feed, opinion_writer
-    out: Dict[str, Any] = {"judged": [], "remedies": [], "procedura": [], "condotta": {}}
+    out: Dict[str, Any] = {"judged": [], "remedies": [], "procedura": [], "no_ambito": [], "condotta": {}}
     if not remedy_by_function() or not isinstance(inp, dict):
         return out
     flow = _flow()
@@ -328,12 +387,38 @@ def by_function(state: Dict[str, Any], inp: Optional[Dict[str, Any]], posture: O
             state.pop("_fit_keep_judgments", None)
         new = [j for j in state.pop("fit_judgments_last", None) or [] if isinstance(j, dict)]
         b["judged"] += len(labels)
-    ambito = {}
+    ambito: Dict[str, str] = {}
+    source_of: Dict[str, str] = {}
     for j in new:
-        if j.get("article"):
+        if j.get("article") and str(j.get("ambito") or "").strip():
             ambito[_key(j["article"])] = str(j.get("ambito") or "").strip().lower()
+            source_of[_key(j["article"])] = AMBITO_FROM_FIT
+    before = []                     # judged before (the fit's own verdict): classed on it
+    for x, _ in sources:
+        if x in labels or _key(x) not in judged_already:
+            continue
+        v = next((verdicts[k] for k in verdicts if _key(k) == _key(x)), {})
+        before.append((x, v))
+        if ambito_of(state, x):
+            ambito[_key(x)], source_of[_key(x)] = ambito_of(state, x), AMBITO_FROM_FIT
+    # 79.19.40.46.1 (part 1): an approved article whose judgment carries no ambito (the by-numbers reply has none) --
+    # asked in one call of its own; still none after it: «no_ambito», classed as today
+    need = [x for x in labels if fit_feed.approved(got.get(x) or {}) and not ambito.get(_key(x))] + \
+        [x for x, v in before if fit_feed.approved(v) and not ambito.get(_key(x))]
+    if need:
+        missing_rows = [x for x in need if _key(x) not in have]
+        if missing_rows:
+            for r in opinion_writer.graph_rows(missing_rows, fetch):
+                have.setdefault(flow._key(r["_article"]), r)
+        t1 = time.time()
+        asked, err = ambito_call(state, need, have, ambito_ask)
+        for x, a in asked.items():
+            ambito[_key(x)], source_of[_key(x)] = a, AMBITO_FROM_CALL
+        out["ambito_call"] = {"asked": list(need), "got": asked, "error": err, "seconds": round(time.time() - t1, 2)}
+        out["no_ambito"] = [x for x in need if not ambito.get(_key(x))]
     out["judged"] = [{"article": x, "source": dict(send)[x], "fit": (got.get(x) or {}).get("fit"),
-                      "state": (got.get(x) or {}).get("state"), "ambito": ambito.get(_key(x), "")} for x in labels]
+                      "state": (got.get(x) or {}).get("state"), "ambito": ambito.get(_key(x), ""),
+                      "ambito_from": source_of.get(_key(x), "")} for x in labels]
     if left:
         out["left_out"] = [x for x, _ in left]
     remedies: List[str] = []
@@ -343,11 +428,8 @@ def by_function(state: Dict[str, Any], inp: Optional[Dict[str, Any]], posture: O
             remedies.append(x)
         else:
             out["procedura"].append(x)
-    for x, _ in sources:            # judged before (the fit's own verdict): classed on it
-        if x in labels or _key(x) not in judged_already:
-            continue
-        v = next((verdicts[k] for k in verdicts if _key(k) == _key(x)), {})
-        if fit_feed.approved(v) and ambito_of(state, x) in FUNCTION_KINDS:
+    for x, v in before:
+        if fit_feed.approved(v) and ambito.get(_key(x), "") in FUNCTION_KINDS:
             remedies.append(x)
     keep = {_key(x) for x in remedies}
     if remedies:
@@ -409,7 +491,37 @@ def _put_norm(state: Dict[str, Any], inp: Dict[str, Any], label: str, rec: Dict[
 
 # --- part 3: the element test ----------------------------------------------------------------------------------------
 
-def element_class(rec: Optional[Dict[str, Any]], known: set) -> Dict[str, Any]:
+def fit_verdict(state: Dict[str, Any], label: str) -> Dict[str, Any]:
+    """Part 2 (79.19.40.46.1): the fit's verdict on the article (state["applicability"]["verdicts"], by article) -- {}
+    with none."""
+    v = ((state.get("applicability") or {}).get("verdicts") or {}) if isinstance(state, dict) else {}
+    k = _key(label)
+    return next((x for a, x in v.items() if isinstance(x, dict) and _key(a) == k), {})
+
+
+def element_class(rec: Optional[Dict[str, Any]], known: set, verdict: Optional[Dict[str, Any]] = None
+                  ) -> Dict[str, Any]:
+    """79.19.40.46.1 (part 2): the elements' class (elements_class) and the fit's verdict together -- «accertato» only
+    when the elements are and the fit gave a verified «sì» (verified or verified with a weak citation, as
+    fit_feed.approved reads it); a verified «no»: «escluso» whatever the requisites, the fit's reason its ground; a
+    «dipende», no verdict or an unverified one: at most «da provare». Adds fit, fit_state, class_by."""
+    from . import applicability, fit_feed
+    got = elements_class(rec, known)
+    v = verdict or {}
+    fit, st = str(v.get("fit") or ""), str(v.get("state") or "")
+    got.update(fit=fit, fit_state=st, class_by=BY_ELEMENTS_ONLY)
+    if fit == applicability.NO and st == applicability.STATE_VERIFIED:
+        got.update({"class": ESCLUSO, "reason": str(v.get("why") or v.get("failing") or "giudizio «no»"),
+                    "class_by": BY_FIT_NO})
+    elif got["class"] == ACCERTATO:
+        if fit_feed.approved(v) == applicability.SI:
+            got["class_by"] = BY_BOTH
+        else:
+            got.update({"class": DA_PROVARE, "reason": FIT_NOT_CONFIRMED})
+    return got
+
+
+def elements_class(rec: Optional[Dict[str, Any]], known: set) -> Dict[str, Any]:
     """Part 3a: {class, verdict, missing [requisite ids], reason} of a tested record. A requisite counts as proven only
     «provato» with at least one supporting sentence id of the case (known). accertato: verdict «applicabile» and every
     live requisite proven; escluso: verdict «non applicabile» (or «argomento del cliente»: the same unmet element),
@@ -440,7 +552,8 @@ def element_class(rec: Optional[Dict[str, Any]], known: set) -> Dict[str, Any]:
 def requisites_log(rec: Optional[Dict[str, Any]], missing: Sequence[str]) -> List[Dict[str, Any]]:
     return [{"id": str(r.get("id") or ""), "text": str(r.get("text") or "")[:ELEMENT_TEXT_CHARS],
              "status": str(r.get("status") or ""), "supporting": list(r.get("supporting") or []),
-             "contradicting": list(r.get("contradicting") or []), "missing": str(r.get("id") or "") in set(missing)}
+             "contradicting": list(r.get("contradicting") or []), "missing": str(r.get("id") or "") in set(missing),
+             "question": str(r.get("question") or "")}
             for r in (rec or {}).get("requisites") or [] if isinstance(r, dict)]
 
 
@@ -529,19 +642,26 @@ def elements_test(state: Dict[str, Any], inps: Sequence[Optional[Dict[str, Any]]
                         _put_norm(state, inp, x, records[x], have.get(_key(x)), rows_, verdict)
     for label in tested:
         name, rec = _record_of(records, label)
-        entry = {"article": label, **(element_class(rec, known) if label not in why else
-                                       {"class": NON_PROVATO, "verdict": "", "missing": [], "reason": why[label]})}
+        v = fit_verdict(state, label)
+        entry = {"article": label, **(element_class(rec, known, v) if label not in why else
+                                       {"class": NON_PROVATO, "verdict": "", "missing": [], "reason": why[label],
+                                        "fit": str(v.get("fit") or ""), "fit_state": str(v.get("state") or ""),
+                                        "class_by": BY_ELEMENTS_ONLY})}
         entry["requisites"] = requisites_log(rec, entry["missing"]) if label not in why else []
         entry["max_pena"] = posture_mod.max_pena(label, rows_)
         tests[label] = entry
     for label in beyond:
+        v = fit_verdict(state, label)
         tests[label] = {"article": label, "class": NON_PROVATO, "verdict": "", "missing": [],
-                        "reason": NOT_TESTED_WHY["bound"], "requisites": [], "max_pena": None}
+                        "reason": NOT_TESTED_WHY["bound"], "requisites": [], "max_pena": None,
+                        "fit": str(v.get("fit") or ""), "fit_state": str(v.get("state") or ""),
+                        "class_by": BY_ELEMENTS_ONLY}
     for inp in inps:
         if isinstance(inp, dict):
             inp["elements_test"] = tests
     log = {"tested": len(tested), "bound": bound, "links": links, "seconds": round(time.time() - t0, 2),
-           "candidates": [{k: e.get(k) for k in ("article", "class", "verdict", "reason", "requisites")}
+           "candidates": [{k: e.get(k) for k in ("article", "class", "class_by", "verdict", "fit", "fit_state",
+                                                 "reason", "requisites")}
                           for e in tests.values()]}
     state["elements_test"] = {"tests": tests, "links": links}
     _vlog(ELEMENTS_EVENT, log)
@@ -595,6 +715,18 @@ def lead_by_elements(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], penal
     return sorted(found, key=lambda c: (_road_rank(c, inp), cands.index(c)))[0]
 
 
+def open_qualification(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """Part 3b (3), 79.19.40.46.1 (part 3): no «accertato» candidate -- one «da provare» left: it is the qualification,
+    {status «da provare», article, element, question}; two or more: {status «aperta», candidates: the first two}; none:
+    {} (no line, no block: the no-line path)."""
+    pending = open_candidates(inp, cands, n=len(cands) or 1)
+    if len(pending) == 1:
+        return {"status": PENDING, **pending[0]}
+    if len(pending) >= 2:
+        return {"status": OPEN, "candidates": pending[:2]}
+    return {}
+
+
 def open_candidates(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], records: Optional[Dict[str, Any]] = None,
                     n: int = 2) -> List[Dict[str, Any]]:
     """Part 3b (3): the first n «da provare» candidates in order, each {article, element {id, text}, question} -- the
@@ -632,8 +764,12 @@ def qualification_block(analysis: Dict[str, Any]) -> Optional[Tuple[str, str]]:
     q = (analysis or {}).get(QUALIFICATION_KEY) if isinstance((analysis or {}).get(QUALIFICATION_KEY), dict) else {}
     if not q:
         return None
+    # 79.19.40.46.1 (part 3): established, or one candidate left «da provare» -- one line, no block (title "")
     if q.get("status") == ESTABLISHED and q.get("article"):
-        return QUALIFICATION_TITLE, QUALIFICATION_LINE.format(article=q["article"])
+        return "", QUALIFICATION_LINE.format(article=q["article"])
+    if q.get("status") == PENDING and q.get("article"):
+        element = str((q.get("element") or {}).get("text") or "").rstrip(". ") or FIT_NOT_CONFIRMED
+        return "", QUALIFICATION_PENDING_LINE.format(article=q["article"], element=element)
     items = [QUALIFICATION_OPEN_ITEM.format(
         article=c["article"], element=str((c.get("element") or {}).get("text") or "").rstrip(". "),
         question=QUALIFICATION_OPEN_QUESTION.format(question=c["question"].rstrip("?. ") + "?") if c.get("question")

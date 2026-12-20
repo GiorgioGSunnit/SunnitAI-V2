@@ -225,7 +225,9 @@ def test_the_step_s_25_seconds_are_its_own_whatever_round_1_took(monkeypatch):
     assert budgets == [25]
     src = (ROOT / "src" / "rag" / "interactive_flow.py").read_text(encoding="utf-8")
     run = src[src.index("def analysis_step_run("):src.index("\ndef ", src.index("def analysis_step_run(") + 10)]
-    assert run.index("t0 = time.time()") < run.index("analysis_step.run(state, inp=inp, started=t0)")
+    # 79.19.40.46.1 (question 1): plus the seconds .46's passes spent before the step (0 with their switches off)
+    assert run.index("t0 = time.time()") < run.index("analysis_step.run(state, inp=inp, started=t0 + spent)")
+    assert run.index("spent = 0.0") < run.index("analysis_step.run(state, inp=inp, started=t0 + spent)")
 
 
 def test_the_reserve_is_logged_at_round_1_s_start_and_the_retrieval_against_its_budget():

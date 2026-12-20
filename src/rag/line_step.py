@@ -1780,7 +1780,8 @@ def elements_plan(inp: Dict[str, Any], cands: List[Dict[str, Any]], others: List
                                   "accertati": [c["article"] for c in out if E.class_of(inp, c["article"]) ==
                                                 E.ACCERTATO]})
         return out, others, plan
-    plan.update(open=True, qualification={"status": E.OPEN, "candidates": E.open_candidates(inp, out)})
+    qualification = E.open_qualification(inp, out)      # 79.19.40.46.1 (part 3): one left, two or more, none
+    plan.update(open=True, **({"qualification": qualification} if qualification else {}))
     out = [c for c in out if E.class_of(inp, c["article"]) == E.DA_PROVARE]
     _renumber(out)
     _log(E.LEAD_FIXED_EVENT, {"by": "", "article": "", "open": True,

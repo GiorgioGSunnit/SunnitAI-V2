@@ -187,8 +187,63 @@ _LINK_SYSTEM = (    # my draft (v78): the linking call -- one per answer, every 
     "\"elemento\": \"R2\", \"pertinenza\": 2, \"verso\": \"a favore\"}, …}")
 
 
+# 79.19.40.46.1 (part 4, PASSAGE_BY_NUMBERS, default off): the ruling's passage chosen by sentence number -- the
+# shortlisted rulings' sentences numbered (only «length» and «damaged» still drop one), one call per article, the
+# passage the very sentence the reply's P id names. Off: build exactly as on 79.19.40.46.
+PASSAGE_FLAG = "PASSAGE_BY_NUMBERS"
+PASSAGE_MAX_SETTING = "PASSAGE_SENTENCES_MAX"
+PASSAGE_MAX_DEFAULT = 24
+PASSAGE_EVENT = "passage_by_numbers"
+PASSAGE_CHARS_PER_TOKEN = 3         # a conservative estimate of Italian text (chars per token) to size a call
+PASSAGE_REPLY_TOKENS = 120          # per ruling: {frase, elemento, perche}
+PASSAGE_NUMBER_FILTERS = ("length", "damaged")      # the only sentence filters that still run
+PASSAGE_ARTICLE_TEMPLATE = ("ARTICOLO: art. {label}{rubrica}\n{text}\n\nELEMENTI:\n{elements}\n\nDOMANDE DEL CASO:\n"  # «bozza»
+                            "{questions}\n\nFATTI DEL CASO:\n{facts}")
+PASSAGE_RULING_TEMPLATE = "PRONUNCIA [D{k}] — {estremi}\n{sentences}"                                  # «bozza»
+PASSAGE_NONE = {"elements": "  (nessuno)", "questions": "  (nessuna)", "facts": "  (nessuno)",          # «bozza»
+                "sentences": "  (nessuna frase)"}
+PASSAGE_SYSTEM = (                                                                                       # «bozza»
+    "Sei un avvocato italiano. Ricevi un articolo di legge (con il suo testo e i suoi ELEMENTI, ciascuno con il suo "
+    "id), le DOMANDE e i FATTI del caso, e alcune PRONUNCE che citano l'articolo (ciascuna con il suo id, D1, D2, …), "
+    "con le frasi della motivazione numerate P1, P2, ….\n"
+    "Per ogni pronuncia indica la sola frase in cui la Corte stessa enuncia la regola o il principio su questo "
+    "articolo che riguarda le domande del caso. Non è mai il principio: il racconto dei fatti del giudizio di quella "
+    "pronuncia, la tesi di una parte o un motivo di ricorso, la sola citazione del testo dell'articolo. Se la "
+    "pronuncia non ne contiene nessuna, rispondi null.\n"
+    "Per ogni pronuncia rispondi con:\n"
+    "- \"frase\": l'id della frase (P1, P2, …) di quella pronuncia, oppure null;\n"
+    "- \"elemento\": l'id dell'elemento su cui è il principio, oppure null;\n"
+    "- \"perche\": una frase, con parole tue.\n"
+    "Usa solo gli id che ricevi; non copiare il testo delle frasi. Rispondi solo con un oggetto JSON: "
+    "{\"D1\": {\"frase\": \"P3\", \"elemento\": \"R2\", \"perche\": \"…\"}, …}")
+
+
 def enabled() -> bool:
     return feature_flags.enabled(FLAG)
+
+
+def passage_by_numbers() -> bool:
+    """79.19.40.46.1 (part 4): PASSAGE_BY_NUMBERS, default false."""
+    return feature_flags.enabled(PASSAGE_FLAG)
+
+
+def passage_sentences_max() -> int:
+    """79.19.40.46.1 (part 4): PASSAGE_SENTENCES_MAX (default 24); not a number, 0 or below: 24."""
+    raw = os.getenv(PASSAGE_MAX_SETTING)
+    if raw is None or not str(raw).strip():
+        return PASSAGE_MAX_DEFAULT
+    try:
+        n = int(str(raw).strip())
+    except ValueError:
+        logger.warning("%s=%r is not a number: %d", PASSAGE_MAX_SETTING, raw, PASSAGE_MAX_DEFAULT)
+        return PASSAGE_MAX_DEFAULT
+    return n if n > 0 else PASSAGE_MAX_DEFAULT
+
+
+def passage_budget_tokens() -> int:
+    """The context a passage call may fill (context_budget.budget(): the served window less its headroom)."""
+    from . import context_budget
+    return context_budget.budget()
 
 
 def on_lines() -> bool:
@@ -1623,6 +1678,177 @@ def link(short: List[Dict[str, Any]], case: str = "", call: Optional[Callable] =
     return {"ok": bool(raw), "seconds": round(time.time() - t0, 1)}
 
 
+
+# --- 4b. the passage chosen by sentence number (79.19.40.46.1, part 4, PASSAGE_BY_NUMBERS) -----------------------------
+
+def numbered_sentences(text: str, label: str, counts: Optional[Dict[str, int]] = None) -> List[str]:
+    """The ruling's citing section cleaned as today (stamp, page marks, signature: strip_stamp) and split as today
+    (sentences; a bracket never closed cut as candidate_sentences cuts it), each sentence kept unless it fails «length»
+    or «damaged» (counted) -- the only two filters left. At most PASSAGE_SENTENCES_MAX: the window around the first
+    sentence that names the article (names_article), else the first ones. Index i is P(i+1)."""
+    lo, hi = SENTENCE_CHARS
+    kept: List[Tuple[int, str]] = []
+    first = None
+    for i, s in enumerate(sentences(text)):
+        if first is None and names_article(s, label):
+            first = i
+        cut = cut_open_bracket(s)
+        if cut != s and counts is not None:
+            counts["bracket_cut"] = counts.get("bracket_cut", 0) + 1
+        failed = "length" if not lo <= len(cut) <= hi else "damaged" if damaged(cut) else ""
+        if failed:
+            if counts is not None:
+                counts[failed] = counts.get(failed, 0) + 1
+            continue
+        kept.append((i, cut))
+    n = passage_sentences_max()
+    if len(kept) <= n:
+        return [s for _, s in kept]
+    if first is None:
+        return [s for _, s in kept[:n]]
+    at = next((j for j, (i, _) in enumerate(kept) if i >= first), len(kept) - 1)
+    start = max(0, min(at - n // 2, len(kept) - n))
+    return [s for _, s in kept[start:start + n]]
+
+
+def _question_text(q: Any) -> str:
+    if isinstance(q, dict):
+        return _plain(q.get("text") or q.get("domanda") or q.get("question") or "")
+    return _plain(q)
+
+
+def passage_article_part(label: str, rubrica: str, text: str, elements: Sequence[Dict[str, Any]],
+                         questions: Sequence[Any], facts: Sequence[Dict[str, Any]], case: str = "") -> str:
+    """The call's fixed part: the article (label, rubrica, its text), its elements with their ids, the case's questions
+    and its sentences as the fit receives them (applicability.facts_input: id, certainty, text)."""
+    els = "\n".join(f"  [{e['id']}] {_plain(e.get('text'))}" for e in elements if e.get("id"))
+    asked = "\n".join(f"  - {x}" for x in (_question_text(q) for q in questions or []) if x)
+    if facts:
+        fatti = "\n".join(f"  {f.get('id')} ({f.get('certainty') or ''}) {_plain(f.get('text'))}" for f in facts)
+    else:
+        fatti = f"  {_plain(case)}" if case else PASSAGE_NONE["facts"]
+    return PASSAGE_ARTICLE_TEMPLATE.format(label=label, rubrica=f" — {rubrica}" if rubrica else "", text=_plain(text),
+                                           elements=els or PASSAGE_NONE["elements"],
+                                           questions=asked or PASSAGE_NONE["questions"], facts=fatti)
+
+
+def passage_ruling_part(k: int, r: Dict[str, Any]) -> str:
+    frasi = "\n".join(f"  [P{i}] {s}" for i, s in enumerate(r.get("numbered") or [], 1))
+    return PASSAGE_RULING_TEMPLATE.format(k=k, estremi=r.get("estremi") or "", sentences=frasi or PASSAGE_NONE["sentences"])
+
+
+def _tokens(chars: int) -> int:
+    return -(-int(chars) // PASSAGE_CHARS_PER_TOKEN)
+
+
+def passage_batches(fixed: str, rulings_: Sequence[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
+    """One article's rulings in calls that fit the context budget (passage_budget_tokens): in their order, a call
+    closed when the next ruling would not fit (its sentences and its reply's tokens); never a sentence cut. A ruling
+    alone over the budget still goes, alone."""
+    budget = passage_budget_tokens()
+    base = _tokens(len(PASSAGE_SYSTEM) + len(fixed))
+    out: List[List[Dict[str, Any]]] = []
+    cur: List[Dict[str, Any]] = []
+    used = base
+    for r in rulings_:
+        need = _tokens(len(passage_ruling_part(len(cur) + 1, r)) + 2) + PASSAGE_REPLY_TOKENS
+        if cur and used + need > budget:
+            out.append(cur)
+            cur, used = [], base
+        cur.append(r)
+        used += need
+    if cur:
+        out.append(cur)
+    return out
+
+
+def passage_reply(r: Dict[str, Any], got: Any, counts: Dict[str, int]) -> None:
+    """The reply for one ruling, checked in code, in place: r["passage"] the numbered sentence the P id names, word for
+    word, or "" -- «frase» null: counted null; missing or an id it does not hold: counted bad_id, never repaired from
+    the reply's other words. r["element_id"] one of the article's ids, else "" (one element alone: it, with a
+    passage). No pertinenza nor verso is asked: pertinenza None, verso neutral."""
+    numbered = r.get("numbered") or []
+    r.update(passage="", element_id="", pertinenza=None, verso=NEUTRAL, _empty="", passage_perche="")
+    if not isinstance(got, dict) or "frase" not in got:
+        counts["bad_id"] += 1
+    elif got.get("frase") is None or str(got.get("frase")).strip().lower() in ("", "null", "none"):
+        counts["null"] += 1
+    else:
+        m = re.fullmatch(r"\[?P(\d+)\]?", str(got.get("frase")).strip(), re.IGNORECASE)
+        k = int(m.group(1)) if m else 0
+        if 1 <= k <= len(numbered):
+            r["passage"] = numbered[k - 1]
+            counts["picked"] += 1
+        else:
+            counts["bad_id"] += 1
+    if isinstance(got, dict):
+        r["passage_perche"] = _plain(got.get("perche"))
+        ids = [e["id"] for e in r.get("elements") or [] if e.get("id")]
+        el = str(got.get("elemento") or "").strip().strip("[]").upper()
+        if el and el not in ids:
+            counts["bad_element"] += 1
+        r["element_id"] = el if el in ids else (ids[0] if r["passage"] and len(ids) == 1 else "")
+
+
+def pick_by_numbers(short: List[Dict[str, Any]], ctx: Dict[str, Any], records: Dict[str, Any],
+                    article_texts: Dict[str, str], call: Optional[Callable] = None) -> Dict[str, Any]:
+    """79.19.40.46.1 (part 4): the shortlisted rulings' passages chosen by number -- one call per article (its rulings
+    together; split over more calls when they do not fit the context budget), the articles' calls at once (each
+    bounded as the linking call is: the client's request timeout -- build has no deadline of its own). In place:
+    passage, element_id, passage_perche, pertinenza None, verso neutral. {"ok", "seconds", "log"}: the log
+    passage_by_numbers {articles, rulings, sentences_shown, picked, null, bad_id, calls, split_calls, seconds}."""
+    import contextvars
+    from concurrent.futures import ThreadPoolExecutor
+    from langchain_core.messages import HumanMessage, SystemMessage
+    t0 = time.time()
+    counts = {"picked": 0, "null": 0, "bad_id": 0, "bad_element": 0}
+    by_article: Dict[str, List[Dict[str, Any]]] = {}
+    for r in short:
+        by_article.setdefault(r["article"], []).append(r)
+    jobs: List[Tuple[str, List[Dict[str, Any]], List[Any]]] = []
+    split = 0
+    for label, rs in by_article.items():
+        rec = records.get(label) or {}
+        fixed = passage_article_part(label, str(rec.get("rubrica") or ""), article_texts.get(label, ""),
+                                     rs[0].get("elements") or [], ctx.get("asked") or [], ctx.get("sentences") or [],
+                                     str(ctx.get("case") or ""))
+        batches = passage_batches(fixed, rs)
+        split += len(batches) - 1
+        for b in batches:
+            human = fixed + "\n\n" + "\n\n".join(passage_ruling_part(k, r) for k, r in enumerate(b, 1))
+            jobs.append((label, b, [SystemMessage(content=PASSAGE_SYSTEM), HumanMessage(content=human)]))
+    errors: List[str] = []
+
+    def run(job):
+        _, b, messages = job
+        return (call or default_call)(messages, PASSAGE_REPLY_TOKENS * len(b) + 100)
+    results: List[Any] = []
+    if jobs:
+        with ThreadPoolExecutor(max_workers=len(jobs), thread_name_prefix="passage_by_numbers") as pool:
+            futures = [pool.submit(contextvars.copy_context().run, run, j) for j in jobs]
+            for f in futures:
+                try:
+                    results.append(f.result())
+                except Exception as exc:    # noqa: BLE001 -- a call failing: its rulings without a passage
+                    results.append(exc)
+    ok = False
+    for (label, b, _), raw in zip(jobs, results):
+        if isinstance(raw, Exception):
+            errors.append(f"{label}: {type(raw).__name__}: {raw}"[:200])
+            for r in b:
+                r.update(passage="", element_id="", pertinenza=None, verso=NEUTRAL, _empty="", passage_perche="")
+            continue
+        ok = True
+        raw = raw if isinstance(raw, dict) else {}
+        for k, r in enumerate(b, 1):
+            passage_reply(r, raw.get(f"D{k}"), counts)
+    log = {"articles": len(by_article), "rulings": len(short),
+           "sentences_shown": sum(len(r.get("numbered") or []) for r in short),
+           "picked": counts["picked"], "null": counts["null"], "bad_id": counts["bad_id"],
+           "bad_element": counts["bad_element"], "calls": len(jobs), "split_calls": split,
+           "seconds": round(time.time() - t0, 2), **({"errors": errors} if errors else {})}
+    return {"ok": ok or not jobs, "seconds": log["seconds"], "log": log}
+
 # --- 5. the orientations -----------------------------------------------------------------------------------------------------
 
 def orientation(element: Dict[str, Any], kept: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
@@ -1782,10 +2008,23 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
                 if when:
                     r["date"], r["estremi"] = when, render_estremi(r["parsed"], when)
                     log["dates_from_text"] = log.get("dates_from_text", 0) + 1
+    numbers = passage_by_numbers()             # 79.19.40.46.1 (part 4)
     for label, (ranked, rubrica) in preselected.items():
         counts = log["articles"][label]["filters"]
         civil = civil_label(label)
         for r in ranked[:PRESELECT_PER_ARTICLE]:
+            if numbers:         # the sentences numbered; the patterns' candidates only for RULINGS_LINE_FIXED's set
+                section = " ".join(body.get(x) or "" for x in r["sections"])
+                r["numbered"] = numbered_sentences(section, label, counts)
+                found = candidate_sentences(section, r["elements"], r["article"], {}, article_texts.get(label, "")) \
+                    if fixing else []
+                if civil and penal_ruling(r):   # a criminal ruling on a civil record: kept only naming its institution
+                    found = [x for x in found if names_institution(x, rubrica)]
+                    if not any(names_institution(x, rubrica) for x in r["numbered"]):
+                        r["penal_off"] = True
+                        counts["penal_on_civil"] += 1
+                r["candidates"] = found
+                continue
             found = candidate_sentences(" ".join(body.get(x) or "" for x in r["sections"]), r["elements"],
                                         r["article"], counts, article_texts.get(label, ""))
             if civil and penal_ruling(r):         # v79.8: a criminal ruling on a civil record only naming its institution
@@ -1806,6 +2045,9 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
         tail = [r for r in ranked[PRESELECT_PER_ARTICLE:] if not r.get("penal_off")]
         ordered = [r for r in head if r["candidates"]] + [r for r in head if not r["candidates"]] + tail
         log["articles"][label]["with_sentences"] = sum(1 for r in head if r["candidates"])
+        if numbers:             # 79.19.40.46.1 (part 4): the order key alone -- no sentence-holding ruling first
+            ordered = head + tail
+            log["articles"][label]["with_sentences"] = sum(1 for r in head if r.get("numbered"))
         if fixing:                  # 79.19.40.33 (part 1): before any model call, the set each line article may get
             line_pool[label] = [fixed_entry(r) for r in head if r["candidates"]]
         shortlist[label] = ordered[:GRADED_PER_ARTICLE]
@@ -1838,7 +2080,14 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
                 art_log["rank_demoted" if demoted(r.get("parsed")) else "shortlist_cut"] += 1
     for r in short:
         r.setdefault("candidates", [])
-    call_log = link(short, ctx.get("case") or "", call)
+    if numbers:                 # 79.19.40.46.1 (part 4): one call per article, the passage by its P id
+        for r in short:
+            r.setdefault("numbered", [])
+        call_log = pick_by_numbers(short, ctx, records, article_texts, call)
+        log[PASSAGE_EVENT] = call_log.pop("log")
+        _log(PASSAGE_EVENT, log[PASSAGE_EVENT])
+    else:
+        call_log = link(short, ctx.get("case") or "", call)
     log["link_call"] = call_log
     by_article: Dict[str, List[Dict[str, Any]]] = {}
     dropped = []
@@ -1920,7 +2169,8 @@ def filter_sums(log: Dict[str, Any], short: Sequence[Dict[str, Any]]) -> Dict[st
     out: Dict[str, Any] = {f: sum(int((a.get("filters") or {}).get(f) or 0) for a in arts) for f in FILTERS}
     out["with_sentences"] = sum(int(a.get("with_sentences") or 0) for a in arts)
     out["shortlisted"] = len(short or [])
-    out["shortlisted_no_sentence"] = sum(1 for r in short or [] if not r.get("candidates"))
+    out["shortlisted_no_sentence"] = sum(1 for r in short or [] if not (r.get("numbered") if "numbered" in r
+                                                                         else r.get("candidates")))
     out["articles"] = len(arts)
     return out
 

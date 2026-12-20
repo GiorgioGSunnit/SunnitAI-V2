@@ -10225,6 +10225,7 @@ def method_inputs(state: Dict[str, Any], posture: Dict[str, Any], plan: Dict[str
             lawyer_method.active_modules(ctx)), {}) or {}
     from . import rulings as rulings_mod
     ctx["similar_rulings"] = similar_rulings(state)          # 79.19.40.7 (item 3): ranked first among an article's
+    passage_ctx(ctx, state)                     # 79.19.40.46.1 (part 4): the case's sentences and questions
     record = shared_record if shared_record is not None else (    # v79.6 (item 2): one record for every client
         _isolated("rulings_for_record", lambda: rulings_record(ctx, rows), None) if rulings_mod.enabled() else None)
     if record is not None:      # v78: the registry -- the only citable rulings, the material of every call
@@ -10250,6 +10251,19 @@ def similar_rulings(state: Dict[str, Any]) -> List[str]:
     (vote_pool.SIMILAR_KEY in the analysis); [] when neither ran."""
     from . import vote_pool
     return [str(x) for x in ((state or {}).get("analysis") or {}).get(vote_pool.SIMILAR_KEY) or []]
+
+
+def passage_ctx(ctx: Dict[str, Any], state: Dict[str, Any]) -> None:
+    """79.19.40.46.1 (part 4, PASSAGE_BY_NUMBERS): the passage call's case material in the rulings' ctx -- the case's
+    sentences as the fit receives them (applicability.facts_input; the system's assumptions never) and the case's
+    questions (the intake's; ctx «asked» kept when set). Nothing with the switch off."""
+    from . import applicability, rulings as rulings_mod
+    if not rulings_mod.passage_by_numbers():
+        return
+    ctx["sentences"] = applicability.facts_input([s for s in state.get("sentences") or [] if isinstance(s, dict)
+                                                  and s.get("source") != "sistema"])
+    if not ctx.get("asked"):
+        ctx["asked"] = list((state.get("intake") or {}).get("questions") or [])
 
 
 def rulings_record(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], call=None) -> Dict[str, Any]:
@@ -10299,6 +10313,7 @@ def writer_rulings(state: Dict[str, Any], verified: Optional[Dict[str, Any]], ro
     if chosen:
         ctx = {"records": chosen, "circumstances": {}, "case": case, "candidates": [dict(STEP_ASIDE_NO_CANDIDATE)],
                "assessment": {}, "similar_rulings": similar_rulings(state)}        # 79.19.40.7 (item 3)
+        passage_ctx(ctx, state)                     # 79.19.40.46.1 (part 4): the case's sentences and questions
         record = (build or rulings_record)(ctx, rows) or record
     sentences = [(str(x["id"]), str(x.get("text") or "")) for x in state.get("sentences") or []
                  if isinstance(x, dict) and x.get("id") and x.get("source") != "sistema"]
@@ -11397,13 +11412,18 @@ def analysis_step_run(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     from . import distinction_notes     # 79.19.40.23 (DISTINCTION_NOTES): the notes that apply, before the line step
     _isolated("distinction_notes", lambda: distinction_notes.apply(state, inp))
     from . import established           # 79.19.40.46 (part 2, REMEDY_BY_FUNCTION): procedure articles by function
+    spent = 0.0     # 79.19.40.46.1 (question 1): the seconds .46's passes take, given back to the line step's reserve
     if established.remedy_by_function() and inp is not None:
-        _isolated("remedy_by_function", lambda: established.by_function(state, inp, started=t0))
+        t1 = time.time()
+        _isolated("remedy_by_function", lambda: established.by_function(state, inp, started=t1))
+        spent += time.time() - t1
     civ_inp = _isolated("civil_input", lambda: analysis_step.civil_input(inp or {}, matters), None) if inp else None
     if civ_inp is not None and (inp or {}).get("distinction"):      # 79.19.40.23: the civil part's step shown it too
         civ_inp["distinction"] = dict(inp["distinction"])
     if established.line_by_elements() and inp is not None:      # 79.19.40.46 (part 3a): each candidate's element test
-        _isolated("elements_test", lambda: established.elements_test(state, [inp, civ_inp], started=t0))
+        t1 = time.time()
+        _isolated("elements_test", lambda: established.elements_test(state, [inp, civ_inp], started=t1))
+        spent += time.time() - t1
     civil = None
     if civ_inp is not None:
         import contextvars
@@ -11413,9 +11433,11 @@ def analysis_step_run(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         civil = pool.submit(contextvars.copy_context().run,
                             line_step.analyse if line_step.enabled() else analysis_step.analyse, civ_inp)
         pool.shutdown(wait=False)
-    result = analysis_step.run(state, inp=inp, started=t0)
+    if spent:       # 79.19.40.46.1 (question 1): the step's call no longer starved by the passes before it
+        _log("line_step_reserve_restored", {"seconds": round(spent, 2)})
+    result = analysis_step.run(state, inp=inp, started=t0 + spent)
     # 79.19.40.45 (part 1d): a line with no record gets one, inside the step's reserve
-    _isolated("line_records", lambda: line_records(state, inp, result, t0))
+    _isolated("line_records", lambda: line_records(state, inp, result, t0 + spent))
     for taken in ((result.get("analysis") or {}).get("element_from_ruling") or []):      # v79.19.33
         _log("element_from_ruling", {k: taken.get(k) for k in ("article", "ruling", "sids", "esito", "eid")})
     state["analysis_step"] = _jsonable({k: result.get(k) for k in ("status", "error", "analysis", "counters",

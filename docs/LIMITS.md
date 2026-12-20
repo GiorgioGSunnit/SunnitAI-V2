@@ -852,6 +852,29 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   2d: the aggravating test reads the method's circumstance table and the rubrica only; a special law's aggravating
   article with another rubrica is taken as a ground. 2e: the defence line is read by rule -- an article cited (the
   first), else a reply of 2 words to 400 characters; a longer reply is not read as a line.
+- **Three repairs to 79.19.40.46 and the passage by number (79.19.40.46.1; PASSAGE_BY_NUMBERS, off).**
+  - **One call more for the ambito** (REMEDY_BY_FUNCTION, FIT_BY_NUMBERS on): the approved procedure articles whose
+    judgment has no ambito, together. Its reply is not checked against the article's text: an ambito in the fit's set
+    is taken as given.
+  - **Accertato is rarer.** It needs the fit's «sì» as well: an article the fit did not judge (no verdict) or judged
+    «dipende» is «da provare» however proven its requisites; a weak «no» does not exclude it.
+  - **The step's reserve is given back.** The line step no longer pays for the conduct call, the remedies' judging and
+    the element links: the answer takes that much longer (the passes' seconds, logged `line_step_reserve_restored`).
+  - **A fixed lead the fit said «no» to** (not verified, or on .46's element test) still fails the step on its first
+    attempt (`check_roles` refuses a «linea» over any «no»): with part 2 an element-fixed lead always has a «sì».
+  - **The passage by number.**
+    - Every ruling's numbered sentences reach the model, so a call is far larger than the linking call's five sentences
+      per ruling: up to `PASSAGE_SENTENCES_MAX` sentences of up to 500 characters each.
+    - The size is estimated at 3 characters a token, not counted. A single ruling larger than the budget still goes
+      alone.
+    - No «pertinenza» and no «verso» are asked:
+      - no ruling is dropped as unrelated;
+      - every passage counts as neutral in the orientation, so no point is «prevalente» under the switch;
+      - the ruling's score gains nothing from the call.
+    - The window centres on the first sentence naming the article. A principle stated far from that citation, in a
+      long section, is not shown.
+    - A party's argument and a ground of appeal are numbered and shown: only the instruction keeps them out.
+    - `off_institution` and `penal_on_civil` still run after the call and may drop a passage chosen by number.
 - **One rule for every kind of case (79.19.40.46; STATED_ONLY, REMEDY_BY_FUNCTION, LINE_BY_ELEMENTS, all off).**
   - **Stated needs the frame's verification.** `frame_charged` is empty unless CASE_FRAME and FRAME_BY_NUMBERS are on:
     with STATED_ONLY on and FRAME_BY_NUMBERS off, every charge is a guess -- nothing is removed as heavier, nothing is

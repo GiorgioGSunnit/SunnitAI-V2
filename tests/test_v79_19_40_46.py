@@ -392,7 +392,8 @@ def test_3a_the_element_test_links_the_untested_at_once(monkeypatch, vlogged):
     req = lambda i, s, sup: {"id": f"R{i}", "kind": "requisito", "comma": 1, "text": f"elemento {i}",  # noqa: E731
                              "status": s, "supporting": sup, "contradicting": []}
     state = {"sentences": I.FACTS, "rows": [],
-             "records": {"640 c.p.": {"grade": 3, "linked": "fp", "requisites": [req(1, "provato", ["S1"])]}}}
+             "records": {"640 c.p.": {"grade": 3, "linked": "fp", "requisites": [req(1, "provato", ["S1"])]}},
+             "applicability": {"verdicts": {"640 c.p.": {"fit": "si", "state": "verified"}}}}    # .46.1: both agree
     built = []
 
     def build(st, label, row, kept=""):
