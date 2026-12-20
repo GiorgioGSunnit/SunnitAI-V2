@@ -108,6 +108,8 @@ It prints six JSON lines:
 
 79.19.40.45.1: exit code 0 whenever the run ended without an exception -- with no lead the last line says why: `{"lead": "", "reached": true, "why": "line_pool_empty: C1 640 c.p. (no)"}` (no candidate may be the «linea»), `"reached": false` with `"why": "passo della linea non raggiunto"` (the intake routed the request elsewhere), else the step's status and error. Non-zero (2) only on an exception.
 
+79.19.40.46 (part 4): the first line's switches add STATED_ONLY, REMEDY_BY_FUNCTION and LINE_BY_ELEMENTS. Before the lead, up to three lines more, each only when its part ran: `{"remedy_by_function": {judged, remedies, procedura, condotta}}`, `{"elements_test": {tested, bound, links, seconds, candidates}}`, and `{"lead_fixed": {by, article, …}, "qualification": {status, …}}` (the lead fixed, or the qualification open). With `--compare`, `lead_all_off` is the lead with the six switches (this build's and 79.19.40.45's) off. Nothing is written.
+
 An invented case (`/tmp/caso_prova.txt`): «Alfa ha venduto a Beta un'auto dicendo che non aveva difetti. Dopo un mese il motore si è rotto. Beta chiede cosa può fare.» The lines below show the shape only; they are not results.
 
 ```

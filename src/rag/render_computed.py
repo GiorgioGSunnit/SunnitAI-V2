@@ -1446,6 +1446,10 @@ def render(analysis: Dict[str, Any], party: str = "") -> str:
     missing = charge_missing_block(analysis)        # 79.19.40.42 (part 1): the charge's articles the corpus lacks
     if missing:
         found = [missing] + found
+    from . import established                       # 79.19.40.46 (part 3c, LINE_BY_ELEMENTS): the qualification first
+    qualified = established.qualification_block(analysis) if established.line_by_elements() else None
+    if qualified:
+        found = [qualified] + found
     return _named("\n\n".join(f"**{title}**\n\n{body}" for title, body in found), analysis)
 
 

@@ -1216,6 +1216,9 @@ def procedure_article(label: str, rec: Optional[Dict[str, Any]] = None) -> bool:
     """v79.19.15 (release, the fit guards): an article the fit does not judge -- of a procedural code (PROCEDURE_CODES),
     of d.lgs. 150/2011 or d.lgs. 274/2000 (PROCEDURE_LAWS, by special_laws.law_of: the archive name or the sigla), or a
     record that entered by the rito's road (kept «procedura del rito: …»)."""
+    from . import established       # 79.19.40.46 (part 2, REMEDY_BY_FUNCTION): classed a remedy by its function
+    if established.is_remedy(rec):
+        return False
     if isinstance(rec, dict) and any(str(k).startswith(GRADE2_ROADS["rito"]) for k in rec.get("kept") or []):
         return True
     key = _key(label)
@@ -1903,6 +1906,9 @@ def charged_labels(state: Dict[str, Any]) -> List[str]:
     records = (state or {}).get("records") or {}
     from .interactive_flow import frame_charged      # 79.19.40.42 (part 1): charge_fetch's list first, as the block's
     out: List[str] = list(frame_charged(state or {}))
+    from . import established       # 79.19.40.46 (part 1, STATED_ONLY): the stated charge only -- never a guess
+    if established.stated_only():
+        return out
     for x in case_frame.charges(state) + posture_mod.intake_charges(posture):
         if x and x not in out and case_frame.is_penal(case_frame.parse_article(x)):
             out.append(x)

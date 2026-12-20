@@ -8545,6 +8545,11 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
         from . import analysis_step         # a step that raised: the leading line «da determinare», never the old one
         verified = _isolated("analysis_step", lambda: analysis_step_run(state), None) or analysis_step.view(None, None)
         _isolated("step_aside_if_no_line", lambda: step_aside_if_no_line(state, verified), False)   # v79.19.4 (rule 3)
+        from . import established       # 79.19.40.46 (part 3c): the qualification, in the computed part
+        qualification = established.printed_qualification(state)
+        if qualification:
+            analysis_p = {**analysis_p, established.QUALIFICATION_KEY: qualification}
+            rendered = render_procedure(state, analysis_p, who, single)
     # 79.19.40.15 (item 1): no charge confirmed and the step leading with an offence -- the procedural block (exposure,
     # riti, art. 131-bis c.p., procedibilità) computed on that lead, printed as the opinion's hypothesis; the exposure's
     # source logged in every case (procedure_exposure)
@@ -10346,6 +10351,9 @@ def step_ruling_labels(state: Dict[str, Any]) -> List[str]:
     charge = str((state.get("charge") or {}).get("article") or "") if isinstance(state.get("charge"), dict) else ""
     text = " ".join(str(x.get("text") or "") for x in state.get("sentences") or [] if isinstance(x, dict))
     entry = analysis_step.claim_of(frame, charge, text, analysis_step.is_contractual(frame)).get("entry")   # v79.19.34
+    from . import established       # 79.19.40.46 (part 1, STATED_ONLY): no rulings anchored on a guess
+    if established.stated_only() and not established.stated_charge(state):
+        charge = ""
     wanted = [label for label in live if (charge and analysis_step.same_article(label, charge))
               or any(analysis_step.claim_article(label, a) for a in (entry or {}).get("articles") or [])]
     return list(dict.fromkeys([label for label in live if records[label].get("grade") == 3] + wanted))
@@ -10448,6 +10456,8 @@ def _co_cited_judge(state: Dict[str, Any], posture: Dict[str, Any], labels: List
              for x in labels]
     facts = applicability.facts_input(state.get("sentences") or case_sentences(state))
     context = case_frame.fit_context(case_frame.held(state)) if case_frame.enabled() else ""
+    from . import established       # 79.19.40.46 (part 2, REMEDY_BY_FUNCTION): the conduct's kind, one line
+    context = established.with_condotta(state, context)
     result = applicability.judge(norms, facts, str((posture or {}).get("role") or ""), started=time.time(),
                                  frame_context=context, case_text=case_text(state))
     # 79.19.40.39.1 (part 5d): the calls' own times (status, seconds, a retry, the form re-ask) for fit_feed's log
@@ -11230,17 +11240,14 @@ LINE_RECORD_WHY = {"no_row": "testo dell'articolo non letto", "reserve": "riserv
                    "link": "collegamento ai fatti fallito: {error}"}
 
 
-def line_record(state: Dict[str, Any], label: str, row: Optional[Dict[str, Any]], seconds: float,
-                link: Optional[Callable] = None) -> Tuple[Optional[Dict[str, Any]], str]:
-    """79.19.40.45 (part 1d): (the record of an article with none, built as any record is -- issue_records.build on one
-    topic of it, its requisites numbered after the records', then linked to the case's sentences by
-    issue_records.link, one bounded call --, why its elements could not be read: "" when read). The record (when
-    built) kept in state["records"]; None when the row is missing or the build raised."""
+def build_line_record(state: Dict[str, Any], label: str, row: Optional[Dict[str, Any]],
+                      kept: str = LINE_RECORD_KEPT) -> Tuple[Optional[Dict[str, Any]], str]:
+    """79.19.40.46 (part 3a, split out of line_record): (the record of an article with none, built as any record is --
+    issue_records.build on one topic of it, its requisites numbered after the records' --, why it was not built). The
+    record kept in state["records"] at once (the next build numbers after it), not linked; no call."""
     from . import issue_records
     if row is None:
         return None, LINE_RECORD_WHY["no_row"]
-    if seconds <= 1:
-        return None, LINE_RECORD_WHY["reserve"]
     try:
         analysis = _restored_analysis(state.get("analysis") or {})
         built = issue_records.build([{"title": LINE_RECORD_TOPIC, "articles": [label], "planned": 1}], [row],
@@ -11250,7 +11257,7 @@ def line_record(state: Dict[str, Any], label: str, row: Optional[Dict[str, Any]]
         return None, LINE_RECORD_WHY["build"].format(error=type(exc).__name__)
     if not isinstance(rec, dict):
         return None, LINE_RECORD_WHY["build"].format(error="nessuna scheda")
-    rec["kept"] = list(dict.fromkeys(list(rec.get("kept") or []) + [LINE_RECORD_KEPT]))
+    rec["kept"] = list(dict.fromkeys(list(rec.get("kept") or []) + [kept]))
     records = state.setdefault("records", {})
     n = max([int(m.group(1)) for r in records.values() if isinstance(r, dict) for q in r.get("requisites") or []
              for m in [re.match(r"R(\d+)$", str(q.get("id") or ""))] if m] or [0])
@@ -11262,6 +11269,26 @@ def line_record(state: Dict[str, Any], label: str, row: Optional[Dict[str, Any]]
     for q in rec.get("procedibilita") or []:
         p += 1
         q["id"] = f"P{p}"
+    records[label] = rec
+    return rec, "" if rec.get("requisites") else LINE_RECORD_WHY["no_element"]
+
+
+def line_record(state: Dict[str, Any], label: str, row: Optional[Dict[str, Any]], seconds: float,
+                link: Optional[Callable] = None) -> Tuple[Optional[Dict[str, Any]], str]:
+    """79.19.40.45 (part 1d): (the record of an article with none, built as any record is -- issue_records.build on one
+    topic of it, its requisites numbered after the records', then linked to the case's sentences by
+    issue_records.link, one bounded call --, why its elements could not be read: "" when read). The record (when
+    built) kept in state["records"]; None when the row is missing or the build raised. 79.19.40.46: the build is
+    build_line_record."""
+    from . import issue_records
+    if row is None:
+        return None, LINE_RECORD_WHY["no_row"]
+    if seconds <= 1:
+        return None, LINE_RECORD_WHY["reserve"]
+    rec, _ = build_line_record(state, label, row)
+    if rec is None:
+        return None, _
+    records = state.setdefault("records", {})
     why = ""
     if not rec.get("requisites"):
         why = LINE_RECORD_WHY["no_element"]
@@ -11369,9 +11396,14 @@ def analysis_step_run(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         inp["frame_matters"] = matters
     from . import distinction_notes     # 79.19.40.23 (DISTINCTION_NOTES): the notes that apply, before the line step
     _isolated("distinction_notes", lambda: distinction_notes.apply(state, inp))
+    from . import established           # 79.19.40.46 (part 2, REMEDY_BY_FUNCTION): procedure articles by function
+    if established.remedy_by_function() and inp is not None:
+        _isolated("remedy_by_function", lambda: established.by_function(state, inp, started=t0))
     civ_inp = _isolated("civil_input", lambda: analysis_step.civil_input(inp or {}, matters), None) if inp else None
     if civ_inp is not None and (inp or {}).get("distinction"):      # 79.19.40.23: the civil part's step shown it too
         civ_inp["distinction"] = dict(inp["distinction"])
+    if established.line_by_elements() and inp is not None:      # 79.19.40.46 (part 3a): each candidate's element test
+        _isolated("elements_test", lambda: established.elements_test(state, [inp, civ_inp], started=t0))
     civil = None
     if civ_inp is not None:
         import contextvars

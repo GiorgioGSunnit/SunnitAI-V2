@@ -852,6 +852,33 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   2d: the aggravating test reads the method's circumstance table and the rubrica only; a special law's aggravating
   article with another rubrica is taken as a ground. 2e: the defence line is read by rule -- an article cited (the
   first), else a reply of 2 words to 400 characters; a longer reply is not read as a line.
+- **One rule for every kind of case (79.19.40.46; STATED_ONLY, REMEDY_BY_FUNCTION, LINE_BY_ELEMENTS, all off).**
+  - **Stated needs the frame's verification.** `frame_charged` is empty unless CASE_FRAME and FRAME_BY_NUMBERS are on:
+    with STATED_ONLY on and FRAME_BY_NUMBERS off, every charge is a guess -- nothing is removed as heavier, nothing is
+    fixed, nothing is called «addebito definito».
+  - **Not every place that reads a guess is gated.** The posture's sides and exposure, the procedure's offences, the
+    fit's protected and charged sets, the charge's rites, the follow-up anchors and the method still read the guess:
+    gating them changes the procedural section, the frame family or the method path, which the build does not describe.
+  - **Two «remedies».** `data/remedy_articles.json`'s remedies are never a line; a procedure article classed by its
+    function (`by_function` «rimedio») may be. An article in both, judged «rimedio» or «fattispecie» by the fit, loses
+    the never-a-line mark (`_put_norm` drops «remedy»): the function decides, as part 2 asks.
+  - **The judging pass is its own.** The notes' articles are known only after the fit feed, so the procedure articles
+    are judged in one more pass after the distinction notes, inside what FIT_MAX_VERDICTS leaves: with the budget
+    spent, none is judged and all stay «procedura».
+  - **One call more on an administrative frame** (the conduct). A reply whose ids are not the case's sentences gives
+    no conduct.
+  - **The element test spends the line step's reserve.** Up to ELEMENTS_TEST_MAX link calls (one per candidate not
+    already linked, in parallel) run before the step; what they take, the step does not have. The records of the
+    chosen topics and the decomposed extras (charge, alternatives, named articles) are linked before and cost nothing;
+    the notes' articles, the remedies built by part 2, grade-2 and fit-approved candidates usually need a link.
+  - **Accertato is the records' verdict.** «applicabile» needs every requisite proven by a sentence of the case: a
+    requisite the facts state in other words than the record's is «da provare» and the candidate cannot be fixed.
+  - **A claim leads by road order.** Only a fixed charge or act «leads as on 79.19.40.44»; a stated claim leads among
+    the accertato candidates by the road order (claim first), not regardless of its class.
+  - **Unknown maxima.** The penal lead goes by statutory maximum only when every accertato candidate's is known; else
+    by the candidates' order.
+  - **No sentence ids in the qualification line.** The computed part prints no sentence ids elsewhere, so the line
+    leaves them out.
 - **Three repairs to 79.19.40.45 (79.19.40.45.1; no new switch).**
   - **One call more when a reply leaves a candidate without a role** (LINE_FROM_APPROVED). The re-ask is one more
     line-step call inside the same reserve; when the reserve is spent the first reply stands (`roles_missing` why

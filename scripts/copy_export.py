@@ -381,6 +381,30 @@ EXTRA = (
                                         "(79.19.40.45.1, parte 3)"),
     ("../scripts/smoke_corpus", "no_lead_why", "smoke_corpus.py line: perché la prova non stampa una linea — bozza "
                                                "(79.19.40.45.1, parte 2)"),
+    # 79.19.40.46: one rule for every kind of case -- all drafts
+    ("established", "GUESS_SKIPPED", "heavier_than_charge: valore di «skipped» quando l'addebito è un'ipotesi "
+                                     "(STATED_ONLY) — bozza (79.19.40.46, parte 1)"),
+    ("established", "CONDOTTA_SYSTEM", "Condotta dell'amministrazione: istruzione al modello (atto, silenzio, diniego, "
+                                       "altro) — bozza (79.19.40.46, parte 2)"),
+    ("established", "CONDOTTA_FIT_LINE", "Verifica di applicabilità: la riga della condotta con i fatti — bozza "
+                                         "(79.19.40.46, parte 2)"),
+    ("established", "CONDOTTA_STEP_LINE", "Passo della linea: la riga della condotta — bozza (79.19.40.46, parte 2)"),
+    ("established", "ELEMENTS_KEPT", "Scheda costruita per la prova degli elementi: perché è tenuta — bozza "
+                                     "(79.19.40.46, parte 3a)"),
+    ("established", "NOT_TESTED_WHY", "elements_test: perché un candidato resta «non provato» — bozza "
+                                      "(79.19.40.46, parte 3a)"),
+    ("established", "ELEMENTS_FIXED_NOTE", "Passo della linea: la «linea» fissata dagli elementi accertati — bozza "
+                                           "(79.19.40.46, parte 3b)"),
+    ("established", "OPEN_NOTE", "Passo della linea: qualificazione aperta, solo candidati «da provare» — bozza "
+                                 "(79.19.40.46, parte 3b)"),
+    ("established", "QUALIFICATION_LINE", "Risposta, parte calcolata: la qualificazione accertata — bozza "
+                                          "(79.19.40.46, parte 3c)"),
+    ("established", "QUALIFICATION_OPEN_TITLE", "Risposta, parte calcolata: titolo del blocco «Qualificazione da "
+                                                "chiarire» — bozza (79.19.40.46, parte 3c)"),
+    ("established", "QUALIFICATION_OPEN_ITEM", "Risposta, «Qualificazione da chiarire»: l'elemento non provato di un "
+                                               "candidato — bozza (79.19.40.46, parte 3c)"),
+    ("established", "QUALIFICATION_OPEN_QUESTION", "Risposta, «Qualificazione da chiarire»: la domanda della scheda — "
+                                                   "bozza (79.19.40.46, parte 3c)"),
     ("article_answer", "EXPLAIN_SYSTEM", "Domanda su un articolo: istruzione al modello per la breve spiegazione del "
                                          "testo (79.19.40.17, parte A)"),
     ("render_computed", "_fact_lines", "Risposta, «Profili processuali»: «Procedibilità e competenza»"),

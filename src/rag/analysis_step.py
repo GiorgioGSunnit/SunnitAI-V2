@@ -1468,12 +1468,22 @@ def frame_charge_line(inp: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 SETTLED_RULE = "settled_charge"         # v79.19.34: the step failed -- the settled charge leads (settled_line)
 
 
+def guess_gated(inp: Optional[Dict[str, Any]]) -> bool:
+    """79.19.40.46 (part 1): STATED_ONLY on and the input holds no stated charge (its «frame_charge»: the frame's
+    verified charge, read or not) -- the settled charge, the readings' offences and the hypothesis are a guess."""
+    from . import established
+    return established.stated_only() and not [x for x in (inp or {}).get("frame_charge") or [] if x]
+
+
 def settled_line(inp: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """v79.19.34: the step failed (no reply, no JSON, timed out) -- the settled charge (posture.choose_charge's, the
     input's «settled_charge»; the civil part's: its pretesa's claim article) leads when it is one of the records (a
     fitted norm), its elements da provare: stato FRAME_LINE, «regola» SETTLED_RULE, tesi FALLBACK_TESI on its rubrica;
     None when there is none -- then fitted_fallback (the graded articles), as before."""
     settled = str(inp.get("settled_charge") or "")
+    if guess_gated(inp):            # 79.19.40.46 (part 1, STATED_ONLY): a guess never leads a failed step
+        _log("settled_line_skipped", {"skipped": "ipotesi", "settled_charge": settled})
+        return None
     label = resolve(settled, [str(n.get("article")) for n in inp.get("norms") or [] if n.get("article")]) \
         if settled else None
     if not label:
@@ -1493,7 +1503,8 @@ def charge_form_line(inp: Dict[str, Any], lines: Dict[str, Optional[Dict[str, An
     provare, «regola» CHARGE_FORM_RULE); None otherwise. The PM's fraud case, run 2: the line on 640 c.p. rejected on
     both attempts for an element id in cita_norma, and 494 c.p. led."""
     m = _maps(inp)
-    charge = str(inp.get("charge") or inp.get("settled_charge") or "")
+    # 79.19.40.46 (part 1, STATED_ONLY): never the guess in the text's article's place
+    charge = str(inp.get("charge") or ("" if guess_gated(inp) else inp.get("settled_charge")) or "")
     label = resolve(charge, m["labels"]) if charge else None
     if not label or any(x and same_article(x.get("articolo"), label) for x in (lines or {}).values()):
         return None
@@ -2913,6 +2924,8 @@ def view(result: Optional[Dict[str, Any]], inp: Optional[Dict[str, Any]]) -> Dic
     # named article) and a penal frame (penal_frame, as item 1 of 79.19.5 reads it)
     first_art = str((analysis.get("linea_principale") or {}).get("articolo") or "")
     v["charge"] = str(inp.get("settled_charge") or inp.get("charge") or "")
+    if guess_gated(inp):            # 79.19.40.46 (part 1, STATED_ONLY): a guess is never the accusation's thesis
+        v["charge"] = ""
     v["aliases"] = dict(inp.get("aliases") or {})
     v["penal"] = penal_frame(inp.get("frame"), v["charge"] or first_art)
     v["relabel"] = defence_relabel(v)                       # v79.19.5 (item 4, row 90): an accused's labels

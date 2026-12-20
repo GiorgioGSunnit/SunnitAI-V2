@@ -199,10 +199,12 @@ def procedural(label: Any) -> bool:
         return False
 
 
-def act_articles(act: Dict[str, Any]) -> List[str]:
-    """The challenged act's articles the step may take -- with LINE_LIST_ORDER its substantive rules only (d)."""
+def act_articles(act: Dict[str, Any], inp: Optional[Dict[str, Any]] = None) -> List[str]:
+    """The challenged act's articles the step may take -- with LINE_LIST_ORDER its substantive rules only (d).
+    79.19.40.46 (part 2, REMEDY_BY_FUNCTION): a procedure article the fit classed a remedy is taken too."""
+    from . import established
     arts = [str(a) for a in (act or {}).get("articles") or []]
-    return [a for a in arts if not procedural(a)] if list_order() else arts
+    return [a for a in arts if not procedural(a) or established.remedy_norm(inp, a)] if list_order() else arts
 
 
 def rito_article(n: Optional[Dict[str, Any]], inp: Dict[str, Any]) -> bool:
@@ -295,10 +297,24 @@ def fallback_approved() -> bool:
     return _flag_enabled(FALLBACK_FLAG, default=False)
 
 
+def guess_road_on() -> bool:
+    """79.19.40.45 (part 2a) CHARGE_GUESS_OPEN, 79.19.40.46 STATED_ONLY (part 1) or LINE_BY_ELEMENTS (part 3b: only
+    something stated leads as on .44): a guess takes the road «ipotesi della prima lettura», never fixed."""
+    from . import established
+    return guess_open() or established.stated_only() or established.line_by_elements()
+
+
+def stated_gate() -> bool:
+    """79.19.40.46 (part 1): STATED_ONLY -- a rule that read a guess as stated applies to a stated charge only."""
+    from . import established
+    return established.stated_only()
+
+
 def guessed(inp: Dict[str, Any]) -> bool:
-    """Part 2: CHARGE_GUESS_OPEN on, no charge verified by the frame (the input's «frame_charge»: every article of it,
-    read or not) and a charge read all the same (the settled charge, the readings' offences) -- each is a guess."""
-    return guess_open() and not inp.get("civil_view") and not [x for x in inp.get("frame_charge") or [] if x] and \
+    """Part 2: CHARGE_GUESS_OPEN on (79.19.40.46: or STATED_ONLY, LINE_BY_ELEMENTS -- guess_road_on), no charge
+    verified by the frame (the input's «frame_charge»: every article of it, read or not) and a charge read all the same
+    (the settled charge, the readings' offences) -- each is a guess."""
+    return guess_road_on() and not inp.get("civil_view") and not [x for x in inp.get("frame_charge") or [] if x] and \
         bool(inp.get("settled_charge") or inp.get("read_charges"))
 
 
@@ -714,7 +730,7 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
     # read's hypothesis, posture.choose_charge) enters as any record does, by its grade and the reranker's place
     # 79.19.40.14 (item 8): an administrative case's challenged act -- the graded rules that govern it, first
     act = inp.get("challenged_act") or {}
-    for art in act_articles(act):           # 79.19.40.21 (item 2d): its substantive rules only
+    for art in act_articles(act, inp):      # 79.19.40.21 (item 2d): its substantive rules only
         n = find(art)
         if n is not None and isinstance(grades.get(n["article"]), int) and grades[n["article"]] >= 2:
             add(n, str(roads.get("act") or "atto impugnato: {kind}").format(kind=act.get("kind") or ""))
@@ -822,8 +838,8 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
             # procedibility article may be a listed record, a «subordinata» at most); a matter map's candidate whose
             # Titolo is no graded offence's goes
             units = {titolo_of(x) for x in labels if grades.get(x) in (2, 3) and offence(x)}
-            if inp.get("settled_charge") and offence(inp["settled_charge"]):
-                units.add(titolo_of(inp["settled_charge"]))
+            if inp.get("settled_charge") and offence(inp["settled_charge"]) and not (stated_gate() and guess):
+                units.add(titolo_of(inp["settled_charge"]))     # 79.19.40.46 (part 1): never a guess's Titolo
             map_lead = str(roads.get("matter_floor") or "mappa della materia: {name}").split("{")[0]
             other_titolo = [c["article"] for c in out if c["road"].startswith(map_lead) and units
                             and titolo_of(c["article"]) not in units]
@@ -1019,7 +1035,7 @@ def fixed_act(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]]) -> Dict[str,
     if not act.get("kind"):
         return {}
     base = {"kind": str(act.get("kind") or ""), "words": str(act.get("words") or ""),
-            "articles": act_articles(act), **act_match(act)}
+            "articles": act_articles(act, inp), **act_match(act)}
     c = next((c for c in cands if act_road(c)), None)
     if c is None:
         return {**base, "id": "", "article": "", "fixed": False, "why": "not_graded"}
@@ -1130,6 +1146,10 @@ def human_text(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others: Seq
     parts += [f"{s['id']}. {s['text']}" for s in inp.get("sentences") or [] if isinstance(s, dict) and s.get("id")]
     if inp.get("questions"):
         parts += ["", labels.get("questions") or "DOMANDE"] + [f"- {q}" for q in inp["questions"]]
+    from . import established
+    if established.remedy_by_function() and (inp.get("condotta") or {}).get("kind"):     # 79.19.40.46 (part 2)
+        parts += ["", established.CONDOTTA_STEP_LINE.format(kind=inp["condotta"]["kind"],
+                                                           ids=", ".join(inp["condotta"].get("ids") or []))]
     note = str((inp.get("distinction") or {}).get("block") or "")
     if note:                    # 79.19.40.23 (DISTINCTION_NOTES): before the candidates
         parts += ["", note]
@@ -1150,7 +1170,13 @@ def human_text(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others: Seq
                   + f" ({_grade_word(o.get('grade'))})" for o in others]
     fixed = fixed_charge(inp, cands)
     many = [c for i in fixed.get("charged_ids") or [] for c in cands if c["id"] == i]
-    if fixed.get("fixed") and len(many) > 1:    # 79.19.40.42 (part 1): a charge of several articles, all fixed
+    plan = inp.get("elements_plan") if isinstance(inp.get("elements_plan"), dict) else {}
+    if plan.get("lead_id") and not fixed.get("fixed"):      # 79.19.40.46 (part 3b): the lead the elements fixed
+        parts += ["", str(labels.get("elements_fixed") or established.ELEMENTS_FIXED_NOTE).format(
+            id=plan["lead_id"], article=plan["lead_article"])]
+    elif plan.get("open"):                                  # 79.19.40.46 (part 3b): no candidate established
+        parts += ["", str(labels.get("elements_open") or established.OPEN_NOTE)]
+    elif fixed.get("fixed") and len(many) > 1:  # 79.19.40.42 (part 1): a charge of several articles, all fixed
         note = str(labels.get("charge_fixed_many") or CHARGE_FIXED_MANY).format(
             ids=", ".join(c["id"] for c in many), articles=", ".join(c["article"] for c in many), id=fixed["id"])
         if defences:
@@ -1165,7 +1191,7 @@ def human_text(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others: Seq
             note += " " + str(labels.get("charge_fixed_defence") or
                               "Tra gli articoli D puoi indicare una «linea difensiva».")
         parts += ["", note]
-    elif penal_view(inp) and guessed(inp):      # 79.19.40.45 (part 2c): no charge brought -- the step qualifies
+    elif penal_view(inp) and guessed(inp) and guess_open():     # 79.19.40.45 (part 2c): no charge -- the step qualifies
         parts += ["", str(labels.get("no_charge") or NO_CHARGE_NOTE)]
     elif penal_view(inp):           # 79.19.40.24 (item 1a): in a penal rito the «linea» is an offence
         parts += ["", str(labels.get("penal_lead") or
@@ -1705,6 +1731,63 @@ def allowed_lead(cands: Sequence[Dict[str, Any]], penal: bool, lead_only: Sequen
     return out
 
 
+def _renumber(cands: List[Dict[str, Any]]) -> None:
+    """The C candidates' ids C1.. again after some were taken out (a Capo's ids with them)."""
+    old = {c["id"]: f"C{i + 1}" for i, c in enumerate(cands)}
+    for c in cands:
+        c["id"] = old[c["id"]]
+        if c.get("capo_ids"):
+            c["capo_ids"] = [old[x] for x in c["capo_ids"] if x in old]
+            if len(c["capo_ids"]) < 2:
+                c.pop("capo_ids", None)
+                c.pop("capo", None)
+
+
+def elements_plan(inp: Dict[str, Any], cands: List[Dict[str, Any]], others: List[Dict[str, Any]]
+                  ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any]]:
+    """79.19.40.46 (part 3b, LINE_BY_ELEMENTS, the input's «elements_test»): (the C candidates, the listed records, the
+    plan {excluded, stated?, lead_id, lead_article, open, qualification}). An «escluso» candidate is taken out (never
+    «linea» nor «subordinata»: no role), its article not listed either -- never a stated charge's or act's. (1) A
+    stated charge or act fixed (fixed_charge, fixed_act): as on .44, its class logged. (2) Else the «accertato»
+    candidate established.lead_by_elements picks is fixed as the «linea» (lead_fixed {by «elementi»}). (3) None: the
+    qualification open -- the candidates restricted to the «da provare» ones (none: no candidate, the no-line path),
+    the analysis' «qualification» {status «aperta», candidates: the first two «da provare»}. Logged lead_fixed."""
+    from . import established as E
+    plan: Dict[str, Any] = {"excluded": []}
+    fixed = fixed_charge(inp, cands)
+    act = fixed_act(inp, cands) if not fixed.get("fixed") else {}
+    keep = set(fixed.get("charged_ids") or []) | {fixed.get("id") if fixed.get("fixed") else "",
+                                                   act.get("id") if act.get("fixed") else ""}
+    out = [c for c in cands if c["id"] in keep or E.class_of(inp, c["article"]) != E.ESCLUSO]
+    plan["excluded"] = [{"article": c["article"], "reason": str(((inp.get("elements_test") or {}).get(c["article"])
+                                                                 or {}).get("reason") or "")}
+                        for c in cands if c not in out]
+    gone = {x["article"] for x in plan["excluded"]}
+    others = [o for o in others if o["article"] not in gone]
+    if fixed.get("fixed") or act.get("fixed"):
+        stated = fixed if fixed.get("fixed") else act
+        plan.update(stated=True)
+        _log(E.LEAD_FIXED_EVENT, {"by": "addebito" if fixed.get("fixed") else "atto", "article": stated["article"],
+                                  "class": E.class_of(inp, stated["article"]), "changed": False})
+        _renumber(out)
+        return out, others, plan
+    lead = E.lead_by_elements(inp, out, candidate_order(inp)["frame"] == "penale")
+    if lead is not None:
+        _renumber(out)
+        plan.update(lead_id=lead["id"], lead_article=lead["article"],
+                    qualification={"status": E.ESTABLISHED, "article": lead["article"]})
+        _log(E.LEAD_FIXED_EVENT, {"by": E.BY_ELEMENTS, "article": lead["article"],
+                                  "accertati": [c["article"] for c in out if E.class_of(inp, c["article"]) ==
+                                                E.ACCERTATO]})
+        return out, others, plan
+    plan.update(open=True, qualification={"status": E.OPEN, "candidates": E.open_candidates(inp, out)})
+    out = [c for c in out if E.class_of(inp, c["article"]) == E.DA_PROVARE]
+    _renumber(out)
+    _log(E.LEAD_FIXED_EVENT, {"by": "", "article": "", "open": True,
+                              "da_provare": [c["article"] for c in out]})
+    return out, others, plan
+
+
 def missing_roles(got: Optional[Dict[str, Any]], cands: Sequence[Dict[str, Any]], fixed_id: str = "") -> List[str]:
     """79.19.40.45.1 (part 3): the C ids the reply gave no role -- a fixed charge or act's id counts as given (it is the
     «linea» whatever the reply says), a Capo's ids as one slot (any of them given covers the others)."""
@@ -1778,6 +1861,12 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
     counters = A.empty_counters()
     counters.update({k: 0 for k in COUNTERS})
     cands, others = line_candidates(inp)
+    from . import established
+    plan: Dict[str, Any] = {}
+    inp.pop("elements_plan", None)
+    if established.line_by_elements() and isinstance(inp.get("elements_test"), dict):   # 79.19.40.46 (part 3b)
+        cands, others, plan = elements_plan(inp, cands, others)
+        inp["elements_plan"] = plan
     unlisted: List[str] = []
     defences = defence_candidates(inp, cands, unlisted)     # v79.19.36.1: an accused's general-part candidates
     counters["line_step_candidates"], counters["line_step_others"] = len(cands), len(others)
@@ -1808,6 +1897,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
         charge_id = charge_candidate(inp, cands)        # 4 Dec review (row 168)
         fixed_id = fixed["id"] if fixed.get("fixed") else ""        # 79.19.37.1 (row 172)
         fixed_id = fixed_id or (act["id"] if act.get("fixed") else "")      # 79.19.40.14 (item 8): the act's rule
+        fixed_id = fixed_id or str(plan.get("lead_id") or "")             # 79.19.40.46 (part 3b): by the elements
 
         # 79.19.40.29 (part 2b, NOTE_LEAD_ONLY): the note's lead candidates -- the «linea» one of them
         lead_only = [c["id"] for c in cands if c.get("note_lead")] if note_lead_only() else []
@@ -1928,6 +2018,8 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
                 # 79.19.40.29 (part 2b, NOTE_LEAD_ONLY): the failed step's lead is the note's lead -- the first offered
                 lead_c = next(c for c in cands if c["id"] == lead_only[0])
                 counters["line_step_note_lead_fallback"] = 1
+            if plan.get("lead_id"):         # 79.19.40.46 (part 3b): the lead the elements fixed leads a failed step
+                lead_c = next((c for c in cands if c["id"] == plan["lead_id"]), lead_c)
             if fallback_approved():
                 # 79.19.40.45 (part 3, LINE_FALLBACK_APPROVED): the first allowed candidate with a verified «sì», else
                 # «dipende», else candidate 1 -- a fixed charge or act leads as before
@@ -1962,6 +2054,8 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
         if act:
             _log("act_fixed", {**act, "status": status, "lead": "", "fixed_lead": False})
         counters[A.SKIPPED_REASON] = A.SKIP_NO_INPUT
+    if plan.get("qualification") and isinstance(analysis, dict):        # 79.19.40.46 (part 3b)
+        analysis["qualification"] = dict(plan["qualification"])
     counters["analysis_calls"] = len(calls)
     counters["line_step_tokens_out"] = sum(int(c.get("tokens_out") or 0) for c in calls)
     seconds = round(time.time() - t0, 3)
@@ -1985,6 +2079,8 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
              "fallback": bool(counters["line_step_fallback"]), "tokens_out": counters["line_step_tokens_out"],
              **({"fallback_by": fallback_by} if fallback_by else {}),                       # 79.19.40.45 (part 3)
              **({"roles_missing": roles_missing} if roles_missing else {}),                 # 79.19.40.45.1 (part 3)
+             **({"elements_plan": {k: plan[k] for k in ("excluded", "lead_id", "lead_article", "open", "stated",
+                                                        "qualification") if k in plan}} if plan else {}),  # .46
              "record_lead_refused": list(records_led) if cands else [],                       # 79.19.40.21 (2c)
              "non_offence_lead_refused": list(non_offence_led) if cands else [],              # 79.19.40.24 (1c)
              "note_lead_only": list(lead_led) if cands else [],                               # 79.19.40.29 (2b)

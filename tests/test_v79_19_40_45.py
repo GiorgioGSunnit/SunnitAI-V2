@@ -534,7 +534,9 @@ def test_5_compare_reads_the_switches_off_in_process_only(monkeypatch):
     monkeypatch.setattr(flow, "analysis_step_run", step)
     assert SC.lead_all_off({"records": {}}) == "1490 c.c."
     assert seen == [(False, False, False, False)]
-    assert SC.switches() == {"LINE_FROM_APPROVED": True, "CHARGE_GUESS_OPEN": False, "LINE_FALLBACK_APPROVED": True}
+    # 79.19.40.46 (part 4): the script reads 79.19.40.46's three switches too
+    assert {"LINE_FROM_APPROVED": True, "CHARGE_GUESS_OPEN": False, "LINE_FALLBACK_APPROVED": True}.items() <= \
+        SC.switches().items()
     assert os.environ["LINE_FROM_APPROVED"] == "true"
 
 

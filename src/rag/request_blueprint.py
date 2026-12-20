@@ -908,6 +908,9 @@ def heavier_than_charge(state: Dict[str, Any], labels: Sequence[str], rows: Sequ
         p = posture_mod.max_pena(str(label), rows)
         if p is not None and p > base:
             out.append(str(label))
+    from . import established          # 79.19.40.46 (part 1, STATED_ONLY): a guess removes nothing, logged
+    if established.guess_skip(state, charge, out):
+        return []
     if out:
         from .verbose_logger import vlog
         vlog("heavier_than_charge", {"charge": charge, "charge_max": base, "removed": out})
