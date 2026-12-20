@@ -36,6 +36,18 @@ def _flags_unset(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_plan_protected():
+    """79.19.40.48: no test reads another's protected plan -- citation_ledger keeps it in a thread-local
+    (citation_ledger.protect) that the plan_then_write tests set and never clear; on one xdist worker it made
+    test_v46_ledger_cover's final_checks keep a copied sentence it must drop. Only a module already imported is reset."""
+    import sys
+    ledger = sys.modules.get("src.rag.citation_ledger")
+    if ledger is not None:
+        ledger.protect([])
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _reading_store_off(monkeypatch):
     """79.19.40.18: READING_STORE (default on) off in every test -- one test's stored reading never answers another's
     call; a test of the store turns it on, with its own STATE_DIR."""

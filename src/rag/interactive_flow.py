@@ -8272,6 +8272,8 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
         state.pop(key, None)
     state.pop("count_sentences_source", None)   # v79.14.1 (item 8): the count sentences this answer dropped at source
     state.pop(PASSAGE_CACHE_KEY, None)          # 79.19.40.46.2 (part 2): each answer chooses its passages anew
+    from . import article_pairs                 # 79.19.40.48 (ARTICLE_PAIRS): each answer's own record and log
+    article_pairs.begin(state)
     lang = state.get("lang") or "it"
     analysis = _restored_analysis(state["analysis"])
     topics = [state["topics"][n - 1] for n in numbers if 0 < n <= len(state.get("topics") or [])]
@@ -8318,6 +8320,8 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     _isolated("charge_fetch", lambda: charge_fetch(state, posture))
     # 79.19.40.43 (part 1): no charge read where the act states one -- said, never a search line as the charge
     _isolated("charge_unread", lambda: charge_unread(state, posture))
+    if article_pairs.enabled():     # 79.19.40.48 (part 1): a pair's other article brought in, before the fit
+        _isolated("article_pairs_fetch", lambda: article_pairs.bring_in(state, posture))
     all_rows = _restored_rows(state.get("rows"))
     from .article_text import row_abrogated, row_misaligned     # v60c: an abrogated article is never written; v60e:
     dead = {_key(r["_article"]) for r in all_rows if r.get("_article") and (row_abrogated(r) or row_misaligned(r))}
@@ -8638,6 +8642,7 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
             _isolated("rulings_check", lambda: writer_rulings_after_step(state, verified, all_rows, case))
         state["act_material"] = {"verified": verified, "rows": list(all_rows), "case": case,
                                  "rendered": rendered or ""}
+        _isolated("article_pairs_log", lambda: article_pairs.log_once(state))      # 79.19.40.48
         return "", []
     if offers_act(state):       # 79.19.40.39 (part 2f): the opinion offers the act -- its material kept for the brief
         state["act_material"] = {"verified": verified, "rows": list(all_rows), "case": case,
@@ -8660,6 +8665,7 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
         mark("opinion_writer")
         state["opinion_writer"] = _isolated("opinion_writer", lambda: opinion_writer.write(
             state, verified, all_rows, case, rendered or ""), None)
+    _isolated("article_pairs_log", lambda: article_pairs.log_once(state))      # 79.19.40.48: once per answer
     from . import article_trace     # 79.19.40.15 (item 6, ARTICLE_TRACE): every article's path, uncut -- a diagnostic
     _isolated("article_trace", lambda: article_trace.write(state, verified))
     if opinion_flag():
@@ -9467,9 +9473,10 @@ def charge_fetch(state: Dict[str, Any], posture: Optional[Dict[str, Any]] = None
 
 
 def _charge_fetch(state: Dict[str, Any], labels: List[str], fetch, documents,
-                  rows_out: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                  rows_out: Optional[Dict[str, Any]] = None, quiet: bool = False) -> Dict[str, Any]:
     """charge_fetch's work on the labels (79.19.40.44, part 4: scripts/smoke_corpus.py calls it on a state of its own);
-    rows_out: {label: the row read for it}."""
+    rows_out: {label: the row read for it}. 79.19.40.48: quiet -- its log line not written (article_pairs.bring_in's
+    reading, on a state of its own)."""
     from . import cenni, fit_feed
     from .article_text import row_abrogated
     rows = _restored_rows(state.get("rows") or [])
@@ -9557,7 +9564,8 @@ def _charge_fetch(state: Dict[str, Any], labels: List[str], fetch, documents,
     out = {"charge": charge, "charged": charged, "fetched": fetched, "missing": missing,
            "resolved": {x: {k: r[k] for k in ("store", "alias", "document", "in_corpus")} for x, r in resolved.items()}}
     state["charge_fetch"] = out
-    _log(CHARGE_FETCH_EVENT, out, bare=True)
+    if not quiet:
+        _log(CHARGE_FETCH_EVENT, out, bare=True)
     return out
 
 
@@ -11594,7 +11602,9 @@ def applicability_fit(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequ
         from . import opinion_writer
         not_judged = [x for x in labels if opinion_writer.procedure_article(x, records.get(x))]
         labels = [x for x in labels if x not in not_judged]
-    from . import fit_feed
+    from . import article_pairs, fit_feed
+    if article_pairs.enabled():     # 79.19.40.48 (part 1): the pairs' records judged after the records graded 3
+        labels = article_pairs.fit_order(labels, records)
     if fit_feed.bound_on():
         # 79.19.40.39 (part 1f): today's labels first, at most FIT_MAX_VERDICTS (the gate-open general part held for
         # the post-line feed's last place); (part 1g) a label with no row read from the graph -- on .38 a record past its

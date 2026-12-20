@@ -422,6 +422,25 @@ EXTRA = (
                                            "bozza (79.19.40.46.1, parte 4)"),
     ("rulings", "PASSAGE_NONE", "Pronunce, passaggio per numero: una parte vuota del messaggio — bozza "
                                 "(79.19.40.46.1, parte 4)"),
+    # 79.19.40.48 (ARTICLE_PAIRS): the pairs at the line step and at the writer
+    ("article_pairs", "LINE_TITLE", "Passo della linea e redattore: titolo del blocco delle distinzioni tra articoli "
+                                    "— bozza (79.19.40.48)"),
+    ("article_pairs", "ITEM_HEAD", "Distinzioni tra articoli: l'intestazione di una voce, i due articoli nell'ordine "
+                                   "della scheda — bozza (79.19.40.48)"),
+    ("article_pairs", "ONLY_WHEN", "Distinzioni tra articoli: la condizione della voce — bozza (79.19.40.48)"),
+    ("article_pairs", "SOURCE_LINE", "Distinzioni tra articoli: la fonte della voce — bozza (79.19.40.48)"),
+    ("article_pairs", "NOT_IN_ARCHIVE", "Redattore, distinzioni tra articoli: una pronuncia che il corpus non contiene, "
+                                        "senza estremi — bozza (79.19.40.48, parte 3)"),
+    ("article_pairs", "LINE_RULE", "Passo della linea: istruzione sulle distinzioni tra articoli — bozza "
+                                   "(79.19.40.48, parte 2)"),
+    ("article_pairs", "WRITER_RULE", "Redattore: istruzione sulle distinzioni tra articoli — bozza (79.19.40.48, "
+                                     "parte 3)"),
+    ("article_pairs", "PROMOTED_ROAD", "Passo della linea: la strada di un articolo promosso da una coppia — bozza "
+                                       "(79.19.40.48, parte 2)"),
+    ("article_pairs", "RECORD_KEPT", "Scheda portata da una coppia di articoli: perché è tenuta — bozza "
+                                     "(79.19.40.48, parte 1)"),
+    ("rulings", "PAIR_POINT_LABEL", "Risposta, «Giurisprudenza»: la pronuncia di una coppia, il criterio sul punto "
+                                    "(non citato tra virgolette) — bozza (79.19.40.48, parte 3)"),
     ("article_answer", "EXPLAIN_SYSTEM", "Domanda su un articolo: istruzione al modello per la breve spiegazione del "
                                          "testo (79.19.40.17, parte A)"),
     ("render_computed", "_fact_lines", "Risposta, «Profili processuali»: «Procedibilità e competenza»"),

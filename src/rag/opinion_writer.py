@@ -4013,6 +4013,10 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     extra += limiting_rows
     keep = given_material.get("distinction_note", []) if note_fetch_to_writer() else []      # 79.19.40.27 (part 2)
     texts = article_texts(labels, list(rows or []) + extra, records, keep)
+    pairs_block = ""
+    from . import article_pairs         # 79.19.40.48 (ARTICLE_PAIRS, part 3): before annotate -- a ruling source the
+    if article_pairs.enabled():         # corpus holds joins the rulings record the passages are read from
+        pairs_block = article_pairs.for_writer(state, [t["label"] for t in texts if t.get("text")])
     texts = annotate(texts, given_material, verified, state)      # v79.19.20: status, elements, checked passages
     note_log = distinction_material(given_material, texts)        # 79.19.40.23: a note's article the graph lacks
     note = distinction_notes_block(state)
@@ -4037,6 +4041,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                             cover=cover,    # 79.19.40.30 (part 2, WRITER_COVER_GIVEN)
                             figures=fixed)  # 79.19.40.31 (part 2, BODY_FIGURES_FROM_BLOCK)
         out += f"\n\n{fit_feed.must_block(must)}" if must else ""       # 79.19.40.39 (part 1e, WRITER_APPROVED)
+        out += f"\n\n{pairs_block}" if pairs_block else ""             # 79.19.40.48 (part 3, ARTICLE_PAIRS)
         out += f"\n\n{charged_block(charged)}" if charged else ""       # 79.19.40.41 (part 2b)
         out += f"\n\n{CHARGE_UNREAD_WRITER}" if (state or {}).get("charge_unread") and not charged else ""  # .43 (1)
         return out + (f"\n\n{PROCEDURE_HEADING}:\n{PROCEDURE_NONE_WRITER}" if no_procedure else "")

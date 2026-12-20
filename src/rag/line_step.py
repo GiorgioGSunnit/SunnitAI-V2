@@ -360,6 +360,7 @@ def reserve_log() -> Dict[str, Any]:
 
 
 R_LINE_PREFIX = "- Gli «Altri articoli di grado 2 o 3» (R)"
+PAIRS_BLOCK_KEY = "pairs_block"     # 79.19.40.48 (ARTICLE_PAIRS, part 2): the input's block, set by analyse
 
 
 def prompt_system() -> str:
@@ -1160,6 +1161,9 @@ def human_text(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others: Seq
             parts.append(str(labels.get("same_capo") or "Stesso istituto ({capo}): {ids}, un solo posto").format(
                 capo=c.get("capo") or "", ids=", ".join(ids)))
         parts += _block(c, labels)
+    pairs = str(inp.get(PAIRS_BLOCK_KEY) or "")
+    if pairs:                   # 79.19.40.48 (ARTICLE_PAIRS, part 2): after the candidates
+        parts += ["", pairs]
     if defences:
         parts += ["", labels.get("defences") or "ARTICOLI PER LA DIFESA"]
         for d in defences:
@@ -1862,12 +1866,20 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
     counters = A.empty_counters()
     counters.update({k: 0 for k in COUNTERS})
     cands, others = line_candidates(inp)
-    from . import established
+    from . import article_pairs, established
+    pairs_trace: Dict[str, Any] = {}
+    inp.pop(PAIRS_BLOCK_KEY, None)
+    if article_pairs.enabled():         # 79.19.40.48 (part 2): a C candidate's pair partner among the R records
+        cands, others, pairs_trace = article_pairs.promote(inp, cands, others)
     plan: Dict[str, Any] = {}
     inp.pop("elements_plan", None)
     if established.line_by_elements() and isinstance(inp.get("elements_test"), dict):   # 79.19.40.46 (part 3b)
         cands, others, plan = elements_plan(inp, cands, others)
         inp["elements_plan"] = plan
+    if article_pairs.enabled():         # 79.19.40.48 (part 2): both articles of a pair among the step's items
+        block, pairs_trace["shown_line"] = article_pairs.line_block(cands, others)
+        if block:
+            inp[PAIRS_BLOCK_KEY] = block
     unlisted: List[str] = []
     defences = defence_candidates(inp, cands, unlisted)     # v79.19.36.1: an accused's general-part candidates
     counters["line_step_candidates"], counters["line_step_others"] = len(cands), len(others)
@@ -2088,6 +2100,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
              "left_out": left_out(inp, cands, others),                                        # 79.19.40.22 (1a)
              **({"distinction_notes": list((inp.get("distinction") or {}).get("ids") or [])}  # 79.19.40.23
                 if (inp.get("distinction") or {}).get("ids") else {}),
+             **({"pairs": pairs_trace} if pairs_trace else {}),                                # 79.19.40.48
              "reserve_s": deadline, "prompt_hash": prompt_hash(), **candidate_order(inp)}     # v79.19.36.2
     from . import article_trace
     if article_trace.enabled():     # 79.19.40.20 (item 2b): what the step was given, in order, and its raw replies

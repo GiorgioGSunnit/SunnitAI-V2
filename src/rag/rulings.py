@@ -2221,7 +2221,13 @@ def filter_sums(log: Dict[str, Any], short: Sequence[Dict[str, Any]]) -> Dict[st
 
 # --- 6. what is printed, and what the calls receive ----------------------------------------------------------------------------
 
+PAIR_POINT_LABEL = "criterio sul punto"     # 79.19.40.48 (ARTICLE_PAIRS, part 3): a pair's ruling, no quotation  «bozza»
+
+
 def ruling_line(r: Dict[str, Any]) -> str:
+    if r.get("pair_criterion") and r.get("passage"):        # 79.19.40.48: the card's words, never «passaggio» quoted
+        return f"- {undated(r['estremi'])}, {PAIR_POINT_LABEL}: {_plain(r['passage'])}" + \
+            ("" if _plain(r["passage"]).endswith((".", "!", "?")) else ".")
     return f"- {undated(r['estremi'])}" + (f", {PASSAGE_LABEL}: «{printed(r['passage'])}»" if r.get("passage") else "") + "."
 
 

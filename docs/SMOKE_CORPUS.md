@@ -121,3 +121,27 @@ An invented case (`/tmp/caso_prova.txt`): «Alfa ha venduto a Beta un'auto dicen
 {"roles": [{"id": "C1", "article": "1490 c.c.", "ruolo": "linea", "perche": "…"}, {"id": "C4", "article": "1492 c.c.", "ruolo": "subordinata", "perche": "…"}], "fallback": false, "fallback_by": ""}
 {"lead": "1490 c.c.", "reached": true, "lead_all_off": "1490 c.c."}
 ```
+
+79.19.40.48: the first line's switches add ARTICLE_PAIRS. With it on, one line `{"article_pairs": {loaded, fetched, promoted, shown_line, shown_writer, registry_added, source_not_found, skipped}}` before the lead: the answer's `article_pairs` record as far as the line step (the writer's part is not reached, so `shown_writer`, `registry_added` and `source_not_found` are empty). With `--compare`, `lead_all_off` is the lead with all eight switches off, on the state without the records the pairs brought in before the fit.
+
+```
+venv/bin/python scripts/smoke_corpus.py line --case /tmp/caso_prova.txt --env .env.v45 --compare
+```
+
+## pairs: the article pairs' folder (79.19.40.48)
+
+```
+venv/bin/python scripts/smoke_corpus.py pairs --env .env.v45
+```
+
+Read-only. It loads the folder `ARTICLE_PAIRS_DIR` reads (unset: the state folder's `schede`) and prints: one line with the folder, the files, the cards, the pairs (distinct, either order) and the entries kept, and whether the switch is on; one line per entry skipped, with why (a file not read, not a list, a card with no «article», an entry with no «article» or no «deciding_fact», the folder missing); one line per source -- a ruling's estremi read to the registry's form and whether the corpus holds it (the graph read, nothing written; its document id and its estremi as the registry prints them), an article's text marked «testo», a ruling whose estremi are not read «pronuncia non letta»; a summary. Exit code 0 when it ran.
+
+An invented folder (one file, one card, the numbers invented); the lines show the shape only, they are not results:
+
+```
+{"folder": "/opt/chatbot/state/schede", "files": 1, "cards": 1, "pairs": 2, "entries": 2, "switch": false}
+{"skipped": {"file": "prova.json", "card": 0, "article": "628 c.p.", "entry": 2, "why": "voce senza «deciding_fact»"}}
+{"source": "Cass. pen., Sez. II, sent. n. 91001/2024", "kind": "pronuncia", "estremi": "Cass. pen., Sez. 2, n. 91001/2024", "in_corpus": false}
+{"source": "art. 483 c.p., primo comma", "kind": "testo", "in_corpus": null}
+{"summary": "pairs", "sources": 2, "rulings": 1, "in_corpus": 0}
+```

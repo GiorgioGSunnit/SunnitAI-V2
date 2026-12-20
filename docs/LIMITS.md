@@ -852,6 +852,28 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   2d: the aggravating test reads the method's circumstance table and the rubrica only; a special law's aggravating
   article with another rubrica is taken as a ground. 2e: the defence line is read by rule -- an article cited (the
   first), else a reply of 2 words to 400 characters; a longer reply is not read as a line.
+- **The article pairs at three points (79.19.40.48; ARTICLE_PAIRS, off).**
+  - **The hypothesis before the fit is the read's.** The charge is chosen after the fit (`posture.mark_sides`), so
+    part 1 takes the first reading's hypothesis from the read itself: the articles each hypothesis names
+    (`posture.named_articles`), and the charge only when an earlier answer chose it. A charge named only by its rubrica
+    counts as stated only once `mark_sides` marked it, i.e. not in a first answer: until then it calls its pairs as a
+    hypothesis or a record graded 3.
+  - **A pair's record is graded 2.** It is never graded: it is a listed record (R) unless the fit approves it or the
+    pair promotes it next to a candidate: no road makes a record graded 2 a candidate by its grade.
+  - **The cap is kept by moving a candidate out.** A promotion into a full cap moves the last candidate no rule pins to
+    the R list; with every candidate pinned the partner stays an R record (logged `not_promoted` «limite dei candidati»).
+  - **Only the main view.** The block and the promotion run in each call of the line step, the civil view's too; the
+    log's `promoted` and `shown_line` read the main view's trace only.
+  - **A ruling source's forms.** `parse_ruling` reads «Cass. pen.|civ., Sez. <Roman or number>[-<n>] | Sez. Un.,
+    sent.|ord. n. N/YYYY»; a «Sez. lav.», «Sez. trib.» or another court is not read and goes to the writer without
+    estremi (`source_not_found` «estremi non letti»). The lookup matches the Italgiure file name by regex over the
+    rulings' documents: one scan per answer that shows a ruling source to the writer.
+  - **§5 prints the criterion.** A pair's ruling the corpus holds is printed in §5 under its article with the card's
+    deciding_fact as «criterio sul punto», not as a quoted passage of the ruling: the card's words, not the ruling's.
+  - **The writer's material is the articles handed with their text**: the lines, the approved articles and the rest
+    of `material()` (grade 3, the contract type, the general part …), not the lines and the approved only.
+  - **`--compare` approximates «every switch off».** The records part 1 added are taken out of the copy; the fit's
+    verdicts on the other records stay as they were judged beside them.
 - **The heavier-offence rule only against a stated charge (79.19.40.47; HEAVIER_ONLY_STATED, off).**
   - **The frame's charge counts only when verified.** «Stated» is `exposure_stated`: the frame's charge enters it only
     through `frame_charged` (CASE_FRAME and FRAME_BY_NUMBERS on, `charge_fetch` run). With FRAME_BY_NUMBERS off, a
