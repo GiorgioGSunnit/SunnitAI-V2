@@ -510,16 +510,58 @@ def charge_guess(state: Dict[str, Any]) -> Dict[str, Any]:
     return {"guess": guess, "readings": readings, "stated": stated, "penal": penal}
 
 
+ANCHOR_GUESS, ANCHOR_GRADE3, ANCHOR_GRADE2 = "guess", "grade3", "grade2"     # 79.19.40.45.1 (part 2): anchor_from
+
+
+def record_anchor(state: Dict[str, Any]) -> Tuple[str, str]:
+    """79.19.40.45.1 (part 2): with no guess -- (the first offence among the live records graded 3, in the records'
+    order, whatever the fit said of it, ANCHOR_GRADE3); none graded 3: the first graded 2 (ANCHOR_GRADE2); ("", "")
+    with neither."""
+    from . import line_step
+    records = state.get("records") or {}
+    for grade, source in ((3, ANCHOR_GRADE3), (2, ANCHOR_GRADE2)):
+        for label, rec in records.items():
+            if isinstance(rec, dict) and not rec.get("dropped") and rec.get("grade") == grade and \
+                    line_step.offence(label):
+                return str(label), source
+    return "", ""
+
+
+def charge_anchor(state: Dict[str, Any]) -> Dict[str, Any]:
+    """79.19.40.45.1 (part 2, CHARGE_GUESS_OPEN): {"anchor", "anchor_from", "penal"} -- what charge_alternatives reads
+    its unit from: the guess (charge_guess, ANCHOR_GUESS); with no guess and no stated charge, record_anchor's offence;
+    «penal» the held frame is penal on it. {} with the switch off; «anchor» "" with a stated charge or nothing."""
+    from . import analysis_step, case_frame
+    if not charge_guess_open():
+        return {}
+    guess = charge_guess(state)
+    if guess.get("guess"):
+        return {"anchor": guess["guess"], "anchor_from": ANCHOR_GUESS, "penal": bool(guess.get("penal"))}
+    if guess.get("stated"):
+        return {"anchor": "", "anchor_from": "", "penal": False}
+    anchor, source = record_anchor(state)
+    try:
+        held = case_frame.held(state)
+        frame = case_frame._frame(held) if held else {}
+        penal = bool(anchor) and analysis_step.penal_frame(frame, anchor)
+    except Exception:           # noqa: BLE001 -- the frame unread: not penal
+        penal = False
+    return {"anchor": anchor, "anchor_from": source, "penal": penal}
+
+
 def charge_alternatives(state: Dict[str, Any], guess: str, have: Dict[Tuple[str, str], Dict[str, Any]],
                         query: Optional[Callable[[str, str], List[Dict[str, Any]]]] = None,
                         call: Optional[Callable[[List[Any]], str]] = None,
-                        fetch: Optional[Callable] = None) -> Tuple[List[str], Dict[str, Any]]:
+                        fetch: Optional[Callable] = None,
+                        anchor_from: str = ANCHOR_GUESS) -> Tuple[List[str], Dict[str, Any]]:
     """Part 2b: (the labels the call chose in the guess's smallest unit -- same_unit_read --, at most CHARGE_GUESS_K;
     the log {guess, unit, headings, chosen, verdicts, seconds} -- the verdicts added by before_line). One call, by
-    numbers, same_unit's call and deadline with CHARGE_ALT_SYSTEM's question. A text with no unit: nothing, its why."""
+    numbers, same_unit's call and deadline with CHARGE_ALT_SYSTEM's question. A text with no unit: nothing, its why.
+    79.19.40.45.1 (part 2): «guess» the anchor (charge_anchor: the guess, else a record's offence), «anchor_from»."""
     from . import applicability
     t0 = time.time()
-    log: Dict[str, Any] = {"guess": guess, "unit": "", "headings": 0, "chosen": [], "verdicts": {}, "seconds": 0.0}
+    log: Dict[str, Any] = {"guess": guess, "anchor_from": anchor_from, "unit": "", "headings": 0, "chosen": [],
+                           "verdicts": {}, "seconds": 0.0}
     num, code = _flow()._parse_label(guess)
     unit, row, why = same_unit_read(guess, have, query, fetch)
     if why:
@@ -582,10 +624,11 @@ def before_line(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequence[D
     if full and grade2_on():
         feed += [(x, SRC_GRADE3) for x in graded_unjudged(state, 3)]
     alt_log: Optional[Dict[str, Any]] = None
-    guess = charge_guess(state) if charge_guess_open() else {}
-    if guess.get("guess") and guess.get("penal"):          # part 2b: penal only
+    anchor = charge_anchor(state)          # 79.19.40.45.1 (part 2): the guess, else a record's offence
+    if anchor.get("anchor") and anchor.get("penal"):        # part 2b: penal only
         t = time.time()
-        alts, alt_log = charge_alternatives(state, guess["guess"], have, query, call, fetch)
+        alts, alt_log = charge_alternatives(state, anchor["anchor"], have, query, call, fetch,
+                                            anchor_from=anchor["anchor_from"])
         feed += [(x, SRC_CHARGE_ALT) for x in alts]
         phases["charge_alternatives"] = round(time.time() - t, 2)
     if full and grade2_on():

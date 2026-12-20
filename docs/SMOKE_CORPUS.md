@@ -106,7 +106,7 @@ It prints six JSON lines:
 5. the roles the line step gave, and whether it fell back (and by what);
 6. the lead. With `--compare`, also the lead with the three switches off: the line step run once more, in this process only, on the state as it was before the «before_line» feed.
 
-Exit code 1 when the line step was not reached (the intake routed the request elsewhere) or there is no lead.
+79.19.40.45.1: exit code 0 whenever the run ended without an exception -- with no lead the last line says why: `{"lead": "", "reached": true, "why": "line_pool_empty: C1 640 c.p. (no)"}` (no candidate may be the «linea»), `"reached": false` with `"why": "passo della linea non raggiunto"` (the intake routed the request elsewhere), else the step's status and error. Non-zero (2) only on an exception.
 
 An invented case (`/tmp/caso_prova.txt`): «Alfa ha venduto a Beta un'auto dicendo che non aveva difetti. Dopo un mese il motore si è rotto. Beta chiede cosa può fare.» The lines below show the shape only; they are not results.
 

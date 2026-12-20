@@ -117,13 +117,15 @@ def test_1b_a_name_step_no_is_never_a_candidate(monkeypatch, logs):
 
 
 def test_1b_on_the_penal_case_the_approved_grade_2_offences_join(monkeypatch, logs):
+    # 79.19.40.45.1 (part 1): with a stated charge they do not (test_v79_19_40_45_1) -- a penal case with no charge
+    # stated, the client accused: the approved grade-2 offences join
     monkeypatch.setenv("LINE_FROM_APPROVED", "true")
-    cands, _ = L.line_candidates(I.penal_stated())
-    # the stated charge first; then «sì» (grade 2: 646, 479 c.p. by place), then «dipende» (483 c.p.); never the
-    # rito's 380 c.p.p.; 62-bis c.p. not judged: no offence of its own on a penal view
-    assert _arts(cands) == ["640 c.p.", "646 c.p.", "479 c.p.", "483 c.p."]
-    fixed = L.fixed_charge(I.penal_stated(), cands)
-    assert fixed["fixed"] and fixed["article"] == "640 c.p."
+    inp = I.penal_stated()
+    inp.update(frame_charged=[], frame_charge=[])
+    cands, _ = L.line_candidates(inp)
+    # no charge to put first: «sì» (grade 2: 646, 479 c.p. by place), then «dipende» (483 c.p.), then the settled
+    # charge not judged (640 c.p.); never the rito's 380 c.p.p.; 62-bis c.p. not judged: no offence on a penal view
+    assert _arts(cands) == ["646 c.p.", "479 c.p.", "483 c.p.", "640 c.p."]
 
 
 def test_1c_a_pool_of_twelve_takes_eight_slots_the_cut_logged(monkeypatch, logs):
@@ -495,13 +497,15 @@ def test_5_line_stops_at_the_line_step_and_prints_the_pool(monkeypatch, tmp_path
     assert flow.analysis_step_run is fake_step          # restored after the run
 
 
-def test_5_line_not_reached_exit_1(tmp_path, capsys):
+def test_5_line_not_reached_said_exit_0(tmp_path, capsys):
+    # 79.19.40.45.1 (part 2): non-zero only on an exception -- a run that ends before the step says so
     import smoke_corpus as SC
     case = tmp_path / "caso.txt"
     case.write_text("Una domanda generica.", encoding="utf-8")
     args = SC.argparse.Namespace(case=str(case), compare=False)
-    assert SC.cmd_line(args, run_flow=lambda text: None) == 1
-    assert json.loads(capsys.readouterr().out.splitlines()[-1]) == {"lead": "", "reached": False}
+    assert SC.cmd_line(args, run_flow=lambda text: None) == 0
+    assert json.loads(capsys.readouterr().out.splitlines()[-1]) == {"lead": "", "reached": False,
+                                                                    "why": "passo della linea non raggiunto"}
 
 
 def test_5_the_store_is_read_never_written_in_a_line_run(monkeypatch):

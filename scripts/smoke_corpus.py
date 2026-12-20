@@ -268,10 +268,25 @@ def cmd_line(args, run_flow=None) -> int:
           "fallback": bool(trace.get("fallback")), "fallback_by": trace.get("fallback_by") or ""})
     lead = _lead(got.get("view"))
     out = {"lead": lead, "reached": got["reached"]}
+    if not lead:            # 79.19.40.45.1 (part 2): no lead is an outcome, said -- not an error
+        out["why"] = no_lead_why(got, seen)
     if args.compare and got.get("before") is not None:
         out["lead_all_off"] = lead_all_off(got["before"])
     emit(out)
-    return 0 if got["reached"] and lead else 1
+    return 0                # 79.19.40.45.1 (part 2): non-zero only on an exception (main)
+
+
+def no_lead_why(got: Dict[str, Any], seen: Sequence[tuple]) -> str:
+    """79.19.40.45.1 (part 2): why the run printed no lead -- the line step not reached, no candidate allowed as the
+    «linea» (line_pool_empty), else the step's status and error."""
+    if not got.get("reached"):
+        return "passo della linea non raggiunto"
+    empty = next((d for e, d in seen if e == "line_pool_empty"), None)
+    if empty is not None:
+        return "line_pool_empty: " + ", ".join(f"{x.get('id')} {x.get('article')} ({x.get('why')})"
+                                               for x in (empty or {}).get("refused") or [])
+    step = ((got.get("state") or {}).get("analysis_step") or {})
+    return f"status {step.get('status') or ''}: {step.get('error') or 'nessuna linea'}".strip()
 
 
 def main(argv: Sequence[str] = ()) -> int:

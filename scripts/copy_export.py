@@ -370,6 +370,17 @@ EXTRA = (
                                              "(79.19.40.45, parte 1d)"),
     ("opinion_writer", "ELEMENTS_UNREAD_LINE", "Materiale del redattore: elementi di una linea non letti — bozza "
                                                "(79.19.40.45, parte 1d)"),
+    # 79.19.40.45.1: three repairs -- all drafts
+    ("line_step", "NOT_CHARGED", "Passo della linea, line_pool: perché un reato approvato non è candidato con un "
+                                 "addebito definito — bozza (79.19.40.45.1, parte 1)"),
+    ("line_step", "FALLBACK_NONE", "Passo della linea: nessun candidato può essere la «linea», passo non chiamato "
+                                   "(fallback_by) — bozza (79.19.40.45.1, parte 2)"),
+    ("line_step", "pool_refusals", "Passo della linea, line_pool_empty: perché un candidato non può essere la «linea» "
+                                   "— bozza (79.19.40.45.1, parte 2)"),
+    ("line_step", "ROLES_MISSING_NOTE", "Passo della linea, seconda domanda: i candidati lasciati senza ruolo — bozza "
+                                        "(79.19.40.45.1, parte 3)"),
+    ("../scripts/smoke_corpus", "no_lead_why", "smoke_corpus.py line: perché la prova non stampa una linea — bozza "
+                                               "(79.19.40.45.1, parte 2)"),
     ("article_answer", "EXPLAIN_SYSTEM", "Domanda su un articolo: istruzione al modello per la breve spiegazione del "
                                          "testo (79.19.40.17, parte A)"),
     ("render_computed", "_fact_lines", "Risposta, «Profili processuali»: «Procedibilità e competenza»"),

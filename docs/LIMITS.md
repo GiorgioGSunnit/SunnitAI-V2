@@ -852,6 +852,24 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   2d: the aggravating test reads the method's circumstance table and the rubrica only; a special law's aggravating
   article with another rubrica is taken as a ground. 2e: the defence line is read by rule -- an article cited (the
   first), else a reply of 2 words to 400 characters; a longer reply is not read as a line.
+- **Three repairs to 79.19.40.45 (79.19.40.45.1; no new switch).**
+  - **One call more when a reply leaves a candidate without a role** (LINE_FROM_APPROVED). The re-ask is one more
+    line-step call inside the same reserve; when the reserve is spent the first reply stands (`roles_missing` why
+    «nessun tempo residuo»). The re-ask's messages are the first's with one line: the model does not see its own reply,
+    only the «linea» it gave and the ids it left out, so its second reply may change the roles it had given.
+  - **A graded-3 offence that is not charged stays a candidate** with a stated charge, as on 79.19.40.44 (its
+    grade-3 road): part 1 closes only the road of the fit's approval. The step still cannot name it the «linea» (the
+    charge is fixed).
+  - **An empty pool calls nothing** (any of the three .45 switches on): a run whose every candidate is refused as the
+    «linea» has no line -- «da determinare» or the method steps aside -- where 79.19.40.45 called the step twice and
+    led with a candidate it refused.
+  - **The alternatives' anchor with no guess** is the first offence graded 3 in the records' order, whatever the fit
+    said of it: a «no» anchor still opens its unit; the anchor itself never leads unless approved.
+  - **Repeated, not changed (question):** `analysis_step.ruling_elements` runs once per norm of each input built
+    (`inputs` evaluates it inside the norms' loop), and each run redacts every kept passage again -- a
+    «redaction» line and a `redactions.jsonl` line per passage with a party's name, and an
+    `analysis_step_ruling_elements` line when a passage does not name its article. No model call, no graph read;
+    about 6 ms per run on thirteen synthetic passages (some 0.2 s for 30 runs).
 - **The line from what the fit approved, a guessed charge, the fallback (79.19.40.45; LINE_FROM_APPROVED,
   CHARGE_GUESS_OPEN, LINE_FALLBACK_APPROVED, all off).**
   - **More calls before the line step.** With LINE_FROM_APPROVED the fit calls on grade 3, grade 2, the name step and
