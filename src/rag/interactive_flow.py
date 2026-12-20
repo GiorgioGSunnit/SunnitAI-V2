@@ -8271,6 +8271,7 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
         # answer reads them anew
         state.pop(key, None)
     state.pop("count_sentences_source", None)   # v79.14.1 (item 8): the count sentences this answer dropped at source
+    state.pop(PASSAGE_CACHE_KEY, None)          # 79.19.40.46.2 (part 2): each answer chooses its passages anew
     lang = state.get("lang") or "it"
     analysis = _restored_analysis(state["analysis"])
     topics = [state["topics"][n - 1] for n in numbers if 0 < n <= len(state.get("topics") or [])]
@@ -8580,6 +8581,11 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
         state.setdefault("block_counters", {})["procedure_exposure_lead"] = 0
         rites = []
         state["rites"] = []
+        analysis_p = {**analysis_p, "rites": [], render_computed.NO_LEAD_KEY: True}
+        rendered = render_procedure(state, analysis_p, who, single)
+    if _isolated("lead_without_figures", lambda: lead_without_figures(state, verified, posture, rites, on_lead,
+                                                                       unled), None) is not None:
+        from . import render_computed       # 79.19.40.46.2 (part 3, STATED_ONLY): the line for a lead with no figures
         analysis_p = {**analysis_p, "rites": [], render_computed.NO_LEAD_KEY: True}
         rendered = render_procedure(state, analysis_p, who, single)
     if on_lead:
@@ -9302,8 +9308,8 @@ EXPOSURE_CHARGE = EXPOSURE_STATED     # .15's name
 def lead_offence(label: str, posture: Optional[Dict[str, Any]]) -> bool:
     """79.19.40.15 (item 1): the label is an offence -- a penal posture, a c.p. delitto or contravvenzione
     (rule_quote.offence: Libro II-III) that cp_offences does not mark as no offence (posture.not_offence: a
-    circumstance, a rule on competence or procedure). Another code's or law's article is not judged (the procedural store
-    reads the c.p.'s penalties alone): False."""
+    circumstance, a rule on competence or procedure), or a special law's offence (special_offence, 79.19.40.41-42);
+    any other code's or law's article: False."""
     from . import lawyer_method, posture as posture_mod, rule_quote
     if not label or lawyer_method._family_key(posture or {}) != "penale":
         return False
@@ -9618,12 +9624,16 @@ def exposure_sources(state: Dict[str, Any], verified: Optional[Dict[str, Any]], 
     if lead and lead_unsettled(state, verified, posture):     # 79.19.40.28 (part 3): a fallback lead is no lead
         lead = ""
     hyp = [x for x in charged if x not in stated and x not in user and offence(x)]
+    from . import established
+    if established.stated_only():       # 79.19.40.46.2 (part 3): a guess is no exposure -- a lead with no figures gets none
+        hyp = []
     return {EXPOSURE_STATED: stated, EXPOSURE_USER: user,
             EXPOSURE_LEAD: [lead] if offence(lead) else [], EXPOSURE_HYPOTHESIS: hyp,
             "_lead": [lead] if lead else []}
 
 
 NO_LEAD_FLAG = "NO_LEAD_NO_EXPOSURE"
+NO_FIGURES_WHY = "lead_senza_cifre"     # 79.19.40.46.2 (part 3): no_lead_exposure's why -- nothing stated, no figures
 
 
 def no_lead_no_exposure() -> bool:
@@ -9660,6 +9670,37 @@ def lead_unsettled(state: Dict[str, Any], verified: Optional[Dict[str, Any]], po
     return ""
 
 
+def lead_without_figures(state: Dict[str, Any], verified: Optional[Dict[str, Any]], posture: Dict[str, Any],
+                         rites: Sequence[Dict[str, Any]], on_lead: Optional[Dict[str, Any]], unled: str) -> Optional[str]:
+    """79.19.40.46.2 (part 3, STATED_ONLY): a penal matter where nothing is stated, the step's lead is valid but has no
+    figures (a special law's article, or no c.p. offence: procedure_on_lead computed nothing) and no riti were computed
+    -- no pena, no riti, never the guess's: the lead (its article, "" with none) with state «no_lead_exposure» {why
+    NO_FIGURES_WHY, lead}, logged, for the line on a lead whose figures are not known (render_computed.NO_LEAD_LINE).
+    None otherwise (the switch off, a lead that failed: lead_unsettled's own path, a block computed)."""
+    from . import established, lawyer_method
+    if unled or on_lead or rites or not established.stated_only() or \
+            lawyer_method._family_key(posture or {}) != "penale":
+        return None
+    src = exposure_sources(state, verified, posture)
+    if src.get(EXPOSURE_STATED) or src.get(EXPOSURE_USER):      # something stated or named: not this line
+        return None
+    lead_art = str((((verified or {}).get("analysis") or {}).get("linea_principale") or {}).get("articolo") or "")
+    state["no_lead_exposure"] = {"why": NO_FIGURES_WHY, "lead": lead_art}
+    _log("no_lead_exposure", {"why": NO_FIGURES_WHY, "lead": lead_art, "rites_dropped": [], "charge": ""})
+    return lead_art
+
+
+def confirmed_charged(state: Dict[str, Any], verified: Optional[Dict[str, Any]], posture: Dict[str, Any]) -> List[str]:
+    """The charged offences the procedural block counts as confirmed: the records charged (lawyer_method._charged);
+    79.19.40.46.2 (part 3, STATED_ONLY): only what is stated (exposure_sources' «stated»: the frame's verified charge, a
+    charge named in the case, the intake's contestazione, the case's charge sentences) -- never the first reading's
+    guess."""
+    from . import established, lawyer_method
+    if established.stated_only():
+        return list(exposure_sources(state, verified, posture).get(EXPOSURE_STATED) or [])
+    return list(lawyer_method._charged(state.get("records") or {}))
+
+
 def block_offences(state: Dict[str, Any], verified: Optional[Dict[str, Any]], posture: Dict[str, Any],
                    offences: Sequence[Tuple[str, str]]) -> Optional[List[Tuple[str, str]]]:
     """79.19.40.24 (item 1d, LINE_LIST_ORDER on, a penal posture): the procedural block's offences -- only the step's
@@ -9667,17 +9708,23 @@ def block_offences(state: Dict[str, Any], verified: Optional[Dict[str, Any]], po
     verified «sì» of the fit: posture.positive_fit); an offence that is neither is not listed. None when nothing
     changes (the switch off, another family, every one listed); logged «procedure_offences_listed» {lead, kept,
     dropped}."""
-    from . import lawyer_method, line_step, posture as posture_mod
-    if not line_step.list_order() or lawyer_method._family_key(posture or {}) != "penale" or not offences:
+    from . import established, lawyer_method, line_step, posture as posture_mod
+    ordered = line_step.list_order()
+    stated_only = established.stated_only()
+    if not (ordered or stated_only) or lawyer_method._family_key(posture or {}) != "penale" or not offences:
         return None
     records = state.get("records") or {}
     lead = next(iter(exposure_sources(state, verified, posture).get("_lead") or []), "")
     lead_n = offence_id(lead) if lead and lead_offence(lead, posture) else ""
-    charged = {offence_id(x) for x in lawyer_method._charged(records) if lead_offence(x, posture)}
+    charged = {offence_id(x) for x in confirmed_charged(state, verified, posture) if lead_offence(x, posture)}
+    # 79.19.40.46.2 (part 3, STATED_ONLY, LINE_LIST_ORDER off): only a guess (charged, not stated) leaves the list
+    guess = {offence_id(x) for x in lawyer_method._charged(records)} - charged if stated_only else set()
 
     def keep(number: str) -> bool:
-        return number == lead_n or number in charged or \
-            bool(posture_mod.positive_fit(state, offence_label(number)).get("confirmed"))
+        fit = bool(posture_mod.positive_fit(state, offence_label(number)).get("confirmed"))
+        if not ordered:
+            return number not in guess or number == lead_n or fit
+        return number == lead_n or number in charged or fit
     kept = [tuple(o) for o in offences if keep(str(o[0]))]
     if len(kept) == len(offences):
         return None
@@ -9723,7 +9770,7 @@ def procedure_on_lead(state: Dict[str, Any], verified: Optional[Dict[str, Any]],
             from . import article_text, rule_quote
             rubrica = next((rule_quote.clean_rubrica(article_text.heading(r.get("s"))) for r in rows
                             if r.get("_article") and _key(r["_article"]) == _key(_parse_label(label))), "")
-        charged = set(lawyer_method._charged(records))
+        charged = set(confirmed_charged(state, verified, posture))       # 79.19.40.46.2 (part 3): STATED_ONLY
 
         def confirmed(x: str) -> bool:
             return x in charged or bool(posture_mod.positive_fit(state, x).get("confirmed"))
@@ -9752,8 +9799,17 @@ def charge_rites(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequence[
     case's circumstance candidates, ungraded here -- (review) so none is held (held_attenuanti needs a fact of the
     case): the patteggiamento's best case on the minimum alone; the method grades them and its statuses replace these
     (method_rites)."""
-    from . import lawyer_method
+    from . import established, lawyer_method
     records = state.get("records") or {}
+    if established.stated_only() and lawyer_method._family_key(posture or {}) == "penale":
+        # 79.19.40.46.2 (part 3): the riti on what is stated only -- a charged record not stated (the guess) is not read;
+        # nothing stated: none
+        stated = set(confirmed_charged(state, None, posture))
+        guesses = [k for k in lawyer_method._charged(records) if k not in stated]
+        if not stated:
+            _log("charge_rites", {"skipped": established.GUESS_SKIPPED, "guess": guesses})
+            return []
+        records = {k: v for k, v in records.items() if k not in guesses}
     circ = lawyer_method.circumstance_records(lawyer_method.circumstance_candidates(case_text(state), records,
                                                                                     posture or {}))
     out = lawyer_method.charge_rites(records, rows, posture, circumstances=circ)
@@ -10253,6 +10309,9 @@ def similar_rulings(state: Dict[str, Any]) -> List[str]:
     return [str(x) for x in ((state or {}).get("analysis") or {}).get(vote_pool.SIMILAR_KEY) or []]
 
 
+PASSAGE_CACHE_KEY = "passage_cache"      # 79.19.40.46.2 (part 2): state's, one answer's
+
+
 def passage_ctx(ctx: Dict[str, Any], state: Dict[str, Any]) -> None:
     """79.19.40.46.1 (part 4, PASSAGE_BY_NUMBERS): the passage call's case material in the rulings' ctx -- the case's
     sentences as the fit receives them (applicability.facts_input; the system's assumptions never) and the case's
@@ -10264,6 +10323,8 @@ def passage_ctx(ctx: Dict[str, Any], state: Dict[str, Any]) -> None:
                                                   and s.get("source") != "sistema"])
     if not ctx.get("asked"):
         ctx["asked"] = list((state.get("intake") or {}).get("questions") or [])
+    # 79.19.40.46.2 (part 2): the passages chosen in this answer, kept for its next build (cleared per answer)
+    ctx["passage_cache"] = state.setdefault(PASSAGE_CACHE_KEY, {})
 
 
 def rulings_record(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], call=None) -> Dict[str, Any]:

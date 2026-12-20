@@ -31,6 +31,7 @@ cap_realism: a prevailing line for the integration of an element lowers every th
 Logged as rulings_for_record; the record (state["rulings_record"]) goes to the held-out set and the nightly.
 """
 
+import hashlib
 import json
 import logging
 import os
@@ -194,8 +195,9 @@ PASSAGE_FLAG = "PASSAGE_BY_NUMBERS"
 PASSAGE_MAX_SETTING = "PASSAGE_SENTENCES_MAX"
 PASSAGE_MAX_DEFAULT = 24
 PASSAGE_EVENT = "passage_by_numbers"
+PASSAGE_CACHED = ("passage", "element_id", "verso", "pertinenza", "passage_perche")     # 79.19.40.46.2 (part 2)
 PASSAGE_CHARS_PER_TOKEN = 3         # a conservative estimate of Italian text (chars per token) to size a call
-PASSAGE_REPLY_TOKENS = 120          # per ruling: {frase, elemento, perche}
+PASSAGE_REPLY_TOKENS = 140          # per ruling: {frase, elemento, perche, pertinenza, verso}
 PASSAGE_NUMBER_FILTERS = ("length", "damaged")      # the only sentence filters that still run
 PASSAGE_ARTICLE_TEMPLATE = ("ARTICOLO: art. {label}{rubrica}\n{text}\n\nELEMENTI:\n{elements}\n\nDOMANDE DEL CASO:\n"  # «bozza»
                             "{questions}\n\nFATTI DEL CASO:\n{facts}")
@@ -213,9 +215,15 @@ PASSAGE_SYSTEM = (                                                              
     "Per ogni pronuncia rispondi con:\n"
     "- \"frase\": l'id della frase (P1, P2, …) di quella pronuncia, oppure null;\n"
     "- \"elemento\": l'id dell'elemento su cui è il principio, oppure null;\n"
-    "- \"perche\": una frase, con parole tue.\n"
+    "- \"perche\": una frase, con parole tue;\n"
+    "- \"pertinenza\": 2 se il principio riguarda l'elemento, 1 se riguarda la norma ma non quell'elemento, 0 se "
+    "riguarda altro;\n"
+    "- \"verso\": rispetto all'integrazione dell'elemento, \"a favore\" se il principio porta a ritenerlo integrato "
+    "(ne allarga i presupposti, respinge la lettura che lo nega), \"contro\" se porta a escluderlo (richiede qualcosa "
+    "di più, accoglie la lettura che lo nega), \"neutro\" altrimenti.\n"
     "Usa solo gli id che ricevi; non copiare il testo delle frasi. Rispondi solo con un oggetto JSON: "
-    "{\"D1\": {\"frase\": \"P3\", \"elemento\": \"R2\", \"perche\": \"…\"}, …}")
+    "{\"D1\": {\"frase\": \"P3\", \"elemento\": \"R2\", \"perche\": \"…\", \"pertinenza\": 2, "
+    "\"verso\": \"a favore\"}, …}")
 
 
 def enabled() -> bool:
@@ -1762,25 +1770,32 @@ def passage_batches(fixed: str, rulings_: Sequence[Dict[str, Any]]) -> List[List
     return out
 
 
-def passage_reply(r: Dict[str, Any], got: Any, counts: Dict[str, int]) -> None:
+def passage_reply(r: Dict[str, Any], got: Any, counts: Dict[str, int]) -> str:
     """The reply for one ruling, checked in code, in place: r["passage"] the numbered sentence the P id names, word for
     word, or "" -- «frase» null: counted null; missing or an id it does not hold: counted bad_id, never repaired from
     the reply's other words. r["element_id"] one of the article's ids, else "" (one element alone: it, with a
-    passage). No pertinenza nor verso is asked: pertinenza None, verso neutral."""
+    passage). 79.19.40.46.2 (part 1): «pertinenza» and «verso» read exactly as link() reads them (a pertinenza out of
+    0..2 clamped, one not a number None; a verso out of the three neutral). The outcome: «picked», «null», «bad_id»."""
     numbered = r.get("numbered") or []
     r.update(passage="", element_id="", pertinenza=None, verso=NEUTRAL, _empty="", passage_perche="")
     if not isinstance(got, dict) or "frase" not in got:
-        counts["bad_id"] += 1
+        outcome = "bad_id"
     elif got.get("frase") is None or str(got.get("frase")).strip().lower() in ("", "null", "none"):
-        counts["null"] += 1
+        outcome = "null"
     else:
         m = re.fullmatch(r"\[?P(\d+)\]?", str(got.get("frase")).strip(), re.IGNORECASE)
         k = int(m.group(1)) if m else 0
-        if 1 <= k <= len(numbered):
+        outcome = "picked" if 1 <= k <= len(numbered) else "bad_id"
+        if outcome == "picked":
             r["passage"] = numbered[k - 1]
-            counts["picked"] += 1
-        else:
-            counts["bad_id"] += 1
+    counts[outcome] += 1
+    if isinstance(got, dict):
+        try:
+            r["pertinenza"] = max(0, min(2, int(got.get("pertinenza"))))
+        except (TypeError, ValueError):
+            r["pertinenza"] = None
+        verso = _plain(got.get("verso")).lower()
+        r["verso"] = verso if verso in (FOR, AGAINST, NEUTRAL) else NEUTRAL
     if isinstance(got, dict):
         r["passage_perche"] = _plain(got.get("perche"))
         ids = [e["id"] for e in r.get("elements") or [] if e.get("id")]
@@ -1788,6 +1803,22 @@ def passage_reply(r: Dict[str, Any], got: Any, counts: Dict[str, int]) -> None:
         if el and el not in ids:
             counts["bad_element"] += 1
         r["element_id"] = el if el in ids else (ids[0] if r["passage"] and len(ids) == 1 else "")
+    return outcome
+
+
+def passage_fingerprint(ctx: Dict[str, Any]) -> str:
+    """79.19.40.46.2 (part 2): the case's sentences and questions the passage call reads, as one fingerprint."""
+    material = {"sentences": [[str(f.get("id")), str(f.get("certainty") or ""), _plain(f.get("text"))]
+                              for f in ctx.get("sentences") or [] if isinstance(f, dict)],
+                "asked": [_question_text(q) for q in ctx.get("asked") or []],
+                "case": "" if ctx.get("sentences") else _plain(ctx.get("case"))}
+    return hashlib.sha256(json.dumps(material, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+
+
+def passage_key(r: Dict[str, Any], fingerprint: str) -> str:
+    """79.19.40.46.2 (part 2): a ruling's chosen passage is the answer's under its section(s), the article and the
+    case's fingerprint."""
+    return "|".join([str(r.get("article") or ""), "+".join(str(x) for x in r.get("sections") or []), fingerprint])
 
 
 def pick_by_numbers(short: List[Dict[str, Any]], ctx: Dict[str, Any], records: Dict[str, Any],
@@ -1802,8 +1833,17 @@ def pick_by_numbers(short: List[Dict[str, Any]], ctx: Dict[str, Any], records: D
     from langchain_core.messages import HumanMessage, SystemMessage
     t0 = time.time()
     counts = {"picked": 0, "null": 0, "bad_id": 0, "bad_element": 0}
+    # 79.19.40.46.2 (part 2): a ruling already chosen in this answer (ctx «passage_cache», the answer's) is reused
+    cache = ctx.get("passage_cache") if isinstance(ctx.get("passage_cache"), dict) else None
+    fingerprint = passage_fingerprint(ctx) if cache is not None else ""
+    reused = 0
     by_article: Dict[str, List[Dict[str, Any]]] = {}
     for r in short:
+        got = cache.get(passage_key(r, fingerprint)) if cache is not None else None
+        if isinstance(got, dict):
+            r.update({k: got.get(k) for k in PASSAGE_CACHED}, _empty="")
+            reused += 1
+            continue
         by_article.setdefault(r["article"], []).append(r)
     jobs: List[Tuple[str, List[Dict[str, Any]], List[Any]]] = []
     split = 0
@@ -1841,13 +1881,15 @@ def pick_by_numbers(short: List[Dict[str, Any]], ctx: Dict[str, Any], records: D
         ok = True
         raw = raw if isinstance(raw, dict) else {}
         for k, r in enumerate(b, 1):
-            passage_reply(r, raw.get(f"D{k}"), counts)
-    log = {"articles": len(by_article), "rulings": len(short),
+            if passage_reply(r, raw.get(f"D{k}"), counts) != "bad_id" and cache is not None:
+                cache[passage_key(r, fingerprint)] = {k_: r.get(k_) for k_ in PASSAGE_CACHED}
+    log = {"articles": len({r["article"] for r in short}), "rulings": len(short), "reused": reused,
            "sentences_shown": sum(len(r.get("numbered") or []) for r in short),
            "picked": counts["picked"], "null": counts["null"], "bad_id": counts["bad_id"],
            "bad_element": counts["bad_element"], "calls": len(jobs), "split_calls": split,
+           "verso": {v: sum(1 for r in short if r.get("verso") == v) for v in (FOR, AGAINST, NEUTRAL)},
            "seconds": round(time.time() - t0, 2), **({"errors": errors} if errors else {})}
-    return {"ok": ok or not jobs, "seconds": log["seconds"], "log": log}
+    return {"ok": ok or not jobs or bool(reused), "seconds": log["seconds"], "log": log}
 
 # --- 5. the orientations -----------------------------------------------------------------------------------------------------
 
@@ -2085,7 +2127,6 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
             r.setdefault("numbered", [])
         call_log = pick_by_numbers(short, ctx, records, article_texts, call)
         log[PASSAGE_EVENT] = call_log.pop("log")
-        _log(PASSAGE_EVENT, log[PASSAGE_EVENT])
     else:
         call_log = link(short, ctx.get("case") or "", call)
     log["link_call"] = call_log
@@ -2102,6 +2143,9 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
         if not call_log.get("ok"):
             r.update(passage="", element_id="", verso=NEUTRAL)
         by_article.setdefault(r["article"], []).append(r)
+    if numbers:                 # 79.19.40.46.2 (part 1): the rulings dropped as unrelated, as the linking call drops
+        log[PASSAGE_EVENT]["unrelated"] = sum(1 for r in short if call_log.get("ok") and r.get("pertinenza") == 0)
+        _log(PASSAGE_EVENT, log[PASSAGE_EVENT])
     graded = {k: sorted(v, key=_order_key) for k, v in by_article.items()}         # the orientation's
     for k, v in graded.items():
         log["articles"][k]["graded"] = len(v)
