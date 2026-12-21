@@ -58,6 +58,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tupl
 from . import feature_flags
 from . import interaction_copy as C
 from . import progress
+from . import stage_meter            # 79.19.40.48.1 (part 1): single_shot under a session (in_session)
 from .topic_step import CODE_BOOKS, OPEN_TERM_STATUS
 
 logger = logging.getLogger(__name__)
@@ -3321,7 +3322,7 @@ def analyse_case(text: str, request: str = "", lang: str = "it", frame: Optional
     framed_client = str((((frame or {}).get("frame") or {}).get("cliente") or {}).get("nome") or "")
     if pending is not None and frame_institution(frame):
         pending = _FramedRead(pending, frame_institution(frame))
-    meter = stage_meter.Meter()                 # v60: seconds and calls per stage, one journal line
+    meter = stage_meter.Meter("round1")         # v60: seconds and calls per stage, one journal line
     with meter.active(), _case_branches_early(text, request):
         meter.mark("analysis")
         analysis = dg._analyse_case_for_pipeline(text, lang, request)
@@ -8243,7 +8244,7 @@ def write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, Li
     """Step 5: the answer on the chosen topics, from the cache (no retrieval). (text, citations). v60: under a stage
     meter, one journal line [VERBOSE:interactive_answer_stages] with each stage's seconds and calls."""
     from . import lawyer_method, stage_meter
-    meter = stage_meter.Meter()
+    meter = stage_meter.Meter("answer")
     with meter.active(), lawyer_method.scope():     # v70: the method's writer rules, once the posture is known
         try:
             return _write_answer(state, numbers)
@@ -14079,12 +14080,15 @@ def act_offer(state: Dict[str, Any], seconds: float = 0.0) -> Optional[Dict[str,
     return {"line": line, "pending": act_drafting.pending_of(prep, act_drafting.STAGE_OFFER)}
 
 
+@stage_meter.in_session
 def single_shot(message: str, lang: str = "it", request: str = "", intake: Optional[Dict[str, Any]] = None,
                 case_id: str = "") -> Dict[str, Any]:
     """v60k: the complete parere for a narrative case -- {"answer", "interaction", "state", "citations", "kind"}, as
     follow_up's. Round 1 internally (analyse_case), the client the message states (apply_stated) or the one the answer
     assumes, whose side orders the topics (prepare_side); every graded topic answered (write_answer); timed
-    (single_shot_timings). v61: the intake kept in the state (take_intake), its requested blocks passed to the plan."""
+    (single_shot_timings). v61: the intake kept in the state (take_intake), its requested blocks passed to the plan.
+    79.19.40.48.1 (part 1): under a stage-meter session (stage_meter.in_session: every model call of the answer, for
+    the «stage_calls» line)."""
     t0 = time.time()
     state = analyse_case(message, request, lang, **framed_args(intake))      # v79.14.0: with its frame
     progress_round1(state)      # v79.19.22: round 1's two counts as the progress' details (display only)
@@ -14474,7 +14478,18 @@ def single_shot_timings(state: Dict[str, Any], t0: float, t1: float) -> Dict[str
     timings["single_shot_s"] = out["total_s"]
     state["single_shot_timings"] = out
     _log("single_shot_timings", out)
+    _isolated("stage_calls", lambda: stage_calls_log(now))      # 79.19.40.48.1 (part 1)
     return out
+
+
+def stage_calls_log(now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """79.19.40.48.1 (part 1): the «stage_calls» line (uncut) -- the open session's calls per stage of each meter
+    (stage_meter.summary); no session open (an answer not run by single_shot): no line, None."""
+    from . import stage_meter
+    got = stage_meter.session_calls(now)
+    if got is not None:
+        _log("stage_calls", got, bare=True)
+    return got
 
 
 def single_shot_funnel(state: Dict[str, Any], numbers: Sequence[int]) -> Dict[str, Any]:

@@ -256,7 +256,11 @@ last_reply = threading.local()
 
 def _caller() -> str:
     """The function that asked for this reply, past the plumbing, for the logs."""
-    frame = sys._getframe(1)
+    return _caller_from(sys._getframe(1))
+
+
+def _caller_from(frame) -> str:
+    """79.19.40.48.1: _caller's walk from a given frame (the «llm_call» line's name, for the stage meter's session)."""
     while frame is not None and frame.f_code.co_name in _PLUMBING:
         frame = frame.f_back
     return frame.f_code.co_name if frame is not None else "?"
@@ -309,7 +313,9 @@ def _stage_call(name: str, started: float, response) -> None:
     try:
         from .stage_meter import call
         tokens_in, tokens_out = _usage(response) if response is not None else (None, None)
-        call(name, time.time() - started, tokens_in, tokens_out, started)
+        # 79.19.40.48.1: the session keeps the name the call's «llm_call» line gives it (the asking function past the
+        # plumbing, walked from the caller of this function as _reply_text walks from its own)
+        call(name, time.time() - started, tokens_in, tokens_out, started, llm_name=_caller_from(sys._getframe(1)))
     except Exception:
         pass
 

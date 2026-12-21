@@ -2139,6 +2139,9 @@ def detect(message: str, upload: str = "", history: Sequence[Dict[str, Any]] = (
     sig = _signals(message)
     facts = (narrates_facts(message, sig) and not (not upload and direct_article_question(message))) or bool(
         upload and narrates_facts(upload))
+    if not facts and frame is not None:     # 79.19.40.48.1 (GIVEN_BY_FRAME): a party the frame verified in the story
+        from . import request_blueprint
+        facts = bool(request_blueprint.given_by_frame("facts", False, True, frame, message))
     values: Dict[str, str] = {}
     confidence: Dict[str, str] = {}
     why: Dict[str, str] = {}

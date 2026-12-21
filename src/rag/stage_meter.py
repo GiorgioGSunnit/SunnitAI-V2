@@ -39,6 +39,12 @@ _LISTENERS: List[Callable[[str], None]] = []     # v79.19.22: told each mark's n
 TRACED_STAGES = ("rule_anchors",)
 TRACED_QUERY_CHARS = 140
 STEP: "contextvars.ContextVar[str]" = contextvars.ContextVar("stage_meter_step", default="")     # the flow's step
+# 79.19.40.48.1 (part 1): the session (session()) -- every model call of one answer, wherever it is counted, with its
+# exact start and end, and the meters made while it is open; read by session_calls() for the «stage_calls» line. A
+# thread with no context of its own records on the session last opened (as a meter's calls fall back to _LAST).
+_SESSION: "contextvars.ContextVar[Optional[Session]]" = contextvars.ContextVar("stage_meter_session", default=None)
+_LAST_SESSION: List[Optional["Session"]] = [None]
+END = "__end__"
 
 
 def add_listener(fn: Callable[[str], None]) -> None:
@@ -48,7 +54,10 @@ def add_listener(fn: Callable[[str], None]) -> None:
 
 
 class Meter:
-    def __init__(self):
+    def __init__(self, label: str = ""):
+        self.label = label                  # 79.19.40.48.1: «round1», «first_read», «answer», «side» (stage_calls)
+        self.marks: List[Tuple[float, str]] = []        # 79.19.40.48.1: (time, name) of every mark, in order
+        self.ended: Optional[float] = None  # 79.19.40.48.1: a meter never stopped (the first read's): its end
         self.stages: Dict[str, Dict[str, float]] = {}
         self.order: List[str] = []
         self.current: Optional[str] = None
@@ -56,6 +65,9 @@ class Meter:
         self.t = self.started
         self.calls: List[Dict[str, Any]] = []
         self.queries: Dict[str, List[Dict[str, Any]]] = {}      # v79.19.36 (E): a traced stage's graph queries
+        session = current_session()
+        if session is not None:
+            session.add_meter(self)
 
     def _bucket(self, name: str) -> Dict[str, float]:
         if name not in self.stages:
@@ -70,6 +82,7 @@ class Meter:
                 self._bucket(self.current)["s"] += now - self.t
             self.current, self.t = name, now
             self._bucket(name)
+            self.marks.append((now, name))
         for fn in list(_LISTENERS):         # v79.19.22: the answer's progress (src/rag/progress.py)
             try:
                 fn(name)
@@ -91,11 +104,11 @@ class Meter:
         return [{k: v for k, v in c.items() if k != "stage"} for c in self.calls if c["stage"] == stage]
 
     def stop(self) -> None:
-        self.mark("__end__")
+        self.mark(END)
         with _LOCK:
-            self.stages.pop("__end__", None)
-            if "__end__" in self.order:
-                self.order.remove("__end__")
+            self.stages.pop(END, None)
+            if END in self.order:
+                self.order.remove(END)
             self.current = None
 
     def total(self, kind: str) -> float:
@@ -157,7 +170,7 @@ def side():
     """v79.10 (A5, review): a side task run inline that must not count on the request's meter (the family gate's
     shadow grading, interactive_flow): a fresh Meter, active for the task and the worker threads' fallback (_LAST)
     meanwhile -- the request's fallback restored after; yields it (its total("llm"))."""
-    meter = Meter()
+    meter = Meter("side")
     last = _LAST[0]
     try:
         with meter.active():
@@ -179,13 +192,21 @@ def mark(name: str) -> None:
 
 
 def call(name: str, seconds: float, tokens_in: Optional[int] = None, tokens_out: Optional[int] = None,
-         started: Optional[float] = None) -> None:
-    """v60h (11): one chat call on the request's meter (the active one, else the last made active); never fails."""
+         started: Optional[float] = None, llm_name: Optional[str] = None) -> None:
+    """v60h (11): one chat call on the request's meter (the active one, else the last made active); never fails.
+    79.19.40.48.1: also on the open session (current_session), under llm_name -- the name the call's «llm_call» line
+    gives it (ai_chat._stage_call), else name -- with the meter it was counted on."""
     meter = current()
     if meter is not None:
         try:
             meter.call(name, seconds, tokens_in, tokens_out, started)
         except Exception:
+            pass
+    session = current_session()
+    if session is not None:
+        try:
+            session.record(meter, llm_name or name, seconds, tokens_in, tokens_out, started)
+        except Exception:       # noqa: BLE001 -- the session never fails a call
             pass
 
 
@@ -320,3 +341,189 @@ def install() -> None:
             object.__setattr__(model, name, wrapped)
     except Exception:
         pass
+
+
+# --- 79.19.40.48.1 (part 1): the session's calls, per stage --------------------------------------------------------------
+
+class Session:
+    """One answer's model calls (record) and the meters made while it is open (add_meter); summary() is the
+    «stage_calls» line."""
+
+    def __init__(self):
+        self.started = time.time()
+        self.meters: List[Meter] = []
+        self.calls: List[Dict[str, Any]] = []
+
+    def add_meter(self, meter: Meter) -> None:
+        with _LOCK:
+            if meter not in self.meters:
+                self.meters.append(meter)
+
+    def record(self, meter: Optional[Meter], name: str, seconds: float, tokens_in: Optional[int],
+               tokens_out: Optional[int], started: Optional[float]) -> None:
+        end = time.time()
+        t0 = started if started is not None else end - seconds
+        with _LOCK:
+            self.calls.append({"meter": meter, "call": name, "t0": t0, "t1": t0 + seconds, "in": tokens_in,
+                               "out": tokens_out})
+
+    def summary(self, now: Optional[float] = None) -> Dict[str, Any]:
+        return summary(self, now)
+
+
+@contextlib.contextmanager
+def session():
+    """79.19.40.48.1: a session open for the block (one answer: interactive_flow.single_shot) -- the context's and the
+    worker threads' fallback; the one before restored after."""
+    s = Session()
+    token = _SESSION.set(s)
+    last = _LAST_SESSION[0]
+    _LAST_SESSION[0] = s
+    try:
+        yield s
+    finally:
+        _SESSION.reset(token)
+        _LAST_SESSION[0] = last
+
+
+def in_session(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """79.19.40.48.1: fn run inside session() (interactive_flow.single_shot); its source and name kept (functools.wraps)."""
+    import functools
+
+    @functools.wraps(fn)
+    def wrapped(*args, **kwargs):
+        with session():
+            return fn(*args, **kwargs)
+    return wrapped
+
+
+def current_session() -> Optional[Session]:
+    return _SESSION.get() or _LAST_SESSION[0]
+
+
+def _label(meter: Meter, i: int) -> str:
+    if meter.label:
+        return meter.label
+    first = next((n for _, n in meter.marks if n != END), "")
+    return first or f"meter{i + 1}"
+
+
+def _spans(meter: Meter, now: float) -> Tuple[Dict[str, List[Tuple[float, float]]], bool]:
+    """{stage: [(start, end)]} from the meter's marks, and whether its last stage is still open (no stop, no end: it
+    runs to now)."""
+    out: Dict[str, List[Tuple[float, float]]] = {}
+    marks = list(meter.marks)
+    still_open = False
+    for i, (t, name) in enumerate(marks):
+        if name == END:
+            continue
+        if i + 1 < len(marks):
+            end = marks[i + 1][0]
+        else:
+            end = meter.ended if meter.ended is not None else now
+            still_open = meter.ended is None
+        out.setdefault(name, []).append((t, max(t, end)))
+    return out, still_open
+
+
+def stage_at(meter: Meter, t: float) -> Optional[str]:
+    """The meter's stage at time t: the last mark at or before it; None before its first mark or after it stopped."""
+    got = None
+    for when, name in meter.marks:
+        if when > t:
+            break
+        got = name
+    return None if got in (None, END) else got
+
+
+def _union(intervals: List[Tuple[float, float]]) -> float:
+    total, end = 0.0, None
+    for a, b in sorted(intervals):
+        if end is None or a > end:
+            total += b - a
+            end = b
+        elif b > end:
+            total += b - end
+            end = b
+    return total
+
+
+def _clip(intervals: List[Tuple[float, float]], spans: List[Tuple[float, float]]) -> List[Tuple[float, float]]:
+    return [(max(a, s), min(b, e)) for a, b in intervals for s, e in spans if min(b, e) > max(a, s)]
+
+
+def _calls_row(calls: List[Dict[str, Any]]) -> Dict[str, Any]:
+    durations = [c["t1"] - c["t0"] for c in calls]
+    row = {"calls": len(calls), "calls_s": round(sum(durations), 1), "longest_s": round(max(durations), 1)
+           if durations else 0.0,
+           "tokens_in": sum(int(c["in"] or 0) for c in calls), "tokens_out": sum(int(c["out"] or 0) for c in calls),
+           "side_by_side": sum(1 for c in calls if c["beside"])}
+    unknown = sum(1 for c in calls if c["in"] is None or c["out"] is None)
+    if unknown:
+        row["tokens_unknown"] = unknown
+    return row
+
+
+def summary(sess: Session, now: Optional[float] = None) -> Dict[str, Any]:
+    """The «stage_calls» line: for each meter's stage, in the order the stages ran -- its seconds («s», the marks'
+    timeline), the model calls that started in it (calls, their seconds summed and the longest, tokens in and out,
+    how many ran side by side with another call of the session), «other_s» (the stage's seconds with no model call of
+    its meter in flight: the graph, the reranker, the embeddings, the code, a wait on another thread) and its graph and
+    embedding counts; «unattributed»: the calls no stage of the session holds, by the name of their «llm_call» line
+    and where they fell; «totals»."""
+    now = time.time() if now is None else now
+    with _LOCK:
+        calls = [dict(c) for c in sess.calls]
+        meters = list(sess.meters)
+    for c in calls:
+        c["beside"] = any(o is not c and o["t0"] < c["t1"] and c["t0"] < o["t1"] for o in calls)
+    stages: List[Dict[str, Any]] = []
+    held = set()
+    for i, meter in enumerate(meters):
+        label = _label(meter, i)
+        spans, still_open = _spans(meter, now)
+        own = [c for c in calls if c["meter"] is meter]
+        by_stage: Dict[str, List[Dict[str, Any]]] = {}
+        for c in own:
+            st = stage_at(meter, c["t0"])
+            if st is not None:
+                by_stage.setdefault(st, []).append(c)
+                held.add(id(c))
+        flight = [(c["t0"], c["t1"]) for c in own]
+        names = [n for n in dict.fromkeys(n for _, n in meter.marks) if n != END]
+        last = names[-1] if names else None
+        for name in names:
+            seconds = sum(b - a for a, b in spans.get(name, []))
+            busy = _union(_clip(flight, spans.get(name, [])))
+            bucket = meter.stages.get(name) or {}
+            row = {"meter": label, "stage": name, "s": round(seconds, 1), **_calls_row(by_stage.get(name, [])),
+                   "other_s": round(max(0.0, seconds - busy), 1)}
+            for kind in ("graph", "embed"):
+                if bucket.get(kind):
+                    row[kind] = int(bucket[kind])
+            if still_open and name == last:
+                row["open"] = True
+            stages.append(row)
+    rest: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+    for c in calls:
+        if id(c) in held:
+            continue
+        meter = c["meter"]
+        if meter is None or meter not in meters:
+            where = "no meter of the session"
+        else:
+            label = _label(meter, meters.index(meter))
+            first = next((t for t, n in meter.marks if n != END), None)
+            where = f"{label}: before its first stage" if first is None or c["t0"] < first else \
+                f"{label}: after its last stage"
+        rest.setdefault((where, c["call"]), []).append(c)
+    unattributed = [{"call": name, "where": where, **_calls_row(group)} for (where, name), group in rest.items()]
+    totals = {"session_s": round(now - sess.started, 1), **_calls_row(calls),
+              "unattributed": sum(len(g) for g in rest.values())}
+    return {"stages": stages, "unattributed": unattributed, "totals": totals}
+
+
+def session_calls(now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """The open session's summary (None with none open)."""
+    sess = current_session()
+    return summary(sess, now) if sess is not None else None

@@ -366,6 +366,15 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
 
 - **Target time.** The single-shot target is `src/rag/interactive_flow.py:SINGLE_SHOT_TARGET_S` = 240 s. It is only
   logged against (`single_shot_timings`, `over_target`). Nothing stops or shortens an answer that runs over.
+- **Where the seconds go (79.19.40.48.1).** The `interactive_single_shot_timings` line writes `round1`,
+  `round1_stages`, `answer`, `answer_stages` and `counters` whole (`verbose_logger.FULL_EVENT_KEYS`). Right after it,
+  one `stage_calls` line per answer, uncut (`interactive_flow.stage_calls_log`, `stage_meter.summary`): `stages`, for
+  each stage of each meter (`round1`, `first_read`, `answer`, `side`) in the order they ran -- `s`, `calls`, `calls_s`
+  (summed), `longest_s`, `tokens_in`, `tokens_out` (`tokens_unknown` when the server gave none), `side_by_side`
+  (calls overlapping another call of the answer), `other_s` (seconds with no model call of that meter in flight),
+  `graph` / `embed` counts, `open` for a meter never closed; `unattributed`, the calls no stage holds, by their
+  `llm_call` name and where they fell; `totals`. Only an answer run by `single_shot` has the line. What it cannot
+  attribute: see «Where the seconds go, and a case the frame read» in section 5.
 - **Front-end cut-off.** Production goes through a Vercel rewrite, which cancels a request after 120 s of silence.
   With `CHAT_KEEPALIVE_ENABLED`, the API sends a space after `_KEEPALIVE_GRACE_SECONDS` = 10 and then every
   `_KEEPALIVE_INTERVAL_SECONDS` = 20 (`src/chatbot/api.py`). Without the flag, an answer longer than 120 s shows the
@@ -852,6 +861,29 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   2d: the aggravating test reads the method's circumstance table and the rubrica only; a special law's aggravating
   article with another rubrica is taken as a ground. 2e: the defence line is read by rule -- an article cited (the
   first), else a reply of 2 words to 400 characters; a longer reply is not read as a line.
+- **Where the seconds go, and a case the frame read (79.19.40.48.1).**
+  - **`stage_calls` attributes by the meters' marks, one answer at a time.** A call belongs to the stage its meter
+    was in when the call started (the stage the meter's own `<stage>_llm` count uses); a call that ran into the next
+    stage stays with the first. Calls the meter cannot place are listed by the name of their `llm_call` line under
+    `unattributed`, with where they fell: before a meter's first stage (the procedural reading started before round
+    1's meter), after its last (round 1's meter stops at the end of retrieval: the side, the intake's client and the
+    topics' order before the answer meter starts fall here), or on no meter of the session. A worker thread has no
+    context of its own and records on the session last opened, as a meter's calls fall back to the meter last made
+    active: exact for one answer at a time, approximate under concurrent answers.
+  - **`other_s` is time with no model call of the stage's own meter in flight.** It holds the graph, the reranker,
+    the embeddings and the code alike: the meter counts graph queries and embedding calls (shown as counts) but times
+    none of them, and does not count the reranker at all. A stage that waits on another thread's model call (round 1
+    waiting for the first read) shows that wait under `other_s`; the first read's own meter shows the call.
+  - **The intake is outside the session.** The case frame's call, the blueprint's model call and the intake's model
+    call run before `single_shot` (and before `total_s` starts): they are in no `stage_calls` line.
+  - **Tokens are the server's.** A call whose reply carries no usage (a streamed reply without it, `call_chat_n`)
+    counts in `tokens_unknown`; its tokens are not in the sums.
+  - **GIVEN_BY_FRAME reads names, not narration.** A verified party is in a sentence when its name is there as
+    written (`case_frame.name_found`), or when the frame cited that sentence for it (`FRAME_BY_NUMBERS`); a party
+    named only in the request sentences makes no case. Only the message is read (with an upload «given» is never
+    «niente»). Nothing changes in the narrative rules themselves: a present-tense story of parties written as
+    initials or in capitals is still no case to them, and the blueprint's client is still cut at the first full stop
+    of initials («difensore di M.R.» names «M»).
 - **The article pairs at three points (79.19.40.48; ARTICLE_PAIRS, off).**
   - **The hypothesis before the fit is the read's.** The charge is chosen after the fit (`posture.mark_sides`), so
     part 1 takes the first reading's hypothesis from the read itself: the articles each hypothesis names

@@ -894,6 +894,68 @@ def heavier_only_stated() -> bool:
     return _enabled(HEAVIER_FLAG, False)
 
 
+GIVEN_FRAME_FLAG = "GIVEN_BY_FRAME"
+GIVEN_FRAME_EVENT = "given_by_frame"
+
+
+def given_by_frame_on() -> bool:
+    """79.19.40.48.1 (GIVEN_BY_FRAME, default off)."""
+    from .feature_flags import enabled as _enabled
+    return _enabled(GIVEN_FRAME_FLAG, False)
+
+
+def frame_case_ids(frame: Optional[Dict[str, Any]], message: str) -> List[str]:
+    """79.19.40.48.1: the message's sentences (numbered: the ids of the blueprint's log) outside the request sentences
+    (request_sentences) that name a party the case frame verified -- the frame read «ok» and «parti» among its verified
+    fields; a party is in a sentence by the frame's own name match (case_frame.name_found: its words exactly, titles
+    aside), or by the sentence ids the frame cited for it (FRAME_BY_NUMBERS: case_frame.numbered_sentences of the
+    message, matched to these by text). [] with no frame, another status, «parti» not verified, or every party only in
+    the request sentences."""
+    if not isinstance(frame, dict) or frame.get("status") != "ok" or "parti" not in (frame.get("verified") or ()):
+        return []
+    parties = [p for p in ((frame.get("frame") or {}).get("parti") or []) if isinstance(p, dict) and p.get("nome")]
+    if not parties:
+        return []
+    from . import case_frame
+    sents = numbered(message)
+    asked = {s["id"] for s in request_sentences(sents)}
+    story = [s for s in sents if s["id"] not in asked]
+    cited: Dict[str, str] = {}
+    if any(p.get("frasi") for p in parties):
+        try:
+            cited = {str(x["id"]): " ".join(str(x.get("full") or x.get("text") or "").split())
+                     for x in case_frame.numbered_sentences(message)}
+        except Exception:       # noqa: BLE001 -- the names alone
+            cited = {}
+    out: List[str] = []
+    for s in story:
+        flat = " ".join(s["text"].split())
+        by_name = any(case_frame.name_found(s["text"], p["nome"]) for p in parties)
+        by_ids = any(cited.get(str(i)) and (cited[str(i)] in flat or flat in cited[str(i)])
+                     for p in parties for i in p.get("frasi") or [])
+        if by_name or by_ids:
+            out.append(s["id"])
+    return out
+
+
+def given_by_frame(field: str, was: Any, now: Any, frame: Optional[Dict[str, Any]], message: str) -> Any:
+    """79.19.40.48.1 (GIVEN_BY_FRAME): «now» in place of «was» -- the intake's facts false, the blueprint's given
+    «niente» -- when the switch is on and the case frame verified a party in a sentence outside the request sentences
+    (frame_case_ids); logged given_by_frame {field, was, now, ids}. Else «was», nothing logged."""
+    if not given_by_frame_on():
+        return was
+    try:
+        ids = frame_case_ids(frame, message)
+    except Exception:           # noqa: BLE001 -- nothing read: the rules' value
+        logger.warning("given_by_frame: the frame's parties not read", exc_info=True)
+        return was
+    if not ids:
+        return was
+    from .verbose_logger import vlog
+    vlog(GIVEN_FRAME_EVENT, {"field": field, "was": was, "now": now, "ids": ids})
+    return now
+
+
 def charge_stated(state: Dict[str, Any], charge: str) -> bool:
     """79.19.40.47: the charge is among the stated ones -- interactive_flow.exposure_stated, the list the computed part
     reads (the frame's verified charge, a charge named in the case, the intake's contestazione, the case's charge
@@ -968,6 +1030,8 @@ def read(message: str, upload: str = "", intake_result: Optional[Dict[str, Any]]
     req = request_sentences(sents)
     req_text = " ".join(s["text"] for s in req)
     given = given_of(message, upload)
+    if given == "niente":       # 79.19.40.48.1 (GIVEN_BY_FRAME): a party the frame verified in the story is a case
+        given = given_by_frame("given", given, "caso", (intake_result or {}).get("case_frame"), message)
     has_upload = given in ("documento", "entrambi")
     marker = _rx(kinds_data().get("request_marker"))
     asking = marker is None or any(marker.search(s["text"]) for s in req)

@@ -16,6 +16,9 @@ FULL_KEYS = {"facts", "rules", "issues", "traceback", "prompt", "partial_reply",
 FULL_EVENT_KEYS = {"line_pool": None, "line_candidates": None, "line_candidate_order": None, "line_step": {"roles"},
                    "writer_coverage": None, "fit_feed": {"verdicts"}, "rulings_filters": None, "passage_by_numbers": None,
                    "article_pairs": None, "article_pairs_load": None,    # 79.19.40.48: uncut
+                   # 79.19.40.48.1 (part 1): the timings' five fields whole, and the calls per stage
+                   "interactive_single_shot_timings": {"round1", "round1_stages", "answer", "answer_stages", "counters"},
+                   "stage_calls": None, "given_by_frame": None,
                    "remedy_by_function": None, "elements_test": None, "lead_fixed": None}      # 79.19.40.46
 # Printed whatever VERBOSE_LOGGING says: an exception the pipeline caught, with its traceback (v45d: a run failed with
 # only "'bool' object is not iterable" to go on).

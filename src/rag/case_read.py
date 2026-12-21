@@ -275,7 +275,7 @@ class Pending:
         self.timed_out = False
         self.retried = False
         self.first: Dict[str, Any] = {}         # v60g: the first call's read, while a top-up runs
-        self.meter = stage_meter.Meter()
+        self.meter = stage_meter.Meter("first_read")
         reader = reader or read
 
         def run():
@@ -290,6 +290,7 @@ class Pending:
                         out = topup(text, request, lang, out, READ_SECONDS - (time.time() - self.t0))
                     return out
             finally:
+                self.meter.ended = time.time()      # 79.19.40.48.1: the stage_calls line's end of the read
                 if self.ms is None:
                     self.ms = (time.time() - started) * 1000
         self._run = run
