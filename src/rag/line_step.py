@@ -1871,6 +1871,10 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
     inp.pop(PAIRS_BLOCK_KEY, None)
     if article_pairs.enabled():         # 79.19.40.48 (part 2): a C candidate's pair partner among the R records
         cands, others, pairs_trace = article_pairs.promote(inp, cands, others)
+    cards_trace: Dict[str, Any] = {}
+    if inp.get("card_rescued"):         # 79.19.40.50 (CARD_RESCUE): a rescued article a C candidate (a verified «no»: R)
+        from . import card_checks
+        cands, others, cards_trace = card_checks.place(inp, cands, others)
     plan: Dict[str, Any] = {}
     inp.pop("elements_plan", None)
     if established.line_by_elements() and isinstance(inp.get("elements_test"), dict):   # 79.19.40.46 (part 3b)
@@ -2101,6 +2105,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
              **({"distinction_notes": list((inp.get("distinction") or {}).get("ids") or [])}  # 79.19.40.23
                 if (inp.get("distinction") or {}).get("ids") else {}),
              **({"pairs": pairs_trace} if pairs_trace else {}),                                # 79.19.40.48
+             **({"cards": cards_trace} if cards_trace else {}),                                # 79.19.40.50
              "reserve_s": deadline, "prompt_hash": prompt_hash(), **candidate_order(inp)}     # v79.19.36.2
     from . import article_trace
     if article_trace.enabled():     # 79.19.40.20 (item 2b): what the step was given, in order, and its raw replies

@@ -10,8 +10,9 @@
   - `interactive_flow.first_read_search` and `fit_feed.meaning_nearest`;
   - `case_frame.read`;
   - `request_blueprint.role_by_numbers` and `role_from_kinds`;
-  - `line` (79.19.40.45): `interactive_flow.request_case_first`, stopped when `analysis_step_run` returns.
-- **Model calls.** `frame` and `role` make the same model call the pipeline makes, and its one re-ask when the pipeline would make one.
+  - `line` (79.19.40.45): `interactive_flow.request_case_first`, stopped when `analysis_step_run` returns;
+  - `cards` (79.19.40.50): the same run as `line`, with the card switches read on in the process.
+- **Model calls.** `frame` and `role` make the same model call the pipeline makes, and its one re-ask when the pipeline would make one. `line` and `cards` make every call the pipeline makes up to the line step (`cards --compare`: twice).
 - **Output.** JSON lines: one per article, institute or field, then a summary.
 - **Exit codes:**
   - 0: done;
@@ -134,14 +135,31 @@ venv/bin/python scripts/smoke_corpus.py line --case /tmp/caso_prova.txt --env .e
 venv/bin/python scripts/smoke_corpus.py pairs --env .env.v45
 ```
 
-Read-only. It loads the folder `ARTICLE_PAIRS_DIR` reads (unset: the state folder's `schede`) and prints: one line with the folder, the files, the cards, the pairs (distinct, either order) and the entries kept, and whether the switch is on; one line per entry skipped, with why (a file not read, not a list, a card with no «article», an entry with no «article» or no «deciding_fact», the folder missing); one line per source -- a ruling's estremi read to the registry's form and whether the corpus holds it (the graph read, nothing written; its document id and its estremi as the registry prints them), an article's text marked «testo», a ruling whose estremi are not read «pronuncia non letta»; a summary. Exit code 0 when it ran.
+Read-only. It loads the folder `ARTICLE_PAIRS_DIR` reads (unset: the state folder's `schede`) and prints: one line with the folder, the files, the cards, the pairs (distinct, either order) and the entries kept, whether the switch is on, and (79.19.40.50) `cards_with_applies_when` -- the articles whose cards, merged, have at least one `applies_when` line (the cards `CARD_RESCUE` and `CARD_AT_FIT` read); one line per entry skipped, with why (a file not read, not a list, a card with no «article», an entry with no «article» or no «deciding_fact», the folder missing); one line per source -- a ruling's estremi read to the registry's form and whether the corpus holds it (the graph read, nothing written; its document id and its estremi as the registry prints them), an article's text marked «testo», a ruling whose estremi are not read «pronuncia non letta»; a summary. Exit code 0 when it ran.
 
 An invented folder (one file, one card, the numbers invented); the lines show the shape only, they are not results:
 
 ```
-{"folder": "/opt/chatbot/state/schede", "files": 1, "cards": 1, "pairs": 2, "entries": 2, "switch": false}
+{"folder": "/opt/chatbot/state/schede", "files": 1, "cards": 1, "pairs": 2, "entries": 2, "switch": false, "cards_with_applies_when": 1}
 {"skipped": {"file": "prova.json", "card": 0, "article": "628 c.p.", "entry": 2, "why": "voce senza «deciding_fact»"}}
 {"source": "Cass. pen., Sez. II, sent. n. 91001/2024", "kind": "pronuncia", "estremi": "Cass. pen., Sez. 2, n. 91001/2024", "in_corpus": false}
 {"source": "art. 483 c.p., primo comma", "kind": "testo", "in_corpus": null}
 {"summary": "pairs", "sources": 2, "rulings": 1, "in_corpus": 0}
+```
+
+## cards: the card checks on one case (79.19.40.50)
+
+```
+venv/bin/python scripts/smoke_corpus.py cards --env .env.v45 --case /tmp/caso_prova.txt --compare
+```
+
+Read-only, as `line`: the pipeline on the case up to the line step, stopped there (no answer written, the reading store read but not written). `CARD_RESCUE`, `CARD_AT_FIT` and `WRITER_MUST_USE` are read on in this process alone (the environment and the env file untouched). It prints: the switches as read and `cards_with_applies_when`; the `card_rescue` line (who was checked and why it was left out, with its fused rank; those past `CARD_CHECK_MAX`; the verified matches with their line number and the case's sentence; the quotes not found; «escluso»; «nessuno»; seconds); the `card_at_fit` line (the judged articles with a card and their verdicts); then the lead and the line step's candidates. With `--compare` the run is made once more with the three read off, and both are printed as `compare` {on, off} -- the model is called again: two runs' worth of calls. Exit code 0 when it ran.
+
+An invented case and cards (the articles, lines and sentences invented); the lines show the shape only, they are not results:
+
+```
+{"switches": {"CARD_RESCUE": true, "CARD_AT_FIT": true}, "cards_with_applies_when": 2}
+{"card_rescue": {"checked": [{"article": "646 c.p.", "why_out": "voto 1", "rank": 7}, {"article": "610 c.p.", "why_out": "oltre il limite della graduazione", "rank": 41}], "beyond_cap": [], "verified": [{"article": "646 c.p.", "line_no": 1, "sentence": "Beta ha venduto le merci del magazzino a un terzo senza dirlo ad Alfa."}], "quote_not_found": [], "escluso": [], "nessuno": ["610 c.p."], "seconds": 3.1, "rescued": ["646 c.p."]}}
+{"card_at_fit": {"articles_with_card": ["646 c.p."], "verdicts": {"646 c.p.": "si"}}}
+{"compare": {"on": {"lead": "640 c.p.", "candidates": ["640 c.p.", "646 c.p."], "reached": true}, "off": {"lead": "640 c.p.", "candidates": ["640 c.p."], "reached": true}}}
 ```

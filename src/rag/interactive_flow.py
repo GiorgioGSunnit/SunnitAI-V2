@@ -8275,6 +8275,8 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     state.pop(PASSAGE_CACHE_KEY, None)          # 79.19.40.46.2 (part 2): each answer chooses its passages anew
     from . import article_pairs                 # 79.19.40.48 (ARTICLE_PAIRS): each answer's own record and log
     article_pairs.begin(state)
+    from . import card_checks                   # 79.19.40.50 (CARD_RESCUE, CARD_AT_FIT): likewise
+    card_checks.begin(state)
     lang = state.get("lang") or "it"
     analysis = _restored_analysis(state["analysis"])
     topics = [state["topics"][n - 1] for n in numbers if 0 < n <= len(state.get("topics") or [])]
@@ -8327,6 +8329,9 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     from .article_text import row_abrogated, row_misaligned     # v60c: an abrogated article is never written; v60e:
     dead = {_key(r["_article"]) for r in all_rows if r.get("_article") and (row_abrogated(r) or row_misaligned(r))}
     state["abrogated"] = abrogated_labels(all_rows)         # v79.6 (item 3): never a charge, a line, a candidate
+    if card_checks.rescue_on():     # 79.19.40.50 (CARD_RESCUE): a left-out article whose card the case meets, back
+        if _isolated("card_rescue", lambda: card_checks.rescue(state, posture, dead), []):
+            all_rows = _restored_rows(state.get("rows"))
     from . import applicability
     if applicability.enabled():         # v79.13.0 (review): a removal the user now names, or made on other facts, back
         _isolated("fit_readmit", lambda: fit_readmit(state, posture))
@@ -8356,6 +8361,8 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
         _isolated("general_part_grading", lambda: general_part_grading(state, posture, all_rows), [])
     elif fit_hook is not None:  # v79.13.0: no decomposition step -- the records' candidates alone
         fit_hook([], {})
+    if card_checks.rescued(state):  # 79.19.40.50 (CARD_RESCUE): a rescued record no later step drops
+        _isolated("card_rescue_hold", lambda: card_checks.hold(state, "dopo il giudizio di applicabilità"))
     if fit_on:                  # v79.13.0: the «dipende» elements «da provare», on the records as decomposed now
         _isolated("applicability_force", lambda: fit_force(state))
         keys = fit_removed_keys(state)
@@ -8412,6 +8419,7 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
         grounds = _isolated("cenni_rows", lambda: cenni_rows(state, subjects, analysis, rows=all_rows), {}) or {}
     if records:                 # v64: the general part only through its own roads -- the cenni, the charge's element
         named_keys = set(user_named(state))                                              # kinds, the sanctions
+        named_keys |= card_checks.rescued_keys(state)       # 79.19.40.50 (CARD_RESCUE): never held as general part
         refs = general_part_out(refs, named_keys)
         roads = _isolated("general_rows", lambda: general_rows(state, posture, grounds or {}, analysis, all_rows),
                           {}) or {}
@@ -8536,6 +8544,8 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     state.pop("rulings_on_rule", None)      # 79.19.40.30 (part 3b): the writer's, this answer's own
     state.pop("fit_feed_before", None)      # 79.19.40.45 (part 1a): this answer's own
     state.pop("charge_alternatives", None)
+    if card_checks.rescued(state):  # 79.19.40.50 (CARD_RESCUE)
+        _isolated("card_rescue_hold", lambda: card_checks.hold(state, "prima del passo della linea"))
     if analysis_flag():
         if opinion_flag():          # v79.19.33 (RULINGS_REASONING): the rulings on the step's likely lines, checked
             mark("rulings_check")   # against the case before it -- a kept one's rule an element the step may take
@@ -8644,6 +8654,7 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
         state["act_material"] = {"verified": verified, "rows": list(all_rows), "case": case,
                                  "rendered": rendered or ""}
         _isolated("article_pairs_log", lambda: article_pairs.log_once(state))      # 79.19.40.48
+        _isolated("card_checks_log", lambda: card_checks.log_once(state))          # 79.19.40.50
         return "", []
     if offers_act(state):       # 79.19.40.39 (part 2f): the opinion offers the act -- its material kept for the brief
         state["act_material"] = {"verified": verified, "rows": list(all_rows), "case": case,
@@ -8667,6 +8678,7 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
         state["opinion_writer"] = _isolated("opinion_writer", lambda: opinion_writer.write(
             state, verified, all_rows, case, rendered or ""), None)
     _isolated("article_pairs_log", lambda: article_pairs.log_once(state))      # 79.19.40.48: once per answer
+    _isolated("card_checks_log", lambda: card_checks.log_once(state))          # 79.19.40.50: once per answer
     from . import article_trace     # 79.19.40.15 (item 6, ARTICLE_TRACE): every article's path, uncut -- a diagnostic
     _isolated("article_trace", lambda: article_trace.write(state, verified))
     if opinion_flag():
@@ -11320,6 +11332,8 @@ def fit_protected(state: Dict[str, Any], posture: Dict[str, Any]) -> List[str]:
         out = [x for x in out if x != framed]
     out += [x for x, r in (state.get("records") or {}).items()
             if isinstance(r, dict) and (r.get("named_due") or r.get("decomposed_for") == DECOMPOSE_WHY["named"])]
+    from . import card_checks       # 79.19.40.50 (CARD_RESCUE): a rescued article is never removed by a «no»
+    out += card_checks.rescued(state)
     return _with_aliases(state, list(dict.fromkeys(out)))      # (review) a special law's charge as its store's article
 
 
@@ -11493,6 +11507,9 @@ def analysis_step_run(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         inp["frame_matters"] = matters
     from . import distinction_notes     # 79.19.40.23 (DISTINCTION_NOTES): the notes that apply, before the line step
     _isolated("distinction_notes", lambda: distinction_notes.apply(state, inp))
+    from . import card_checks           # 79.19.40.50 (CARD_RESCUE): the rescued articles, the line step's C (or R)
+    if inp is not None and card_checks.rescued(state):
+        inp["card_rescued"] = card_checks.rescued(state)
     from . import established           # 79.19.40.46 (part 2, REMEDY_BY_FUNCTION): procedure articles by function
     spent = 0.0     # 79.19.40.46.1 (question 1): the seconds .46's passes take, given back to the line step's reserve
     if established.remedy_by_function() and inp is not None:
@@ -11502,6 +11519,8 @@ def analysis_step_run(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     civ_inp = _isolated("civil_input", lambda: analysis_step.civil_input(inp or {}, matters), None) if inp else None
     if civ_inp is not None and (inp or {}).get("distinction"):      # 79.19.40.23: the civil part's step shown it too
         civ_inp["distinction"] = dict(inp["distinction"])
+    if civ_inp is not None and (inp or {}).get("card_rescued"):     # 79.19.40.50: and the rescued articles
+        civ_inp["card_rescued"] = list(inp["card_rescued"])
     if established.line_by_elements() and inp is not None:      # 79.19.40.46 (part 3a): each candidate's element test
         t1 = time.time()
         _isolated("elements_test", lambda: established.elements_test(state, [inp, civ_inp], started=t1))
@@ -11606,6 +11625,10 @@ def applicability_fit(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequ
     from . import article_pairs, fit_feed
     if article_pairs.enabled():     # 79.19.40.48 (part 1): the pairs' records judged after the records graded 3
         labels = article_pairs.fit_order(labels, records)
+    from . import card_checks
+    if card_checks.rescued(state):  # 79.19.40.50 (CARD_RESCUE): the rescued after the other records graded 3,
+        b = fit_feed.budget(state) if fit_feed.bound_on() else None     # inside FIT_MAX_VERDICTS
+        labels = card_checks.fit_order(labels, state, max(0, b["limit"] - b["judged"]) if b else None)
     if fit_feed.bound_on():
         # 79.19.40.39 (part 1f): today's labels first, at most FIT_MAX_VERDICTS (the gate-open general part held for
         # the post-line feed's last place); (part 1g) a label with no row read from the graph -- on .38 a record past its

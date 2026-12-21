@@ -19,7 +19,8 @@ Subcommands (docs/SMOKE_CORPUS.md has one example of each):
   role --file PATH --client NAME [--rito RITO]
                                        the role call alone: client, ids, kinds, role
   pairs [--env F]                      79.19.40.48: the pairs' folder (ARTICLE_PAIRS_DIR), read-only -- cards, pairs,
-                                       entries, the entries skipped and why, each ruling source in the corpus or not
+                                       entries, the entries skipped and why, each ruling source in the corpus or not;
+                                       79.19.40.50: cards_with_applies_when (the articles with a card for the checks)
   line --case PATH [--env F] [--compare]
                                        79.19.40.45 (part 5): the pipeline on the case up to the line step, stopped
                                        there (no answer written): the frame's rito and the stated charge or the
@@ -31,6 +32,12 @@ Subcommands (docs/SMOKE_CORPUS.md has one example of each):
                                        line when the rule ran or was skipped, --compare with every switch off;
                                        79.19.40.48: ARTICLE_PAIRS among the switches, the article_pairs line (as far as
                                        the line step), --compare without the records the pairs brought in
+  cards --case PATH [--env F] [--compare]
+                                       79.19.40.50: the pipeline on the case up to the line step, as «line», with
+                                       CARD_RESCUE, CARD_AT_FIT and WRITER_MUST_USE read on in this process alone (the
+                                       environment untouched): the card_rescue and card_at_fit lines; with --compare
+                                       the run once more with the three read off, and the lead and the line step's
+                                       candidates of each run (the model called again: two runs)
 
 Exit code: 0 done; 1 the step found nothing (fetch: an article not read; same-unit: no unit; name-step: nothing by
 either road; frame: status not ok; role: no id; line: the line step not reached, or no lead); 2 the step could not
@@ -335,7 +342,8 @@ def cmd_pairs(args, lookup=None) -> int:
     from src.rag import article_pairs
     got = article_pairs.loaded()
     emit({"folder": got["folder"], "files": got["files"], "cards": got["cards"], "pairs": got["pairs"],
-          "entries": got["entries"], "switch": article_pairs.enabled()})
+          "entries": got["entries"], "switch": article_pairs.enabled(),
+          "cards_with_applies_when": got.get("with_applies_when", 0)})        # 79.19.40.50
     for x in got["skipped"]:
         emit({"skipped": x})
     sources = list(dict.fromkeys(e["source"] for es in got["by_card"].values() for e in es if e.get("source")))
@@ -351,6 +359,53 @@ def cmd_pairs(args, lookup=None) -> int:
                   "in_corpus": None})
     emit({"summary": "pairs", "sources": len(sources), "rulings": len(parsed),
           "in_corpus": sum(1 for s in parsed if s in found)})
+    return 0
+
+
+# --- cards (79.19.40.50) ------------------------------------------------------------------------------------------------
+
+def card_switches(on: bool):
+    """A context: CARD_RESCUE, CARD_AT_FIT and WRITER_MUST_USE read as «on» in this process alone (the environment
+    untouched), restored after."""
+    import contextlib
+    from src.rag import card_checks, must_use
+
+    @contextlib.contextmanager
+    def ctx():
+        own = (card_checks.rescue_on, card_checks.at_fit_on, must_use.enabled)
+        card_checks.rescue_on = card_checks.at_fit_on = must_use.enabled = (lambda: on)
+        try:
+            yield
+        finally:
+            card_checks.rescue_on, card_checks.at_fit_on, must_use.enabled = own
+    return ctx()
+
+
+def _candidates(state: Dict[str, Any]) -> List[str]:
+    trace = ((state or {}).get("analysis_step") or {}).get("line_step") or {}
+    return [str(c.get("article") or "") for c in trace.get("candidates") or [] if isinstance(c, dict)]
+
+
+def cmd_cards(args, run_flow=None) -> int:
+    """79.19.40.50: the card checks on one case, up to the line step (read-only, as «line»)."""
+    from src.rag import article_pairs, card_checks
+    text = Path(args.case).read_text(encoding="utf-8")
+    with card_switches(True):
+        got = run_to_line(text, run_flow)
+        state = got.get("state") or {}
+        emit({"switches": {"CARD_RESCUE": card_checks.rescue_on(), "CARD_AT_FIT": card_checks.at_fit_on()},
+              "cards_with_applies_when": article_pairs.loaded().get("with_applies_when", 0)})
+        emit({"card_rescue": card_checks.rescue_line(state) if state else {}})
+        emit({"card_at_fit": card_checks.at_fit_line(state) if state else {}})
+    on = {"lead": _lead(got.get("view")), "candidates": _candidates(state), "reached": got["reached"]}
+    if args.compare:
+        with card_switches(False):
+            off_got = run_to_line(text, run_flow)
+        emit({"compare": {"on": on, "off": {"lead": _lead(off_got.get("view")),
+                                            "candidates": _candidates(off_got.get("state") or {}),
+                                            "reached": off_got["reached"]}}})
+    else:
+        emit(on)
     return 0
 
 
@@ -388,6 +443,10 @@ def main(argv: Sequence[str] = ()) -> int:
     p.add_argument("--rito", default="")
     p = sub.add_parser("pairs")
     p.add_argument("--env", dest="env_after", default=None, help="an env file loaded first (never printed)")
+    p = sub.add_parser("cards")
+    p.add_argument("--case", required=True, help="a text file with the case, as a user would send it")
+    p.add_argument("--compare", action="store_true", help="also the lead and the candidates with the three read off")
+    p.add_argument("--env", dest="env_after", default=None, help="an env file loaded first (never printed)")
     p = sub.add_parser("line")
     p.add_argument("--case", required=True, help="a text file with the case, as a user would send it")
     p.add_argument("--compare", action="store_true", help="also the lead with every switch off")
@@ -395,7 +454,7 @@ def main(argv: Sequence[str] = ()) -> int:
     args = ap.parse_args(list(argv) or None)
     _setup(getattr(args, "env_after", None) or args.env)
     run = {"fetch": cmd_fetch, "same-unit": cmd_same_unit, "name-step": cmd_name_step, "frame": cmd_frame,
-           "role": cmd_role, "line": cmd_line, "pairs": cmd_pairs}[args.cmd]
+           "role": cmd_role, "line": cmd_line, "pairs": cmd_pairs, "cards": cmd_cards}[args.cmd]
     try:
         return run(args)
     except Exception as exc:        # noqa: BLE001 -- the step could not run: said, the settings never printed

@@ -1037,6 +1037,10 @@ def _norm_block(norm: Dict[str, Any], with_schema: bool, cap: Optional[int] = No
         tipo = ", ".join(str(t) for t in tipo) if isinstance(tipo, (list, tuple)) else str(tipo or "")
         block += (f"\nContesto dello schema (solo contesto, non il giudizio): tipo: {tipo or '-'}; "
                   f"rapporto: {schema.get('rapporto') or '-'}")
+    from . import card_checks       # 79.19.40.50 (CARD_AT_FIT): the article's card, when it has one
+    card = card_checks.card_block(norm.get("article"))
+    if card:
+        block += "\n" + card
     return block
 
 
@@ -1054,6 +1058,10 @@ def build_messages(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, An
                           for f in facts)
     human = (f"RUOLO DEL CLIENTE: {role or 'non indicato'}\n\nFATTI:\n{facts_txt}\n\nNORME CANDIDATE:\n\n"
              + "\n\n".join(_norm_block(n, with_schema, caps[i] if caps else None) for i, n in enumerate(norms)))
+    from . import card_checks       # 79.19.40.50 (CARD_AT_FIT): one line, only in a batch with a card
+    rule = card_checks.fit_rule(norms)
+    if rule:
+        human += "\n\n" + rule
     if frame_context:
         human = f"{frame_context}\n\n{human}"
     return [SystemMessage(content=prompt_system()), HumanMessage(content=human)]

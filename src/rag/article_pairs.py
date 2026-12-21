@@ -11,7 +11,10 @@ twice, each under its own card. «questo articolo» in deciding_fact is the card
 entry's: the sentence is never rewritten, it is shown under a header naming the two in that order (item_text). A card
 with «part» is one of several cards of its article: its entries are the article's. A missing folder, an unreadable
 file, a card with no article, an entry with no article or no deciding_fact: skipped, logged, never an error. The
-folder is read once and cached; a file whose size or time changed is read again, a removed one dropped.
+folder is read once and cached; a file whose size or time changed is read again, a removed one dropped. 79.19.40.50: a
+card may also carry «applies_when» and «not_when» (lists of sentences): the cards of one article merged, their lines
+joined, a repeated one dropped (card; one with no «applies_when» line is none) -- read by card_checks (CARD_RESCUE,
+CARD_AT_FIT), never by the pairs' three points below.
 
 1. Brought in (bring_in, before the fit): for every stated charge (interactive_flow.exposure_stated), the first
    reading's hypothesis (posture.named_articles of its hypotheses; the charge already chosen when the read's) and
@@ -161,6 +164,11 @@ def _read_file(path: str) -> Dict[str, Any]:
             continue
         out["cards"] += 1
         own = _clean(card["article"])
+        lines = {f: [" ".join(str(x).split()) for x in (card.get(f) or []) if isinstance(x, str) and x.strip()]
+                 for f in ("applies_when", "not_when")}
+        if lines["applies_when"] or lines["not_when"]:      # 79.19.40.50: the card's own lines
+            out.setdefault("lines", []).append({"card": own, **lines, "file": name,
+                                                **({"part": card["part"]} if card.get("part") is not None else {})})
         for j, e in enumerate(card.get("confused_with") or []):
             if not isinstance(e, dict) or not _clean(e.get("article")) or not str(e.get("deciding_fact") or "").strip():
                 out["skipped"].append({"file": name, "card": i, "article": own, "entry": j,
@@ -178,10 +186,12 @@ def _read_file(path: str) -> Dict[str, Any]:
 
 def loaded(path: Optional[str] = None) -> Dict[str, Any]:
     """The pairs: {folder, files, cards, pairs (distinct, either order), entries (kept), skipped [{file, card?, entry?,
-    why}], by_card {key: [entry]}}. Each file read once; read again when its size or time changes."""
+    why}], by_card {key: [entry]}, cards_by {key: {article, applies_when, not_when}} (79.19.40.50: the cards with an
+    «applies_when» line, parts merged), with_applies_when (their count)}. Each file read once; read again when its size or
+    time changes."""
     where = path or folder()
     out: Dict[str, Any] = {"folder": where, "files": 0, "cards": 0, "pairs": 0, "entries": 0, "skipped": [],
-                           "by_card": {}}
+                           "by_card": {}, "cards_by": {}, "with_applies_when": 0}
     try:
         names = sorted(n for n in os.listdir(where) if n.lower().endswith(".json"))
     except OSError:
@@ -207,8 +217,12 @@ def loaded(path: Optional[str] = None) -> Dict[str, Any]:
         out["skipped"] += got["skipped"]
         for e in got["entries"]:
             out["by_card"].setdefault(key(e["card"]), []).append(e)
+        for c in got.get("lines") or []:
+            _merge_lines(out["cards_by"], c)
     for gone in [p for p in _FILES if os.path.dirname(p) == where and p not in seen]:
         _FILES.pop(gone, None)
+    out["cards_by"] = {k: c for k, c in out["cards_by"].items() if c["applies_when"]}
+    out["with_applies_when"] = len(out["cards_by"])
     entries = [e for es in out["by_card"].values() for e in es]
     out["entries"] = len(entries)
     out["pairs"] = len({frozenset((key(e["card"]), key(e["other"]))) for e in entries})
@@ -216,6 +230,29 @@ def loaded(path: Optional[str] = None) -> Dict[str, Any]:
         _vlog(LOAD_EVENT, {"folder": where, "read": read_now, "cards": out["cards"], "entries": out["entries"],
                            "skipped": out["skipped"]})
     return out
+
+
+def _merge_lines(into: Dict[Tuple[str, str], Dict[str, Any]], c: Dict[str, Any]) -> None:
+    """79.19.40.50: the cards of one article (its parts, any file) as one -- their lines joined in the order read, a
+    line repeated (the same words, case and spacing aside) dropped."""
+    held = into.setdefault(key(c["card"]), {"article": c["card"], "applies_when": [], "not_when": []})
+    for f in ("applies_when", "not_when"):
+        seen = {x.lower() for x in held[f]}
+        for line in c.get(f) or []:
+            if line.lower() not in seen:
+                seen.add(line.lower())
+                held[f].append(line)
+
+
+def card(article: Any, data: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """79.19.40.50: the article's card -- {article, applies_when [str], not_when [str]}, its parts merged -- or None (no
+    card, or one with no «applies_when» line: not a card for the card checks)."""
+    got = data if data is not None else loaded()
+    held = (got.get("cards_by") or {}).get(key(article))
+    if not held:
+        return None
+    return {"article": held["article"], "applies_when": list(held["applies_when"]),
+            "not_when": list(held["not_when"])}
 
 
 def between(a: Any, b: Any, data: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:

@@ -4122,6 +4122,9 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
             and not form:
         raw, cut, seen, line_check = rematch_line(returned, raw, cut, seen, plan_line(verified), given, messages,
                                                   limit, call)
+    from . import must_use              # 79.19.40.50 (WRITER_MUST_USE): the required articles, one rewrite at most
+    if must_use.enabled() and raw.strip() and not form:
+        raw = must_use.apply(state, verified, raw, given, texts, case, call, limit)
     flagged: List[str] = []
     srcs_of_claims = claims.pop("_srcs", []) if claims is not None else []
     if claims is not None and raw.strip():      # v79.19.30: a legal statement no kept claim holds, marked

@@ -460,6 +460,45 @@ EXTRA = (
                                                    "(79.19.40.49, parte 3)"),
     ("request_blueprint", "STATED_KINDS", "Risposta, prima riga: i nomi delle richieste — bozza (79.19.40.49, "
                                           "parte 3)"),
+    # 79.19.40.50: the cards' lines (CARD_RESCUE, CARD_AT_FIT) and the writer's required articles (WRITER_MUST_USE)
+    ("card_checks", "CHECK_SYSTEM", "Controllo delle schede: istruzione della chiamata (riscontro, escluso, nessuno), "
+                                    "italiano e inglese — bozza (79.19.40.50, parte 1)"),
+    ("card_checks", "CHECK_HEAD", "Controllo delle schede: le intestazioni del messaggio — bozza (79.19.40.50, "
+                                  "parte 1)"),
+    ("card_checks", "RECORD_KEPT", "Scheda recuperata dalle righe della scheda: perché è tenuta — bozza "
+                                   "(79.19.40.50, parte 1)"),
+    ("card_checks", "RESCUED_ROAD", "Passo della linea: la strada di un articolo recuperato dalla scheda — bozza "
+                                    "(79.19.40.50, parte 1)"),
+    ("card_checks", "WHY_GRADE", "Log card_rescue: perché era fuori, un voto 0-1 — bozza (79.19.40.50, parte 1)"),
+    ("card_checks", "WHY_CAP", "Log card_rescue: perché era fuori, il limite della graduazione — bozza "
+                               "(79.19.40.50, parte 1)"),
+    ("card_checks", "WHY_GATE", "Log card_rescue: perché era fuori, un filtro — bozza (79.19.40.50, parte 1)"),
+    ("card_checks", "WHY_DEMOTED", "Log card_rescue: perché era fuori, retrocesso da un filtro — bozza "
+                                   "(79.19.40.50, parte 1)"),
+    ("card_checks", "WHY_GENERAL", "Log card_rescue: perché era fuori, la parte generale — bozza (79.19.40.50, "
+                                   "parte 1)"),
+    ("card_checks", "WHY_GRADE2", "Log card_rescue: perché era fuori, un grado 2 che lo scrittore può trattenere — "
+                                  "bozza (79.19.40.50, parte 1)"),
+    ("card_checks", "WHY_DROPPED", "Log card_rescue: perché era fuori, una scheda esclusa — bozza (79.19.40.50, "
+                                   "parte 1)"),
+    ("card_checks", "AT_FIT_TITLE", "Giudizio di applicabilità: titolo del blocco della scheda — bozza "
+                                    "(79.19.40.50, parte 2)"),
+    ("card_checks", "AT_FIT_APPLIES", "Giudizio di applicabilità, blocco della scheda: le righe «si applica» — bozza "
+                                      "(79.19.40.50, parte 2)"),
+    ("card_checks", "AT_FIT_NOT", "Giudizio di applicabilità, blocco della scheda: le righe «non si applica» — bozza "
+                                  "(79.19.40.50, parte 2)"),
+    ("card_checks", "AT_FIT_RULE", "Giudizio di applicabilità: l'istruzione sulla scheda (una riga, solo con una "
+                                   "scheda nel lotto) — bozza (79.19.40.50, parte 2)"),
+    ("must_use", "REWRITE_SYSTEM", "Redattore, articoli necessari: istruzione della riscrittura della sezione, "
+                                   "italiano e inglese — bozza (79.19.40.50, parte 3)"),
+    ("must_use", "REWRITE_HEAD", "Redattore, articoli necessari: le intestazioni del messaggio — bozza "
+                                 "(79.19.40.50, parte 3)"),
+    ("must_use", "WHY_SHORTER", "Log writer_must_use: riscrittura scartata perché più corta — bozza (79.19.40.50, "
+                                "parte 3)"),
+    ("must_use", "WHY_DROPPED", "Log writer_must_use: riscrittura scartata perché perde un articolo — bozza "
+                                "(79.19.40.50, parte 3)"),
+    ("must_use", "WHY_STILL", "Log writer_must_use: riscrittura tenuta, manca ancora qualcosa — bozza "
+                              "(79.19.40.50, parte 3)"),
     ("article_answer", "EXPLAIN_SYSTEM", "Domanda su un articolo: istruzione al modello per la breve spiegazione del "
                                          "testo (79.19.40.17, parte A)"),
     ("render_computed", "_fact_lines", "Risposta, «Profili processuali»: «Procedibilità e competenza»"),

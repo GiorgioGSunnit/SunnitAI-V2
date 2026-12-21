@@ -913,6 +913,41 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **The cards' lines and the required articles (79.19.40.50; CARD_RESCUE, CARD_AT_FIT, WRITER_MUST_USE, off).**
+  - **«grade2_withheld» is the writer's, after the line.** `opinion_writer.material` decides which grade-2 records it
+    withholds only at the writer (no road, past `NO_ROAD_TOP_N`), after the fit and the line step. Before the fit it
+    cannot be known: every live grade-2 record with a card counts as left out («grado 2: può essere trattenuto») and is
+    checked -- a verified one becomes grade 3 and a C candidate, more than a record the writer would have kept.
+  - **The quote check is the fit's, not NOTE_FACTS_CHECK's.** NOTE_FACTS_CHECK checks the S-id a reply names, not a
+    copied sentence, so it has no quote matching to reuse. The check uses the fit's plain words
+    (`applicability._plain_words`: accents folded, punctuation out, lowercased): every word of the quote, in order and
+    contiguous, in one sentence of the case (the system's assumed sentences left out), at least 6 words
+    (`QUOTE_MIN_WORDS`) or the whole sentence. A quote spanning two sentences, or joining parts of one, is «nessuno».
+  - **«Left out» before the fit, from what the steps left.** Graded 0-1 (the record's grade, else round 1's), past
+    the grade cap (`grade_funnel` «capped»), cut by a gate (`gate_of`, `gate_demoted_by`), a c.p. Libro I article the
+    user does not name, a live grade-2 record, a dropped record. An article no step recorded is not checked. The fit's
+    own bound (`FIT_MAX_VERDICTS`) and the line step's six slots come later and are not «left out» here.
+  - **A rescued article is a C candidate whatever the candidate filters.** The penal view's offence-only rule, the
+    remedy / general-part set, another contract type, a c.c. article beside a civil step keep other records out of C;
+    a rescued one is placed as a C candidate all the same (only the fit's verified «no» makes it R). Every rule of the
+    roles still runs on it: a stated charge leads, a non-offence cannot be the penal «linea», `heavier_than_charge`
+    runs on the exposure. A full cap moves out the last candidate no rule pins; with all pinned the rescued is added
+    past the cap.
+  - **«Inside FIT_MAX_VERDICTS».** A rescued article right after the last record graded 3 could fall past the bound;
+    it moves up ahead of records not graded 3 (they follow it), never ahead of a record graded 3: with the bound full
+    of grade-3 records it is still left out by the bound.
+  - **The page path's «perché».** With `CARD_AT_FIT` on and `OPINION_WRITER` off, the fit's verify grounds the
+    «perché»'s words in the article's and the case's text: a «perché» quoting a card's line may count as added content.
+    The writer's path reads verdicts by id and is not affected.
+  - **The required lines include the «linea difensiva».** `line_labels` (lead, subordinates, each matter part's,
+    the defence line); for an accused the defence line is required with the charge's.
+  - **The section that argues the line.** The main-line heading (or the sentence announcing it) to the next heading,
+    as `WRITER_LINE_MATCH` reads it; a draft with neither has the whole body rewritten. A required pair counts as
+    present only with both articles in one of the body's top sections. The rewrite is given the case's text for «the
+    fact it rests on», and each missing article's text as the writer had it, cut at 1500 characters.
+  - **Not with the institutes form** (`REQUEST_TYPES` «istituti»): it has no line section; the check does not run.
+  - **Seconds per call not measured.** The card check and the rewrite were not timed on the test copy's model (no
+    server run in this build).
 - **The article pairs at three points (79.19.40.48; ARTICLE_PAIRS, off).**
   - **The hypothesis before the fit is the read's.** The charge is chosen after the fit (`posture.mark_sides`), so
     part 1 takes the first reading's hypothesis from the read itself: the articles each hypothesis names
