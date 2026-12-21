@@ -25,7 +25,9 @@ Subcommands (docs/SMOKE_CORPUS.md has one example of each):
                                        (NOTES_DIR, read whatever NOTES_DIR_LOAD says): the notes loaded by rito, the
                                        ones replaced, the ones skipped and why, per note every article of its groups,
                                        «fetch» and «lead» the corpus does not hold (the charge fetch's graph read), and
-                                       every article number its text names that is not in its groups or «fetch»
+                                       every article number its text names that is not in its groups or «fetch»;
+                                       79.19.40.53: per note with «branches», their count and every branch «lead» the
+                                       corpus does not hold (whatever NOTE_BRANCHES says)
   act --case PATH [--env F]            79.19.40.52: the request as the API serves it up to the choice of the act
                                        and of its template, nothing drafted -- the intake (the blueprint, its parts),
                                        the act's analysis and choice (prepared), the catalogue search on the act's
@@ -439,7 +441,7 @@ def cmd_notes(args, lookup=None) -> int:
     got = dn.folder_notes()
     emit({"folder": got["folder_path"], "folder_absent": bool(got.get("folder_absent")),
           "switches": {"NOTES_DIR_LOAD": dn.dir_load_on(), "DISTINCTION_NOTES": dn.mode(),
-                       "NOTE_FACTS_EACH": dn.each_on()},
+                       "NOTE_FACTS_EACH": dn.each_on(), "NOTE_BRANCHES": dn.branches_on()},
           "data": got["data"], "folder_notes": got["folder"], "replaced": got["replaced"],
           "skipped": len(got["skipped"])})
     by_rito: Dict[str, List[str]] = {}
@@ -455,7 +457,11 @@ def cmd_notes(args, lookup=None) -> int:
         own = [str(x) for g in n.get("groups") or [] for x in g or []] + [str(x) for x in n.get("fetch") or []] + \
             [str(x) for x in n.get("lead") or []]
         labels[str(n["id"])] = list(dict.fromkeys(own))
-    every = list(dict.fromkeys(x for xs in labels.values() for x in xs))
+    # 79.19.40.53 (NOTE_BRANCHES): every note with «branches», whatever the switch -- their count and their leads
+    branch_leads = {str(n["id"]): [b["lead"] for b in dn.branches_raw(n) if b["lead"]] for n in got["notes"]
+                    if n.get("branches") is not None}
+    every = list(dict.fromkeys([x for xs in labels.values() for x in xs] +
+                               [x for xs in branch_leads.values() for x in xs]))
     held = (lookup or corpus_holds)(every) if every else {}
     absent_total = 0
     stray_total = 0
@@ -470,6 +476,9 @@ def cmd_notes(args, lookup=None) -> int:
         if absent or stray:
             emit({"note": nid, "source": got["sources"].get(nid, dn.SOURCE_DATA), "not_in_corpus": absent,
                   "text_numbers_not_in_note": stray})
+        if nid in branch_leads:         # 79.19.40.53: the branch count, any branch lead the corpus does not hold
+            emit({"note": nid, "branches": len(dn.branches_raw(n)),
+                  "branch_lead_not_in_corpus": [x for x in branch_leads[nid] if not held.get(x)]})
     emit({"summary": "notes", "loaded": len(got["notes"]), "skipped": len(got["skipped"]),
           "articles": len(every), "not_in_corpus": absent_total, "text_numbers_not_in_note": stray_total})
     return 0

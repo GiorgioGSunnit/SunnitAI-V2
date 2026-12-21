@@ -54,6 +54,10 @@ skipped by rule (folder_notes); NOTE_FACTS_EACH (part 2, default false) -- the n
 capped, and judged one fact at a time, code deciding (facts_each); the applied notes' «lead» and main-line articles in
 WRITER_MUST_USE's required set (must_use_articles); act_drafting's NOTES_TO_ACT reads apply's record.
 
+79.19.40.53 (NOTE_BRANCHES, default false): a note's «branches» (2-4 {id, label, when, lead}) judged in NOTE_FACTS_EACH's
+call and one picked by code from the facts (branch_choice); the chosen branch's «lead» a note lead, the other branches'
+leads subordinate candidates, its line above the note's text (branch_record; see the section).
+
 With the switch off nothing is read, nothing changes.
 """
 from __future__ import annotations
@@ -222,6 +226,8 @@ def note_problem(note: Any) -> str:
     for x in note.get("lead") or []:
         if identity(x) not in own:
             return SKIP_LEAD.format(article=x)
+    if branches_on():               # 79.19.40.53 (NOTE_BRANCHES): the branches checked, the whole note skipped
+        return branch_problem(note)
     return ""
 
 
@@ -270,7 +276,7 @@ def folder_notes(where: Optional[str] = None) -> Dict[str, Any]:
             st = os.stat(full)
         except OSError:
             continue
-        sig = (st.st_size, st.st_mtime_ns)
+        sig = (st.st_size, st.st_mtime_ns) + ((BRANCHES_FLAG,) if branches_on() else ())    # .53: checked anew
         sigs.append((n, sig))
         held = _DIR_FILES.get(full)
         if held is None or held["sig"] != sig:
@@ -1034,16 +1040,22 @@ def each_messages(items: Sequence[Tuple[str, Dict[str, Any]]], sentences: Sequen
     lang = "en" if str(lang or "").lower().startswith("en") else "it"
     head = EACH_HEAD[lang]
     blocks = []
+    with_branches = False
     for label, note in items:
         facts, not_facts = facts_of(note)
         lines = [f"[{head[2].format(label=label)}]", f"{head[3]}:"] + [f"F{i} {f}" for i, f in enumerate(facts, 1)]
         if not_facts:
             lines += [f"{head[4]}:"] + [f"N{i} {f}" for i, f in enumerate(not_facts, 1)]
+        branch = branch_keys(note)              # 79.19.40.53 (NOTE_BRANCHES): the branches' facts, numbered by branch
+        if branch:
+            with_branches = True
+            lines += [f"{BRANCH_HEAD[lang]}:"] + [f"{key} {fact}" for key, fact in branch]
         blocks.append("\n".join(lines))
     case = "\n".join(f"{sid} {text}" for sid, text in sentences)
     human = (f"{head[0]}\n{case}\n\n{head[1].format(n=len(items), ids=', '.join(lb for lb, _ in items))}\n\n"
              + "\n\n".join(blocks))
-    return [SystemMessage(content=EACH_SYSTEM[lang]), HumanMessage(content=human)]
+    system = EACH_SYSTEM[lang] + (" " + BRANCH_RULE[lang] if with_branches else "")
+    return [SystemMessage(content=system), HumanMessage(content=human)]
 
 
 def each_reply(raw: Any, items: Sequence[Tuple[str, Dict[str, Any]]], known: set) -> Dict[str, Dict[str, Any]]:
@@ -1054,6 +1066,10 @@ def each_reply(raw: Any, items: Sequence[Tuple[str, Dict[str, Any]]], known: set
     out: Dict[str, Dict[str, Any]] = {lb: {"facts": {f"F{i}": NO for i in range(1, len(f) + 1)},
                                            "not_facts": {f"N{i}": NO for i in range(1, len(nf) + 1)},
                                            "answered": False} for lb, (f, nf) in want.items()}
+    for lb, n in items:                 # 79.19.40.53 (NOTE_BRANCHES): {B1: {W1: sid | «no»}}
+        if branch_keys(n):
+            out[lb]["branches"] = {f"B{i}": {f"W{j}": NO for j in range(1, len(b["when"]) + 1)}
+                                   for i, b in enumerate(branches_of(n), 1)}
     seen = set()
     for obj in _json_objects(str(raw or "")):
         m = re.match(r"\s*(?:nota\s+)?\[?([A-Z])\]?\s*$", str(obj.get("nota") or obj.get("note") or obj.get("id")
@@ -1064,6 +1080,14 @@ def each_reply(raw: Any, items: Sequence[Tuple[str, Dict[str, Any]]], known: set
         seen.add(lb)
         out[lb]["answered"] = True
         for key, value in obj.items():
+            bm = re.match(BRANCH_KEY_RE, str(key), re.IGNORECASE) if "branches" in out[lb] else None
+            if bm:                      # 79.19.40.53: a branch fact's key, «B1.W2»
+                slot = out[lb]["branches"].get(f"B{int(bm.group(1))}")
+                if slot is not None and f"W{int(bm.group(2))}" in slot:
+                    sids = re.findall(r"\b[Ss]\d+\b", str(value or "")) if value is not None else []
+                    sid = sids[0].upper() if sids else ""
+                    slot[f"W{int(bm.group(2))}"] = sid if sid in known else NO
+                continue
             km = re.match(r"\s*([FN])\s*(\d+)\s*$", str(key), re.IGNORECASE)
             if not km:
                 continue
@@ -1092,7 +1116,10 @@ def each_decide(got: Dict[str, Any]) -> Tuple[bool, str]:
 
 def _note_sig(note: Dict[str, Any]) -> str:
     facts, not_facts = facts_of(note)
-    return str(note.get("id")) + ":" + hashlib.sha1("\n".join(facts + ["--"] + not_facts).encode("utf-8")).hexdigest()[:10]
+    branch = [f"{k} {f}" for k, f in branch_keys(note)]        # 79.19.40.53: a branch's facts asked too
+    return str(note.get("id")) + ":" + hashlib.sha1("\n".join(facts + ["--"] + not_facts + (["==="] + branch if branch
+                                                                                           else [])).encode(
+        "utf-8")).hexdigest()[:10]
 
 
 def each_run(state: Dict[str, Any]) -> Dict[str, Any]:
@@ -1142,14 +1169,16 @@ def facts_each(state: Dict[str, Any], found: Sequence[Dict[str, Any]], have: Seq
             f, nf = facts_of(note)
             run["per_note"][str(note["id"])] = {"facts": {f"F{i}": NO for i in range(1, len(f) + 1)},
                                                 "not_facts": {f"N{i}": NO for i in range(1, len(nf) + 1)},
-                                                "applies": False, "why": FACTS_NO_CASE}
+                                                "applies": False, "why": FACTS_NO_CASE,
+                                                **({"branches": no_branches(note)} if branch_keys(note) else {})}
     elif ask:
         t0 = time.time()
         batches = [ask[i:i + EACH_BATCH] for i in range(0, len(ask), EACH_BATCH)]
         jobs = []
         for batch in batches:
             items = [(EACH_LABELS[i], n) for i, n in enumerate(batch)]
-            tokens = EACH_TOKENS[0] + EACH_TOKENS[1] * len(items)
+            tokens = EACH_TOKENS[0] + EACH_TOKENS[1] * len(items) + \
+                BRANCH_TOKENS * sum(len(branch_keys(n)) for _, n in items)      # 79.19.40.53: 0 with no branch
             jobs.append((items, each_messages(items, sents, state.get("lang") or "it"), tokens))
         fn = call or _facts_call
         left = max(0.1, each_timeout_s() - float(run["seconds"]))
@@ -1185,7 +1214,8 @@ def facts_each(state: Dict[str, Any], found: Sequence[Dict[str, Any]], have: Seq
                 applies, why = each_decide(got)
                 if not got["answered"] and got["facts"]:
                     why = FACTS_UNSEEN
-                entry = {"facts": got["facts"], "not_facts": got["not_facts"], "applies": applies, "why": why}
+                entry = {"facts": got["facts"], "not_facts": got["not_facts"], "applies": applies, "why": why,
+                         **({"branches": got["branches"]} if "branches" in got else {})}      # 79.19.40.53
                 run["per_note"][str(note["id"])] = entry
                 if got["answered"]:
                     said[_note_sig(note)] = entry
@@ -1216,14 +1246,262 @@ def begin(state: Dict[str, Any]) -> None:
     if isinstance(state, dict):
         state.pop(EACH_RUN, None)
         state.pop("_distinction_facts_each_logged", None)
+        state.pop(BRANCHES_KEY, None)               # 79.19.40.53
+        state.pop(BRANCHES_LOGGED, None)
 
 
 def log_once(state: Dict[str, Any]) -> None:
-    """distinction_notes_facts once per answer, uncut, with NOTE_FACTS_EACH on (and the notes on)."""
-    if not isinstance(state, dict) or not (enabled() and each_on()) or state.get("_distinction_facts_each_logged"):
+    """distinction_notes_facts once per answer, uncut, with NOTE_FACTS_EACH on (and the notes on); 79.19.40.53:
+    note_branches once per answer, uncut, with NOTE_BRANCHES on (and the notes on)."""
+    if not isinstance(state, dict):
+        return
+    if enabled() and branches_on() and not state.get(BRANCHES_LOGGED):
+        state[BRANCHES_LOGGED] = True
+        _log(BRANCHES_EVENT, branches_line(state))
+    if not (enabled() and each_on()) or state.get("_distinction_facts_each_logged"):
         return
     state["_distinction_facts_each_logged"] = True
     _log(FACTS_EVENT, each_line(state))
+
+
+# --- 79.19.40.53 (NOTE_BRANCHES, default false): the branch of a note picked by code, from facts -----------------------
+# A note may carry «branches»: 2-4 items {id, label, when (1-2 facts), lead (one article of its groups or «fetch»)} and
+# then no note-level «lead». With the switch on: the folder loader checks them (a bad branch skips the whole note,
+# branch_problem); NOTE_FACTS_EACH's call shows each judged note's branch facts numbered by branch (B1.W1, B1.W2, B2.W1
+# …), answered as its facts, in the same call (no extra call; its time budget and caps unchanged); code decides
+# (branch_choice): of an applied note, exactly one branch with every «when» on a sentence id the call showed is the
+# chosen one -- none or more than one, none chosen (the note as on .52). The chosen branch's «lead» is a note «lead»
+# (NOTE_LEAD, NOTE_LEAD_ONLY, every role rule after it); the other branches' leads subordinate candidates (line_step:
+# never the «linea»); BRANCH_LINE between the note's title and its text (the line step, the writer, NOTES_TO_ACT's
+# act); WRITER_MUST_USE's set gains it. Two applied notes each with a chosen branch: the first in match's order gives
+# the line, the other's chosen «lead» subordinate. Logged note_branches once per answer, uncut. Off: «branches» not read.
+BRANCHES_FLAG = "NOTE_BRANCHES"
+BRANCHES_EVENT = "note_branches"
+BRANCHES_KEY = "distinction_note_branches"
+BRANCHES_LOGGED = "_note_branches_logged"
+BRANCHES_RANGE = (2, 4)
+WHEN_RANGE = (1, 2)
+BRANCH_TOKENS = 10                  # the reply's budget: so much more a branch fact («"B1.W1": "S3", »)
+BRANCH_KEY_RE = r"\s*B\s*(\d+)\s*[.\-_/ ]?\s*W\s*(\d+)\s*$"
+# the loader's reasons («bozza»: printed by the log and by smoke_corpus.py notes)
+SKIP_BRANCHES_LEAD = "«branches» con un «lead» della nota: il «lead» sta in ciascun ramo"                # «bozza»
+SKIP_BRANCHES_COUNT = "«branches» ha {n} voci (da 2 a 4)"                                             # «bozza»
+SKIP_BRANCH_SHAPE = "ramo {n}: «{field}» non ha la forma attesa"                                      # «bozza»
+SKIP_BRANCH_WHEN = "ramo «{bid}»: «when» ha {n} voci (da 1 a 2)"                                     # «bozza»
+SKIP_BRANCH_LEAD = "ramo «{bid}»: «lead» {article} non è in «groups» né in «fetch»"                  # «bozza»
+SKIP_BRANCH_DUPLICATE = "ramo «{bid}» ripetuto nella nota"                                           # «bozza»
+# the call («bozza»): one sentence after EACH_SYSTEM when a note of the call has branches, the facts' heading
+BRANCH_RULE = {                                                                                     # «bozza»
+    "it": ("Alcune note hanno anche i fatti dei loro rami, numerati per ramo (B1.W1, B1.W2, B2.W1, …): per ciascuno "
+           "vale la stessa regola, con una chiave per ciascuno, per esempio \"B1.W1\": \"S2\"."),
+    "en": ("Some notes also have their branches' facts, numbered by branch (B1.W1, B1.W2, B2.W1, …): the same rule "
+           "applies to each, one key for each, for example \"B1.W1\": \"S2\".")}
+BRANCH_HEAD = {"it": "Fatti dei rami", "en": "Branch facts"}                                         # «bozza»
+# the line the line step, the writer and the act read above the note's text («bozza»)
+BRANCH_LINE = "Ramo accertato dai fatti: {label} ({lead}). Fatti: {facts}."                          # «bozza»
+# the log's reasons («bozza»)
+BRANCH_WHY_ONE = "un solo ramo con tutti i fatti: «{bid}»"                                          # «bozza» (log)
+BRANCH_WHY_NONE = "nessun ramo con tutti i fatti"                                                   # «bozza» (log)
+BRANCH_WHY_MANY = "{n} rami con tutti i fatti ({ids}): nessuno scelto"                              # «bozza» (log)
+BRANCH_WHY_NOT_APPLIED = "nota non applicata: {why}"                                                # «bozza» (log)
+BRANCH_WHY_NOT_JUDGED = "fatti dei rami non giudicati (NOTE_FACTS_EACH spento)"                     # «bozza» (log)
+BRANCH_WHY_FAILED = "chiamata dei fatti fallita"                                                     # «bozza» (log)
+BRANCH_WHY_BAD = "rami non validi, ignorati: {why}"                                                  # «bozza» (log)
+BRANCH_WHY_SECOND = "ramo «{bid}» accertato, ma la linea viene dalla nota «{first}»: il suo «lead» è subordinato"  # «bozza»
+
+
+def branches_on() -> bool:
+    from . import feature_flags
+    return feature_flags.enabled(BRANCHES_FLAG)
+
+
+def _one_article(value: Any) -> Optional[str]:
+    """A branch's «lead»: one article -- a non-empty string, or a list of exactly one; None for anything else."""
+    if isinstance(value, list) and len(value) == 1:
+        value = value[0]
+    if isinstance(value, (str, int)) and str(value).strip():
+        return " ".join(str(value).split())
+    return None
+
+
+def branch_problem(note: Dict[str, Any]) -> str:
+    """The reason a note's «branches» make it unloadable ("" none, or no «branches»): a note-level «lead» beside them,
+    fewer than 2 or more than 4, a branch without an id, a label, 1-2 «when» or one «lead», a «lead» in neither the
+    note's groups nor its «fetch», an id repeated."""
+    raw = note.get("branches") if isinstance(note, dict) else None
+    if raw is None:
+        return ""
+    if not isinstance(raw, list):
+        return SKIP_SHAPE.format(field="branches")
+    if note.get("lead") not in (None, []):
+        return SKIP_BRANCHES_LEAD
+    if not BRANCHES_RANGE[0] <= len(raw) <= BRANCHES_RANGE[1]:
+        return SKIP_BRANCHES_COUNT.format(n=len(raw))
+    own = note_articles(note)
+    seen: set = set()
+    for i, b in enumerate(raw, 1):
+        if not isinstance(b, dict):
+            return SKIP_BRANCH_SHAPE.format(n=i, field="ramo")
+        if not isinstance(b.get("id"), (str, int)) or not str(b.get("id")).strip():
+            return SKIP_BRANCH_SHAPE.format(n=i, field="id")
+        bid = str(b["id"]).strip()
+        if not isinstance(b.get("label"), str) or not b["label"].strip():
+            return SKIP_BRANCH_SHAPE.format(n=i, field="label")
+        when = _strings(b.get("when"))
+        if when is None:
+            return SKIP_BRANCH_SHAPE.format(n=i, field="when") if b.get("when") not in (None, []) else \
+                SKIP_BRANCH_WHEN.format(bid=bid, n=0)
+        if not WHEN_RANGE[0] <= len(when) <= WHEN_RANGE[1]:
+            return SKIP_BRANCH_WHEN.format(bid=bid, n=len(when))
+        lead = _one_article(b.get("lead"))
+        if lead is None:
+            return SKIP_BRANCH_SHAPE.format(n=i, field="lead")
+        if identity(lead) not in own:
+            return SKIP_BRANCH_LEAD.format(bid=bid, article=lead)
+        if bid in seen:
+            return SKIP_BRANCH_DUPLICATE.format(bid=bid)
+        seen.add(bid)
+    return ""
+
+
+def branches_raw(note: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """A note's branches as written (whatever the switch; smoke_corpus.py notes): [{id, label, when, lead}] of the
+    items with a dict shape, [] with none."""
+    raw = note.get("branches") if isinstance(note, dict) else None
+    if not isinstance(raw, list):
+        return []
+    return [{"id": str(b.get("id") or ""), "label": str(b.get("label") or ""), "when": _strings(b.get("when")) or [],
+             "lead": _one_article(b.get("lead")) or ""} for b in raw if isinstance(b, dict)]
+
+
+def branches_of(note: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The note's branches as code reads them ([{id, label, when, lead}]), [] with the switch off, none, or branches
+    that fail branch_problem (a data-file note is not checked by the loader: its bad branches are ignored)."""
+    if not branches_on() or not isinstance(note, dict) or note.get("branches") is None or branch_problem(note):
+        return []
+    return branches_raw(note)
+
+
+def branch_keys(note: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """[(«B1.W1», fact), …] of the note's branches; [] with the switch off or no branch."""
+    return [(f"B{i}.W{j}", w) for i, b in enumerate(branches_of(note), 1) for j, w in enumerate(b["when"], 1)]
+
+
+def no_branches(note: Dict[str, Any]) -> Dict[str, Dict[str, str]]:
+    """{B1: {W1: «no», …}, …}: no branch fact answered."""
+    return {f"B{i}": {f"W{j}": NO for j in range(1, len(b["when"]) + 1)} for i, b in enumerate(branches_of(note), 1)}
+
+
+def branch_choice(note: Dict[str, Any], entry: Optional[Dict[str, Any]],
+                  known: Optional[set] = None) -> Dict[str, Any]:
+    """{branches {bid: {when {W1: sid | «no»}, met}}, chosen: bid | None, why}: a branch is met when every «when» has a
+    sentence id (one of «known», when given); exactly one met is chosen."""
+    got = (entry or {}).get("branches") or {}
+    per: Dict[str, Dict[str, Any]] = {}
+    met: List[str] = []
+    for i, b in enumerate(branches_of(note), 1):
+        said = got.get(f"B{i}") or {}
+        when = {}
+        for j in range(1, len(b["when"]) + 1):
+            sid = str(said.get(f"W{j}") or NO)
+            when[f"W{j}"] = sid if sid != NO and (known is None or sid in known) else NO
+        ok = all(v != NO for v in when.values())
+        per[b["id"]] = {"when": when, "met": ok}
+        if ok:
+            met.append(b["id"])
+    if len(met) == 1:
+        return {"branches": per, "chosen": met[0], "why": BRANCH_WHY_ONE.format(bid=met[0])}
+    why = BRANCH_WHY_NONE if not met else BRANCH_WHY_MANY.format(n=len(met), ids=", ".join(f"«{x}»" for x in met))
+    return {"branches": per, "chosen": None, "why": why}
+
+
+def branch_line(branch: Dict[str, Any], when: Dict[str, str], texts: Dict[str, str]) -> str:
+    """BRANCH_LINE for a chosen branch: its label, its «lead», the sentences its facts were found in (in the case's
+    order, each once, quoted, without the closing full stop)."""
+    order = list(texts)
+    sids = sorted({v for v in when.values() if v in texts}, key=order.index)
+    facts = "; ".join("«" + texts[sid].strip().rstrip(".;: ") + "»" for sid in sids)
+    return BRANCH_LINE.format(label=branch["label"], lead=branch["lead"], facts=facts)
+
+
+def branch_record(state: Dict[str, Any], applied: Sequence[Dict[str, Any]], log: Dict[str, Any]) -> Dict[str, Any]:
+    """apply (switch on): {per_note {id: branch_choice + why}, line_from, subordinate_from, lead [the line note's
+    chosen «lead»], subordinate [the other branches' leads, the other notes' chosen ones], chosen_leads, lines {id:
+    BRANCH_LINE}} -- every note with branches the answer judged or applied; state BRANCHES_KEY."""
+    run = state.get(EACH_RUN) if isinstance(state.get(EACH_RUN), dict) else {}
+    sents = _case_sentences(state)
+    texts = dict(sents)
+    known = set(texts)
+    applied_ids = [str(n["id"]) for n in applied]
+    by_id = {str(n.get("id")): n for n in notes()}
+    by_id.update({str(n["id"]): n for n in applied})
+    per: Dict[str, Dict[str, Any]] = {}
+    for nid in dict.fromkeys(list(run.get("judged") or []) + applied_ids):
+        note = by_id.get(nid)
+        if note is None or note.get("branches") is None:
+            continue
+        bad = branch_problem(note)
+        if bad:
+            per[nid] = {"branches": {}, "chosen": None, "why": BRANCH_WHY_BAD.format(why=bad)}
+            continue
+        entry = (run.get("per_note") or {}).get(nid)
+        got = branch_choice(note, entry, known)
+        if not each_on():
+            got = {**branch_choice(note, None), "why": BRANCH_WHY_NOT_JUDGED}
+        elif run.get("failed") or (entry or {}).get("why") == FACTS_FAILED:
+            got = {**branch_choice(note, None), "why": BRANCH_WHY_FAILED}
+        elif nid not in applied_ids:
+            got = {**got, "chosen": None, "why": BRANCH_WHY_NOT_APPLIED.format(
+                why=(log.get("why") or {}).get(nid) or str((entry or {}).get("why") or FACTS_UNSEEN))}
+        per[nid] = got
+    chosen = [nid for nid in applied_ids if (per.get(nid) or {}).get("chosen")]
+    line_from = chosen[0] if chosen else None
+    lead: List[str] = []
+    sub: List[str] = []
+    chosen_leads: List[str] = []
+    lines: Dict[str, str] = {}
+    for nid in chosen:
+        note = by_id[nid]
+        bid = per[nid]["chosen"]
+        mine = next(b for b in branches_of(note) if b["id"] == bid)
+        lines[nid] = branch_line(mine, per[nid]["branches"][bid]["when"], texts)
+        chosen_leads.append(mine["lead"])
+        if nid == line_from:
+            lead.append(mine["lead"])
+        else:
+            sub.append(mine["lead"])
+            per[nid]["why"] = BRANCH_WHY_SECOND.format(bid=bid, first=line_from)
+        sub += [b["lead"] for b in branches_of(note) if b["id"] != bid]
+    lead_ids = {identity(x) for x in lead}
+    seen: set = set()
+    subordinate = []
+    for x in sub:
+        if identity(x) not in lead_ids and identity(x) not in seen:
+            seen.add(identity(x))
+            subordinate.append(x)
+    rec = {"per_note": per, "line_from": line_from, "subordinate_from": [x for x in chosen if x != line_from],
+           "lead": lead, "subordinate": subordinate, "chosen_leads": list(dict.fromkeys(chosen_leads)),
+           "lines": lines}
+    state[BRANCHES_KEY] = rec
+    return rec
+
+
+def branch_leads_chosen(state: Dict[str, Any]) -> List[str]:
+    """Each chosen branch's «lead» (the line's note first) -- [] with the switch off or none chosen."""
+    if not branches_on() or not isinstance(state, dict) or not isinstance(state.get(BRANCHES_KEY), dict):
+        return []
+    return [str(x) for x in state[BRANCHES_KEY].get("chosen_leads") or []]
+
+
+def branches_line(state: Dict[str, Any]) -> Dict[str, Any]:
+    """note_branches: {per_note {id: {branches {bid: {when, met}}, chosen, why}}, line_from, subordinate_from, lead,
+    subordinate, held {lead, subordinate: the labels the line step was offered}}."""
+    rec = state.get(BRANCHES_KEY) if isinstance(state.get(BRANCHES_KEY), dict) else {}
+    return {"per_note": {k: {"branches": v.get("branches") or {}, "chosen": v.get("chosen"), "why": v.get("why") or ""}
+                         for k, v in (rec.get("per_note") or {}).items()},
+            "line_from": rec.get("line_from"), "subordinate_from": list(rec.get("subordinate_from") or []),
+            "lead": list(rec.get("lead") or []), "subordinate": list(rec.get("subordinate") or []),
+            **({"held": rec["held"]} if rec.get("held") else {})}
 
 
 # 79.19.40.24 (item 2): a reference to the note in the prose -- an orientation, a note, guidance, indications «given»
@@ -1306,13 +1584,16 @@ def lead_labels(applied: Sequence[Dict[str, Any]]) -> List[str]:
     return out
 
 
-def block(applied: Sequence[Dict[str, Any]]) -> str:
-    """The text the line step and the writer are shown: HEADING, RULE, each note's title and text; "" with none."""
+def block(applied: Sequence[Dict[str, Any]], lines: Optional[Dict[str, str]] = None) -> str:
+    """The text the line step and the writer are shown: HEADING, RULE, each note's title and text; "" with none.
+    79.19.40.53 (NOTE_BRANCHES): lines -- {note id: BRANCH_LINE}, put between a note's title and its text."""
     if not applied:
         return ""
     parts = [f"{HEADING}:\n{RULE}"]
     for note in applied:
-        parts.append(f"{str(note.get('title') or '').strip()}\n{str(note.get('text') or '').strip()}")
+        extra = (lines or {}).get(str(note.get("id")))
+        parts.append(f"{str(note.get('title') or '').strip()}\n" + (f"{extra}\n" if extra else "")
+                     + f"{str(note.get('text') or '').strip()}")
     return "\n\n".join(parts)
 
 
@@ -1351,6 +1632,8 @@ def prefetch(state: Dict[str, Any], wanted: Sequence[str]) -> List[str]:
     # else under the label the graph reads it by (fetch_form: a special law's archive name)
     by_id = {identity(x): x for x in have}
     wanted_ = fetch_labels(found) + (lead_labels(found) if note_lead() else [])     # 79.19.40.28: read the lead too
+    if note_lead() and branches_on():   # 79.19.40.53: every branch's lead (the chosen one leads, the others subordinate)
+        wanted_ += [b["lead"] for n in found for b in branches_of(n)]
     labels = list(dict.fromkeys(by_id.get(identity(x)) or fetch_form(x) for x in wanted_))
     state["distinction_prefetch"] = {"notes": [str(n["id"]) for n in found], "articles": labels, "rito": rito,
                                      **({"facts_first": [k for k, v in plog["by"].items() if v == "facts_first"]}
@@ -1404,25 +1687,45 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
     lead: List[str] = []
     lead_out: Dict[str, str] = {}
     lead_fit: Dict[str, str] = {}
+    # 79.19.40.53 (NOTE_BRANCHES): the branch the facts settle -- its «lead» a note «lead» (the first note's), the other
+    # branches' and the other notes' chosen ones subordinate candidates; {} with the switch off
+    branched = branch_record(state, applied, log) if branches_on() else {}
+    sub: List[str] = []
+    branch_lead: List[str] = []
     if note_lead():
-        for x in lead_labels(applied):
+        for x in lead_labels(applied) + list(branched.get("lead") or []):
             n = by_norm.get(identity(x))
             if n is None:
                 lead_out[x] = "non è un record (non letto, o gate della scomposizione)"
                 continue
+            if str(n["article"]) in lead:
+                continue
             lead.append(str(n["article"]))
+            if x in (branched.get("lead") or []):
+                branch_lead.append(str(n["article"]))
             lead_fit[str(n["article"])] = "no verificato" if n.get("fit_no_verified") else \
                 "no" if line_step.said_no(n) else str((n.get("fit_check") or {}).get("fit") or n.get("fit") or "")
+        for x in branched.get("subordinate") or []:
+            n = by_norm.get(identity(x))
+            if n is None:
+                lead_out[x] = "non è un record (non letto, o gate della scomposizione)"
+            elif str(n["article"]) not in lead and str(n["article"]) not in sub:
+                sub.append(str(n["article"]))
+    if branched:
+        branched["held"] = {"lead": branch_lead, "subordinate": sub}
     if dir_load_on():           # 79.19.40.51 (part 1): where each applied note came from
         log["source"] = {str(n["id"]): source_of(n["id"]) for n in applied}
     out = {**log, "candidates": candidates, "not_candidates": refused, "writer": writer,
            "prefetched": list((state.get("distinction_prefetch") or {}).get("articles") or []),
            **({"lead": lead, "lead_fit": lead_fit} if lead else {}),
            **({"lead_not_held": lead_out} if lead_out else {}),
-           "block": block(applied)}
+           **({"branch_subordinate": sub} if sub else {}),
+           "block": block(applied, branched.get("lines") if branched else None)}
     state["distinction_notes"] = out
     inp["distinction"] = {"block": out["block"], "articles": candidates, "ids": log["applied"],
-                          **({"lead": lead} if lead else {})}
+                          **({"lead": lead} if lead else {}),
+                          **({"branch_lead": branch_lead} if branch_lead else {}),      # 79.19.40.53
+                          **({"subordinate": sub} if sub else {})}
     _log(EVENT, {k: v for k, v in out.items() if k != "block"})
     return out
 
@@ -1479,7 +1782,8 @@ def must_use_articles(state: Dict[str, Any]) -> List[str]:
     applied = [by_id[i] for i in got["applied"] if i in by_id]
     held = {identity(x): str(x) for x in list(got.get("lead") or []) + list(got.get("writer") or [])}
     out: List[str] = []
-    for x in lead_labels(applied) + [y for n in applied for y in main_line_articles(n)]:
+    chosen = branch_leads_chosen(state)     # 79.19.40.53 (NOTE_BRANCHES): each chosen branch's «lead»; [] off
+    for x in lead_labels(applied) + chosen + [y for n in applied for y in main_line_articles(n)]:
         label = held.get(identity(x), str(x))
         if identity(label) not in {identity(y) for y in out}:
             out.append(label)

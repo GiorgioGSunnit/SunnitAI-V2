@@ -913,6 +913,27 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **A note's branch picked from facts (79.19.40.53; NOTE_BRANCHES, off).**
+  - **Branches are judged only in `NOTE_FACTS_EACH`'s call.** With it off no branch fact is asked and none is chosen
+    (logged «fatti dei rami non giudicati»); `NOTE_FACTS_CHECK`'s batched call does not show them.
+  - **Exactly one branch, every fact.** Two branches met is no choice, as none met; a branch with one fact found and
+    one not is not met. A sentence id the call did not show is «no».
+  - **The branches are read only for a note that applies.** A note refused by its own facts or not-facts has no
+    chosen branch, whatever its branch facts got (logged «nota non applicata»).
+  - **A lead the corpus does not hold is not offered**, chosen or subordinate (logged `lead_not_held`, as a note
+    `lead` today); the line step then has no lead from that note.
+  - **«Not the line» is enforced by code** when a subordinate branch is named «linea»: read as «subordinata», the
+    chosen branch's lead set as the line if no other line remains. A fixed charge still leads when it is one of them.
+  - **Two notes with chosen branches.** The first in the notes' order (match's: more groups, then the note naming the
+    best-graded candidate, then the file; with `NOTE_FACTS_EACH` more facts first, then the judging order) gives the
+    line. A note-level `lead` of another applied note stays a lead as today, so with `NOTE_LEAD_ONLY` the line may
+    be that note's lead.
+  - **`WRITER_MUST_USE` requires each chosen branch's lead**, the second note's (subordinate) one too; the other
+    branches' leads are not required.
+  - **Data-file notes are not checked by the loader.** A data note with bad branches loads; its branches are ignored
+    and the reason logged.
+  - **The line quotes the case's sentences as the call saw them** (the request's pieces left out), each once, in the
+    case's order, without the closing full stop.
 - **Acts in one go, every part of a request (79.19.40.52; ACT_PICK_TEMPLATE, ACT_CHOOSE_BY_STAGE, REQUEST_ALL_PARTS,
   off).**
   - **The stages are read by words, in Italian.** Each table stage is established by code: the blueprint's stage box

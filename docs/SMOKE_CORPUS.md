@@ -171,15 +171,16 @@ An invented case and cards (the articles, lines and sentences invented); the lin
 venv/bin/python scripts/smoke_corpus.py notes --env .env.v45
 ```
 
-Read-only. It reads the data file's notes and the folder's (`NOTES_DIR`, unset: the state folder's `note`) whatever `NOTES_DIR_LOAD` says, and checks every article of every note's groups, `fetch` and `lead` against the corpus with the charge fetch's graph read (a READ session, nothing written). It prints: the folder, the switches as read, the counts (data, folder, replaced, skipped); one line per rito with its notes; each skipped note with its file and reason; one line per note that has an article the corpus does not hold or a number its text names outside its groups and `fetch`; a summary. Exit code 0 when it ran, 2 when it could not (settings, graph).
+Read-only. It reads the data file's notes and the folder's (`NOTES_DIR`, unset: the state folder's `note`) whatever `NOTES_DIR_LOAD` says, and checks every article of every note's groups, `fetch` and `lead` against the corpus with the charge fetch's graph read (a READ session, nothing written). It prints: the folder, the switches as read, the counts (data, folder, replaced, skipped); one line per rito with its notes; each skipped note with its file and reason; one line per note that has an article the corpus does not hold or a number its text names outside its groups and `fetch`; 79.19.40.53 (`NOTE_BRANCHES`): one line per note with `branches`, whatever the switch, with their count and every branch `lead` the corpus does not hold; a summary. Exit code 0 when it ran, 2 when it could not (settings, graph).
 
 An invented folder (the ids and articles invented); the lines show the shape only, they are not results:
 
 ```
-{"folder": "/opt/chatbot/state/note", "folder_absent": false, "switches": {"NOTES_DIR_LOAD": false, "DISTINCTION_NOTES": "approved", "NOTE_FACTS_EACH": false}, "data": 17, "folder_notes": 2, "replaced": [], "skipped": 1}
+{"folder": "/opt/chatbot/state/note", "folder_absent": false, "switches": {"NOTES_DIR_LOAD": false, "DISTINCTION_NOTES": "approved", "NOTE_FACTS_EACH": false, "NOTE_BRANCHES": false}, "data": 17, "folder_notes": 2, "replaced": [], "skipped": 1}
 {"rito": "penale", "notes": 9, "ids": ["furto_esercizio_commerciale", "…", "nota_prova"]}
 {"skipped": {"id": "nota_rotta", "file": "penale_01.json", "index": 3, "why": "«facts» ha 4 voci (da 1 a 3)"}}
 {"note": "nota_prova", "source": "folder", "not_in_corpus": ["12 d.lgs. 99/2099"], "text_numbers_not_in_note": ["61"]}
+{"note": "nota_rami", "branches": 3, "branch_lead_not_in_corpus": ["13 d.lgs. 99/2099"]}
 {"summary": "notes", "loaded": 19, "skipped": 1, "articles": 140, "not_in_corpus": 1, "text_numbers_not_in_note": 1}
 ```
 

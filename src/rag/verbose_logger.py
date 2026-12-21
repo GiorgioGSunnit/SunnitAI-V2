@@ -22,6 +22,7 @@ FULL_EVENT_KEYS = {"line_pool": None, "line_candidates": None, "line_candidate_o
                    # 79.19.40.52: uncut -- act_choice's own fields only (today's line, with the switches off, as before)
                    "act_choice": {"named_act", "candidates", "picked", "why", "asked"},
                    "act_by_stage": None, "request_parts": None,
+                   "note_branches": None, "line_note_branch_sub": None,       # 79.19.40.53: uncut
                    # 79.19.40.48.1 (part 1): the timings' five fields whole, and the calls per stage
                    "interactive_single_shot_timings": {"round1", "round1_stages", "answer", "answer_stages", "counters"},
                    "stage_calls": None, "given_by_frame": None,
