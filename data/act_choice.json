@@ -1,0 +1,184 @@
+{
+ "_about": "79.19.40.52 (ACT_CHOOSE_BY_STAGE). Quale atto redigere quando la richiesta chiede un atto senza nominarlo («l'atto più opportuno»). Una riga vale quando l'area, la parte assistita e la fase coincidono; vale la prima riga che coincide. La fase è letta dal codice (src/rag/act_choice.py: la fase del blueprint e le parole del caso), mai dal modello; «clients» e «stages» danno le parole stampate nella riga «Atto scelto: … Perché: <parte> — <fase>.». Contenuto: indicazioni giuridiche scritte da noi (Code), in bozza; non sono dell'avvocato. Si corregge qui, senza una nuova build.",
+ "status": "bozza",
+ "clients": {
+  "imputato": "imputato",
+  "indagato": "indagato",
+  "persona_offesa": "persona offesa",
+  "qualsiasi": "qualunque parte",
+  "convenuto": "convenuto",
+  "debitore": "debitore ingiunto",
+  "parte_soccombente": "parte soccombente",
+  "debitore_o_terzo": "debitore o terzo",
+  "lavoratore_o_datore": "lavoratore o datore di lavoro",
+  "attore": "attore",
+  "privato": "privato",
+  "amministrazione_o_controinteressato": "amministrazione o controinteressato"
+ },
+ "stages": {
+  "condanna_primo_grado": "condanna in primo grado",
+  "sentenza_appello": "sentenza d'appello",
+  "misura_cautelare_personale": "misura cautelare personale applicata",
+  "avviso_415bis": "avviso di conclusione delle indagini (art. 415-bis c.p.p.)",
+  "richiesta_archiviazione": "il pubblico ministero ha chiesto l'archiviazione",
+  "nessun_procedimento": "nessun procedimento ancora avviato",
+  "irrevocabile_esecuzione": "sentenza irrevocabile, questione sull'esecuzione o sulla confisca",
+  "causa_pendente": "causa pendente in primo grado",
+  "cautelare_pendente": "procedimento cautelare pendente",
+  "decreto_ingiuntivo": "decreto ingiuntivo notificato",
+  "sentenza_primo_grado": "sentenza di primo grado",
+  "esecuzione_iniziata": "esecuzione forzata iniziata",
+  "lavoro_nessuna_causa": "controversia di lavoro, nessuna causa pendente",
+  "nessuna_causa": "nessuna causa pendente",
+  "atto_lesivo": "provvedimento, diniego o aggiudicazione che lede il privato",
+  "silenzio": "silenzio dell'amministrazione",
+  "ricorso_tar_pendente": "ricorso pendente davanti al TAR",
+  "sentenza_tar": "sentenza del TAR"
+ },
+ "rows": [
+  {
+   "id": "P1",
+   "area": "penale",
+   "client": "imputato",
+   "stage": "condanna_primo_grado",
+   "act": "Atto di appello",
+   "status": "bozza"
+  },
+  {
+   "id": "P2",
+   "area": "penale",
+   "client": "imputato",
+   "stage": "sentenza_appello",
+   "act": "Ricorso per cassazione",
+   "status": "bozza"
+  },
+  {
+   "id": "P3",
+   "area": "penale",
+   "client": "indagato",
+   "stage": "misura_cautelare_personale",
+   "act": "Richiesta di riesame",
+   "status": "bozza"
+  },
+  {
+   "id": "P4",
+   "area": "penale",
+   "client": "indagato",
+   "stage": "avviso_415bis",
+   "act": "Memoria difensiva ex art. 415-bis c.p.p.",
+   "status": "bozza"
+  },
+  {
+   "id": "P5",
+   "area": "penale",
+   "client": "persona_offesa",
+   "stage": "richiesta_archiviazione",
+   "act": "Opposizione alla richiesta di archiviazione",
+   "status": "bozza"
+  },
+  {
+   "id": "P6",
+   "area": "penale",
+   "client": "persona_offesa",
+   "stage": "nessun_procedimento",
+   "act": "Atto di querela",
+   "status": "bozza"
+  },
+  {
+   "id": "P7",
+   "area": "penale",
+   "client": "qualsiasi",
+   "stage": "irrevocabile_esecuzione",
+   "act": "Incidente di esecuzione",
+   "status": "bozza"
+  },
+  {
+   "id": "C1",
+   "area": "civile",
+   "client": "convenuto",
+   "stage": "causa_pendente",
+   "act": "Comparsa di costituzione e risposta",
+   "status": "bozza"
+  },
+  {
+   "id": "C2",
+   "area": "civile",
+   "client": "convenuto",
+   "stage": "cautelare_pendente",
+   "act": "Memoria di costituzione nel procedimento cautelare",
+   "status": "bozza"
+  },
+  {
+   "id": "C3",
+   "area": "civile",
+   "client": "debitore",
+   "stage": "decreto_ingiuntivo",
+   "act": "Atto di citazione in opposizione a decreto ingiuntivo",
+   "status": "bozza"
+  },
+  {
+   "id": "C4",
+   "area": "civile",
+   "client": "parte_soccombente",
+   "stage": "sentenza_primo_grado",
+   "act": "Atto di appello",
+   "status": "bozza"
+  },
+  {
+   "id": "C5",
+   "area": "civile",
+   "client": "debitore_o_terzo",
+   "stage": "esecuzione_iniziata",
+   "act": "Ricorso in opposizione all'esecuzione o agli atti esecutivi",
+   "status": "bozza"
+  },
+  {
+   "id": "C6",
+   "area": "civile",
+   "client": "lavoratore_o_datore",
+   "stage": "lavoro_nessuna_causa",
+   "act": "Ricorso ex art. 414 c.p.c.",
+   "status": "bozza"
+  },
+  {
+   "id": "C7",
+   "area": "civile",
+   "client": "attore",
+   "stage": "nessuna_causa",
+   "act": "Atto di citazione",
+   "status": "bozza"
+  },
+  {
+   "id": "A1",
+   "area": "amministrativo",
+   "client": "privato",
+   "stage": "atto_lesivo",
+   "act": "Ricorso al TAR",
+   "status": "bozza"
+  },
+  {
+   "id": "A2",
+   "area": "amministrativo",
+   "client": "privato",
+   "stage": "silenzio",
+   "act": "Ricorso avverso il silenzio (art. 117 c.p.a.)",
+   "status": "bozza"
+  },
+  {
+   "id": "A3",
+   "area": "amministrativo",
+   "client": "amministrazione_o_controinteressato",
+   "stage": "ricorso_tar_pendente",
+   "act": "Memoria di costituzione in giudizio",
+   "status": "bozza"
+  },
+  {
+   "id": "A4",
+   "area": "amministrativo",
+   "client": "parte_soccombente",
+   "stage": "sentenza_tar",
+   "act": "Appello al Consiglio di Stato",
+   "status": "bozza"
+  }
+ ]
+}

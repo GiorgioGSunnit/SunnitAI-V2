@@ -26,6 +26,12 @@ Subcommands (docs/SMOKE_CORPUS.md has one example of each):
                                        ones replaced, the ones skipped and why, per note every article of its groups,
                                        «fetch» and «lead» the corpus does not hold (the charge fetch's graph read), and
                                        every article number its text names that is not in its groups or «fetch»
+  act --case PATH [--env F]            79.19.40.52: the request as the API serves it up to the choice of the act
+                                       and of its template, nothing drafted -- the intake (the blueprint, its parts),
+                                       the act's analysis and choice (prepared), the catalogue search on the act's
+                                       name; ACT_PICK_TEMPLATE, ACT_CHOOSE_BY_STAGE and REQUEST_ALL_PARTS read on in
+                                       this process alone (the environment untouched): the act_choice, act_by_stage
+                                       and request_parts lines, then the route, the act and the template
   line --case PATH [--env F] [--compare]
                                        79.19.40.45 (part 5): the pipeline on the case up to the line step, stopped
                                        there (no answer written): the frame's rito and the stated charge or the
@@ -45,8 +51,8 @@ Subcommands (docs/SMOKE_CORPUS.md has one example of each):
                                        candidates of each run (the model called again: two runs)
 
 Exit code: 0 done; 1 the step found nothing (fetch: an article not read; same-unit: no unit; name-step: nothing by
-either road; frame: status not ok; role: no id; line: the line step not reached, or no lead); 2 the step could not
-run (settings, graph, model).
+either road; frame: status not ok; role: no id; line: the line step not reached, or no lead; act: the request not routed
+to the act); 2 the step could not run (settings, graph, model).
 
 «line» runs the pipeline's own functions (interactive_flow.request_case_first, as the API serves one request) and
 stops it when the line step returns: the writer, the rulings check and the article trace never run, and the reading
@@ -482,6 +488,89 @@ def no_lead_why(got: Dict[str, Any], seen: Sequence[tuple]) -> str:
     return f"status {step.get('status') or ''}: {step.get('error') or 'nessuna linea'}".strip()
 
 
+# --- act (79.19.40.52) ----------------------------------------------------------------------------------------------------
+
+def act_switches(on: bool):
+    """A context: ACT_PICK_TEMPLATE, ACT_CHOOSE_BY_STAGE and REQUEST_ALL_PARTS read as «on» in this process alone (the
+    environment untouched), restored after."""
+    import contextlib
+    from src.rag import act_choice, request_blueprint
+
+    @contextlib.contextmanager
+    def ctx():
+        own = (act_choice.pick_on, act_choice.by_stage_on, request_blueprint.all_parts_on)
+        act_choice.pick_on = act_choice.by_stage_on = request_blueprint.all_parts_on = (lambda: on)
+        try:
+            yield
+        finally:
+            act_choice.pick_on, act_choice.by_stage_on, request_blueprint.all_parts_on = own
+    return ctx()
+
+
+def run_to_act(text: str, classify=None, request_intake=None, single_shot=None) -> Dict[str, Any]:
+    """The request up to the choice of the act and of its template, nothing drafted: intake.request_intake (the API's
+    function), the act's analysis (interactive_flow.single_shot: the «atto» form writes no opinion, prepared chooses
+    the act), then the catalogue search on the act's name (classify: tests; else document_generation's) and the
+    template pick -- the drafting (act_drafting.on_template's generation) never runs. {"seen": the log lines, "route",
+    "prep", "candidates", "picked"}."""
+    from src.rag import act_choice, act_drafting, intake, interactive_flow as flow, reading_store, request_blueprint
+    from src.rag import verbose_logger
+    seen: List[tuple] = []
+    own = verbose_logger.vlog
+
+    def keep(event, data=None, duration_ms=None):          # captured, never printed
+        seen.append((event, copy.deepcopy(data)))
+
+    got: Dict[str, Any] = {"route": "", "prep": None, "candidates": [], "picked": None}
+    verbose_logger.vlog = keep
+    try:
+        with reading_store.no_write():                      # read-only: the store is read, never written
+            res = (request_intake or intake.request_intake)(text)
+            got["route"] = str(res.get("route") or "")
+            if got["route"] == request_blueprint.ROUTE_ACT:
+                body, req = flow.entry_args(text, None)
+                prep = (single_shot or flow.single_shot)(body, "it", req, intake=res)
+                got["prep"] = prep
+                if isinstance(prep, dict) and prep.get("kind") == "act" and (prep.get("choice") or {}).get("act") \
+                        and not prep.get("not_drafted"):
+                    if classify is None:
+                        from src.rag.document_generation import classify_system_template
+                        classify = lambda q: classify_system_template(q, "it", top_k=5)     # noqa: E731
+                    cands = act_drafting._candidates(classify(act_drafting.template_query(prep["brief"])))
+                    pick = act_choice.picked(cands)
+                    used = act_drafting.USED_SKELETON if not cands else act_drafting.USED_TEMPLATE if (
+                        pick is not None or len(cands) == 1) else act_drafting.USED_VARIANTS
+                    act_choice.log_choice(act_choice.choice_line(prep, cands, pick, used))
+                    got.update(candidates=cands, picked=pick)
+    finally:
+        verbose_logger.vlog = own
+    got["seen"] = seen
+    return got
+
+
+def cmd_act(args, classify=None, request_intake=None, single_shot=None) -> int:
+    """79.19.40.52: the act's choice on one case (read-only; nothing drafted)."""
+    from src.rag import act_choice, request_blueprint
+    text = Path(args.case).read_text(encoding="utf-8")
+    with act_switches(True):
+        emit({"switches": {"ACT_PICK_TEMPLATE": act_choice.pick_on(), "ACT_CHOOSE_BY_STAGE": act_choice.by_stage_on(),
+                           "REQUEST_ALL_PARTS": request_blueprint.all_parts_on()},
+              "min_score": act_choice.min_score()})
+        got = run_to_act(text, classify, request_intake, single_shot)
+    seen = got["seen"]
+    for event in (act_choice.CHOICE_EVENT, act_choice.STAGE_EVENT, request_blueprint.PARTS_EVENT):
+        line = next((d for e, d in reversed(seen) if e == event), None)
+        emit({event: line})
+    prep = got.get("prep") if isinstance(got.get("prep"), dict) else {}
+    act = ((prep or {}).get("choice") or {}).get("act") or {}
+    pick = got.get("picked") or {}
+    cands = got.get("candidates") or []
+    emit({"route": got["route"], "act": act.get("name") or None, "source": ((prep or {}).get("choice") or {}).get(
+        "source"), "template": pick.get("key") or (cands[0].get("key") if len(cands) == 1 else None),
+          "question": bool((prep or {}).get("answer")) or (len(cands) >= 2 and not pick), "drafted": False})
+    return 0 if got["route"] == request_blueprint.ROUTE_ACT else 1
+
+
 def main(argv: Sequence[str] = ()) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--env", default="", help="an env file loaded first (never printed)")
@@ -509,6 +598,9 @@ def main(argv: Sequence[str] = ()) -> int:
     p.add_argument("--env", dest="env_after", default=None, help="an env file loaded first (never printed)")
     p = sub.add_parser("notes")
     p.add_argument("--env", dest="env_after", default=None, help="an env file loaded first (never printed)")
+    p = sub.add_parser("act")
+    p.add_argument("--case", required=True, help="a text file with the case and its request, as a user would send it")
+    p.add_argument("--env", dest="env_after", default=None, help="an env file loaded first (never printed)")
     p = sub.add_parser("line")
     p.add_argument("--case", required=True, help="a text file with the case, as a user would send it")
     p.add_argument("--compare", action="store_true", help="also the lead with every switch off")
@@ -516,7 +608,8 @@ def main(argv: Sequence[str] = ()) -> int:
     args = ap.parse_args(list(argv) or None)
     _setup(getattr(args, "env_after", None) or args.env)
     run = {"fetch": cmd_fetch, "same-unit": cmd_same_unit, "name-step": cmd_name_step, "frame": cmd_frame,
-           "role": cmd_role, "line": cmd_line, "pairs": cmd_pairs, "cards": cmd_cards, "notes": cmd_notes}[args.cmd]
+           "role": cmd_role, "line": cmd_line, "pairs": cmd_pairs, "cards": cmd_cards, "notes": cmd_notes,
+           "act": cmd_act}[args.cmd]
     try:
         return run(args)
     except Exception as exc:        # noqa: BLE001 -- the step could not run: said, the settings never printed

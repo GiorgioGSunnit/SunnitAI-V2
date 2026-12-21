@@ -124,5 +124,21 @@
       "\\bf(?:are|a|anno|atto|accia)\\s+ricorso\\s+(?:al|alla|allo|ai|agli|alle|all['’])"
     ],
     "asking_verbs": "\\b(?:vorrei|voglio|vogliamo|vorremmo|chiedo|chiediamo|ho\\s+bisogno|abbiamo\\s+bisogno|puoi|potresti|può|potrebbe|rediga|redigano|predisponga|predispongano|prepari|preparino|scriva|scrivano|stenda|stendano|si\\s+redig\\w*|si\\s+predispong\\w*|si\\s+prepar\\w*|il\\s+candidat[oa])\\b"
+  },
+  "all_parts": {
+    "_about": "79.19.40.52 (part 3, REQUEST_ALL_PARTS; bozza): the forms that name one more part of a request beside a kind the rules already read -- «azioni esperibili», «rimedi», «tutela» (not «a tutela di»: the client's form) as the opinion part («parere», with its line and remedies); «individui le fattispecie» as the institutes part. Read only with the switch on and only when the rules read another kind: a request of one part is read as today.",
+    "status": "bozza",
+    "kinds": {
+      "parere": [
+        "\\bazion[ei]\\s+(?:giudiziari[ae]\\s+|legal[ei]\\s+)?(?:esperibil|proponibil|possibil|praticabil|azionabil|intraprendibil)\\w*",
+        "\\bazion[ei]\\s+da\\s+(?:intraprendere|proporre|esperire)\\b",
+        "\\brimed[io]\\b",
+        "(?<!\\ba )(?<!\\bin )\\btutel[ae]\\b"
+      ],
+      "istituti": [
+        "\\b(?:individu|indich|indic[ah]|illustr|esamin|inquadr|qualific|ricostru|delin)\\w*\\b[^.?!;]{0,60}?\\bfattispeci\\w*",
+        "\\bquali\\s+fattispeci\\w*"
+      ]
+    }
   }
 }

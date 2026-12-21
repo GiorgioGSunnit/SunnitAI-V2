@@ -1057,6 +1057,12 @@ def read(message: str, upload: str = "", intake_result: Optional[Dict[str, Any]]
         found = set(kinds) | set(object_kinds(objects))
         kinds = [k for k in order if k in found] + [k for k in kinds if k not in order]
     unsettled_verb = writes and not object_kinds(objects)     # part 1: a verb that governs nothing nameable
+    if kinds and all_parts_on():        # 79.19.40.52 (part 3): one more part beside a kind the rules read
+        more = [k for k in parts_kinds(req_text) if k not in kinds]
+        if more:
+            order = [k for k in kinds_data().get("precedence") or ASKED]
+            found = set(kinds) | set(more)
+            kinds = [k for k in order if k in found] + [k for k in found if k not in order]
     why = ""
     case_given = given in CASE_GIVEN
     if settled:                 # 79.19.40.49 (part 2): the user's reply to the confirmation question
@@ -1120,10 +1126,109 @@ def read(message: str, upload: str = "", intake_result: Optional[Dict[str, Any]]
         out["stage_title"] = reading["title_article"]
     if why:
         out["why"] = why
+    if all_parts_on() and len([asked] + also) >= 2:     # 79.19.40.52 (part 3): every part, in the order asked
+        out["parts"] = parts_order(req_text, [asked] + also, has_upload)
     if log:
         from .verbose_logger import vlog
         vlog(EVENT, out)
     return out
+
+
+# --- 79.19.40.52 (part 3, REQUEST_ALL_PARTS): every part of a request ---------------------------------------------------
+# A request asking more than one thing keeps every part: the file's «all_parts» forms (bozza) name one more part beside a
+# kind the rules read («esponga le azioni esperibili» beside «illustri gli istituti»: the opinion part); the parts are
+# ordered as the request asks them (the first words naming each) in the blueprint's «parts». What runs is the existing
+# composition -- the recipe row for «asked» and «also» (parere with also [istituti]: the opinion with «Istituti in gioco»;
+# each part's own recipe unchanged); the institutes section follows the opinion when the request asks the opinion first
+# (opinion_writer). An act with another part: the act's path as today -- the institutes in its premise, no opinion
+# written (logged, request_parts' «in_answer»). Off: nothing read, nothing logged.
+ALL_PARTS_FLAG = "REQUEST_ALL_PARTS"
+PARTS_EVENT = "request_parts"
+# what serves each part in the answer (log only, «bozza»)
+IN_PARERE = "il parere"
+IN_ISTITUTI_FIRST = "la sezione «Istituti in gioco», in apertura del parere"
+IN_ISTITUTI_AFTER = "la sezione «Istituti in gioco», dopo il parere"
+IN_ISTITUTI_FORM = "la forma degli istituti"
+IN_ISTITUTI_CLOSING = "la sezione «Iniziative per …» in chiusura, quando la richiesta nomina il cliente"
+IN_ATTO = "l'atto"
+IN_ATTO_ISTITUTI = "la premessa dell'atto («Istituti in breve»), prima dell'atto, come oggi"
+IN_ATTO_NOT = "non scritto: il percorso dell'atto oggi non lo scrive"
+IN_TODAY = "come oggi"
+
+
+def all_parts_on() -> bool:
+    return _on(ALL_PARTS_FLAG)
+
+
+def parts_kinds(text: str) -> List[str]:
+    """The kinds the file's «all_parts» forms name in the request's sentences."""
+    pats = ((kinds_data().get("all_parts") or {}).get("kinds") or {})
+    return [k for k, xs in pats.items() if k in ASKED and any(p.search(text or "") for p in _all(xs))]
+
+
+def _first_at(text: str, kind: str, upload: bool) -> Optional[int]:
+    data = kinds_data()
+    if kind in set(data.get("upload_only") or []) and not upload:
+        pats = []
+    else:
+        pats = list((data.get("kinds") or {}).get(kind) or [])
+    pats += list(((data.get("all_parts") or {}).get("kinds") or {}).get(kind) or [])
+    at = [m.end() for p in _all(pats) for m in [p.search(text or "")] if m]
+    return min(at) if at else None
+
+
+def parts_order(text: str, kinds: Sequence[str], upload: bool = False) -> List[str]:
+    """The kinds in the order the request asks them: by where the first form naming each ends in the request's sentences
+    (where the thing asked is named: a form may open on a verb that governs both, «esponga i rimedi e illustri gli
+    istituti»); a kind no form names (the model's reading) after them, in the file's precedence."""
+    order = [k for k in kinds_data().get("precedence") or ASKED]
+    rank = {k: i for i, k in enumerate(order)}
+    at = {k: _first_at(text, k, upload) for k in kinds}
+    return sorted(dict.fromkeys(kinds), key=lambda k: (at[k] is None, at[k] if at[k] is not None else 0,
+                                                       rank.get(k, len(order))))
+
+
+def opinion_first(bp: Optional[Dict[str, Any]]) -> bool:
+    """The request asks the opinion before the institutes (blueprint «parts»), with the switch on."""
+    parts = list((bp or {}).get("parts") or [])
+    return all_parts_on() and "parere" in parts and "istituti" in parts and \
+        parts.index("parere") < parts.index("istituti")
+
+
+def _in_answer(part: str, bp: Dict[str, Any]) -> str:
+    asked = bp.get("asked")
+    if asked == "parere":
+        if part == "parere":
+            return IN_PARERE
+        if part == "istituti":
+            return IN_ISTITUTI_AFTER if opinion_first(bp) else IN_ISTITUTI_FIRST
+    if asked == "istituti":
+        if part == "istituti":
+            return IN_ISTITUTI_FORM
+        if part == "parere":
+            return IN_ISTITUTI_CLOSING
+    if asked == "atto":
+        if part == "atto":
+            return IN_ATTO
+        if part == "istituti":
+            return IN_ATTO_ISTITUTI
+        if part == "parere":
+            return IN_ATTO_NOT
+    return IN_TODAY
+
+
+def parts_line(bp: Dict[str, Any]) -> Dict[str, Any]:
+    """The «request_parts» record: the parts in the order asked, and for each its own recipe row (route/form, as it
+    would run alone) and what serves it in this answer (the composed recipe)."""
+    parts = list(bp.get("parts") or [bp.get("asked")])
+    per = []
+    for k in parts:
+        row = recipe({"asked": k, "given": bp.get("given"), "also": []})
+        per.append({"part": k, "recipe": f"{row.get('route')}/{row.get('form')}", "in_answer": _in_answer(k, bp)})
+    composed = recipe(bp)
+    return {"parts": parts, "recipe_per_part": per,
+            "composed": f"{composed.get('route')}/{composed.get('form')}" + (
+                "+" + "+".join(composed.get("also") or []) if composed.get("also") else "")}
 
 
 # --- the recipe ------------------------------------------------------------------------------------------------------------
@@ -1159,6 +1264,9 @@ def applied(result: Dict[str, Any], message: str, upload: str = "", refers_to_up
     if object_decides_on() or settled:
         result = object_aligned(result, bp, upload, log=log)
     out = _recipe_applied(result, bp, upload, refers_to_upload)
+    if log and all_parts_on():          # 79.19.40.52 (part 3): the parts and what serves each, once per answer
+        from .verbose_logger import vlog
+        vlog(PARTS_EVENT, parts_line(bp))
     if confirm_on() and not settled:
         why = confirm_reasons(bp, result, message)
         if why:
@@ -1489,7 +1597,10 @@ def request_line(bp: Optional[Dict[str, Any]], drafted_act: str = "") -> str:
     name = str(drafted_act or (bp.get("act") or {}).get("name") or "")
     drafting = bool(drafted_act) or act_drafting.drafting_on()
     parts, off = [], False
-    for kind in [bp["asked"]] + [k for k in bp.get("also") or [] if k != bp["asked"]]:
+    kinds = [bp["asked"]] + [k for k in bp.get("also") or [] if k != bp["asked"]]
+    if all_parts_on() and set(bp.get("parts") or []) == set(kinds):     # 79.19.40.52 (part 3): in the order asked
+        kinds = list(bp["parts"])
+    for kind in kinds:
         if kind == "atto":
             if drafting and name:
                 parts.append(STATED_ACT_DRAFTED.format(name=name))

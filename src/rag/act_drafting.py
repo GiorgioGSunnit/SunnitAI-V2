@@ -43,6 +43,7 @@ ACT_EVENT = "act_drafting"
 TABLE_FILE = os.path.join(_DATA, "act_by_stage.json")
 SKELETON_FILE = os.path.join(_DATA, "act_skeleton.json")
 SOURCE_NAMED, SOURCE_TABLE, SOURCE_ASKED = "named", "table", "asked_user"
+SOURCE_STAGE = "stage_table"       # 79.19.40.52 (part 2, ACT_CHOOSE_BY_STAGE): data/act_choice.json's row
 SPLIT_TOKENS = 6000         # the whole act's prompt above it: one writer call per section
 TERM_RE = re.compile(r"\b(?:termin\w*|entro|giorni|decadenz\w*|scadenz\w*|prescrizion\w*)\b", re.IGNORECASE)
 
@@ -531,12 +532,29 @@ def _stage_ok(row: Dict[str, Any], stage: str) -> bool:
     return stage in (stages if isinstance(stages, list) else [stages])
 
 
-def choose(blueprint: Dict[str, Any], posture: Dict[str, Any], case: str) -> Dict[str, Any]:
-    """{"source", "rows_matched" [row index], "acts" [{name, article, why}], "act" (the one, or None)}."""
+def choose(blueprint: Dict[str, Any], posture: Dict[str, Any], case: str, state: Optional[Dict[str, Any]] = None,
+           act_path: bool = False) -> Dict[str, Any]:
+    """{"source", "rows_matched" [row index], "acts" [{name, article, why}], "act" (the one, or None)}.
+    79.19.40.52 (part 2, ACT_CHOOSE_BY_STAGE, act_path only -- prepared for an act, never the opinion's offer): an act
+    not named is first looked up in data/act_choice.json by area, side and stage (act_choice.by_stage) -- a row: that
+    act (source SOURCE_STAGE, its client and stage labels for the answer's line); none: today's choice below. Logged
+    «act_by_stage» once. With either of the build's switches on, the act path's «act_choice» line is written later,
+    once, in the build's form (act_choice.choice_line): the choice is kept for it, not logged here."""
+    from . import act_choice
     act = (blueprint or {}).get("act") or {}
+    staged: Optional[Dict[str, Any]] = None
+    out: Optional[Dict[str, Any]] = None
+    if act_path and act_choice.by_stage_on():
+        staged = act_choice.by_stage(state or {}, blueprint or {}, posture or {}, case)
+        if act.get("named") and act.get("name"):
+            staged = {**staged, "row_id": None, "act": "", "why": act_choice.NAMED}
     if act.get("named") and act.get("name"):
         acts = [{"name": str(act["name"]), "article": "", "why": ""}]
         out = {"source": SOURCE_NAMED, "rows_matched": [], "acts": acts, "act": acts[0]}
+    elif staged and staged.get("act"):
+        acts = [{"name": staged["act"], "article": "", "why": "", "row_id": staged["row_id"],
+                 "client_label": staged.get("client_label") or "", "stage_label": staged.get("stage_label") or ""}]
+        out = {"source": SOURCE_STAGE, "rows_matched": [], "acts": acts, "act": acts[0]}
     else:
         family = str((posture or {}).get("family") or (posture or {}).get("rito") or "")
         family = "penale" if family.startswith("penale") else family
@@ -558,8 +576,11 @@ def choose(blueprint: Dict[str, Any], posture: Dict[str, Any], case: str) -> Dic
                                  "why": str(a.get("why") or "")})
         one = acts[0] if len(acts) == 1 else None
         out = {"source": SOURCE_TABLE if one else SOURCE_ASKED, "rows_matched": matched, "acts": acts, "act": one}
-    _vlog("act_choice", {"source": out["source"], "rows_matched": out["rows_matched"],
-                         "acts": [a["name"] for a in out["acts"]]})
+    if staged is not None:
+        act_choice.log_stage(staged, fallback_question=not out.get("act"))
+    if not (act_path and act_choice.new_log()):
+        _vlog("act_choice", {"source": out["source"], "rows_matched": out["rows_matched"],
+                             "acts": [a["name"] for a in out["acts"]]})
     return out
 
 
@@ -608,6 +629,9 @@ def act_line(choice: Dict[str, Any]) -> str:
         return ""
     if choice.get("source") == SOURCE_TABLE:
         return ACT_FROM_TABLE.format(name=act["name"], article=act.get("article") or "-", why=act.get("why") or "")
+    if choice.get("source") == SOURCE_STAGE:          # 79.19.40.52 (part 2): «Atto scelto: … Perché: … — ….»
+        from . import act_choice
+        return act_choice.chosen_line(act)
     return ACT_FROM_REQUEST.format(name=act["name"])
 
 
@@ -620,17 +644,18 @@ def ask_text(choice: Dict[str, Any]) -> str:
     return ASK_NONE
 
 
-def compose(prep: Dict[str, Any], body: str = "", line: str = "") -> str:
+def compose(prep: Dict[str, Any], body: str = "", line: str = "", head: str = "") -> str:
     """The answer: the act chosen (and why), the premise, then the act (body) -- or, with no act, the premise and the
-    question; line: a closing line (NO_TEMPLATE_LINE)."""
+    question; line: a closing line (NO_TEMPLATE_LINE). 79.19.40.52 (part 1, ACT_PICK_TEMPLATE): head -- the template
+    used and the others (act_choice.pick_line), after the act's line; "" otherwise."""
     choice = prep.get("choice") or {}
     if not choice.get("act"):
         return "\n\n".join(x for x in (prep.get("premise") or "", ask_text(choice)) if x)
     from . import request_blueprint     # 79.19.40.49 (part 3, ANSWER_STATES_REQUEST): the request read, first
     stated = request_blueprint.request_line(prep.get("blueprint") or {"asked": "atto"},
                                             drafted_act=str(choice["act"].get("name") or ""))
-    return "\n\n".join(x for x in (stated, act_line(choice), prep.get("premise") or "", (body or "").strip(), line)
-                       if x)
+    return "\n\n".join(x for x in (stated, act_line(choice), head, prep.get("premise") or "", (body or "").strip(),
+                                     line) if x)
 
 
 def named_section(state: Dict[str, Any], case: str = "") -> str:
@@ -1044,9 +1069,11 @@ def grounds_heading_in(sections: Sequence[Dict[str, Any]]) -> bool:
 
 # --- the analysis' end: what the API needs for steps 3 and 4 ---------------------------------------------------------
 
-def prepared(state: Dict[str, Any], seconds: float = 0.0) -> Dict[str, Any]:
+def prepared(state: Dict[str, Any], seconds: float = 0.0, act_path: bool = False) -> Dict[str, Any]:
     """single_shot's end for the «atto» form: {"kind": "act", "state", "blueprint", "brief", "choice", "premise",
-    "material" (in memory only: never saved), "answer" (the premise and the question when no act is chosen, else "")}."""
+    "material" (in memory only: never saved), "answer" (the premise and the question when no act is chosen, else "")}.
+    79.19.40.52: act_path -- the act asked (single_shot's «atto» form), not the opinion's offer (act_offer): the act by
+    stage (ACT_CHOOSE_BY_STAGE) and the build's «act_choice» line here when no act reaches the template step."""
     material = state.pop("act_material", None) or {}
     from . import request_blueprint            # 79.19.40.38 (part 3c): blueprint and posture on the title's stage
     request_blueprint.sync_stage(state)
@@ -1054,7 +1081,10 @@ def prepared(state: Dict[str, Any], seconds: float = 0.0) -> Dict[str, Any]:
     bp = dict((state.get("intake") or {}).get("blueprint") or {})
     b = brief(state, material)
     notes_log(state, b)                        # 79.19.40.51 (part 3): what the act was given of the applied notes
-    choice = choose(bp, state.get("posture") or {}, str(material.get("case") or ""))
+    from . import act_choice                   # 79.19.40.52: the act path's own reading, with this build's switches
+    on = act_path and act_choice.new_log()
+    choice = choose(bp, state.get("posture") or {}, str(material.get("case") or ""),
+                    **({"state": state, "act_path": True} if on else {}))
     if choice.get("act"):
         b["atto"] = choice["act"]["name"]
         if choice["act"].get("article"):        # 79.19.40.39 (part 2d): the act's governing article (the table's)
@@ -1077,6 +1107,11 @@ def prepared(state: Dict[str, Any], seconds: float = 0.0) -> Dict[str, Any]:
         # 79.19.40.41 (part 2e): the next message is read as the defence line the user indicates
         prep["pending"] = pending_of(prep, STAGE_DEFENCE)
         _vlog("act_not_drafted", {"why": "nessun motivo della difesa", "addebito": b.get("addebito") or []})
+    if on and (prep.get("answer") or prep.get("not_drafted")):
+        # 79.19.40.52: no template step follows -- the answer's one «act_choice» line, here
+        act_choice.log_choice(act_choice.choice_line(
+            prep, [], None, "", why=act_choice.WHY_NOT_DRAFTED if prep.get("not_drafted") else act_choice.WHY_QUESTION,
+            asked=True))
     return prep
 
 
@@ -1234,7 +1269,10 @@ def on_template(prep: Dict[str, Any], classify: Callable[[str], Any], generate: 
     """Step 4 for an act chosen (prep["choice"]["act"]): {"used", "body", "line", "draft", "doc_type", "case_details",
     "sources", "candidates", "pending" (the variants: what the next turn needs), "tokens" (the text act's, when one was
     written)}. classify(query) -> the catalogue's candidates (document_generation.classify_system_template); generate
-    (message, key) -> {"draft", "case_details", "sources", "doc_type"} (the API's _run_generation_sync)."""
+    (message, key) -> {"draft", "case_details", "sources", "doc_type"} (the API's _run_generation_sync).
+    79.19.40.52 (part 1, ACT_PICK_TEMPLATE): several templates and the best one reaching act_choice.min_score() -- that
+    one drafted, "head" the line naming it and the others (compose's head), "kept" the others (STAGE_ALTERNATIVES, kept
+    with the answer as «act_pending»), no "pending" and no "candidates"; the variants question otherwise, as today."""
     b = prep["brief"]
     material = prep.get("material") or {}
     query = template_query(b)
@@ -1253,6 +1291,8 @@ def on_template(prep: Dict[str, Any], classify: Callable[[str], Any], generate: 
                            "sources": [], "candidates": cands if len(cands) >= 2 else [], "pending": None,
                            "tokens": None}
     grounds = ""
+    from . import act_choice
+    pick = act_choice.picked(cands)         # 79.19.40.52 (part 1, ACT_PICK_TEMPLATE): None with the switch off
     if not cands:                                                       # 4.4 below the floor
         act = write_act(b, b.get("atto") or "", call, material=material)
         out.update(used=USED_SKELETON, body=act["text"], draft=act["text"], line=NO_TEMPLATE_LINE,
@@ -1267,6 +1307,21 @@ def on_template(prep: Dict[str, Any], classify: Callable[[str], Any], generate: 
         gen, grounds = _generated(b, key, generate, catalog, gtext)
         out.update(used=USED_TEMPLATE, body=gen["draft"], draft=gen["draft"], doc_type=key,
                    case_details=gen.get("case_details") or {}, sources=gen.get("sources") or [])
+    elif pick is not None:          # 79.19.40.52 (part 1): several templates, the best one reaches the score -- drafted
+        gtext = ""
+        if any(not grounds_heading_in(_sections_of(catalog, c["key"])) for c in cands):
+            gtext, g = _grounds_text(b, call, material)       # the others may be drafted later from the same brief
+            out["tokens"] = {k: g[k] for k in ("calls", "split", "tokens_in", "tokens_out")}
+        gen, grounds = _generated(b, pick["key"], generate, catalog, gtext)
+        others = [c for c in cands if c.get("key") != pick["key"]]
+        out.update(used=USED_TEMPLATE, body=gen["draft"], draft=gen["draft"], doc_type=pick["key"],
+                   case_details=gen.get("case_details") or {}, sources=gen.get("sources") or [], candidates=[],
+                   head=act_choice.pick_line(pick, cands))
+        out["kept"] = {"stage": STAGE_ALTERNATIVES, "brief": b, "premise": prep.get("premise") or "",
+                       "choice": prep.get("choice") or {}, "used": pick["key"],
+                       "candidates": [{k: c.get(k) for k in ("key", "label", "sublabel", "codice", "score")}
+                                      for c in others],
+                       "grounds_text": gtext, "query": query}
     else:                                                               # the variants question, as today
         gtext = ""
         if any(not grounds_heading_in(_sections_of(catalog, c["key"])) for c in cands):
@@ -1279,21 +1334,28 @@ def on_template(prep: Dict[str, Any], classify: Callable[[str], Any], generate: 
                                          for c in cands],
                           "grounds_text": gtext, "query": query}
     _vlog("act_template", {"query": query, "best": best, "floor": floor, "used": out["used"],
-                           "candidates": [c["key"] for c in cands], "grounds": grounds or None})
+                           "candidates": [c["key"] for c in cands], "grounds": grounds or None,
+                           **({"picked": pick["key"]} if pick is not None else {})})
+    if act_choice.new_log():        # 79.19.40.52: the answer's one «act_choice» line
+        act_choice.log_choice(act_choice.choice_line(prep, cands, pick, out["used"]))
     return out
 
 
 def picked(pending: Dict[str, Any], message: str) -> Optional[Dict[str, Any]]:
     """The variants answer: a candidate picked by its number («2», «il secondo»?) or its label in the message; None
-    when the message picks none (another request)."""
+    when the message picks none (another request). 79.19.40.52 (STAGE_ALTERNATIVES: the others after an act drafted on
+    the best template): by its label only (the line lists no numbers), by its sublabel too when two share the label."""
     cands = (pending or {}).get("candidates") or []
     low = " ".join((message or "").lower().split())
     if not cands or not low:
         return None
+    alternatives = (pending or {}).get("stage") == STAGE_ALTERNATIVES
     m = re.fullmatch(r"\W*(?:il\s+|la\s+|numero\s+|n\.?\s*)?(\d{1,2})\W*", low)
-    if m and 1 <= int(m.group(1)) <= len(cands):
+    if m and 1 <= int(m.group(1)) <= len(cands) and not alternatives:
         return cands[int(m.group(1)) - 1]
     hits = [c for c in cands if str(c.get("label") or "").strip() and str(c["label"]).lower() in low]
+    if alternatives and len(hits) > 1:      # 79.19.40.52: two others sharing a label -- told apart by the sublabel
+        hits = [c for c in hits if str(c.get("sublabel") or "").strip() and str(c["sublabel"]).lower() in low]
     hits = hits or [c for c in cands if str(c.get("key") or "").lower() in low]
     return hits[0] if len(hits) == 1 else None
 
@@ -1301,6 +1363,9 @@ def picked(pending: Dict[str, Any], message: str) -> Optional[Dict[str, Any]]:
 # --- 79.19.40.39 (part 2c / 2f): the reply to a pending question read first as its answer --------------------------------
 STAGE_VARIANTS, STAGE_QUESTION, STAGE_OFFER = "variants", "act_question", "offer"
 STAGE_DEFENCE = "defence_line"          # 79.19.40.41 (part 2e): after act_not_drafted, the user's defence line
+# 79.19.40.52 (part 1, ACT_PICK_TEMPLATE): an act drafted on the best template, the others kept -- a next message naming
+# one of them drafts it from the same brief (as the variants' answer); a message naming none goes on as any message
+STAGE_ALTERNATIVES = "alternatives"
 REASK_LEAD = "Per redigere l'atto mi serve la tua scelta."                  # «bozza»
 REASK_DEFENCE = ("Per redigere l'atto mi serve la linea difensiva da sostenere: indica la norma (ad esempio "
                  "«art. 62 n. 6 c.p.») oppure la tesi in una frase.")                    # «bozza» (79.19.40.41, 2e)

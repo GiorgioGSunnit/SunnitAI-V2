@@ -3968,6 +3968,19 @@ def istituti_opening(text: str, state: Dict[str, Any], given: Sequence[str]) -> 
     return f"{block}\n\n{(text or '').lstrip()}", {"by": "code", "removed": []}
 
 
+def istituti_after(text: str) -> Tuple[str, bool]:
+    """79.19.40.52 (part 3, REQUEST_ALL_PARTS): (the text, moved) -- the «Istituti in gioco» section (its heading to the
+    next heading) taken from where it stands and put after the opinion, when the request asks the opinion before the
+    institutes; the text as it is when it holds no such section."""
+    spans = _section_spans(text or "", (OPENING_TITLE,))
+    if not spans:
+        return text, False
+    _title, hs, _bs, be = spans[0]
+    block = text[hs:be].strip("\n")
+    rest = (text[:hs].rstrip("\n") + "\n\n" + text[be:].lstrip("\n")).strip("\n")
+    return f"{rest}\n\n{block}" + ("\n" if text.endswith("\n") else ""), True
+
+
 def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Sequence[Dict[str, Any]], case: str,
           rendered: str, call: Optional[Callable[[List[Any], int], str]] = None,
           fetch: Optional[Callable[[List[Tuple[str, str]]], List[Dict[str, Any]]]] = None,
@@ -4146,6 +4159,10 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         text, log["istituti_items_removed"] = istituti_items(text, given)      # 79.19.40.38 (part 6c)
     if opening and text:                # 79.19.40.38 (part 4a): the opening naming the institutes
         text, log["istituti_opening"] = istituti_opening(text, state, given)
+        from . import request_blueprint     # 79.19.40.52 (part 3, REQUEST_ALL_PARTS): the opinion asked first
+        if request_blueprint.opinion_first(((state or {}).get("intake") or {}).get("blueprint")):
+            text, moved = istituti_after(text)
+            log["istituti_opening"] = {**(log.get("istituti_opening") or {}), "after": moved}
     # 79.19.40.24 (item 2): with a distinction note shown, a phrase pointing at it (an orientation indicated, the
     # guidance given, the note) taken out -- logged note_refs_removed
     log["note_refs_removed"] = []

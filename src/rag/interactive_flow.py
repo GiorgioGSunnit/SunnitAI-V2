@@ -14140,7 +14140,7 @@ def single_shot(message: str, lang: str = "it", request: str = "", intake: Optio
     text, citations = write_answer(state, numbers)
     if state.get("request_form") == FORM_ATTO and "act_material" in state:
         from . import act_drafting       # 79.19.40.37 (REQUEST_TYPES, step 3): the brief and the act chosen, no opinion
-        return act_drafting.prepared(state, time.time() - t0)
+        return act_drafting.prepared(state, time.time() - t0, act_path=True)       # 79.19.40.52: the act asked
     offer = _isolated("act_offer", lambda: act_offer(state, time.time() - t0), None)      # 79.19.40.39 (part 2f)
     state.pop("act_material", None)
     if offer and text:

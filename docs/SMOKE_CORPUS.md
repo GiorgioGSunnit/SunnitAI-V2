@@ -12,7 +12,8 @@
   - `request_blueprint.role_by_numbers` and `role_from_kinds`;
   - `line` (79.19.40.45): `interactive_flow.request_case_first`, stopped when `analysis_step_run` returns;
   - `cards` (79.19.40.50): the same run as `line`, with the card switches read on in the process.
-- **Model calls.** `frame` and `role` make the same model call the pipeline makes, and its one re-ask when the pipeline would make one. `line` and `cards` make every call the pipeline makes up to the line step (`cards --compare`: twice).
+  - `act` (79.19.40.52): `intake.request_intake`, `interactive_flow.single_shot` (the act's analysis and choice) and the catalogue search (`document_generation.classify_system_template`); the act is never drafted.
+- **Model calls.** `frame` and `role` make the same model call the pipeline makes, and its one re-ask when the pipeline would make one. `line` and `cards` make every call the pipeline makes up to the line step (`cards --compare`: twice). `act` makes the intake's and the act analysis' calls and the catalogue search's (its embedding, and the model's naming of the act when the search finds nothing), never the drafting's.
 - **Output.** JSON lines: one per article, institute or field, then a summary.
 - **Exit codes:**
   - 0: done;
@@ -180,4 +181,22 @@ An invented folder (the ids and articles invented); the lines show the shape onl
 {"skipped": {"id": "nota_rotta", "file": "penale_01.json", "index": 3, "why": "«facts» ha 4 voci (da 1 a 3)"}}
 {"note": "nota_prova", "source": "folder", "not_in_corpus": ["12 d.lgs. 99/2099"], "text_numbers_not_in_note": ["61"]}
 {"summary": "notes", "loaded": 19, "skipped": 1, "articles": 140, "not_in_corpus": 1, "text_numbers_not_in_note": 1}
+```
+
+## act: the act's choice on one case (79.19.40.52)
+
+```
+venv/bin/python scripts/smoke_corpus.py act --env .env.v45 --case /tmp/caso_atto.txt
+```
+
+Read-only. The request as the API serves it, stopped at the choice of the act and of its template: the intake (`intake.request_intake`: the blueprint and its parts), the act's analysis (`interactive_flow.single_shot`, the «atto» form: no opinion written; `act_drafting.prepared` chooses the act), then the catalogue search on the act's name and the template pick -- the act is never drafted, nothing is written (the reading store read, not written). `ACT_PICK_TEMPLATE`, `ACT_CHOOSE_BY_STAGE` and `REQUEST_ALL_PARTS` are read on in this process alone (the environment and the env file untouched). It prints: the switches and the score a template must reach; the `act_choice`, `act_by_stage` and `request_parts` lines (null when not written: a request not routed to the act has no act lines); then the route, the act, its source, the template and whether a question would be asked. Exit code 0 when the request reached the act's route, 1 when it did not, 2 when it could not run (settings, graph, model).
+
+An invented case (the names, templates and scores invented); the lines show the shape only, they are not results:
+
+```
+{"switches": {"ACT_PICK_TEMPLATE": true, "ACT_CHOOSE_BY_STAGE": true, "REQUEST_ALL_PARTS": true}, "min_score": 0.62}
+{"act_choice": {"named_act": "Opposizione alla richiesta di archiviazione", "candidates": [{"label": "Opposizione alla richiesta di archiviazione", "sublabel": "art. 410 c.p.p.", "score": 0.74}, {"label": "Opposizione all'archiviazione", "sublabel": "udienza camerale", "score": 0.7}], "picked": {"key": "opp_arch", "label": "Opposizione alla richiesta di archiviazione"}, "why": "il punteggio più alto (0.74, soglia 0.62)", "asked": false, "source": "stage_table", "rows_matched": [], "acts": ["Opposizione alla richiesta di archiviazione"]}}
+{"act_by_stage": {"area": "penale", "client": "persona_offesa", "stage": "richiesta_archiviazione", "how_stage_found": "parole del caso: «chiesto l'archiviazione»", "row_id": "P5", "act": "Opposizione alla richiesta di archiviazione", "fallback_question": false, "sentence": "Il pubblico ministero ha chiesto l'archiviazione del procedimento.", "role": "persona_offesa", "side_how": "testo"}}
+{"request_parts": {"parts": ["atto"], "recipe_per_part": [{"part": "atto", "recipe": "act_case/atto", "in_answer": "l'atto"}], "composed": "act_case/atto"}}
+{"route": "act_case", "act": "Opposizione alla richiesta di archiviazione", "source": "stage_table", "template": "opp_arch", "question": false, "drafted": false}
 ```

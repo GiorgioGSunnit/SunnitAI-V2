@@ -913,6 +913,49 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **Acts in one go, every part of a request (79.19.40.52; ACT_PICK_TEMPLATE, ACT_CHOOSE_BY_STAGE, REQUEST_ALL_PARTS,
+  off).**
+  - **The stages are read by words, in Italian.** Each table stage is established by code: the blueprint's stage box
+    where it is enough (`causa_pendente` = primo_grado; `nessuna_causa`, `lavoro_nessuna_causa` and
+    `nessun_procedimento` = pre_filing), and only when the box is established (an act's title, or the intake's stage
+    read by a rule, the model or the frame: its default `pre_filing` is no stage); every other stage by its words in a
+    sentence the case states as a fact (no conditional, future or general sentence: `stage_title.stated` and
+    `intake.hypothetical`; the request's own pieces left out): a conviction given (intake's judgment rule) for
+    `condanna_primo_grado`; an appeal court with a decision for `sentenza_appello`; a personal measure
+    (custodia cautelare, arresti domiciliari, obbligo/divieto di dimora …) for `misura_cautelare_personale`; «415-bis» /
+    «avviso di conclusione delle indagini» for `avviso_415bis`; «richiesta di archiviazione» / «ha chiesto
+    l'archiviazione» for `richiesta_archiviazione`; «irrevocabile» / «passata in giudicato» with a word of enforcement or
+    confiscation anywhere in the text for `irrevocabile_esecuzione`; pignoramento / precetto / esecuzione forzata for
+    `esecuzione_iniziata`; a decreto ingiuntivo (not yet opposed) for `decreto_ingiuntivo`; a ricorso ex art. 700 / a
+    procedimento cautelare / a sequestro conservativo for `cautelare_pendente`; a judgment given for
+    `sentenza_primo_grado` and a TAR judgment for `sentenza_tar` (each with whether it went against the client:
+    a conviction, an upheld claim or an annulment against the defending side; a dismissal, inadmissibility or acquittal
+    against the claiming side); a ricorso al TAR for `ricorso_tar_pendente`; an act, a refusal, an award (not negated)
+    for `atto_lesivo`; «silenzio», «non ha risposto» for `silenzio`. A case that says the same in other words is not
+    read: today's choice follows.
+  - **One stage per case.** The readings run most specific first (penale: irrevocable, appeal judgment, conviction,
+    measure, archiviazione, 415-bis, no proceeding; civile: enforcement, judgment, decreto ingiuntivo, interim,
+    pending suit, no suit; amministrativo: TAR judgment, TAR pending, act, silence); the first stage read decides,
+    then the table's first row on area, client and stage. A case with two stages (a measure and a 415-bis notice) is
+    read by the first.
+  - **The client's words are the roles'.** The table's clients map onto the posture's roles: imputato and indagato the
+    accused (the stage tells them apart), debitore and convenuto the defending side, privato and attore the claiming
+    side, amministrazione o controinteressato the defending side in an administrative case; «parte soccombente» needs
+    the judgment against the client; «lavoratore o datore» any side in a labour case. A debtor who already opposed the
+    decreto ingiuntivo is in no row (`opposizione_pendente`): today's choice.
+  - **Before today's table.** With the switch on the new table is read first; when it gives no act, today's
+    `data/act_by_stage.json` decides as before (one act: drafted; none or several: the question). The new rows carry
+    no governing article: the brief's `atto_articolo` is empty for an act they choose.
+  - **The template picked is the catalogue search's best.** Its score is the similarity of the act's name to the
+    template (the keyword fallback's 1.0, 0.9 … included); the line names the others; nothing checks that the best
+    template is the right variant for the stage.
+  - **.49's confirmation question is not changed.** With `REQUEST_CONFIRM` on, an act not named whose stage the
+    intake did not read (U3: its default `pre_filing`) is still asked «parere o atto?» before the act path runs, even
+    when the case's words would establish a table stage; the stage words are read on the act path, after that question.
+  - **The parts are read by forms.** «azioni esperibili», «rimedi», «tutela» and «individui le fattispecie» are added
+    only beside a kind the rules already read; a request the model reads keeps the model's parts, in precedence order.
+    An act with an opinion part writes the act only (the act's path writes no opinion today), logged
+    `request_parts` «in_answer».
 - **Notes from a folder, one fact at a time, the notes in the act (79.19.40.51; NOTES_DIR_LOAD, NOTE_FACTS_EACH,
   NOTES_TO_ACT, off).**
   - **NOTE_FACTS_EACH stands alone and replaces the facts call.** The brief puts the sentence-id check «with

@@ -2572,7 +2572,8 @@ def _act_record(session, session_id: str, message: str, answer: str, status: str
     session.add_message("assistant", answer, metadata={
         "type": "act", "act_used": step.get("used") or "", "act_choice": {
             "source": choice.get("source"), "acts": [a.get("name") for a in choice.get("acts") or []]},
-        **({"act_pending": step["pending"]} if step.get("pending") else {}),
+        **({"act_pending": step["pending"]} if step.get("pending") else
+           {"act_pending": step["kept"]} if step.get("kept") else {}),     # 79.19.40.52 (part 1): the others kept
         **({"sources": step["sources"]} if step.get("sources") else {}),
         **({"generated_document_id": doc_id, "generated_document_name": doc_name} if doc_id else {})})
     session._dirty = True
@@ -2625,7 +2626,7 @@ async def _act_case(session, session_id: str, message: str, lang: str, intake: d
     except Exception as exc:
         logger.error("chat: the act's drafting failed: %s", exc, exc_info=True)
         return None
-    answer = act_drafting.compose(prep, step["body"], step["line"])
+    answer = act_drafting.compose(prep, step["body"], step["line"], step.get("head") or "")
     return _act_record(session, session_id, message, answer, "act_variants" if step.get("pending") else "act_mode",
                        step, prep, uid, tid, user_meta)
 
@@ -2753,7 +2754,9 @@ async def _act_variant_turn(session, session_id: str, message: str, uid: Optiona
     79.19.40.39 (part 2c): a reply to a pending question is read first as its answer -- the variants' number or name,
     the act's name or number for the open act question, «sì» or an act's name for an opinion's offer
     (act_drafting.answered); naming none, it is a new request only when it brings its own case
-    (request_blueprint._narrates), else the question is asked again (the offer: the reply goes on as any message)."""
+    (request_blueprint._narrates), else the question is asked again (the offer: the reply goes on as any message).
+    79.19.40.52 (part 1, ACT_PICK_TEMPLATE): after an act drafted on the best template, the others kept
+    (STAGE_ALTERNATIVES) -- a message naming one drafts it from the kept brief; naming none, it goes on as any message."""
     from ..rag import act_drafting, request_blueprint
     pending = _act_pending(session)
     if not pending:
@@ -2784,10 +2787,10 @@ async def _act_variant_turn(session, session_id: str, message: str, uid: Optiona
         except Exception as exc:
             logger.error("chat: the act on the user's defence line failed: %s", exc, exc_info=True)
             return None
-        answer = act_drafting.compose(prep, step["body"], step["line"])
+        answer = act_drafting.compose(prep, step["body"], step["line"], step.get("head") or "")
         return _act_record(session, session_id, message, answer, "act_variants" if step.get("pending") else
                            "act_mode", step, prep, uid, tid, None)
-    if stage != act_drafting.STAGE_VARIANTS:
+    if stage not in (act_drafting.STAGE_VARIANTS, act_drafting.STAGE_ALTERNATIVES):
         act = act_drafting.answered(pending, message)
         if act is None:
             if stage == act_drafting.STAGE_OFFER or pending.get("reasked") or request_blueprint._narrates(message):
@@ -2804,11 +2807,13 @@ async def _act_variant_turn(session, session_id: str, message: str, uid: Optiona
         except Exception as exc:
             logger.error("chat: the act from the pending question failed: %s", exc, exc_info=True)
             return None
-        answer = act_drafting.compose(prep, step["body"], step["line"])
+        answer = act_drafting.compose(prep, step["body"], step["line"], step.get("head") or "")
         return _act_record(session, session_id, message, answer, "act_variants" if step.get("pending") else
                            "act_mode", step, prep, uid, tid, None)
     pick = act_drafting.picked(pending, message)
     if pick is None:
+        if stage == act_drafting.STAGE_ALTERNATIVES:    # 79.19.40.52 (part 1): the act is drafted -- no question open
+            return None
         if pending.get("reasked") or request_blueprint._narrates(message):
             return None
         vlog("act_pending_reask", {"session_id": session_id, "stage": stage})
@@ -2825,7 +2830,7 @@ async def _act_variant_turn(session, session_id: str, message: str, uid: Optiona
         return None
     prep = {"choice": pending.get("choice") or {}, "premise": pending.get("premise") or "",
             "brief": pending["brief"]}
-    answer = act_drafting.compose(prep, step["body"], step["line"])
+    answer = act_drafting.compose(prep, step["body"], step["line"], step.get("head") or "")
     return _act_record(session, session_id, message, answer, "act_mode", step, prep, uid, tid, None)
 
 
