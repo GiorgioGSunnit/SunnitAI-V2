@@ -566,7 +566,11 @@ def compose(prep: Dict[str, Any], body: str = "", line: str = "") -> str:
     choice = prep.get("choice") or {}
     if not choice.get("act"):
         return "\n\n".join(x for x in (prep.get("premise") or "", ask_text(choice)) if x)
-    return "\n\n".join(x for x in (act_line(choice), prep.get("premise") or "", (body or "").strip(), line) if x)
+    from . import request_blueprint     # 79.19.40.49 (part 3, ANSWER_STATES_REQUEST): the request read, first
+    stated = request_blueprint.request_line(prep.get("blueprint") or {"asked": "atto"},
+                                            drafted_act=str(choice["act"].get("name") or ""))
+    return "\n\n".join(x for x in (stated, act_line(choice), prep.get("premise") or "", (body or "").strip(), line)
+                       if x)
 
 
 def named_section(state: Dict[str, Any], case: str = "") -> str:

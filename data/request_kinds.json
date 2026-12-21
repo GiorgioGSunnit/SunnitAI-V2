@@ -106,5 +106,23 @@
     "solution": "\\b(?:soluzion[ei]|parere|linea\\s+(?:difensiva|da\\s+seguire)|strategi[ae](?:\\s+difensiv[ae])?)\\b",
     "act": "\\b(?:att[oi])\\b"
   },
-  "_about_client_forms_39_1": "79.19.40.39.1 (part 2, bozza): client_forms also reads the party the request says the reader assists -- «quale / in qualità di / come / nella veste di / assunte le vesti del legale (difensore, avvocato) di X», and «Difensore di X» standing alone as a sentence or a heading (no article, the name up to four words, then a full stop, a colon or the line's end)."
+  "_about_client_forms_39_1": "79.19.40.39.1 (part 2, bozza): client_forms also reads the party the request says the reader assists -- «quale / in qualità di / come / nella veste di / assunte le vesti del legale (difensore, avvocato) di X», and «Difensore di X» standing alone as a sentence or a heading (no article, the name up to four words, then a full stop, a colon or the line's end).",
+  "_about_request_object_49": "79.19.40.49 (part 1, REQUEST_OBJECT_DECIDES; bozza): in the request sentences a verb of writing or preparing («write_verbs») decides nothing by itself -- the thing it governs decides: right after the verb («lead»: articles, «bozza di», «breve» …) a «parere» object (an opinion, a consultation, an assessment, an analysis) is «parere», an «atto» object (an act by its word or its name; the names of data/act_by_stage.json are added by code) is «atto»; objects joined to it («coordination»: «parere e atto di citazione») count too. Part 2 (REQUEST_CONFIRM): «everyday_atto» -- «atto» / «ricorso» as everyday words, which alone never make the reading certain; «asking_verbs» -- a verb of asking. Forms of speech, no law.",
+  "request_object": {
+    "status": "bozza",
+    "write_verbs": "\\b(?:(?:scriv(?:i|imi|ici|a|ano|ere|ete|etemi|ermi)|redig(?:i|imi|ici|a|ano|ere|ete|etemi)|prepar(?:a|ami|aci|i|ino|are|ate|atemi)|predispon(?:i|imi|ga|gano|ere|ete)|stend(?:i|imi|a|ano|ere)|fammi|facci|fatemi|mi\\s+serv(?:e|irebbe)|ci\\s+serv(?:e|irebbe)|bozza\\s+(?:di|del|della|dello))(?![\\w'’])|bozza\\s+dell['’])",
+    "lead": "(?:\\s*(?:(?:il|lo|la|i|gli|le|un|uno|una|breve|sintetic[oa]|complet[oa]|dettagliat[oa]|apposit[oa]|nuov[oa]|bozza\\s+(?:di|del|della|dello)|minuta\\s+(?:di|del|della)|schema\\s+(?:di|del|della))(?![\\w'’])|(?:l|un|bozza\\s+dell|minuta\\s+dell|schema\\s+dell)['’]))*\\s*",
+    "parere": "parer[ei]|consulenz[ae]|valutazion[ei]|analisi",
+    "atto": "att[oi]|ricors[oi]|comparsa|memori[ae]|appello|diffida|querela|denuncia(?:-querela)?|istanza|citazione|opposizione|reclamo|precetto|esposto|controricorso",
+    "coordination": "(?:\\s*,\\s*|\\s+(?:e|ed|o|oppure|nonché)\\s+)",
+    "everyday_atto": [
+      "\\bprend\\w*\\s+(?:\\w+\\s+)?atto\\b",
+      "\\bpres[ao]\\s+atto\\b",
+      "\\bin\\s+atto\\b",
+      "\\bd(?:are|ato|ia|ando|à|anno|ava|à)\\s+atto\\b",
+      "\\bf(?:are|a|anno|atto|accia)\\s+ricorso\\s+a\\b",
+      "\\bf(?:are|a|anno|atto|accia)\\s+ricorso\\s+(?:al|alla|allo|ai|agli|alle|all['’])"
+    ],
+    "asking_verbs": "\\b(?:vorrei|voglio|vogliamo|vorremmo|chiedo|chiediamo|ho\\s+bisogno|abbiamo\\s+bisogno|puoi|potresti|può|potrebbe|rediga|redigano|predisponga|predispongano|prepari|preparino|scriva|scrivano|stenda|stendano|si\\s+redig\\w*|si\\s+predispong\\w*|si\\s+prepar\\w*|il\\s+candidat[oa])\\b"
+  }
 }

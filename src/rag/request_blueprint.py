@@ -365,12 +365,20 @@ def client_named(message: str) -> Dict[str, str]:
         name = re.sub(r"^(?:sig\.(?:ra)?|signor[ae]?|societ[àa]|dott\.(?:ssa)?)\s+", "", name, flags=re.IGNORECASE)
         if not name or (groups.get("name4") and len(name.split()) > 4):    # «Difensore di X.» names, never narrates
             continue
-        story = text[:m.start()] + " " + text[m.end():]
+        end = m.end()
+        if initials_on():       # 79.19.40.49 (part 4, CLIENT_INITIALS): «M.R.», «T.», «M. Rossi» read whole
+            g = next(k for k in ("name", "name2", "name3", "name4") if groups.get(k))
+            at = m.start(g) + len(groups[g]) - len(groups[g].lstrip())
+            full = whole_name(text, name, at=at) if text[at:at + len(name)] == name else name
+            if full != name:
+                name, end = full, max(end, at + len(full))
+        story = text[:m.start()] + " " + text[end:]
         # 79.19.40.39.1 (part 2): the party the reader assists as its lawyer (name2-name4: «difensore / legale di X»)
         # is the client whether or not the story names it again
         lawyer = any(groups.get(g) for g in ("name2", "name3", "name4"))
         if lawyer or _party_of_case(name, story):
-            return {**out, "name": name, "phrase": " ".join(m.group(0).split()).strip(" .!?"),
+            phrase = " ".join(text[m.start():end].split())
+            return {**out, "name": name, "phrase": phrase if end > m.end() else phrase.strip(" .!?"),
                     **({"lawyer": True} if lawyer else {})}
         out["not_party"].append(name)
     return out
@@ -1024,8 +1032,12 @@ def solution_act(text: str) -> bool:
 
 
 def read(message: str, upload: str = "", intake_result: Optional[Dict[str, Any]] = None,
-         call: Optional[Callable[[List[Any]], str]] = None, log: bool = True) -> Dict[str, Any]:
-    """The blueprint of one request (see the module's doc)."""
+         call: Optional[Callable[[List[Any]], str]] = None, log: bool = True,
+         settled: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """The blueprint of one request (see the module's doc). 79.19.40.49: part 1 (REQUEST_OBJECT_DECIDES) -- a verb of
+    writing makes its sentence a request and decides nothing by itself, the thing it governs does (object_reading);
+    one that governs nothing nameable leaves «asked» to the model. Part 2 -- settled: the user's reply to the
+    confirmation question (confirm_answer), «asked» and the act from it, «by» «user», no rule or model read."""
     sents = numbered(message)
     req = request_sentences(sents)
     req_text = " ".join(s["text"] for s in req)
@@ -1035,17 +1047,28 @@ def read(message: str, upload: str = "", intake_result: Optional[Dict[str, Any]]
     has_upload = given in ("documento", "entrambi")
     marker = _rx(kinds_data().get("request_marker"))
     asking = marker is None or any(marker.search(s["text"]) for s in req)
+    objects = object_reading(req_text) if object_decides_on() and not settled else None    # 79.19.40.49 (part 1)
+    writes = bool(objects and objects["verbs"])
+    asking = asking or writes                   # part 1: a verb of writing makes its sentence a request
     # no sentence asks: the last one is the story's -- its words decide nothing (the model names the request)
-    kinds = rule_kinds(req_text, has_upload) if asking else []
+    kinds = rule_kinds(req_text, has_upload) if asking and not settled else []
+    if writes and object_kinds(objects):        # part 1: the thing asked for decides, beside what the rules read
+        order = [k for k in kinds_data().get("precedence") or ASKED]
+        found = set(kinds) | set(object_kinds(objects))
+        kinds = [k for k in order if k in found] + [k for k in kinds if k not in order]
+    unsettled_verb = writes and not object_kinds(objects)     # part 1: a verb that governs nothing nameable
     why = ""
     case_given = given in CASE_GIVEN
-    if kinds:
+    if settled:                 # 79.19.40.49 (part 2): the user's reply to the confirmation question
+        asked, also, by, why = str(settled.get("asked") or "parere"), list(settled.get("also") or []), USER, \
+            "precisato dall'utente"
+    elif kinds:
         asked, also, by = kinds[0], kinds[1:], RULE
     elif case_given and not asking:     # 79.19.40.38 (part 4e): a narrated case and no request sentence
         asked, also, by, why = "parere", [], RULE, "un caso narrato, nessuna richiesta"
     elif case_given and any(s["text"].rstrip().endswith("?") for s in req):
         asked, also, by, why = "parere", [], RULE, "una domanda su un caso narrato"      # 79.19.40.38 (part 4b)
-    elif given == "niente":
+    elif given == "niente" and not unsettled_verb:
         q = _rx(kinds_data().get("question_no_case"))
         if q is not None and q.search(req_text):
             asked, also, by, why = "quesito", [], RULE, "una domanda, nessun caso"
@@ -1060,8 +1083,12 @@ def read(message: str, upload: str = "", intake_result: Optional[Dict[str, Any]]
                 req = [s for s in sents if s["id"] == got["sentence"]] or req
         else:
             asked = INTAKE_MAP.get(str((intake_result or {}).get("deliverable") or ""), "altro")
+            if unsettled_verb:      # part 1: the verb alone never reads «atto» -- a case's default is the opinion
+                asked = "parere" if case_given else ("altro" if asked == "atto" else asked)
             also, by, why = [], DEFAULT, f"modello: {got.get('error')}"
-    if solution_act(req_text) and (asked in ("atto", "parere", "altro", "quesito") or "atto" in also):
+    act_object = object_act(objects) if writes else {"named": False, "name": ""}
+    if not settled and not act_object["named"] and solution_act(req_text) and \
+            (asked in ("atto", "parere", "altro", "quesito") or "atto" in also):
         # 79.19.40.39 (part 2f): «la soluzione e l'atto più adeguato» -- a parere, also [atto] (the act offered)
         also = ["atto"] + [k for k in ([asked] + list(also)) if k not in ("atto", "parere", "altro", "quesito")]
         asked, by, why = "parere", RULE, "la soluzione e un atto non nominato"
@@ -1071,10 +1098,17 @@ def read(message: str, upload: str = "", intake_result: Optional[Dict[str, Any]]
             why = why or f"«{moved}» su un caso narrato"
     order = [k for k in kinds_data().get("precedence") or ASKED]
     also = [k for k in order if k in set(also) and k != asked]
-    out = {"asked": asked, "also": also, "given": given,
-           "act": act_reading(" ".join(s["text"] for s in req)) if asked == "atto" else {"named": False, "name": ""},
+    act = act_reading(" ".join(s["text"] for s in req)) if asked == "atto" else {"named": False, "name": ""}
+    if asked == "atto" and not act.get("named") and act_object["named"]:     # part 1: the act the verb governs
+        act = dict(act_object)
+    if settled and asked == "atto":     # part 2: the act the reply names, else the request's own
+        got_act = dict(settled.get("act") or {})
+        act = got_act if got_act.get("named") else act
+    out = {"asked": asked, "also": also, "given": given, "act": act,
            "request_sentences": [s["id"] for s in req], "client": client_of(message, intake_result) or UNKNOWN,
            "by": by}
+    if writes:                  # part 1: what was read (scripts/blueprint_report.py, the request_object log)
+        out["request_object"] = objects
     named = client_named(message)                                  # 79.19.40.38 (part 4f): the form that named it
     if named["name"] and out["client"] == named["name"]:
         out["client_phrase"] = named["phrase"]
@@ -1109,14 +1143,35 @@ def recipe(blueprint: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def applied(result: Dict[str, Any], message: str, upload: str = "", refers_to_upload: bool = False,
-            call: Optional[Callable[[List[Any]], str]] = None) -> Dict[str, Any]:
+            call: Optional[Callable[[List[Any]], str]] = None, settled: Optional[Dict[str, Any]] = None,
+            log: bool = True) -> Dict[str, Any]:
     """The intake's result with its deliverable, route and form derived from the blueprint and its recipe -- the later
     steps receive the fields they receive today. «case_first»: the intake's own route for that deliverable
     (intake.route_of: a matter the corpus refuses keeps the out-of-scope copy, as today); «act_case»: ROUTE_ACT;
     «generation»: intake.GENERATION; «today»: the intake's deliverable and route unchanged. The case is the upload when
-    the system gave one and the request is about it or the message narrates nothing (as the intake's own rule)."""
+    the system gave one and the request is about it or the message narrates nothing (as the intake's own rule).
+    79.19.40.49: part 1 (REQUEST_OBJECT_DECIDES) -- the intake's deliverable follows «asked» on whether an act is wanted
+    (object_aligned), before the recipe; part 2 (REQUEST_CONFIRM) -- a reading not certain (confirm_reasons) routes to
+    ROUTE_CONFIRM, the recipe's route kept in «route_unconfirmed», the reasons in «confirm» (read on the intake before
+    the recipe: an act with ACT_DRAFTING off is the recipe's opinion, never a disagreement); settled: the user's reply
+    (confirm_answer), read in place of the rules and the model. log False: no log line (scripts/blueprint_report.py)."""
+    bp = read(message, upload, result, call, log=log, settled=settled)
+    if object_decides_on() or settled:
+        result = object_aligned(result, bp, upload, log=log)
+    out = _recipe_applied(result, bp, upload, refers_to_upload)
+    if confirm_on() and not settled:
+        why = confirm_reasons(bp, result, message)
+        if why:
+            out["confirm"] = {"why": why, "asked": bp.get("asked"), "also": list(bp.get("also") or []),
+                              "act": dict(bp.get("act") or {})}
+            out["route_unconfirmed"], out["route"] = out.get("route"), ROUTE_CONFIRM
+    return out
+
+
+def _recipe_applied(result: Dict[str, Any], bp: Dict[str, Any], upload: str, refers_to_upload: bool
+                    ) -> Dict[str, Any]:
+    """applied()'s recipe step (unchanged from 79.19.40.48.1)."""
     from . import intake
-    bp = read(message, upload, result, call)
     row = recipe(bp)
     out = dict(result)
     out["blueprint"], out["form"], out["recipe"] = bp, row.get("form") or TODAY, {k: row.get(k) for k in
@@ -1144,3 +1199,354 @@ def applied(result: Dict[str, Any], message: str, upload: str = "", refers_to_up
     elif row["route"] == "ask":                 # 79.19.40.39 (part 2c): no case, no opinion
         out["route"] = ROUTE_ASK
     return out
+
+
+# --- 79.19.40.49: knowing whether an opinion or an act is asked ------------------------------------------------------------
+
+OBJECT_FLAG = "REQUEST_OBJECT_DECIDES"      # part 1
+CONFIRM_FLAG = "REQUEST_CONFIRM"            # part 2
+STATES_FLAG = "ANSWER_STATES_REQUEST"       # part 3
+INITIALS_FLAG = "CLIENT_INITIALS"           # part 4
+OBJECT_EVENT = "request_object"
+CONFIRM_EVENT = "request_confirm"
+CONFIRM_ASKED_EVENT = "request_confirm_asked"
+ROUTE_CONFIRM = "confirm_request"           # part 2: the reading not certain -- one question, nothing else runs
+USER = "user"                               # «by»: the user's reply to that question settled «asked»
+CONFIRM_ID = "request_confirm"
+CONFIRM_KIND = "scelta"
+CONFIRM_CHOICES = ("Parere", "Atto")        # «bozza»
+CONFIRM_QUESTION = ("Prima di procedere devo sapere che cosa ti serve: un parere sul caso, oppure la redazione di un "
+                    "atto? Se ti serve un atto, indica quale (per esempio un ricorso, un atto di citazione, una "
+                    "comparsa di costituzione). Rispondi «Parere» o «Atto», oppure scrivilo con parole tue.")  # «bozza»
+CONFIRM_UNSETTLED = "la risposta non indica né un parere né un atto: parere"     # «bozza» (log only)
+# part 3 («bozza»): the computed part's first line, never the model's
+STATED_LEAD = "Richiesta letta"
+STATED_CONFIRMED = " (come precisato)"
+STATED_LINE = "{lead}: {asked}."
+STATED_ACT_DRAFTED = "atto — {name}"
+STATED_ACT_OFF = "atto ({name})"
+STATED_ACT_UNNAMED = "non indicato"
+STATED_ACT_NOT_ACTIVE = "La redazione degli atti non è attiva: segue il parere, con l'atto adatto al caso."
+STATED_JOIN = " e "
+STATED_KINDS = {"parere": "parere", "istituti": "istituti che il caso solleva", "quesito": "quesito",
+                "revisione_documento": "revisione del documento", "calcolo": "calcolo",
+                "ricerca_giurisprudenza": "ricerca di giurisprudenza", "altro": "altro"}
+# the intake's deliverable for a blueprint's «asked» (part 1: the intake follows the blueprint on whether an act is wanted)
+DELIVERABLE_OF = {"parere": "parere", "istituti": "parere", "atto": "atto", "quesito": "quesito",
+                  "revisione_documento": "revisione_documento", "calcolo": "calcolo",
+                  "ricerca_giurisprudenza": "ricerca_giurisprudenza", "altro": "altro"}
+
+
+def _on(flag: str) -> bool:
+    from .feature_flags import enabled as _enabled
+    return _enabled(flag, False)
+
+
+def object_decides_on() -> bool:
+    """79.19.40.49 (part 1, REQUEST_OBJECT_DECIDES, default off)."""
+    return _on(OBJECT_FLAG)
+
+
+def confirm_on() -> bool:
+    """79.19.40.49 (part 2, REQUEST_CONFIRM, default off)."""
+    return _on(CONFIRM_FLAG)
+
+
+def states_request_on() -> bool:
+    """79.19.40.49 (part 3, ANSWER_STATES_REQUEST, default off)."""
+    return _on(STATES_FLAG)
+
+
+def initials_on() -> bool:
+    """79.19.40.49 (part 4, CLIENT_INITIALS, default off)."""
+    return _on(INITIALS_FLAG)
+
+
+# --- part 1: the thing asked for decides ---------------------------------------------------------------------------------
+
+def _object_data() -> Dict[str, Any]:
+    return kinds_data().get("request_object") or {}
+
+
+def act_table_names() -> List[str]:
+    """The acts' names of data/act_by_stage.json (read, never changed), longest first."""
+    try:
+        from . import act_drafting
+        rows = act_drafting.table().get("rows") or []
+    except Exception:           # noqa: BLE001 -- no table: the file's words alone
+        return []
+    names = {" ".join(str(a.get("name") or "").split()) for r in rows for a in r.get("acts") or []
+             if isinstance(a, dict)}
+    return sorted((n for n in names if n), key=len, reverse=True)
+
+
+def _object_rx() -> Optional["re.Pattern"]:
+    data = _object_data()
+    lead, parere, atto = data.get("lead"), data.get("parere"), data.get("atto")
+    if not (lead and parere and atto):
+        return None
+    names = [r"\s+".join(re.escape(w) for w in n.split()) for n in act_table_names()]
+    try:
+        return re.compile(f"{lead}(?P<noun>(?P<parere>\\b(?:{parere})\\b)|(?P<atto>\\b(?:{'|'.join(names + [atto])})"
+                          f"(?![\\w])))", re.IGNORECASE)
+    except re.error as exc:
+        logger.warning("request_blueprint: the object pattern does not compile (%s)", exc)
+        return None
+
+
+def _clause_end(text: str, pos: int) -> int:
+    m = re.compile(r"[.?!;]").search(text, pos)
+    return min(m.start() if m else len(text), pos + 160)
+
+
+def object_phrase(text: str, start: int, kind: str) -> Dict[str, Any]:
+    """{"phrase", "named"} of an object at start: an act from its noun to the file's «act_stop», at most «act_max_words»
+    words, named unless the phrase is only «atto» («act_bare») or leaves the act to the reader («unnamed_act»); an
+    opinion's noun alone, never named."""
+    rest = text[start:]
+    if kind != "atto":
+        word = re.match(r"[\wÀ-ÿ]+", rest)
+        return {"phrase": word.group(0) if word else "", "named": False}
+    data = kinds_data()
+    stop, bare = _rx(data.get("act_stop")), _rx(data.get("act_bare"))
+    unnamed = _all(data.get("unnamed_act") or [])
+    cut = stop.search(rest) if stop else None
+    words = " ".join(rest[:cut.start() if cut else len(rest)].split()).split()[:int(data.get("act_max_words") or 8)]
+    phrase = re.sub(r"\s+(?:più|maggiormente)$", "", " ".join(words).strip(" ,;:."), flags=re.IGNORECASE)
+    tail = text[start:start + len(phrase) + 60]
+    named = bool(phrase) and not (bare and bare.match(phrase)) and not any(
+        u.search(phrase) or (phrase.lower().split()[-1] in ("atto", "atti") and u.search(tail)) for u in unnamed)
+    return {"phrase": phrase, "named": named}
+
+
+def object_reading(text: str) -> Dict[str, Any]:
+    """79.19.40.49 (part 1): {"verbs", "objects": [{kind, phrase, named}]} in the request's text -- each verb of writing
+    or preparing (the file's «write_verbs») and what it governs: the object right after it (past the «lead»: articles,
+    «bozza di» …), «parere» or «atto», and the objects joined to it («coordination»: «parere e atto di citazione») in
+    the same clause. A verb that governs nothing nameable («scrivimi qualcosa su …») has no object."""
+    text = text or ""
+    verbs_rx, obj, coord = _rx(_object_data().get("write_verbs")), _object_rx(), _rx(_object_data().get("coordination"))
+    out: Dict[str, Any] = {"verbs": [], "objects": []}
+    if verbs_rx is None or obj is None:
+        return out
+    seen = set()
+    for vm in verbs_rx.finditer(text):
+        out["verbs"].append(" ".join(vm.group(0).split()).lower())
+        end = _clause_end(text, vm.end())
+        m = obj.match(text, vm.end())
+        while m is not None and m.start("noun") < end:
+            kind = "parere" if m.group("parere") else "atto"
+            got = object_phrase(text, m.start("noun"), kind)
+            if (kind, got["phrase"].lower()) not in seen:
+                seen.add((kind, got["phrase"].lower()))
+                out["objects"].append({"kind": kind, **got})
+            nxt = None              # an object joined to it in the clause («parere e atto di citazione»)
+            for c in (coord.finditer(text, m.end("noun"), end) if coord is not None else []):
+                cand = obj.match(text, c.end())
+                if cand is not None and cand.start("noun") < end:
+                    nxt = cand
+                    break
+            m = nxt
+    out["verbs"] = list(dict.fromkeys(out["verbs"]))
+    return out
+
+
+def object_kinds(reading: Optional[Dict[str, Any]]) -> List[str]:
+    """The kinds the objects name, in the file's precedence."""
+    kinds = {o["kind"] for o in (reading or {}).get("objects") or []}
+    order = [k for k in kinds_data().get("precedence") or ASKED]
+    return [k for k in order if k in kinds]
+
+
+def object_act(reading: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """{"named", "name"} of the first act object (named first)."""
+    acts = [o for o in (reading or {}).get("objects") or [] if o["kind"] == "atto"]
+    best = next((o for o in acts if o["named"]), None)
+    return {"named": True, "name": best["phrase"]} if best else {"named": False, "name": ""}
+
+
+def object_aligned(result: Dict[str, Any], bp: Dict[str, Any], upload: str = "", log: bool = True
+                   ) -> Dict[str, Any]:
+    """79.19.40.49 (part 1): the intake's result with its deliverable following the blueprint's «asked» when the two
+    differ on whether an act is wanted (DELIVERABLE_OF; the route the intake gives it, intake.route_of); logged
+    request_object {verb, object, asked_before (the intake's reading), asked_after, deliverable_before,
+    deliverable_after} when the request has a verb of writing or the deliverable moved."""
+    from . import intake
+    out = dict(result)
+    before = str(out.get("deliverable") or "")
+    asked = str(bp.get("asked") or "")
+    moved = (before == "atto") != (asked == "atto") and asked in DELIVERABLE_OF
+    if moved:
+        out["deliverable"] = DELIVERABLE_OF[asked]
+        out["route"] = intake.route_of(out, bool((upload or "").strip()))
+    reading = bp.get("request_object") or {}
+    if log and (moved or reading.get("verbs")):
+        from .verbose_logger import vlog
+        vlog(OBJECT_EVENT, {"verb": list(reading.get("verbs") or []),
+                            "object": [o.get("phrase") for o in reading.get("objects") or []],
+                            "asked_before": INTAKE_MAP.get(before, before), "asked_after": asked,
+                            "deliverable_before": before, "deliverable_after": out.get("deliverable")})
+    return out
+
+
+# --- part 2: not certain, the user asked once ------------------------------------------------------------------------------
+
+def _act_noun_spans(text: str) -> List[Tuple[int, int]]:
+    atto = _object_data().get("atto")
+    pattern = _rx(rf"\b(?:{atto})\b") if atto else None
+    return [m.span() for m in pattern.finditer(text or "")] if pattern else []
+
+
+def everyday_only(text: str) -> bool:
+    """U4: every act word of the request's text stands in an everyday phrase («prendere atto», «in atto», «dare atto»,
+    «fare ricorso a»: the file's «everyday_atto»), and no verb of writing («write_verbs») or of asking («asking_verbs»)
+    is there."""
+    data = _object_data()
+    spans = _act_noun_spans(text)
+    if not spans:
+        return False
+    everyday = [m.span() for p in _all(data.get("everyday_atto") or []) for m in p.finditer(text or "")]
+    if not all(any(a <= s and e <= b for a, b in everyday) for s, e in spans):
+        return False
+    verbs = [_rx(data.get("write_verbs")), _rx(data.get("asking_verbs"))]
+    return not any(v is not None and v.search(text or "") for v in verbs)
+
+
+def stage_read(bp: Dict[str, Any], intake_result: Optional[Dict[str, Any]]) -> bool:
+    """A stage read from the case or from a document: the act's title (stage_reading «title»), or the intake's stage
+    read by a rule, the model or the frame (its default «pre_filing» is none)."""
+    if bp.get("stage_from") == STAGE_FROM_TITLE and bp.get("stage"):
+        return True
+    res = intake_result or {}
+    stage = str(res.get("stage") or bp.get("stage") or "")
+    how = str((res.get("confidence") or {}).get("stage") or DEFAULT)
+    return stage not in ("", UNKNOWN) and how != DEFAULT
+
+
+def confirm_reasons(bp: Dict[str, Any], intake_result: Optional[Dict[str, Any]], message: str = "") -> List[str]:
+    """79.19.40.49 (part 2): why the reading is not certain -- U1 «by» default (neither the rules nor the model settled
+    «asked»); U2 the intake's deliverable and «asked» differ on whether an act is wanted (after part 1); U3 «asked» atto,
+    the act not named, no stage read (stage_read: the table cannot choose the act); U4 «atto» read by the rules from
+    everyday words only (everyday_only) in the request sentences. [] when certain, or settled by the user's reply."""
+    if bp.get("by") == USER:
+        return []
+    out = []
+    if bp.get("by") == DEFAULT:
+        out.append("U1")
+    if intake_result is not None and (str(intake_result.get("deliverable") or "") == "atto") != (bp.get("asked") == "atto"):
+        out.append("U2")
+    if bp.get("asked") == "atto" and not (bp.get("act") or {}).get("named") and not stage_read(bp, intake_result):
+        out.append("U3")
+    if bp.get("asked") == "atto" and bp.get("by") == RULE:
+        sents = numbered(message)
+        ids = set(bp.get("request_sentences") or [])
+        req = " ".join(s["text"] for s in sents if s["id"] in ids)
+        if everyday_only(req):
+            out.append("U4")
+    return out
+
+
+def confirm_answer(reply: str) -> Dict[str, Any]:
+    """79.19.40.49 (part 2): the reply to the question, read as its answer and nothing else -- {"asked", "also", "act":
+    {named, name}, "settled"}: an act named (the act objects' words and the act table's names, anywhere in the reply) or
+    «atto» is «atto», an opinion's word (or «Parere») is «parere», both: atto first and parere in «also»; nothing: «parere»,
+    settled False."""
+    text = " ".join(str(reply or "").split())
+    data = _object_data()
+    names = [r"\s+".join(re.escape(w) for w in n.split()) for n in act_table_names()]
+    atto_rx = _rx(rf"\b(?:{'|'.join(names + [data.get('atto') or 'att[oi]'])})(?![\w])")
+    parere_rx = _rx(rf"\b(?:{data.get('parere') or 'parere'})\b")
+    act_m = atto_rx.search(text) if atto_rx else None
+    has_parere = bool(parere_rx and parere_rx.search(text))
+    if act_m:
+        act = object_phrase(text, act_m.start(), "atto")
+        return {"asked": "atto", "also": ["parere"] if has_parere else [],
+                "act": {"named": act["named"], "name": act["phrase"] if act["named"] else ""}, "settled": True}
+    if has_parere:
+        return {"asked": "parere", "also": [], "act": {"named": False, "name": ""}, "settled": True}
+    return {"asked": "parere", "also": [], "act": {"named": False, "name": ""}, "settled": False}
+
+
+def confirm_card(why: Sequence[str]) -> Dict[str, Any]:
+    """The question as the interactive flow's card carries its questions (interactive_flow.interaction's «questions»,
+    one entry), with its choices and free text."""
+    return {"schema": "interactive_case/1", "state": CONFIRM_ID, "round": 0, "topics": [], "other_profiles": [],
+            "facts": [], "questions": [{"id": CONFIRM_ID, "n": 1, "text": CONFIRM_QUESTION, "kind": CONFIRM_KIND,
+                                        "choices": list(CONFIRM_CHOICES), "free_text": True, "why": list(why)}],
+            "chosen": [], "changes": [], "actions": []}
+
+
+# --- part 3: the answer says what was read --------------------------------------------------------------------------------
+
+def request_line(bp: Optional[Dict[str, Any]], drafted_act: str = "") -> str:
+    """79.19.40.49 (part 3, ANSWER_STATES_REQUEST): the computed part's first line -- «Richiesta letta: …» for «asked»
+    then each of «also»: an opinion, the institutes, an act (drafted: its name, drafted_act; ACT_DRAFTING off: the name
+    or «non indicato», then the line that drafting is not active); «(come precisato)» after the confirmation question.
+    "" with the switch off or no blueprint."""
+    if not states_request_on() or not isinstance(bp, dict) or not bp.get("asked"):
+        return ""
+    from . import act_drafting
+    name = str(drafted_act or (bp.get("act") or {}).get("name") or "")
+    drafting = bool(drafted_act) or act_drafting.drafting_on()
+    parts, off = [], False
+    for kind in [bp["asked"]] + [k for k in bp.get("also") or [] if k != bp["asked"]]:
+        if kind == "atto":
+            if drafting and name:
+                parts.append(STATED_ACT_DRAFTED.format(name=name))
+            else:
+                parts.append(STATED_ACT_OFF.format(name=name or STATED_ACT_UNNAMED))
+                off = off or not drafting
+        elif kind in STATED_KINDS:
+            parts.append(STATED_KINDS[kind])
+    if not parts:
+        return ""
+    lead = STATED_LEAD + (STATED_CONFIRMED if bp.get("by") == USER else "")
+    line = STATED_LINE.format(lead=lead, asked=STATED_JOIN.join(parts))
+    return f"{line} {STATED_ACT_NOT_ACTIVE}" if off else line
+
+
+# --- part 4: a client's name written as initials --------------------------------------------------------------------------
+
+_INITIALS_AT = re.compile(r"(?:[A-ZÀ-Ý]\.[ \t]?){1,4}(?:(?<= )(?P<surname>[A-ZÀ-Ý][a-zà-ÿ'’]+))?")
+
+
+def whole_name(text: str, name: str, at: Optional[int] = None) -> str:
+    """79.19.40.49 (part 4, CLIENT_INITIALS): a name the readers cut at an initial's full stop («M» of «M.R.», «M.R»
+    of «M.R.», «T» of «T.», «M» of «M. Rossi») read whole where the text writes it: initials («M.R.», «M. R.», «T.»),
+    or one or more initials and a surname («M. Rossi»); a sentence's final full stop is never the name's (only an
+    initial's stop is). at: where the name starts in the text (else its first occurrence). The name as given otherwise,
+    or with the switch off."""
+    name = str(name or "")
+    if not initials_on() or not name or not text:
+        return name
+    bare = name.strip().rstrip(".")
+    starts = [at] if at is not None else [m.start() for m in re.finditer(r"(?<![\w.])" + re.escape(bare), text)]
+    for start in starts:
+        m = _INITIALS_AT.match(text, start)
+        if m is None:
+            continue
+        got = m.group(0).rstrip()
+        sur = m.group("surname")
+        if sur and not _a_surname(text, sur, m.end("surname")):
+            got = text[m.start():m.start("surname")].rstrip()
+        if len(got) > len(name.strip()) and got.replace(" ", "").startswith(bare.replace(" ", "")):
+            return got
+    return name
+
+
+def _a_surname(text: str, word: str, end: int) -> bool:
+    """A capitalised word after an initial is its surname, not the next sentence's first word: no usual opener, and
+    punctuation or the text's end after it, or the word written elsewhere in the text too."""
+    if word in _sentence_openers():
+        return False
+    after = text[end:end + 1]
+    return after in ("", ",", ";", ":", ")", ".", "?", "!") or len(re.findall(rf"(?<![\w]){re.escape(word)}(?![\w])",
+                                                                             text)) >= 2
+
+
+def _sentence_openers() -> set:
+    try:
+        from . import query_router
+        return set(query_router._SENTENCE_OPENERS) | set(query_router._NOT_NAMES)
+    except Exception:           # noqa: BLE001
+        return set()

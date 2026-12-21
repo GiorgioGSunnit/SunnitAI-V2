@@ -884,6 +884,35 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     «niente»). Nothing changes in the narrative rules themselves: a present-tense story of parties written as
     initials or in capitals is still no case to them, and the blueprint's client is still cut at the first full stop
     of initials («difensore di M.R.» names «M»).
+- **An opinion or an act (79.19.40.49; REQUEST_OBJECT_DECIDES, REQUEST_CONFIRM, ANSWER_STATES_REQUEST,
+  CLIENT_INITIALS, off).**
+  - **Part 1 reads the object right after the verb.** The object is the first noun past the verb's articles and
+    adjectives («un breve parere», «la bozza di ricorso»), and those joined to it by «e», «o», a comma in the same
+    clause. An object further away («redigi, se ritieni opportuno, il ricorso») or a verb after its object («il
+    ricorso, redigilo») is not read: the verb then governs nothing nameable and the model decides. An act's name runs
+    to the file's `act_stop` (eight words at most).
+  - **U2 is dead with part 1 on.** Part 1 aligns the intake's deliverable to the blueprint before the reasons are
+    read, so the two never differ: U2 fires only with `REQUEST_CONFIRM` on and `REQUEST_OBJECT_DECIDES` off.
+  - **U1 on «fammi sapere come muovermi» needs part 1.** Without it the sentence is no request (`request_marker`
+    reads none), the narrated case reads «parere» by rule and nothing is uncertain. With part 1, «fammi» makes it a
+    request governing nothing nameable: the model decides, and only its failure is U1.
+  - **The card has no buttons today.** The front end does not read `interaction`; the question reaches the user as
+    the answer's text (the choices spelled out in it) and the reply comes back as the next typed message. The card's
+    `choices` and `free_text` are there for a front end that renders them.
+  - **The reply's turn replays the first message.** The first message (and its documents' ids) is kept on the
+    question's assistant message and run again as a first turn: the intake gets no history, but later steps that read
+    the session's messages see the first message and the question before it. The turn's user message is written with
+    the reply's text after the answer (`_confirm_turn_restored`); a failure in between leaves the first message's text
+    there. A reply that brings a new case is still read as the answer to the question.
+  - **The question is asked once per session**, by the assistant messages' type: a session summarised past that
+    message can be asked again.
+  - **The stated line is single-shot and the drafted act only.** The rounds flow (`follow_up`), the ask-case reply,
+    the generation route and the out-of-scope copy print no line; an act drafted after a pending question has no
+    blueprint kept and states «atto — <name>» alone.
+  - **Initials are read where a reader cut them.** `whole_name` extends a name the readers gave («M», «M.R», «T»); a
+    name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
+    blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
+    is not taken.
 - **The article pairs at three points (79.19.40.48; ARTICLE_PAIRS, off).**
   - **The hypothesis before the fit is the read's.** The charge is chosen after the fit (`posture.mark_sides`), so
     part 1 takes the first reading's hypothesis from the read itself: the articles each hypothesis names

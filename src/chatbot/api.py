@@ -13,6 +13,7 @@ Endpoints:
 """
 
 import asyncio
+import contextvars
 import io
 import json
 import logging
@@ -2417,10 +2418,14 @@ async def _request_intake(box: dict, message: str, session, upload: str = "", re
     if "intake" in box:
         return box["intake"]
     from ..rag import intake
-    history = [{"role": m.role, "content": m.content} for m in (getattr(session, "messages", None) or [])]
+    settled = box.get("settled")    # 79.19.40.49 (part 2): the reply to the confirmation question -- a first turn
+    history = [] if settled else [{"role": m.role, "content": m.content}
+                                  for m in (getattr(session, "messages", None) or [])]
     loop = asyncio.get_event_loop()
     result = await loop.run_in_executor(None, partial(intake.request_intake, message, upload, history,
-                                                      refers_to_upload=refers, upload_role=upload_role or ""))
+                                                      refers_to_upload=refers, upload_role=upload_role or "",
+                                                      **({"settled": settled} if settled else {})))
+    result = _confirm_once(result, session)
     box["intake"], box["upload"] = result, upload or ""
     return result
 
@@ -2605,6 +2610,105 @@ async def _act_case(session, session_id: str, message: str, lang: str, intake: d
     answer = act_drafting.compose(prep, step["body"], step["line"])
     return _act_record(session, session_id, message, answer, "act_variants" if step.get("pending") else "act_mode",
                        step, prep, uid, tid, user_meta)
+
+
+# --- 79.19.40.49 (part 2, REQUEST_CONFIRM): the reading not certain -- one question, its reply settles «asked» -----------
+
+_CONFIRM_TURN: "contextvars.ContextVar[Optional[dict]]" = contextvars.ContextVar("request_confirm_turn", default=None)
+
+
+def _confirm_asked(session) -> bool:
+    """The confirmation question already asked in this session (an assistant message of type «request_confirm»)."""
+    return any(m.role == "assistant" and (m.metadata or {}).get("type") == "request_confirm"
+               for m in (getattr(session, "messages", None) or []))
+
+
+def _confirm_once(result: dict, session) -> dict:
+    """The intake's route to the question, unless the session was asked it already: then the recipe's own route
+    («route_unconfirmed»), logged request_confirm_skipped."""
+    from ..rag import request_blueprint
+    if result.get("route") != request_blueprint.ROUTE_CONFIRM or not _confirm_asked(session):
+        return result
+    out = dict(result)
+    out["route"] = out.get("route_unconfirmed")
+    vlog("request_confirm_skipped", {"why": (out.get("confirm") or {}).get("why"), "reason": "already asked",
+                                     "route": out["route"]})
+    return out
+
+
+def _confirm_pending(session) -> Optional[dict]:
+    """The question still open: the last assistant message's «request_confirm» (the first message, its documents,
+    why, the reading before)."""
+    last = next((m for m in reversed(getattr(session, "messages", None) or []) if m.role == "assistant"), None)
+    pending = (last.metadata or {}).get("request_confirm") if last is not None else None
+    return pending if isinstance(pending, dict) and pending.get("message") else None
+
+
+def _confirm_reply(session, session_id: str, message: str, intake: dict, request: "ChatRequest",
+                   user_meta: Optional[dict] = None) -> "ChatResponse":
+    """The question (request_blueprint.CONFIRM_QUESTION) as the answer's text and as the interactive card's one
+    question («interaction»: kind «scelta», its choices and free text); nothing else runs. The first message and its
+    documents are kept with the assistant message, for the reply's turn (_confirm_settled)."""
+    from ..rag import intake as intake_mod, request_blueprint
+    conf = dict(intake.get("confirm") or {})
+    why = list(conf.get("why") or [])
+    act = str((conf.get("act") or {}).get("name") or "")
+    vlog(request_blueprint.CONFIRM_ASKED_EVENT, {"why": why, "asked_before": conf.get("asked"),
+                                                 "also": list(conf.get("also") or []), "act": act or None,
+                                                 "route_unconfirmed": intake.get("route_unconfirmed")})
+    answer = request_blueprint.CONFIRM_QUESTION
+    session.add_message("user", message, metadata={"intake": intake_mod.log_view(intake), **(user_meta or {})})
+    if len(session.messages) == 1:
+        session.title = _generate_session_title(message)
+    session.add_message("assistant", answer, metadata={"type": "request_confirm", "request_confirm": {
+        "message": message, "document_id": request.document_id, "document_ids": list(request.document_ids or []),
+        "why": why, "asked_before": conf.get("asked"), "act": act}})
+    session._dirty = True
+    chatbot._save_sessions()
+    return ChatResponse(session_id=session_id, answer=answer, original_query=message, resolved_query=message,
+                        session_language=session.session_language, status_messages=["request_confirm"],
+                        title=session.title, interaction=request_blueprint.confirm_card(why))
+
+
+def _confirm_settled(session, request: "ChatRequest", box: dict) -> "ChatRequest":
+    """The reply to an open question, read only as its answer (request_blueprint.confirm_answer): box «settled» (the
+    intake's «asked» and act), logged request_confirm; the request goes on as the first turn it was -- the first message
+    and its documents. The request unchanged when no question is open."""
+    from ..rag import request_blueprint
+    pending = _confirm_pending(session) if session is not None else None
+    if not pending:
+        return request
+    reply = request.message
+    settled = request_blueprint.confirm_answer(reply)
+    vlog(request_blueprint.CONFIRM_EVENT, {
+        "why": list(pending.get("why") or []), "asked_before": pending.get("asked_before"),
+        "asked_after": settled["asked"], "act": settled["act"].get("name") or None, "reply_chars": len(reply or ""),
+        **({} if settled["settled"] else {"unsettled": request_blueprint.CONFIRM_UNSETTLED})})
+    box["settled"] = settled
+    _CONFIRM_TURN.set({"session": session, "message": pending["message"], "reply": reply})
+    return request.model_copy(update={"message": pending["message"],
+                                      "document_id": request.document_id or pending.get("document_id"),
+                                      "document_ids": request.document_ids or pending.get("document_ids") or None})
+
+
+def _confirm_turn_restored() -> None:
+    """After the reply's turn: the user message it added (the first message again) holds the reply's own text, so the
+    conversation reads question, reply, answer."""
+    turn = _CONFIRM_TURN.get()
+    if not turn:
+        return
+    _CONFIRM_TURN.set(None)
+    session = turn["session"]
+    msgs = list(getattr(session, "messages", None) or [])
+    at = max((i for i, m in enumerate(msgs) if m.role == "assistant"
+              and (m.metadata or {}).get("type") == "request_confirm"), default=-1)
+    for m in msgs[at + 1:]:
+        if m.role == "user" and m.content == turn["message"]:
+            m.content = turn["reply"]
+            m.metadata = {**(m.metadata or {}), "request_confirm_reply": True}
+            session._dirty = True
+            chatbot._save_sessions()
+            return
 
 
 def _ask_case_reply(session, session_id: str, message: str, intake: dict) -> "ChatResponse":
@@ -2887,6 +2991,7 @@ async def _chat_impl(request: ChatRequest, current_user: Optional[dict], db: Ses
     try:
         response = await _chat_answer(request, current_user, db)
     finally:                    # v79.19.22: the progress' «done», on every way out (logging and display only)
+        _confirm_turn_restored()        # 79.19.40.49 (part 2): the reply's own text in its turn
         progress.finish(getattr(response, "session_id", None) or answer_log.SID.get() or request.session_id)
     try:
         answer_log.log_summary(getattr(response, "session_id", None) or request.session_id, request.message)
@@ -2925,7 +3030,10 @@ async def _chat_answer(request: ChatRequest, current_user: Optional[dict], db: S
     _case_first_tried = False       # v61: the case-first flow already ran on this request (and failed)
     from ..rag.request_blueprint import ROUTE_ACT as _ROUTE_ACT, ROUTE_ASK as _ROUTE_ASK, \
         enabled as _request_types_on
+    from ..rag.request_blueprint import ROUTE_CONFIRM as _ROUTE_CONFIRM, confirm_on as _confirm_on
     from ..rag.act_drafting import drafting_on as _act_drafting_on
+    if _request_types_on() and _confirm_on():   # 79.19.40.49 (part 2): the reply to the question, read as its answer
+        request = _confirm_settled(chatbot.get_session(session_id, user_id=_uid, db=db), request, _intake_box)
     if _request_types_on() and _act_drafting_on():     # 79.19.40.41 (part 1): only with ACT_DRAFTING on
         # 79.19.40.37 (4.3): the act's variants question answered -- generated from the kept brief, no analysis
         _act_reply = await _act_variant_turn(chatbot.get_session(session_id, user_id=_uid, db=db), session_id,
@@ -2954,6 +3062,8 @@ async def _chat_answer(request: ChatRequest, current_user: Optional[dict], db: S
                 vlog("interactive_deferred", {"session_id": session_id, "why": "the request carries a document"})
             else:
                 _intake = await _request_intake(_intake_box, request.message, _int_session)
+                if _intake["route"] == _ROUTE_CONFIRM:     # 79.19.40.49 (part 2): one question, nothing else
+                    return _confirm_reply(_int_session, session_id, request.message, _intake, request)
                 if _intake["route"] == _intake_mod.CASE_FIRST:
                     _case_first_tried = True
                     _interactive = await _interactive_start(_int_session, session_id, request.message,
@@ -3375,6 +3485,10 @@ async def _chat_answer(request: ChatRequest, current_user: Optional[dict], db: S
                 _intake = await _request_intake(_intake_box, request.message, _session, _upload,
                                                 refers=_refers_to_upload(request.message) or bool(request.document_id),
                                                 upload_role=getattr(_primary_doc, "document_role", "") or "")
+                if _intake["route"] == _ROUTE_CONFIRM:     # 79.19.40.49 (part 2): one question, nothing else
+                    return _confirm_reply(_session, session_id, request.message, _intake, request, user_meta={
+                        "document_id": str(_primary_doc.id), "document_name": _primary_doc.original_filename,
+                        "document_role": _primary_doc.document_role})
 
                 # Several attached documents only mean "compare them" when the user
                 # asked to. The panel now sends every attached file on every message,
@@ -4185,6 +4299,8 @@ async def _chat_answer(request: ChatRequest, current_user: Optional[dict], db: S
     _session_lang = _session.session_language
     _intake = await _request_intake(_intake_box, request.message, _session)
     _route = _intake["route"]
+    if _route == _ROUTE_CONFIRM:            # 79.19.40.49 (part 2): one question, nothing else
+        return _confirm_reply(_session, session_id, request.message, _intake, request)
     if _route == _ROUTE_ASK:                # 79.19.40.39 (part 2c): no case and no pending question -- ask for it
         return _ask_case_reply(_session, session_id, request.message, _intake)
     if _route == _ROUTE_ACT:

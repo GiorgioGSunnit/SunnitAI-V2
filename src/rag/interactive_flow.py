@@ -14123,6 +14123,12 @@ def single_shot(message: str, lang: str = "it", request: str = "", intake: Optio
         named = _isolated("act_named", lambda: act_drafting.named_section(state, case_text(state)), "")
         if named:
             text = f"{text.rstrip()}\n\n{named}"
+    from . import request_blueprint
+    if text and request_blueprint.states_request_on():     # 79.19.40.49 (part 3): the request read, the first line
+        stated_line = _isolated("request_line", lambda: request_blueprint.request_line(
+            (state.get("intake") or {}).get("blueprint")), "")
+        if stated_line:
+            text = f"{stated_line}\n\n{text.lstrip()}"
     state["state"] = ANSWERED
     state["last_answer"], state["last_snapshot"] = text, _snapshot(state)
     touch(state, "single shot")

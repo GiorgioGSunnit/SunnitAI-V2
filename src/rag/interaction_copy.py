@@ -438,6 +438,12 @@ def fill(template: Optional[str], **slots: Any) -> Optional[str]:
         names = _slots(template)
         if not all(_given(slots.get(n)) for n in names):
             return None
+        ending = [n for n in names if isinstance(slots[n], str) and slots[n].endswith(".")]
+        if ending:              # 79.19.40.49 (part 4, CLIENT_INITIALS): «di M.R.» ends its sentence -- one stop, not two
+            from .request_blueprint import initials_on
+            if initials_on():
+                for n in ending:
+                    template = template.replace("{" + n + "}.", "{" + n + "}")
         return template.format(**{n: slots[n] for n in names})
     except (KeyError, IndexError, ValueError):
         return None

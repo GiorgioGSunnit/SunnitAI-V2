@@ -441,6 +441,25 @@ EXTRA = (
                                      "(79.19.40.48, parte 1)"),
     ("rulings", "PAIR_POINT_LABEL", "Risposta, «Giurisprudenza»: la pronuncia di una coppia, il criterio sul punto "
                                     "(non citato tra virgolette) — bozza (79.19.40.48, parte 3)"),
+    # 79.19.40.49: the confirmation question (REQUEST_CONFIRM) and the request read (ANSWER_STATES_REQUEST)
+    ("request_blueprint", "CONFIRM_QUESTION", "Domanda di conferma: parere o atto, e quale atto — bozza (79.19.40.49, "
+                                              "parte 2)"),
+    ("request_blueprint", "CONFIRM_CHOICES", "Domanda di conferma: le scelte — bozza (79.19.40.49, parte 2)"),
+    ("request_blueprint", "CONFIRM_UNSETTLED", "Domanda di conferma: una risposta che non indica nulla (solo nel log) "
+                                               "— bozza (79.19.40.49, parte 2)"),
+    ("request_blueprint", "STATED_LEAD", "Risposta, prima riga: la richiesta letta — bozza (79.19.40.49, parte 3)"),
+    ("request_blueprint", "STATED_CONFIRMED", "Risposta, prima riga: dopo la domanda di conferma — bozza "
+                                              "(79.19.40.49, parte 3)"),
+    ("request_blueprint", "STATED_LINE", "Risposta, prima riga: la forma — bozza (79.19.40.49, parte 3)"),
+    ("request_blueprint", "STATED_ACT_DRAFTED", "Risposta, prima riga: un atto redatto — bozza (79.19.40.49, parte 3)"),
+    ("request_blueprint", "STATED_ACT_OFF", "Risposta, prima riga: un atto chiesto, redazione non attiva — bozza "
+                                            "(79.19.40.49, parte 3)"),
+    ("request_blueprint", "STATED_ACT_UNNAMED", "Risposta, prima riga: l'atto non indicato — bozza (79.19.40.49, "
+                                                "parte 3)"),
+    ("request_blueprint", "STATED_ACT_NOT_ACTIVE", "Risposta, prima riga: la redazione degli atti non è attiva — bozza "
+                                                   "(79.19.40.49, parte 3)"),
+    ("request_blueprint", "STATED_KINDS", "Risposta, prima riga: i nomi delle richieste — bozza (79.19.40.49, "
+                                          "parte 3)"),
     ("article_answer", "EXPLAIN_SYSTEM", "Domanda su un articolo: istruzione al modello per la breve spiegazione del "
                                          "testo (79.19.40.17, parte A)"),
     ("render_computed", "_fact_lines", "Risposta, «Profili processuali»: «Procedibilità e competenza»"),

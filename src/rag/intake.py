@@ -1183,6 +1183,9 @@ def client_rule(message: str, upload: str = "", penal: bool = False) -> Dict[str
         from .query_router import party_kinds
         named = [p for p, kind in party_kinds(text).items() if kind in ("name", "school", "company")]
         name = named[0].title() if len(named) == 1 else ""
+    if name:                    # 79.19.40.49 (part 4, CLIENT_INITIALS): «M.R.», «T.», «M. Rossi» read whole
+        from . import request_blueprint
+        name = request_blueprint.whole_name(text, name)
     role, why = _current_role(name, text)          # v65: a current-status sentence first
     why = f"«{why}» (stato attuale)" if role else ""
     lawyer = _LAWYER_RE.search(text)
@@ -2347,7 +2350,8 @@ def safe_detect(message: str, upload: str = "", history: Sequence[Dict[str, Any]
 
 
 def request_intake(message: str, upload: str = "", history: Sequence[Dict[str, Any]] = (), *,
-                   refers_to_upload: bool = False, upload_role: str = "") -> Dict[str, Any]:
+                   refers_to_upload: bool = False, upload_role: str = "",
+                   settled: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """v73: the request's intake as the API reads it -- one function for the API (api._request_intake), the case-first
     flow when no intake is handed to it (interactive_flow.take_intake) and the sims (interactive_flow.request_case_first):
     safe_detect on the message, the upload's text, the last HISTORY_TURNS messages, whether the message is about the
@@ -2367,7 +2371,8 @@ def request_intake(message: str, upload: str = "", history: Sequence[Dict[str, A
     from . import request_blueprint            # 79.19.40.37 (REQUEST_TYPES): the blueprint, and the route from its recipe
     if request_blueprint.enabled():
         try:
-            result = request_blueprint.applied(result, message, upload or "", refers_to_upload)
+            result = request_blueprint.applied(result, message, upload or "", refers_to_upload,
+                                               **({"settled": settled} if settled else {}))
         except Exception as exc:                # noqa: BLE001 -- no blueprint: the intake's own route
             logger.error("intake: the request's blueprint failed, the intake's route: %s", exc, exc_info=True)
     vlog("intake", log_view(result), (time.time() - t0) * 1000)
