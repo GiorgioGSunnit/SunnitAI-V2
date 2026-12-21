@@ -17,6 +17,8 @@ FULL_EVENT_KEYS = {"line_pool": None, "line_candidates": None, "line_candidate_o
                    "writer_coverage": None, "fit_feed": {"verdicts"}, "rulings_filters": None, "passage_by_numbers": None,
                    "article_pairs": None, "article_pairs_load": None,    # 79.19.40.48: uncut
                    "card_rescue": None, "card_at_fit": None, "writer_must_use": None,     # 79.19.40.50: uncut
+                   "distinction_notes": None, "distinction_notes_facts": None,           # 79.19.40.51: uncut
+                   "notes_loaded": None, "notes_to_act": None,
                    # 79.19.40.48.1 (part 1): the timings' five fields whole, and the calls per stage
                    "interactive_single_shot_timings": {"round1", "round1_stages", "answer", "answer_stages", "counters"},
                    "stage_calls": None, "given_by_frame": None,

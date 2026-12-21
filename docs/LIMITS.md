@@ -913,6 +913,41 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **Notes from a folder, one fact at a time, the notes in the act (79.19.40.51; NOTES_DIR_LOAD, NOTE_FACTS_EACH,
+  NOTES_TO_ACT, off).**
+  - **NOTE_FACTS_EACH stands alone and replaces the facts call.** The brief puts the sentence-id check «with
+    NOTE_FACTS_CHECK on, as today». That check is facts_check's own: an S-id counts only when it is one of the case's
+    sentences the call showed (never a «sistema» one). With NOTE_FACTS_EACH the same rule holds whatever
+    NOTE_FACTS_CHECK says (an id the call did not show is «no»), so NOTE_FACTS_CHECK adds nothing more; with both on
+    there is one call, the per-fact one (NOTE_FACTS_CHECK's whole-note call, NOTE_REQUIRED_FACTS and NOTES_FACTS_FIRST
+    do not run). The notes judged are the ones that pass rito and groups: NOTES_FACTS_FIRST's notes without groups are
+    not judged with NOTE_FACTS_EACH on.
+  - **The call sees the facts, not the note.** Each note is shown by its facts and not-facts only (no title, no text),
+    so the model judges the facts as written. A fact the note's author wrote loosely is judged as written.
+  - **The cap and the timeout are an answer's.** The prefetch (before the fit) judges first, with the records and the
+    decomposition's articles; the choice before the line step reuses those answers and judges only a note it newly
+    matches, within what is left of NOTES_JUDGE_MAX and of NOTE_FACTS_TIMEOUT_S. A note past the cap at the prefetch
+    stays past it.
+  - **A failure ends the notes for the answer.** One failed or late call and no note applies for that answer, the
+    notes answered by an earlier call of the same answer included (as the brief asks). The answers of a successful call
+    are kept per case and per note's facts and are not asked again on the next answer of the same case.
+  - **NOTES_MAX is read with NOTE_FACTS_EACH on only.** With it off the limit is 79.19.40.23's two (MAX_APPLIED),
+    ordered as before, so the off path is byte for byte 79.19.40.50's.
+  - **The main line in a note's text is read by words.** «linea principale», «in via principale», «tesi principale»
+    (MAIN_LINE_RE, «bozza») to the end of that line or the next subordinate-line marker; the articles named there that
+    are the note's own (groups, fetch, lead) by number. A text that states its main line in other words gives only the
+    note's «lead» to the writer check.
+  - **WRITER_MUST_USE's set grows when a note applies.** The brief asks for it with WRITER_MUST_USE on and no switch of
+    its own, so with the notes on and a note applied, .50's writer check requires more articles than in 79.19.40.50.
+    With no note applied (or the notes off) the set is .50's.
+  - **The act gets names, not texts.** The act's writer never received an article's text (the brief names its norms),
+    so NOTES_TO_ACT gives the fetch articles the same way: named in the brief and allowed to be cited. Their texts are
+    not handed to the act as they are to the opinion's writer.
+  - **NOTES_DIR's default is the state folder's «note».** The brief names `state/note`: it is resolved as the other
+    state paths are (STATE_DIR, the server's `/opt/chatbot/state` on the copies). No file is added to `state/`.
+  - **A folder note is checked for its shape too.** Besides the brief's reasons, a note whose `rito` is not a list of
+    strings, whose `groups` are not lists of strings, or whose `id`/`text` is not text is skipped (««…» non ha la forma
+    attesa»): the matcher would read such a note wrongly rather than fail.
 - **The cards' lines and the required articles (79.19.40.50; CARD_RESCUE, CARD_AT_FIT, WRITER_MUST_USE, off).**
   - **«grade2_withheld» is the writer's, after the line.** `opinion_writer.material` decides which grade-2 records it
     withholds only at the writer (no road, past `NO_ROAD_TOP_N`), after the fit and the line step. Before the fit it

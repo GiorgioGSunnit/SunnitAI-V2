@@ -183,6 +183,56 @@ def _parties(state: Dict[str, Any]) -> List[Dict[str, Any]]:
     return out
 
 
+# 79.19.40.51 (part 3, NOTES_TO_ACT, default false): the applied distinction notes in the act's own writing step. The
+# analysis runs to the line on the act path as for an opinion (_write_answer: distinction_notes.prefetch and .apply,
+# the line step with the notes' block and their «lead» as candidates); the act's writer read none of it -- the brief had
+# no block, its norms no «fetch» article. On: the brief carries the block (NOTE_BRIEF_HEAD, printed with the grounds'
+# part) and the applied notes' «fetch» and «lead» articles (NOTE_NORMS_LINE), which the act may cite (_given_norms); the
+# act's text (and a template's draft) without a reference to the note (distinction_notes.references_out). The act's
+# template and structure unchanged. Logged «notes_to_act» on the act path {on, applied, fetch_given, lead_offered}.
+NOTES_TO_ACT_FLAG = "NOTES_TO_ACT"
+NOTES_TO_ACT_EVENT = "notes_to_act"
+NOTE_NORMS_LINE = "Altre norme da considerare per scegliere la linea: {norme}"                       # «bozza»
+
+
+def notes_to_act_on() -> bool:
+    from . import feature_flags
+    return feature_flags.enabled(NOTES_TO_ACT_FLAG)
+
+
+def notes_for_act(state: Dict[str, Any]) -> Dict[str, Any]:
+    """{applied [ids], block, fetch [the labels the opinion's writer is handed], lead [the «lead» labels offered to
+    the line step]} -- {} with the notes off or none applied."""
+    from . import distinction_notes
+    got = state.get("distinction_notes") if isinstance(state, dict) else None
+    if not distinction_notes.enabled() or not isinstance(got, dict) or not got.get("applied"):
+        return {}
+    return {"applied": list(got["applied"]), "block": str(got.get("block") or ""),
+            "fetch": [str(x) for x in got.get("writer") or []], "lead": [str(x) for x in got.get("lead") or []]}
+
+
+def notes_log(state: Dict[str, Any], b: Dict[str, Any]) -> None:
+    """«notes_to_act» on the act path (the notes on): what the act was given."""
+    from . import distinction_notes
+    if not distinction_notes.enabled():
+        return
+    got = notes_for_act(state)
+    _vlog(NOTES_TO_ACT_EVENT, {"on": notes_to_act_on(), "applied": got.get("applied") or [],
+                               "block_given": bool(b.get("nota")), "fetch_given": list(b.get("nota_norme_fetch") or []),
+                               "lead_offered": got.get("lead") or []})
+
+
+def _note_refs_out(text: str, b: Dict[str, Any], log: Optional[Dict[str, Any]] = None) -> str:
+    """The act's text without a reference to the note, when the brief carried one."""
+    if not b.get("nota") or not text:
+        return text
+    from . import distinction_notes
+    out, removed = distinction_notes.references_out(text)
+    if removed and log is not None:
+        log["note_refs_removed"] = removed
+    return out
+
+
 def _lines(verified: Optional[Dict[str, Any]], defence: bool = False) -> List[Tuple[str, Dict[str, Any]]]:
     """The act's lines («principale» / «subordinata», the line). 79.19.40.39.1 (part 4c): defence -- a client charged
     or convicted: the defence's lines only (accusation_articles out), the «Linea difensiva» first as «principale»."""
@@ -332,6 +382,12 @@ def brief(state: Dict[str, Any], material: Dict[str, Any]) -> Dict[str, Any]:
         out["richieste"] = [{"via": g["via"], "norma": g["norma"], "oggetto": g["tesi"]} for g in grounds] + \
             [{"via": "rimedio", "norma": r, "oggetto": ""} for r in remedies
              if not any(_same(r, g["norma"]) for g in grounds)]
+    if notes_to_act_on():           # 79.19.40.51 (part 3, NOTES_TO_ACT): the applied notes for the act's writer
+        got = notes_for_act(state)
+        if got.get("block"):
+            out["nota"] = got["block"]
+            out["nota_norme_fetch"] = list(got["fetch"])
+            out["nota_norme"] = list(dict.fromkeys(got["fetch"] + got["lead"]))
     sections = [k for k in ("autorita", "parti", "fatti", "linea", "subordinata", "motivi", "richieste", "termini")
                 if out.get(k)]
     _vlog("act_brief", {"sections": sections, "tokens": _tokens(brief_text(out)), "facts": len(facts),
@@ -455,6 +511,10 @@ def brief_text(b: Dict[str, Any], parts: Optional[Sequence[str]] = None) -> str:
             out.append(f"{i}. ({'in via ' + g['via']}) " + "; ".join(parts))
     if b.get("approvati") and (on("motivi") or on("linea")):        # 79.19.40.39.1 (part 4a)
         out.append(DELIVERED_LINE.format(norme=", ".join(b["approvati"])))
+    if b.get("nota") and (on("motivi") or on("linea")):             # 79.19.40.51 (part 3, NOTES_TO_ACT)
+        if b.get("nota_norme"):
+            out.append(NOTE_NORMS_LINE.format(norme=", ".join(b["nota_norme"])))
+        out.append(str(b["nota"]))
     if b.get("richieste") and on("richieste"):
         out.append("Richieste:")
         out += [f"- {r['via']}: {r['norma']}{' — ' + r['oggetto'] if r.get('oggetto') else ''}" for r in b["richieste"]]
@@ -609,6 +669,7 @@ def _given_norms(b: Dict[str, Any], extra: Sequence[str] = ()) -> List[str]:
     return list(dict.fromkeys([g["norma"] for g in b.get("motivi") or []] + [r["norma"] for r in b.get("richieste")
                                                                              or []] + list(b.get("istituti") or [])
                               + list(b.get("approvati") or []) + list(b.get("addebito") or [])   # .39.1 (4a, 4c)
+                              + list(b.get("nota_norme") or [])                          # 79.19.40.51 (NOTES_TO_ACT)
                               + own + [str(x) for x in extra if x]))
 
 
@@ -937,7 +998,8 @@ def write_act(b: Dict[str, Any], act: str, call: Optional[Callable[[List[Any], i
     mat = material or {}
     case = str(mat.get("case") or "")
     estremi = [e for g in b.get("motivi") or [] for e in g.get("pronunce") or []]
-    known = case + "\n" + human
+    # 79.19.40.51 (NOTES_TO_ACT): the note is no check's source -- its block not part of the known text
+    known = case + "\n" + (brief_text({k: v for k, v in b.items() if k != "nota"}) if b.get("nota") else human)
     text, log = (opinion_writer.checks(raw_text, _given_norms(b), "", mat.get("verified"), known=known,
                                        dated=f"{case}\n{mat.get('rendered') or ''}", rulings=estremi,
                                        caselaw=opinion_writer.caselaw_on())
@@ -945,6 +1007,7 @@ def write_act(b: Dict[str, Any], act: str, call: Optional[Callable[[List[Any], i
     label_log: Dict[str, Any] = {}
     text = labels_out(text, label_log)                  # 79.19.40.39 (part 2d)
     text = act_tidy(text, label_log)                    # 79.19.40.39.1 (part 4b)
+    text = _note_refs_out(text, b, label_log)           # 79.19.40.51 (part 3, NOTES_TO_ACT)
     log = {**log, **{k: v for k, v in label_log.items() if v}}
     out = {"text": text, "sections": [s["id"] for s in sections], "calls": calls, "split": split, "cut": cut,
            "tokens_in": t_in, "tokens_out": t_out,
@@ -953,7 +1016,8 @@ def write_act(b: Dict[str, Any], act: str, call: Optional[Callable[[List[Any], i
                                                                    "unbounded_removed", "date_removed",
                                                                    "labels_removed", "titles_cited",
                                                                    "placeholders_removed", "empty_headings_removed",
-                                                                   "renumbered", "alternatives_fixed")}}
+                                                                   "renumbered", "alternatives_fixed",
+                                                                   "note_refs_removed")}}
     # 79.19.40.39.1 (part 4c): a draft that argues the prosecution's qualification as its line fails, asked once more
     defects = side_defects(b, text) if not extra else []
     if defects:
@@ -989,6 +1053,7 @@ def prepared(state: Dict[str, Any], seconds: float = 0.0) -> Dict[str, Any]:
     request_blueprint.settle_role(state)       # 79.19.40.39 (part 2b): the act table matched on the settled role
     bp = dict((state.get("intake") or {}).get("blueprint") or {})
     b = brief(state, material)
+    notes_log(state, b)                        # 79.19.40.51 (part 3): what the act was given of the applied notes
     choice = choose(bp, state.get("posture") or {}, str(material.get("case") or ""))
     if choice.get("act"):
         b["atto"] = choice["act"]["name"]
@@ -1061,12 +1126,14 @@ def _generated(b: Dict[str, Any], key: str, generate: Callable[[str, str], Dict[
     no place for them (4.5). (gen, grounds) -- grounds GROUNDS_IN / GROUNDS_APPENDED."""
     gen = dict(generate(f"{FACTS_FIXED}\n\n{brief_text(b)}", key) or {})     # 79.19.40.39 (part 2d): facts fixed
     draft, cleaned = template_clean(str(gen.get("draft") or ""), b, (catalog or {}).get(key))
+    draft = _note_refs_out(draft, b, cleaned)           # 79.19.40.51 (part 3, NOTES_TO_ACT)
     # 79.19.40.39.1 (part 4c): the template's draft argues the prosecution's qualification -- generated once more
     defects = side_defects(b, draft)
     if defects:
         extra = DEFENCE_REASK.format(addebito=", ".join(b.get("addebito") or [])).strip()
         again = dict(generate(f"{FACTS_FIXED}\n{extra}\n\n{brief_text(b)}", key) or {})
         draft2, cleaned2 = template_clean(str(again.get("draft") or ""), b, (catalog or {}).get(key))
+        draft2 = _note_refs_out(draft2, b, cleaned2)    # 79.19.40.51 (part 3, NOTES_TO_ACT)
         still = side_defects(b, draft2)
         _vlog(SIDE_CHECK_EVENT, {"where": "template", "template": key, "failed": defects, "reasked": True,
                                  "still": still})

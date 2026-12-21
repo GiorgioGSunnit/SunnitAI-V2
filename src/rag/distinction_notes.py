@@ -49,6 +49,11 @@ by apply through match's «facts»; logged distinction_notes_facts, the note's �
 79.19.40.35 (part 1, NOTES_FACTS_FIRST, default false, with NOTE_FACTS_CHECK): every note of the case's rito is judged,
 whatever its groups; one answered «sì» applies (its articles fetched by prefetch), logged «by» «facts_first».
 
+79.19.40.51: NOTES_DIR_LOAD (part 1, default false) -- the folder's notes (NOTES_DIR) join the data file's, checked and
+skipped by rule (folder_notes); NOTE_FACTS_EACH (part 2, default false) -- the notes that pass rito and groups ranked,
+capped, and judged one fact at a time, code deciding (facts_each); the applied notes' «lead» and main-line articles in
+WRITER_MUST_USE's required set (must_use_articles); act_drafting's NOTES_TO_ACT reads apply's record.
+
 With the switch off nothing is read, nothing changes.
 """
 from __future__ import annotations
@@ -113,12 +118,235 @@ def note_lead() -> bool:
     return feature_flags.enabled(LEAD_FLAG, True)
 
 
-def notes() -> List[Dict[str, Any]]:
-    """Every note of the file, in its order (read once)."""
+def data_notes() -> List[Dict[str, Any]]:
+    """Every note of the data file, in its order (read once)."""
     if not _NOTES:
         with open(FILE, encoding="utf-8") as fh:
             _NOTES.extend(n for n in json.load(fh) if isinstance(n, dict) and n.get("id"))
     return _NOTES
+
+
+def notes() -> List[Dict[str, Any]]:
+    """Every note: the data file's (79.19.40.51: with NOTES_DIR_LOAD on, the folder's notes joined, folder_notes)."""
+    if dir_load_on():
+        return folder_notes()["notes"]
+    return data_notes()
+
+
+# --- 79.19.40.51 (part 1, NOTES_DIR_LOAD, default false): notes from a folder -----------------------------------------
+# Every *.json file of NOTES_DIR (unset: the state folder's «note», src/state_paths.py; relative: from the checkout's
+# root) is a list of notes in the data file's format plus «facts» (1-3 sentences, every one stated in the case) and
+# «not_facts» (0-2, none stated). Each file read once, read again when its size or time changes (article_pairs.loaded's
+# way). The folder's notes join the data file's: a folder note with a data note's id takes its place (logged
+# «replaced»); the rest follow, files in name order. A note that fails a check is skipped and logged, never an error.
+# The data file and its pinned hash are not touched.
+DIR_LOAD_FLAG = "NOTES_DIR_LOAD"
+DIR_SETTING = "NOTES_DIR"
+DIR_DEFAULT = "note"
+LOADED_EVENT = "notes_loaded"
+SOURCE_DATA, SOURCE_FOLDER = "data", "folder"
+NOTE_FIELDS = ("id", "rito", "groups", "facts", "text")
+FACTS_RANGE = (1, 3)
+NOT_FACTS_MAX = 2
+STATUSES = (APPROVED, "draft")
+# the reasons a folder note is skipped («bozza»: printed by the log and by smoke_corpus.py notes)
+SKIP_FILE = "file non letto: {error}"
+SKIP_NOT_LIST = "il file non è una lista di note"
+SKIP_NOT_OBJECT = "la voce non è un oggetto"
+SKIP_MISSING = "manca «{field}»"
+SKIP_SHAPE = "«{field}» non ha la forma attesa"
+SKIP_FACTS = "«facts» ha {n} voci (da 1 a 3)"
+SKIP_NOT_FACTS = "«not_facts» ha {n} voci (al massimo 2)"
+SKIP_STATUS = "«status» «{status}»: draft o approved"
+SKIP_LEAD = "«lead» {article} non è in «groups» né in «fetch»"
+SKIP_YIELDS = "«yields_to» nomina un id sconosciuto: {ids}"
+SKIP_DUPLICATE = "id ripetuto nella cartella ({n} note): tutte escluse"
+_DIR_FILES: Dict[str, Dict[str, Any]] = {}       # {path: {"sig": (size, mtime_ns), "notes": [...], "skipped": [...]}}
+_DIR_MERGED: Dict[str, Any] = {}
+
+
+def dir_load_on() -> bool:
+    from . import feature_flags
+    return feature_flags.enabled(DIR_LOAD_FLAG)
+
+
+def notes_dir() -> str:
+    """NOTES_DIR: absolute as given, relative from the checkout's root; unset: the state folder's «note»."""
+    raw = (os.getenv(DIR_SETTING) or "").strip()
+    if not raw:
+        from src import state_paths
+        return state_paths.path(DIR_DEFAULT)
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    return raw if os.path.isabs(raw) else os.path.join(root, raw)
+
+
+def _strings(value: Any) -> Optional[List[str]]:
+    """A list of non-empty strings, spaces collapsed; None for anything else."""
+    if not isinstance(value, list) or not all(isinstance(x, str) and x.strip() for x in value):
+        return None
+    return [" ".join(x.split()) for x in value]
+
+
+def note_problem(note: Any) -> str:
+    """The reason a folder note cannot be loaded ("" none): a field missing, «facts» not 1-3, «not_facts» above 2, a
+    status other than draft / approved, a «lead» article in neither its groups nor its «fetch»."""
+    if not isinstance(note, dict):
+        return SKIP_NOT_OBJECT
+    for field in NOTE_FIELDS:
+        if note.get(field) in (None, "", [], {}):
+            return SKIP_MISSING.format(field=field)
+    if not isinstance(note["id"], (str, int)) or not isinstance(note["text"], str):
+        return SKIP_SHAPE.format(field="id" if not isinstance(note["id"], (str, int)) else "text")
+    if _strings(note["rito"]) is None:
+        return SKIP_SHAPE.format(field="rito")
+    if not isinstance(note["groups"], list) or not all(_strings(g) for g in note["groups"]):
+        return SKIP_SHAPE.format(field="groups")
+    for field in ("fetch", "lead", "yields_to"):
+        if note.get(field) not in (None, []) and _strings([str(x) for x in note[field]]
+                                                         if isinstance(note[field], list) else None) is None:
+            return SKIP_SHAPE.format(field=field)
+    facts = _strings(note["facts"])
+    if facts is None:
+        return SKIP_SHAPE.format(field="facts")
+    if not FACTS_RANGE[0] <= len(facts) <= FACTS_RANGE[1]:
+        return SKIP_FACTS.format(n=len(facts))
+    raw_not = note.get("not_facts")
+    not_facts = [] if raw_not in (None, []) else _strings(raw_not)
+    if not_facts is None:
+        return SKIP_SHAPE.format(field="not_facts")
+    if len(not_facts) > NOT_FACTS_MAX:
+        return SKIP_NOT_FACTS.format(n=len(not_facts))
+    if str(note.get("status") or "") not in STATUSES:
+        return SKIP_STATUS.format(status=note.get("status") or "-")
+    own = note_articles(note)
+    for x in note.get("lead") or []:
+        if identity(x) not in own:
+            return SKIP_LEAD.format(article=x)
+    return ""
+
+
+def _read_notes_file(path: str) -> Dict[str, Any]:
+    name = os.path.basename(path)
+    out: Dict[str, Any] = {"notes": [], "skipped": []}
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError) as exc:
+        out["skipped"].append({"id": "", "file": name, "why": SKIP_FILE.format(error=type(exc).__name__)})
+        return out
+    if not isinstance(data, list):
+        out["skipped"].append({"id": "", "file": name, "why": SKIP_NOT_LIST})
+        return out
+    for i, note in enumerate(data):
+        why = note_problem(note)
+        nid = str(note.get("id") or "") if isinstance(note, dict) else ""
+        if why:
+            out["skipped"].append({"id": nid, "file": name, "index": i, "why": why})
+            continue
+        own = dict(note)
+        own["id"] = nid
+        own["facts"] = _strings(note["facts"])
+        own["not_facts"] = _strings(note.get("not_facts") or []) or []
+        out["notes"].append((own, name))
+    return out
+
+
+def folder_notes(where: Optional[str] = None) -> Dict[str, Any]:
+    """{notes (the data file's with the folder's replacements, then the folder's own), sources {id: data | folder},
+    data, folder, replaced [ids], skipped [{id, file, why}], folder_path}. Logged «notes_loaded» when a file was read
+    (or the folder, or the data notes, changed)."""
+    where = where or notes_dir()
+    data = data_notes()
+    try:
+        names = sorted(n for n in os.listdir(where) if n.lower().endswith(".json"))
+        absent = False
+    except OSError:
+        names, absent = [], True
+    sigs = []
+    read_now = []
+    for n in names:
+        full = os.path.join(where, n)
+        try:
+            st = os.stat(full)
+        except OSError:
+            continue
+        sig = (st.st_size, st.st_mtime_ns)
+        sigs.append((n, sig))
+        held = _DIR_FILES.get(full)
+        if held is None or held["sig"] != sig:
+            _DIR_FILES[full] = {"sig": sig, **_read_notes_file(full)}
+            read_now.append(n)
+    for gone in [p for p in _DIR_FILES if os.path.dirname(p) == where and os.path.basename(p) not in dict(sigs)]:
+        _DIR_FILES.pop(gone, None)
+    key = (where, tuple(sigs), tuple(str(n.get("id")) for n in data), id(data))
+    if _DIR_MERGED.get("key") == key:
+        return _DIR_MERGED["value"]
+    skipped: List[Dict[str, Any]] = []
+    cand: List[Tuple[Dict[str, Any], str]] = []
+    for n, _ in sigs:
+        got = _DIR_FILES.get(os.path.join(where, n)) or {}
+        skipped += got.get("skipped") or []
+        cand += got.get("notes") or []
+    count: Dict[str, int] = {}
+    for note, _ in cand:
+        count[note["id"]] = count.get(note["id"], 0) + 1
+    for note, name in cand:
+        if count[note["id"]] > 1:
+            skipped.append({"id": note["id"], "file": name, "why": SKIP_DUPLICATE.format(n=count[note["id"]])})
+    cand = [(note, name) for note, name in cand if count[note["id"]] == 1]
+    data_ids = {str(n.get("id")) for n in data}
+    while True:         # a note naming an unknown id; one skipped can make another's «yields_to» unknown
+        known = data_ids | {note["id"] for note, _ in cand}
+        bad = [(note, name) for note, name in cand if any(str(y) not in known for y in note.get("yields_to") or [])]
+        if not bad:
+            break
+        for note, name in bad:
+            skipped.append({"id": note["id"], "file": name, "why": SKIP_YIELDS.format(
+                ids=", ".join(str(y) for y in note.get("yields_to") or [] if str(y) not in known))})
+        cand = [x for x in cand if x not in bad]
+    by_id = {note["id"]: note for note, _ in cand}
+    merged: List[Dict[str, Any]] = []
+    sources: Dict[str, str] = {}
+    replaced: List[str] = []
+    for n in data:
+        nid = str(n.get("id"))
+        if nid in by_id:
+            merged.append(by_id.pop(nid))
+            sources[nid] = SOURCE_FOLDER
+            replaced.append(nid)
+        else:
+            merged.append(n)
+            sources[nid] = SOURCE_DATA
+    for note, _ in cand:
+        if note["id"] in by_id:
+            merged.append(by_id.pop(note["id"]))
+            sources[note["id"]] = SOURCE_FOLDER
+    value = {"notes": merged, "sources": sources, "data": len(data),
+             "folder": sum(1 for v in sources.values() if v == SOURCE_FOLDER), "replaced": replaced,
+             "skipped": skipped, "folder_path": where, **({"folder_absent": True} if absent else {})}
+    _DIR_MERGED.clear()
+    _DIR_MERGED.update(key=key, value=value)
+    _log(LOADED_EVENT, {"data": value["data"], "folder": value["folder"], "replaced": replaced,
+                        "skipped": [{"id": x["id"], "why": x["why"], "file": x.get("file", "")} for x in skipped],
+                        "read": read_now, **({"folder_absent": True} if absent else {})})
+    if replaced:
+        logger.info("distinction_notes: the folder's notes replace the data file's %s", ", ".join(replaced))
+    return value
+
+
+def source_of(nid: Any) -> str:
+    """data | folder: where the note the answer uses came from (data with NOTES_DIR_LOAD off)."""
+    if not dir_load_on():
+        return SOURCE_DATA
+    return folder_notes()["sources"].get(str(nid), SOURCE_DATA)
+
+
+def facts_of(note: Dict[str, Any]) -> Tuple[List[str], List[str]]:
+    """(facts, not_facts) of a note: a folder note's own; a data note's facts from data/distinction_note_facts.json
+    (NOTE_REQUIRED_FACTS' file, read as it reads it) and no not_facts."""
+    if isinstance(note.get("facts"), list):
+        return [str(x) for x in note["facts"]], [str(x) for x in note.get("not_facts") or []]
+    return list(required_facts()[0].get(str(note.get("id")), [])), []
 
 
 def norm(label: Any) -> str:
@@ -374,14 +602,16 @@ def note_articles(note: Dict[str, Any]) -> set:
 
 def match(labels: Iterable[str], rito: str, limit: Optional[int] = MAX_APPLIED,
           which: Optional[str] = None, best: str = "",
-          facts: Optional[Callable[[List[Dict[str, Any]]], Dict[str, str]]] = None
-          ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+          facts: Optional[Callable[[List[Dict[str, Any]]], Dict[str, str]]] = None,
+          state: Optional[Dict[str, Any]] = None) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """(the notes that apply, best first -- at most «limit», None: all; the log {applied, skipped, why, groups, rito,
     unresolved}). which: the switch's value (mode() when None). 79.19.40.25 (part 3): best first -- more groups matched,
     then a note naming «best» (the line step's best-graded candidate), then the file's order; (part 1c) a note left out
     with laws the corpus table cannot resolve says so in its «why». 79.19.40.32.1 (NOTE_FACTS_CHECK): facts -- asked
     once with the notes that fit by articles and rito, it answers {id: "" | why not} (facts_check); a note with a why
-    does not apply («why» «controllo dei fatti: …», log «facts»), before «yields_to» and the limit. None: no check."""
+    does not apply («why» «controllo dei fatti: …», log «facts»), before «yields_to» and the limit. None: no check.
+    79.19.40.51 (NOTE_FACTS_EACH): facts is facts_each; the limit NOTES_MAX, the notes with more facts first, then
+    facts_each's ranking (state's run «order»); NOTES_FACTS_FIRST not used."""
     which = mode() if which is None else which
     have = list(labels)
     fam = family(rito)
@@ -416,7 +646,8 @@ def match(labels: Iterable[str], rito: str, limit: Optional[int] = MAX_APPLIED,
     # case tells -- before «yields_to» and the limit: a refused note takes no place and nothing yields to it
     # 79.19.40.35 (part 1, NOTES_FACTS_FIRST): every note of the case's rito judged in the same call, whatever its
     # groups; a «sì» applies it (by «facts_first»); a failed or unreadable call: 79.19.40.34 for the request
-    first = facts is not None and facts_first_on()
+    each = facts is not None and each_on()
+    first = facts is not None and facts_first_on() and not each
     by: Dict[str, str] = {str(f[3]["id"]): "groups" for f in fits}
     fallback = ""
     if first and low:
@@ -447,7 +678,13 @@ def match(labels: Iterable[str], rito: str, limit: Optional[int] = MAX_APPLIED,
         if over:
             why[nid] = "cede a " + ", ".join(f"«{x}»" for x in over)
     fits = [f for f in fits if not yielded.get(str(f[3]["id"]))]
-    fits.sort(key=lambda x: (-x[0], x[1], x[2]))
+    if each:        # 79.19.40.51 (part 2): more facts first, then the judging order
+        order = list((each_run(state).get("order") if isinstance(state, dict) else None) or [])
+        fits.sort(key=lambda x: (-len(facts_of(x[3])[0]), order.index(str(x[3]["id"])) if str(x[3]["id"]) in order
+                                 else len(order), x[2]))
+        limit = None if limit is None else notes_max()
+    else:
+        fits.sort(key=lambda x: (-x[0], x[1], x[2]))
     applied = [f[3] for f in fits] if limit is None else [f[3] for f in fits[:limit]]
     for f in fits[len(applied):]:
         why[str(f[3]["id"])] = f"oltre le {limit} note per risposta"
@@ -680,6 +917,315 @@ def facts_check(state: Dict[str, Any], found: Sequence[Dict[str, Any]],
     return {str(n["id"]): said[str(n["id"])]["why"] for n in found}
 
 
+# --- 79.19.40.51 (part 2, NOTE_FACTS_EACH, default false): one fact at a time, decided by code ------------------------
+# The notes that pass rito and groups / min_groups are ranked (more groups matched, then the best fused rank among their
+# matched articles, then the order they came in) and at most NOTES_JUDGE_MAX are judged (the rest logged beyond_cap and
+# not applied). The call shows the case's sentences as facts_check does (S1, S2, …: the case's own, never a «sistema»
+# one) and, per note, its facts F1-F3 and its not-facts N1-N2 -- no title, no text; for each the reply names one sentence
+# id or «no». Up to EACH_BATCH notes a call, the calls in parallel, NOTE_FACTS_TIMEOUT_S for all of an answer's calls.
+# Code decides: a note applies only when every fact has a sentence id the call showed and no not-fact has one; an id
+# the call did not show is «no». A failed or late call: no note applies for that answer (logged). The answers kept per
+# case and per note's facts (state «distinction_facts_each»), the answer's own run in state «distinction_facts_each_run»
+# (begin clears it). With the switch on it is the fact check (NOTE_FACTS_CHECK's call, NOTE_REQUIRED_FACTS and
+# NOTES_FACTS_FIRST are not used); after a note applies, as before -- «yields_to», then at most NOTES_MAX notes (more
+# facts first, then the ranking), «fetch», «lead». Off: nothing of this runs.
+EACH_FLAG = "NOTE_FACTS_EACH"
+JUDGE_MAX_SETTING = "NOTES_JUDGE_MAX"
+JUDGE_MAX_DEFAULT = 8
+EACH_TIMEOUT_SETTING = "NOTE_FACTS_TIMEOUT_S"
+EACH_TIMEOUT_DEFAULT = 20.0
+NOTES_MAX_SETTING = "NOTES_MAX"
+EACH_BATCH = 4
+EACH_TOKENS = (60, 50)              # the reply's budget: a base and so much a note
+EACH_KEY = "distinction_facts_each"
+EACH_RUN = "distinction_facts_each_run"
+NO = "no"
+EACH_LABELS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+EACH_SYSTEM = {                                                                                     # «bozza»
+    "it": ("Ricevi le frasi di un caso, numerate S1, S2, …, e alcune note, ciascuna indicata da una lettera (A, B, …), "
+           "con i suoi fatti (F1, F2, F3) e, a volte, i suoi fatti contrari (N1, N2). Per ogni fatto e per ogni fatto "
+           "contrario indica l'unica frase del caso che lo afferma, con il suo identificativo S. Scrivi «no» se nessuna "
+           "frase lo afferma in modo esplicito. Non indicare mai una frase che lo rende soltanto probabile, possibile o "
+           "deducibile. Usa solo gli identificativi ricevuti. Rispondi SOLO con un JSON: [{\"nota\": \"A\", \"F1\": "
+           "\"S3\", \"F2\": \"no\", \"N1\": \"no\"}, …], un oggetto per ciascuna nota e una chiave per ciascun fatto e "
+           "fatto contrario."),
+    "en": ("You receive the sentences of a case, numbered S1, S2, …, and some notes, each marked by a letter (A, B, …), "
+           "with its facts (F1, F2, F3) and, at times, its contrary facts (N1, N2). For every fact and every contrary "
+           "fact name the one sentence of the case that states it, by its S id. Write «no» when no sentence states it "
+           "plainly. Never name a sentence that only makes it likely, possible or inferable. Use only the ids you "
+           "received. Reply ONLY with JSON: [{\"nota\": \"A\", \"F1\": \"S3\", \"F2\": \"no\", \"N1\": \"no\"}, …], "
+           "one object per note and one key per fact and contrary fact.")}
+EACH_HEAD = {                                                                                       # «bozza»
+    "it": ("Frasi del caso:", "Note da valutare, {n}: un oggetto per ciascuna delle note {ids}.", "Nota {label}",
+           "Fatti", "Fatti contrari"),
+    "en": ("Sentences of the case:", "Notes to judge, {n}: one object for each of the notes {ids}.", "Note {label}",
+           "Facts", "Contrary facts")}
+EACH_WHY_FACT = "fatto non enunciato: {ids}"                                                        # «bozza» (log)
+EACH_WHY_NOT = "fatto contrario enunciato: {ids}"                                                   # «bozza» (log)
+EACH_WHY_NO_FACTS = "nessun fatto per la nota"                                                      # «bozza» (log)
+EACH_WHY_BEYOND = "oltre i {n} giudizi per risposta"                                                # «bozza» (log)
+EACH_WHY_TIMEOUT = "tempo scaduto"
+
+
+def each_on() -> bool:
+    from . import feature_flags
+    return feature_flags.enabled(EACH_FLAG)
+
+
+def _setting(name: str, default: float, integer: bool) -> float:
+    raw = os.getenv(name)
+    if raw is None or not str(raw).strip():
+        return default
+    try:
+        v = int(str(raw).strip()) if integer else float(str(raw).strip())
+    except ValueError:
+        logger.warning("distinction_notes: %s=%r is not a number: %s", name, raw, default)
+        return default
+    return max(0, v) if integer else (v if v > 0 else default)
+
+
+def judge_max() -> int:
+    return int(_setting(JUDGE_MAX_SETTING, JUDGE_MAX_DEFAULT, True))
+
+
+def each_timeout_s() -> float:
+    return float(_setting(EACH_TIMEOUT_SETTING, EACH_TIMEOUT_DEFAULT, False))
+
+
+def notes_max() -> int:
+    """NOTES_MAX (default MAX_APPLIED): the notes an answer applies at most -- read with NOTE_FACTS_EACH on only."""
+    return int(_setting(NOTES_MAX_SETTING, MAX_APPLIED, True))
+
+
+def _case_sentences(state: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """The case's own sentences as facts_check shows them (no «sistema» sentence)."""
+    from . import interactive_flow as flow
+    return [(str(x["id"]), str(x.get("text") or "")) for x in state.get("sentences") or flow.case_sentences(state)
+            if isinstance(x, dict) and x.get("id") and x.get("source") != "sistema"]
+
+
+def matched_articles(note: Dict[str, Any], have: Iterable[str]) -> List[str]:
+    """The labels of «have» that are articles of the note's groups (by identity)."""
+    own = {identity(x) for g in note.get("groups") or [] for x in g or []}
+    return [str(x) for x in have if identity(x) in own]
+
+
+def each_rank(state: Dict[str, Any], found: Sequence[Dict[str, Any]], have: Sequence[str]) -> List[Dict[str, Any]]:
+    """The notes in judging order: more groups matched, then the best (lowest) fused rank among their matched
+    articles (the rows' _fused_rank, else the grade cap's cut rank: card_checks._rank_of; none known: last), then the
+    order they came in."""
+    from . import card_checks
+    from . import interactive_flow as flow
+    rows = flow._restored_rows(state.get("rows") or []) + flow._restored_rows(state.get("reserve") or [])
+    rank_of = card_checks._rank_of(state, rows)
+    have = list(have)
+
+    def key(item: Tuple[int, Dict[str, Any]]):
+        i, note = item
+        ranks = [r for r in (rank_of(x) for x in matched_articles(note, have)) if isinstance(r, int)]
+        return (-groups_hit(note, have), min(ranks) if ranks else 10 ** 9, i)
+    return [n for _, n in sorted(enumerate(found), key=key)]
+
+
+def each_messages(items: Sequence[Tuple[str, Dict[str, Any]]], sentences: Sequence[Tuple[str, str]],
+                  lang: str = "it") -> List[Any]:
+    """[system, human] for one call: items -- (letter, note)."""
+    from langchain_core.messages import HumanMessage, SystemMessage
+    lang = "en" if str(lang or "").lower().startswith("en") else "it"
+    head = EACH_HEAD[lang]
+    blocks = []
+    for label, note in items:
+        facts, not_facts = facts_of(note)
+        lines = [f"[{head[2].format(label=label)}]", f"{head[3]}:"] + [f"F{i} {f}" for i, f in enumerate(facts, 1)]
+        if not_facts:
+            lines += [f"{head[4]}:"] + [f"N{i} {f}" for i, f in enumerate(not_facts, 1)]
+        blocks.append("\n".join(lines))
+    case = "\n".join(f"{sid} {text}" for sid, text in sentences)
+    human = (f"{head[0]}\n{case}\n\n{head[1].format(n=len(items), ids=', '.join(lb for lb, _ in items))}\n\n"
+             + "\n\n".join(blocks))
+    return [SystemMessage(content=EACH_SYSTEM[lang]), HumanMessage(content=human)]
+
+
+def each_reply(raw: Any, items: Sequence[Tuple[str, Dict[str, Any]]], known: set) -> Dict[str, Dict[str, Any]]:
+    """{letter: {facts {F1: sid | «no»}, not_facts {N1: sid | «no»}, answered}} -- an id the call did not show, a
+    missing key, anything not an S id: «no»; a note the reply does not answer: every key «no», answered False."""
+    from .defensive_generation import _json_objects
+    want = {lb: facts_of(n) for lb, n in items}
+    out: Dict[str, Dict[str, Any]] = {lb: {"facts": {f"F{i}": NO for i in range(1, len(f) + 1)},
+                                           "not_facts": {f"N{i}": NO for i in range(1, len(nf) + 1)},
+                                           "answered": False} for lb, (f, nf) in want.items()}
+    seen = set()
+    for obj in _json_objects(str(raw or "")):
+        m = re.match(r"\s*(?:nota\s+)?\[?([A-Z])\]?\s*$", str(obj.get("nota") or obj.get("note") or obj.get("id")
+                                                              or ""), re.IGNORECASE)
+        lb = m.group(1).upper() if m else ""
+        if lb not in out or lb in seen:
+            continue
+        seen.add(lb)
+        out[lb]["answered"] = True
+        for key, value in obj.items():
+            km = re.match(r"\s*([FN])\s*(\d+)\s*$", str(key), re.IGNORECASE)
+            if not km:
+                continue
+            k = f"{km.group(1).upper()}{int(km.group(2))}"
+            bucket = out[lb]["facts"] if k[0] == "F" else out[lb]["not_facts"]
+            if k not in bucket:
+                continue
+            sids = re.findall(r"\b[Ss]\d+\b", str(value or "")) if value is not None else []
+            sid = sids[0].upper() if sids else ""
+            bucket[k] = sid if sid in known else NO
+    return out
+
+
+def each_decide(got: Dict[str, Any]) -> Tuple[bool, str]:
+    """(applies, why): every fact has a sentence id, no not-fact has one."""
+    if not got["facts"]:
+        return False, EACH_WHY_NO_FACTS
+    missing = [k for k, v in got["facts"].items() if v == NO]
+    if missing:
+        return False, EACH_WHY_FACT.format(ids=", ".join(missing))
+    met = [f"{k} ({v})" for k, v in got["not_facts"].items() if v != NO]
+    if met:
+        return False, EACH_WHY_NOT.format(ids=", ".join(met))
+    return True, ""
+
+
+def _note_sig(note: Dict[str, Any]) -> str:
+    facts, not_facts = facts_of(note)
+    return str(note.get("id")) + ":" + hashlib.sha1("\n".join(facts + ["--"] + not_facts).encode("utf-8")).hexdigest()[:10]
+
+
+def each_run(state: Dict[str, Any]) -> Dict[str, Any]:
+    run = state.get(EACH_RUN)
+    if not isinstance(run, dict):
+        run = {"judged": [], "beyond_cap": [], "per_note": {}, "calls": 0, "seconds": 0.0, "error": "",
+               "failed": False, "order": []}
+        state[EACH_RUN] = run
+    return run
+
+
+def facts_each(state: Dict[str, Any], found: Sequence[Dict[str, Any]], have: Sequence[str],
+               call: Optional[Callable[[List[Any], int], str]] = None) -> Dict[str, str]:
+    """{note id: "" (applies) | why not} for the notes of «found» (they pass rito and groups): ranked, the first
+    NOTES_JUDGE_MAX of the answer judged (a note judged before in this answer, or on this case with the same facts,
+    not asked again), the rest «beyond the cap». A failed or late call: every note «chiamata fallita» for the answer."""
+    import contextvars
+    from concurrent.futures import ThreadPoolExecutor, wait
+    run = each_run(state)
+    if run["failed"]:
+        return {str(n["id"]): FACTS_FAILED for n in found}
+    sents = _case_sentences(state)
+    known = {sid for sid, _ in sents}
+    case = hashlib.sha1("\n".join(text for _, text in sents).encode("utf-8")).hexdigest()[:12]
+    kept = state.get(EACH_KEY)
+    said: Dict[str, Dict[str, Any]] = dict(kept["said"]) if isinstance(kept, dict) and kept.get("case") == case else {}
+    ranked = each_rank(state, found, have)
+    cap = judge_max()
+    ask: List[Dict[str, Any]] = []
+    for note in ranked:
+        nid = str(note["id"])
+        if nid not in run["order"]:
+            run["order"].append(nid)
+        if nid in run["judged"] or nid in run["beyond_cap"]:
+            continue
+        if len(run["judged"]) >= cap:
+            run["beyond_cap"].append(nid)
+            continue
+        run["judged"].append(nid)
+        hit = said.get(_note_sig(note))
+        if hit is not None:
+            run["per_note"][nid] = dict(hit)
+        else:
+            ask.append(note)
+    if ask and not sents:
+        for note in ask:
+            f, nf = facts_of(note)
+            run["per_note"][str(note["id"])] = {"facts": {f"F{i}": NO for i in range(1, len(f) + 1)},
+                                                "not_facts": {f"N{i}": NO for i in range(1, len(nf) + 1)},
+                                                "applies": False, "why": FACTS_NO_CASE}
+    elif ask:
+        t0 = time.time()
+        batches = [ask[i:i + EACH_BATCH] for i in range(0, len(ask), EACH_BATCH)]
+        jobs = []
+        for batch in batches:
+            items = [(EACH_LABELS[i], n) for i, n in enumerate(batch)]
+            tokens = EACH_TOKENS[0] + EACH_TOKENS[1] * len(items)
+            jobs.append((items, each_messages(items, sents, state.get("lang") or "it"), tokens))
+        fn = call or _facts_call
+        left = max(0.1, each_timeout_s() - float(run["seconds"]))
+        pool = ThreadPoolExecutor(max_workers=len(jobs), thread_name_prefix="note_facts")
+        try:
+            futs = [pool.submit(contextvars.copy_context().run, fn, msgs, tokens) for _, msgs, tokens in jobs]
+            done, pending = wait(futs, timeout=left)
+            run["calls"] += len(jobs)
+            error = EACH_WHY_TIMEOUT if pending else ""
+            replies = []
+            for f in futs:
+                if f in pending:
+                    replies.append(None)
+                    continue
+                try:
+                    replies.append(f.result())
+                except Exception as exc:        # noqa: BLE001 -- a failed call: no note applies for the answer
+                    error = error or f"{type(exc).__name__}: {exc}"[:200]
+                    replies.append(None)
+        finally:
+            pool.shutdown(wait=False)
+        run["seconds"] = round(float(run["seconds"]) + time.time() - t0, 2)
+        if error:
+            run["failed"] = True
+            run["error"] = error
+            for note in ask:
+                run["per_note"][str(note["id"])] = {"applies": False, "why": FACTS_FAILED}
+            return {str(n["id"]): FACTS_FAILED for n in found}
+        for (items, _, _), raw in zip(jobs, replies):
+            read = each_reply(raw, items, known)
+            for lb, note in items:
+                got = read[lb]
+                applies, why = each_decide(got)
+                if not got["answered"] and got["facts"]:
+                    why = FACTS_UNSEEN
+                entry = {"facts": got["facts"], "not_facts": got["not_facts"], "applies": applies, "why": why}
+                run["per_note"][str(note["id"])] = entry
+                if got["answered"]:
+                    said[_note_sig(note)] = entry
+        state[EACH_KEY] = {"case": case, "said": said}
+    out: Dict[str, str] = {}
+    for note in found:
+        nid = str(note["id"])
+        if nid in run["beyond_cap"] and nid not in run["judged"]:
+            out[nid] = EACH_WHY_BEYOND.format(n=cap)
+            continue
+        got = run["per_note"].get(nid) or {}
+        out[nid] = "" if got.get("applies") else str(got.get("why") or FACTS_UNSEEN)
+    return out
+
+
+def each_line(state: Dict[str, Any]) -> Dict[str, Any]:
+    """distinction_notes_facts with NOTE_FACTS_EACH: {judged, beyond_cap, per_note {id: {facts, not_facts, applies,
+    why}}, calls, seconds, error}."""
+    run = state.get(EACH_RUN) if isinstance(state.get(EACH_RUN), dict) else {}
+    return {"judged": list(run.get("judged") or []), "beyond_cap": list(run.get("beyond_cap") or []),
+            "per_note": {k: dict(v) for k, v in (run.get("per_note") or {}).items()},
+            "calls": int(run.get("calls") or 0), "seconds": float(run.get("seconds") or 0.0),
+            "error": str(run.get("error") or "")}
+
+
+def begin(state: Dict[str, Any]) -> None:
+    """Each answer's own: NOTE_FACTS_EACH's run and the logged marks cleared."""
+    if isinstance(state, dict):
+        state.pop(EACH_RUN, None)
+        state.pop("_distinction_facts_each_logged", None)
+
+
+def log_once(state: Dict[str, Any]) -> None:
+    """distinction_notes_facts once per answer, uncut, with NOTE_FACTS_EACH on (and the notes on)."""
+    if not isinstance(state, dict) or not (enabled() and each_on()) or state.get("_distinction_facts_each_logged"):
+        return
+    state["_distinction_facts_each_logged"] = True
+    _log(FACTS_EVENT, each_line(state))
+
+
 # 79.19.40.24 (item 2): a reference to the note in the prose -- an orientation, a note, guidance, indications «given»
 # (indicato, fornito, ricevuto, dato, suggerito, segnalato, in premessa, sopra), or «nota di distinzione»; never one a
 # court, a party or the client gave («... indicato dalla Cassazione», «fornite dal cliente»)
@@ -798,7 +1344,9 @@ def prefetch(state: Dict[str, Any], wanted: Sequence[str]) -> List[str]:
     rito = case_rito(state)
     have = live_records(state) + [str(x) for x in wanted]
     judge = (lambda fit, without=None: facts_check(state, fit, without)) if facts_check_on() else None   # .32.1
-    found, plog = match(have, rito, limit=None, facts=judge)
+    if each_on():               # 79.19.40.51 (part 2): one fact at a time
+        judge = (lambda fit, without=None: facts_each(state, fit, have))
+    found, plog = match(have, rito, limit=None, facts=judge, state=state)
     # 79.19.40.25 (part 1b): a «fetch» article a record or a wanted label already is (by identity) under that label,
     # else under the label the graph reads it by (fetch_form: a special law's archive name)
     by_id = {identity(x): x for x in have}
@@ -829,7 +1377,9 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
     graded = [c for c in cands if isinstance(c.get("grade"), int)]
     best = str(min(graded, key=lambda c: (-c["grade"], cands.index(c)))["article"]) if graded else ""   # .25 (3)
     judge = (lambda fit, without=None: facts_check(state, fit, without)) if facts_check_on() else None   # .32.1
-    applied, log = match(labels, rito, best=best, facts=judge)
+    if each_on():               # 79.19.40.51 (part 2): one fact at a time
+        judge = (lambda fit, without=None: facts_each(state, fit, labels))
+    applied, log = match(labels, rito, best=best, facts=judge, state=state)
     if log.get("by"):           # 79.19.40.35 (part 1): a note the prefetch brought in by its facts stays «facts_first»
         early = set((state.get("distinction_prefetch") or {}).get("facts_first") or [])
         log["by"] = {k: "facts_first" if k in early else v for k, v in log["by"].items()}
@@ -863,6 +1413,8 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
             lead.append(str(n["article"]))
             lead_fit[str(n["article"])] = "no verificato" if n.get("fit_no_verified") else \
                 "no" if line_step.said_no(n) else str((n.get("fit_check") or {}).get("fit") or n.get("fit") or "")
+    if dir_load_on():           # 79.19.40.51 (part 1): where each applied note came from
+        log["source"] = {str(n["id"]): source_of(n["id"]) for n in applied}
     out = {**log, "candidates": candidates, "not_candidates": refused, "writer": writer,
            "prefetched": list((state.get("distinction_prefetch") or {}).get("articles") or []),
            **({"lead": lead, "lead_fit": lead_fit} if lead else {}),
@@ -872,6 +1424,65 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
     inp["distinction"] = {"block": out["block"], "articles": candidates, "ids": log["applied"],
                           **({"lead": lead} if lead else {})}
     _log(EVENT, {k: v for k, v in out.items() if k != "block"})
+    return out
+
+
+# --- 79.19.40.51 (part 3): the applied notes' articles the writer must use (must_use.required, WRITER_MUST_USE) ---------
+# A note's main line in its text: from a marker below to the end of its line, or to the next «linea» marker (the
+# subordinate line's); the articles cited there that are the note's own (groups, «fetch», «lead»; by number).
+MAIN_LINE_RE = re.compile(r"\b(?:linea\s+principale|in\s+via\s+principale|tesi\s+principale)\b", re.IGNORECASE)  # «bozza»
+_LINE_STOP_RE = re.compile(r"\b(?:linea\s+(?:subordinata|alternativa)|in\s+via\s+subordinata|in\s+subordine)\b",
+                           re.IGNORECASE)                                                                   # «bozza»
+_ART_LIST_RE = re.compile(r"\bart(?:t|icol[oi])?\.?\s*((?:\d+(?:\s*-?\s*(?:" + _LATIN + r"))?(?:\s*(?:,|e|ed)\s*)?)+)",
+                          re.IGNORECASE)
+
+
+def text_numbers(text: Any) -> List[str]:
+    """The article numbers a text names after «art.» / «artt.» / «articolo» («artt. 56 e 628» -> 56, 628), as norm
+    reads them, each once, in order."""
+    out: List[str] = []
+    for m in _ART_LIST_RE.finditer(str(text or "")):
+        for num in re.findall(r"\d+(?:\s*-?\s*(?:" + _LATIN + r")\b)?", m.group(1), re.IGNORECASE):
+            n = norm(split_label(num)[0] or num)
+            if n and n not in out:
+                out.append(n)
+    return out
+
+
+def main_line_articles(note: Dict[str, Any]) -> List[str]:
+    """The note's articles (groups, «fetch», «lead») its text names as the main line (MAIN_LINE_RE), each once."""
+    text = str(note.get("text") or "")
+    own = [str(x) for g in note.get("groups") or [] for x in g or []] + [str(x) for x in note.get("fetch") or []] + \
+        [str(x) for x in note.get("lead") or []]
+    out: List[str] = []
+    for line in text.split("\n"):
+        for m in MAIN_LINE_RE.finditer(line):
+            part = line[m.end():]
+            stop = _LINE_STOP_RE.search(part)
+            nums = set(text_numbers(part[:stop.start()] if stop else part))
+            for x in own:
+                if norm(split_label(x)[0]) in nums and identity(x) not in {identity(y) for y in out}:
+                    out.append(x)
+    return out
+
+
+def must_use_articles(state: Dict[str, Any]) -> List[str]:
+    """The applied notes' «lead» articles and the articles their text names as the main line -- as the answer holds
+    them (inp's norms, apply's «lead» / «writer» labels, by identity), else as the note writes them; [] with the notes
+    off or none applied."""
+    if not enabled() or not isinstance(state, dict):
+        return []
+    got = state.get("distinction_notes")
+    if not isinstance(got, dict) or not got.get("applied"):
+        return []
+    by_id = {str(n.get("id")): n for n in notes()}
+    applied = [by_id[i] for i in got["applied"] if i in by_id]
+    held = {identity(x): str(x) for x in list(got.get("lead") or []) + list(got.get("writer") or [])}
+    out: List[str] = []
+    for x in lead_labels(applied) + [y for n in applied for y in main_line_articles(n)]:
+        label = held.get(identity(x), str(x))
+        if identity(label) not in {identity(y) for y in out}:
+            out.append(label)
     return out
 
 

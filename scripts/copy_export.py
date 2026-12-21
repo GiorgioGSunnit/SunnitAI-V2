@@ -499,6 +499,46 @@ EXTRA = (
                                 "(79.19.40.50, parte 3)"),
     ("must_use", "WHY_STILL", "Log writer_must_use: riscrittura tenuta, manca ancora qualcosa — bozza "
                               "(79.19.40.50, parte 3)"),
+    ("distinction_notes", "EACH_SYSTEM", "Note di distinzione, un fatto alla volta: istruzione della chiamata sui "
+                                         "fatti (F1-F3, N1-N2; una frase S o «no») — bozza (79.19.40.51, parte 2)"),
+    ("distinction_notes", "EACH_HEAD", "Note di distinzione, un fatto alla volta: le intestazioni del messaggio — bozza "
+                                       "(79.19.40.51, parte 2)"),
+    ("distinction_notes", "EACH_WHY_FACT", "Log distinction_notes_facts: un fatto non enunciato — bozza (79.19.40.51, "
+                                           "parte 2)"),
+    ("distinction_notes", "EACH_WHY_NOT", "Log distinction_notes_facts: un fatto contrario enunciato — bozza "
+                                          "(79.19.40.51, parte 2)"),
+    ("distinction_notes", "EACH_WHY_NO_FACTS", "Log distinction_notes_facts: una nota senza fatti — bozza (79.19.40.51, "
+                                               "parte 2)"),
+    ("distinction_notes", "EACH_WHY_BEYOND", "Log distinction_notes_facts: una nota oltre il limite dei giudizi — "
+                                             "bozza (79.19.40.51, parte 2)"),
+    ("distinction_notes", "SKIP_FILE", "Log notes_loaded / smoke notes: un file della cartella non letto — bozza "
+                                       "(79.19.40.51, parte 1)"),
+    ("distinction_notes", "SKIP_NOT_LIST", "Log notes_loaded / smoke notes: un file che non è una lista — bozza "
+                                           "(79.19.40.51, parte 1)"),
+    ("distinction_notes", "SKIP_NOT_OBJECT", "Log notes_loaded / smoke notes: una voce che non è un oggetto — bozza "
+                                             "(79.19.40.51, parte 1)"),
+    ("distinction_notes", "SKIP_MISSING", "Log notes_loaded / smoke notes: un campo mancante — bozza (79.19.40.51, "
+                                          "parte 1)"),
+    ("distinction_notes", "SKIP_SHAPE", "Log notes_loaded / smoke notes: un campo senza la forma attesa — bozza "
+                                        "(79.19.40.51, parte 1)"),
+    ("distinction_notes", "SKIP_FACTS", "Log notes_loaded / smoke notes: «facts» fuori da 1-3 — bozza (79.19.40.51, "
+                                        "parte 1)"),
+    ("distinction_notes", "SKIP_NOT_FACTS", "Log notes_loaded / smoke notes: «not_facts» oltre 2 — bozza "
+                                            "(79.19.40.51, parte 1)"),
+    ("distinction_notes", "SKIP_STATUS", "Log notes_loaded / smoke notes: uno stato diverso da draft / approved — "
+                                         "bozza (79.19.40.51, parte 1)"),
+    ("distinction_notes", "SKIP_LEAD", "Log notes_loaded / smoke notes: un «lead» fuori da «groups» e «fetch» — bozza "
+                                       "(79.19.40.51, parte 1)"),
+    ("distinction_notes", "SKIP_YIELDS", "Log notes_loaded / smoke notes: «yields_to» con un id sconosciuto — bozza "
+                                         "(79.19.40.51, parte 1)"),
+    ("distinction_notes", "SKIP_DUPLICATE", "Log notes_loaded / smoke notes: un id ripetuto nella cartella — bozza "
+                                            "(79.19.40.51, parte 1)"),
+    ("distinction_notes", "MAIN_LINE_RE", "Controllo del redattore (WRITER_MUST_USE): dove il testo della nota indica "
+                                          "la linea principale — bozza (79.19.40.51, parte 3)"),
+    ("distinction_notes", "_LINE_STOP_RE", "Controllo del redattore (WRITER_MUST_USE): dove finisce la linea "
+                                           "principale nel testo della nota — bozza (79.19.40.51, parte 3)"),
+    ("act_drafting", "NOTE_NORMS_LINE", "Atto (NOTES_TO_ACT): la riga della scheda con le norme delle note applicate — "
+                                        "bozza (79.19.40.51, parte 3)"),
     ("article_answer", "EXPLAIN_SYSTEM", "Domanda su un articolo: istruzione al modello per la breve spiegazione del "
                                          "testo (79.19.40.17, parte A)"),
     ("render_computed", "_fact_lines", "Risposta, «Profili processuali»: «Procedibilità e competenza»"),

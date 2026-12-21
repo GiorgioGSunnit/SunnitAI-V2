@@ -101,10 +101,13 @@ def _same(a: Any, b: Any) -> bool:
 def required(state: Dict[str, Any], verified: Optional[Dict[str, Any]], given: Sequence[str]
              ) -> Dict[str, Any]:
     """{articles [labels, the lines first], pairs [[a, b]], not_given [labels]}."""
-    from . import card_checks, fit_feed
+    from . import card_checks, distinction_notes, fit_feed
     from .opinion_writer import line_labels
     lines = line_labels(verified)
     wanted: List[str] = list(lines)
+    # 79.19.40.51 (part 3): each applied note's «lead» and the articles its text names as the main line
+    notes_wanted = distinction_notes.must_use_articles(state)
+    wanted += notes_wanted
     verdicts = fit_feed.verdicts(state)
     for x in card_checks.rescued(state):
         v = next((verdicts[k] for k in verdicts if _same(k, x)), None)
@@ -124,10 +127,13 @@ def required(state: Dict[str, Any], verified: Optional[Dict[str, Any]], given: S
     not_given = []
     for x in out:
         g = next((y for y in given if _same(x, y)), None)
+        if g is None and any(x == y for y in notes_wanted):     # 79.19.40.51: a note's article by its identity too
+            g = next((y for y in given if distinction_notes.identity(y) == distinction_notes.identity(x)), None)
         (as_given.append(g) if g is not None else not_given.append(x))
     pairs = [p for p in pairs if all(any(_same(a, y) for y in as_given) for a in p)]
     pairs = [[next(y for y in as_given if _same(a, y)) for a in p] for p in pairs]
-    return {"articles": as_given, "pairs": pairs, "not_given": not_given}
+    return {"articles": as_given, "pairs": pairs, "not_given": not_given,
+            **({"from_notes": list(notes_wanted)} if notes_wanted else {})}
 
 
 # --- the check ----------------------------------------------------------------------------------------------------------
@@ -228,6 +234,8 @@ def apply(state: Dict[str, Any], verified: Optional[Dict[str, Any]], raw: str, g
                            "kept": KEPT_ORIGINAL, "why": "", "seconds": 0.0}
     if need["not_given"]:
         log["not_given"] = need["not_given"]
+    if need.get("from_notes"):          # 79.19.40.51 (part 3): the applied notes' articles among the required
+        log["from_notes"] = need["from_notes"]
     out = raw
     if not _flat(before):
         log["why"] = WHY_NOTHING

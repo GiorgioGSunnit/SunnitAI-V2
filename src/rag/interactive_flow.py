@@ -8277,6 +8277,8 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     article_pairs.begin(state)
     from . import card_checks                   # 79.19.40.50 (CARD_RESCUE, CARD_AT_FIT): likewise
     card_checks.begin(state)
+    from . import distinction_notes             # 79.19.40.51 (NOTE_FACTS_EACH): likewise
+    distinction_notes.begin(state)
     lang = state.get("lang") or "it"
     analysis = _restored_analysis(state["analysis"])
     topics = [state["topics"][n - 1] for n in numbers if 0 < n <= len(state.get("topics") or [])]
@@ -8655,6 +8657,7 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
                                  "rendered": rendered or ""}
         _isolated("article_pairs_log", lambda: article_pairs.log_once(state))      # 79.19.40.48
         _isolated("card_checks_log", lambda: card_checks.log_once(state))          # 79.19.40.50
+        _isolated("distinction_notes_log", lambda: distinction_notes.log_once(state))      # 79.19.40.51
         return "", []
     if offers_act(state):       # 79.19.40.39 (part 2f): the opinion offers the act -- its material kept for the brief
         state["act_material"] = {"verified": verified, "rows": list(all_rows), "case": case,
@@ -8679,6 +8682,7 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
             state, verified, all_rows, case, rendered or ""), None)
     _isolated("article_pairs_log", lambda: article_pairs.log_once(state))      # 79.19.40.48: once per answer
     _isolated("card_checks_log", lambda: card_checks.log_once(state))          # 79.19.40.50: once per answer
+    _isolated("distinction_notes_log", lambda: distinction_notes.log_once(state))      # 79.19.40.51: once per answer
     from . import article_trace     # 79.19.40.15 (item 6, ARTICLE_TRACE): every article's path, uncut -- a diagnostic
     _isolated("article_trace", lambda: article_trace.write(state, verified))
     if opinion_flag():

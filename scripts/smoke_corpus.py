@@ -21,6 +21,11 @@ Subcommands (docs/SMOKE_CORPUS.md has one example of each):
   pairs [--env F]                      79.19.40.48: the pairs' folder (ARTICLE_PAIRS_DIR), read-only -- cards, pairs,
                                        entries, the entries skipped and why, each ruling source in the corpus or not;
                                        79.19.40.50: cards_with_applies_when (the articles with a card for the checks)
+  notes [--env F]                      79.19.40.51: the distinction notes, read-only -- the data file's and the folder's
+                                       (NOTES_DIR, read whatever NOTES_DIR_LOAD says): the notes loaded by rito, the
+                                       ones replaced, the ones skipped and why, per note every article of its groups,
+                                       «fetch» and «lead» the corpus does not hold (the charge fetch's graph read), and
+                                       every article number its text names that is not in its groups or «fetch»
   line --case PATH [--env F] [--compare]
                                        79.19.40.45 (part 5): the pipeline on the case up to the line step, stopped
                                        there (no answer written): the frame's rito and the stated charge or the
@@ -409,6 +414,61 @@ def cmd_cards(args, run_flow=None) -> int:
     return 0
 
 
+# --- notes (79.19.40.51) ------------------------------------------------------------------------------------------------
+
+def corpus_holds(labels: Sequence[str]) -> Dict[str, bool]:
+    """{label: the corpus holds it} -- each read as a «fetch» article is (distinction_notes.fetch_form), by the charge
+    fetch (a READ session; nothing written)."""
+    from src.rag import distinction_notes as dn
+    from src.rag import interactive_flow as flow
+    forms = {x: charge_labels(dn.fetch_form(x))[0] for x in labels}
+    rows: Dict[str, Any] = {}
+    flow._charge_fetch({}, list(dict.fromkeys(forms.values())), None, None, rows_out=rows)
+    return {x: forms[x] in rows for x in labels}
+
+
+def cmd_notes(args, lookup=None) -> int:
+    """79.19.40.51: the notes, read-only (see the module's doc)."""
+    from src.rag import distinction_notes as dn
+    got = dn.folder_notes()
+    emit({"folder": got["folder_path"], "folder_absent": bool(got.get("folder_absent")),
+          "switches": {"NOTES_DIR_LOAD": dn.dir_load_on(), "DISTINCTION_NOTES": dn.mode(),
+                       "NOTE_FACTS_EACH": dn.each_on()},
+          "data": got["data"], "folder_notes": got["folder"], "replaced": got["replaced"],
+          "skipped": len(got["skipped"])})
+    by_rito: Dict[str, List[str]] = {}
+    for n in got["notes"]:
+        for r in n.get("rito") or []:
+            by_rito.setdefault(dn.family(r), []).append(str(n["id"]))
+    for r in sorted(by_rito):
+        emit({"rito": r, "notes": len(by_rito[r]), "ids": by_rito[r]})
+    for x in got["skipped"]:
+        emit({"skipped": x})
+    labels: Dict[str, List[str]] = {}
+    for n in got["notes"]:
+        own = [str(x) for g in n.get("groups") or [] for x in g or []] + [str(x) for x in n.get("fetch") or []] + \
+            [str(x) for x in n.get("lead") or []]
+        labels[str(n["id"])] = list(dict.fromkeys(own))
+    every = list(dict.fromkeys(x for xs in labels.values() for x in xs))
+    held = (lookup or corpus_holds)(every) if every else {}
+    absent_total = 0
+    stray_total = 0
+    for n in got["notes"]:
+        nid = str(n["id"])
+        absent = [x for x in labels[nid] if not held.get(x)]
+        own_numbers = {dn.norm(dn.split_label(x)[0]) for g in n.get("groups") or [] for x in g or []} | \
+            {dn.norm(dn.split_label(x)[0]) for x in n.get("fetch") or []}
+        stray = [x for x in dn.text_numbers(n.get("text")) if x not in own_numbers]
+        absent_total += len(absent)
+        stray_total += len(stray)
+        if absent or stray:
+            emit({"note": nid, "source": got["sources"].get(nid, dn.SOURCE_DATA), "not_in_corpus": absent,
+                  "text_numbers_not_in_note": stray})
+    emit({"summary": "notes", "loaded": len(got["notes"]), "skipped": len(got["skipped"]),
+          "articles": len(every), "not_in_corpus": absent_total, "text_numbers_not_in_note": stray_total})
+    return 0
+
+
 def no_lead_why(got: Dict[str, Any], seen: Sequence[tuple]) -> str:
     """79.19.40.45.1 (part 2): why the run printed no lead -- the line step not reached, no candidate allowed as the
     «linea» (line_pool_empty), else the step's status and error."""
@@ -447,6 +507,8 @@ def main(argv: Sequence[str] = ()) -> int:
     p.add_argument("--case", required=True, help="a text file with the case, as a user would send it")
     p.add_argument("--compare", action="store_true", help="also the lead and the candidates with the three read off")
     p.add_argument("--env", dest="env_after", default=None, help="an env file loaded first (never printed)")
+    p = sub.add_parser("notes")
+    p.add_argument("--env", dest="env_after", default=None, help="an env file loaded first (never printed)")
     p = sub.add_parser("line")
     p.add_argument("--case", required=True, help="a text file with the case, as a user would send it")
     p.add_argument("--compare", action="store_true", help="also the lead with every switch off")
@@ -454,7 +516,7 @@ def main(argv: Sequence[str] = ()) -> int:
     args = ap.parse_args(list(argv) or None)
     _setup(getattr(args, "env_after", None) or args.env)
     run = {"fetch": cmd_fetch, "same-unit": cmd_same_unit, "name-step": cmd_name_step, "frame": cmd_frame,
-           "role": cmd_role, "line": cmd_line, "pairs": cmd_pairs, "cards": cmd_cards}[args.cmd]
+           "role": cmd_role, "line": cmd_line, "pairs": cmd_pairs, "cards": cmd_cards, "notes": cmd_notes}[args.cmd]
     try:
         return run(args)
     except Exception as exc:        # noqa: BLE001 -- the step could not run: said, the settings never printed
