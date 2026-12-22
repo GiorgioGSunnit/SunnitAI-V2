@@ -22,6 +22,8 @@ from __future__ import annotations
 import re
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from . import suffixes_full as _sx
+
 LIMIT_RE = re.compile(r"\bnon\s+si\s+applica(?:no)?\b|\bsalvo\s+quanto\s+disposto\b|\bsalvo\s+il\s+disposto\b",
                       re.IGNORECASE)
 # «articoli precedenti», with its count when it has one («dai tre articoli precedenti»: 58-bis c.p. -- the three before
@@ -36,6 +38,12 @@ SUFFIXES = ("bis", "ter", "quater", "quinquies", "sexies", "septies", "octies", 
             "duodecies", "terdecies")
 _SUFFIX_ALT = "|".join(SUFFIXES)
 _NUM_RE = re.compile(rf"^(\d+)(?:\s*-?\s*({_SUFFIX_ALT}))?(?:\.|$)", re.IGNORECASE)
+# 79.19.40.55.1 (Repair 3, ARTICLE_SUFFIXES_FULL): the same with the shared full list (suffixes_full.ALT)
+_NUM_FULL_RE = re.compile(rf"^(\d+)(?:\s*-?\s*({_sx.ALT}))?(?:\.|$)", re.IGNORECASE)
+
+
+def _alt() -> str:
+    return _sx.ALT if _sx.on() else _SUFFIX_ALT
 # each Capo / Sezione holding a rule, once, with the rules it holds and its sections' texts (a unit holding ten of the
 # rules is read once, not ten times)
 QUERY = ("UNWIND $items AS it "
@@ -48,14 +56,19 @@ QUERY = ("UNWIND $items AS it "
 
 def number_of(section_name: Any) -> str:
     """«1156», «1156.1.0», «62 bis» -> «1156», «62-bis»; "" for any other name."""
-    m = _NUM_RE.match(str(section_name or "").strip())
+    full = _sx.on()                 # 79.19.40.55.1 (Repair 3): «novies» read as «nonies»
+    m = (_NUM_FULL_RE if full else _NUM_RE).match(str(section_name or "").strip())
     if not m:
         return ""
-    return m.group(1) + (f"-{m.group(2).lower()}" if m.group(2) else "")
+    suffix = (_sx.canonical(m.group(2)) if full else m.group(2).lower()) if m.group(2) else ""
+    return m.group(1) + (f"-{suffix}" if suffix else "")
 
 
 def order(number: str) -> float:
     """An article number in the code's order: «1156» 1156.0, «62-bis» 62.01."""
+    if _sx.on():                    # 79.19.40.55.1 (Repair 3)
+        m = re.match(rf"(\d+)(?:-({_sx.ALT}))?$", str(number or ""))
+        return int(m.group(1)) + _sx.position(m.group(2)) / 100 if m else float("inf")
     m = re.match(rf"(\d+)(?:-({_SUFFIX_ALT}))?$", str(number or ""))
     if not m:
         return float("inf")
@@ -66,12 +79,16 @@ def names_number(text: str, number: str) -> bool:
     """The text names the article «number» after «art.», «artt.», «articolo», «articoli» -- alone or in a list
     («articoli 1153, 1154 e 1155») -- never as the start of a longer number or of a suffixed one («115» in «1153» or
     «115-bis»)."""
-    m = re.match(rf"(\d+)(?:-({_SUFFIX_ALT}))?$", str(number or ""))
+    alt = _alt()                    # 79.19.40.55.1 (Repair 3): the shared full list with the switch on
+    m = re.match(rf"(\d+)(?:-({alt}))?$", str(number or ""))
     if not m:
         return False
-    num = m.group(1) + (rf"\s*-?\s*{m.group(2)}" if m.group(2) else "")
-    item = rf"\d+(?:\s*-?\s*(?:{_SUFFIX_ALT}))?"
-    tail = r"(?!\d)" + ("" if m.group(2) else rf"(?!\s*-?\s*(?:{_SUFFIX_ALT})\b)")
+    suffix = m.group(2)
+    if suffix and _sx.on() and _sx.canonical(suffix) == "nonies":      # «nonies» and «novies» both
+        suffix = "(?:nonies|novies)"
+    num = m.group(1) + (rf"\s*-?\s*{suffix}" if suffix else "")
+    item = rf"\d+(?:\s*-?\s*(?:{alt}))?"
+    tail = r"(?!\d)" + ("" if m.group(2) else rf"(?!\s*-?\s*(?:{alt})\b)")
     return bool(re.search(rf"\bart(?:icol[oi]|t?\.)\s*(?:n\.\s*)?(?:{item}\s*(?:,|\be\b|\bed\b|\bo\b)\s*)*{num}{tail}",
                           text or "", re.IGNORECASE))
 

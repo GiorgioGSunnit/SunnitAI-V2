@@ -32,6 +32,7 @@ import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from . import feature_flags
+from . import suffixes_full as _sx
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +77,8 @@ def _number(article: str) -> float:
     m = re.match(r"(\d+)(?:-(\w+))?", str(article))
     if not m:
         return float("inf")
+    if _sx.on():                    # 79.19.40.55.1 (Repair 3, ARTICLE_SUFFIXES_FULL): the shared list, 17 places
+        return int(m.group(1)) + _sx.position(m.group(2)) / 100
     order = ("bis", "ter", "quater", "quinquies", "sexies", "septies", "octies", "novies", "decies")
     return int(m.group(1)) + ((order.index(m.group(2)) + 1) / 10 if m.group(2) in order else 0)
 
@@ -264,8 +267,8 @@ class CsvLookup:
 
 
 def _label_ref(label: str) -> Optional[Tuple[str, str]]:
-    m = re.match(r"^(\d+(?:[\s-]*(?:bis|ter|quater|quinquies|sexies|septies|octies|novies|decies)\b)?)\s+(.+)$",
-                 (label or "").strip(), re.IGNORECASE)
+    suffixes = _sx.ALT if _sx.on() else "bis|ter|quater|quinquies|sexies|septies|octies|novies|decies"   # .55.1
+    m = re.match(r"^(\d+(?:[\s-]*(?:" + suffixes + r")\b)?)\s+(.+)$", (label or "").strip(), re.IGNORECASE)
     return key((m.group(1), m.group(2))) if m else None
 
 

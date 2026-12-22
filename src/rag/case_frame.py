@@ -114,6 +114,7 @@ from functools import lru_cache
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .feature_flags import enabled as _flag_enabled
+from . import suffixes_full as _sx
 
 logger = logging.getLogger(__name__)
 
@@ -1046,6 +1047,11 @@ _FRASE_SUF = r"bis|ter|quater|quinquies|sexies|septies|octies|novies|decies"
 _FRASE_LIST_RE = re.compile(rf"\bart(?:icol[oi]|t)?\.?\s*((?:\d+(?:\s*-?\s*(?:{_FRASE_SUF}))?\s*(?:,|;|\be\b|\bed\b)\s*)+"
                             rf"\d+(?:\s*-?\s*(?:{_FRASE_SUF}))?)\b([^\n«»]{{0,40}})", re.IGNORECASE)
 _FRASE_LIST_SEP = re.compile(r"\s*(?:,|;|\be\b|\bed\b)\s*", re.IGNORECASE)
+# 79.19.40.55.1 (Repair 3, ARTICLE_SUFFIXES_FULL): the same two with the shared full list (suffixes_full.ALT)
+_FRASE_ART_FULL_RE = re.compile(rf"\bart(?:icol[oi]|t)?\.?\s*(\d+(?:\s*-?\s*(?:{_sx.ALT}))?)\b[^\n«»]{{0,40}}",
+                                re.IGNORECASE)
+_FRASE_LIST_FULL_RE = re.compile(rf"\bart(?:icol[oi]|t)?\.?\s*((?:\d+(?:\s*-?\s*(?:{_sx.ALT}))?\s*(?:,|;|\be\b|\bed\b)\s*)+"
+                                 rf"\d+(?:\s*-?\s*(?:{_sx.ALT}))?)\b([^\n«»]{{0,40}})", re.IGNORECASE)
 _FRASE_OF_RE = re.compile(r"^\s*(?:del(?:la|lo|l['’])?|dei|degli|delle)\s+", re.IGNORECASE)
 
 
@@ -1056,13 +1062,14 @@ def _frase_articles(frase: Any) -> List[Dict[str, str]]:
     .38 the whole list was read as one article (number 912, code «e908deldlgs41/2031»)."""
     out: List[Dict[str, str]] = []
     flat = _flat(frase)
-    listed = {m.start(): m for m in _FRASE_LIST_RE.finditer(flat)}
+    full = suffixes_full()          # 79.19.40.55.1 (Repair 3)
+    listed = {m.start(): m for m in (_FRASE_LIST_FULL_RE if full else _FRASE_LIST_RE).finditer(flat)}
 
     def add(got: Dict[str, str]) -> None:
         if got["number"] and got["code"] and not any(x["number"] == got["number"] and x["code"] == got["code"]
                                                      for x in out):
             out.append(got)
-    for m in _FRASE_ART_RE.finditer(flat):
+    for m in (_FRASE_ART_FULL_RE if full else _FRASE_ART_RE).finditer(flat):
         lm = listed.get(m.start())
         if lm is not None:
             tail = _FRASE_OF_RE.sub("", lm.group(2))
@@ -1208,6 +1215,7 @@ PASSAGE_CHARS = 220
 NUMBER_MARK_RE = re.compile(r"(?<![^\W\d_])(?:articol[oi]|[aA][rRnNlLiI1][tTlLiIfF1]{1,2})\s*[.,:;]?\s*(?=\d)")
 _SUFFIXES = r"bis|ter|quater|quinquies|sexies|septies|octies|novies|decies"
 _NUMBER_RUN_RE = re.compile(rf"\d(?: ?\d)*(?:\s*-?\s*(?:{_SUFFIXES})\b)?", re.IGNORECASE)
+_NUMBER_RUN_FULL_RE = re.compile(rf"\d(?: ?\d)*(?:\s*-?\s*(?:{_sx.ALT})\b)?", re.IGNORECASE)    # 79.19.40.55.1
 _NUMBER_SEP_RE = re.compile(r"\s*(?:,|;|\be\b|\bed\b)\s*(?=\d)", re.IGNORECASE)
 _CODE_LETTERS = {"cp": "cp", "cpp": "cpp", "cc": "cc", "cpc": "cpc", "cpa": "cpa", "cost": "cost"}
 _CODE_NAMES = {"cp": r"codice\s+penale", "cpp": r"codice\s+di\s+procedura\s+penale", "cc": r"codice\s+civile",
@@ -1223,6 +1231,8 @@ def charge_numbers_on() -> bool:
 def _digits(number: str) -> str:
     """An article number as compared: its digits and suffix, spaces and hyphens out, lower case («6 40-bis» ->
     «640bis»)."""
+    if suffixes_full():             # 79.19.40.55.1 (Repair 3): «novies» read as «nonies»
+        number = _sx.canonical_text(number)
     return re.sub(r"[\s\-]", "", str(number or "")).lower()
 
 
@@ -1233,7 +1243,7 @@ def marked_numbers(text: str) -> List[Tuple[str, int, int]]:
     for m in NUMBER_MARK_RE.finditer(text or ""):
         at = m.end()
         while True:
-            n = _NUMBER_RUN_RE.match(text, at)
+            n = (_NUMBER_RUN_FULL_RE if suffixes_full() else _NUMBER_RUN_RE).match(text, at)     # 79.19.40.55.1
             if not n:
                 break
             out.append((_digits(n.group(0)), m.start(), n.end()))
@@ -1966,6 +1976,8 @@ def plainly_held(field: str, text: str, rito_hint: str = "") -> bool:
 _ID_RE = re.compile(r"[Ss]?\s*(\d{1,4})")
 _NUMBER_IN_TEXT_RE = re.compile(rf"(?<!\d)(\d(?:[ \t\r\n.]{{0,3}}\d)*)(?:\s*[-‐–]?\s*({_SUFFIXES})(?![a-zà-ü]))?",
                                 re.IGNORECASE)
+_NUMBER_IN_TEXT_FULL_RE = re.compile(rf"(?<!\d)(\d(?:[ \t\r\n.]{{0,3}}\d)*)(?:\s*[-‐–]?\s*({_sx.ALT})(?![a-zà-ü]))?",
+                                     re.IGNORECASE)         # 79.19.40.55.1 (Repair 3)
 
 
 def numbers_on() -> bool:
@@ -2072,8 +2084,9 @@ def chunk_numbers(chunk: str) -> set:
     """The article numbers a passage holds, as compared: digits and suffix («640bis»); a run of digits with spaces,
     dots or line breaks inside read whole («6 40» -> «640») and each of its pieces too («6», «40»)."""
     out = set()
-    for m in _NUMBER_IN_TEXT_RE.finditer(chunk or ""):
-        suffix = (m.group(2) or "").lower()
+    full = suffixes_full()          # 79.19.40.55.1 (Repair 3)
+    for m in (_NUMBER_IN_TEXT_FULL_RE if full else _NUMBER_IN_TEXT_RE).finditer(chunk or ""):
+        suffix = _sx.canonical(m.group(2)) if full else (m.group(2) or "").lower()
         out.add(re.sub(r"\D", "", m.group(1)) + suffix)
         pieces = re.findall(r"\d+", m.group(1))
         for i, d in enumerate(pieces):
@@ -2092,9 +2105,7 @@ _VALUE_NUMBER_RE = re.compile(rf"(?<![\w.])(\d+(?:\s*-?\s*(?:{_SUFFIXES}))?)(?![
 # «art. 21-nonies l. 241/1990» was read as art. 21, «2-undecies» as art. 2. On: bis to octiesdecies, «nonies» and
 # «novies» both (parse_article writes «nonies»), longest first. Off: the list above.
 SUFFIXES_FULL_FLAG = "ARTICLE_SUFFIXES_FULL"
-_SUFFIXES_FULL = "|".join(sorted(("bis", "ter", "quater", "quinquies", "sexies", "septies", "octies", "novies", "nonies",
-                                  "decies", "undecies", "duodecies", "terdecies", "quaterdecies", "quinquiesdecies",
-                                  "sexiesdecies", "septiesdecies", "octiesdecies"), key=len, reverse=True))
+_SUFFIXES_FULL = _sx.ALT          # 79.19.40.55.1 (Repair 3): the shared list (suffixes_full)
 _VALUE_NUMBER_FULL_RE = re.compile(rf"(?<![\w.])(\d+(?:\s*-?\s*(?:{_SUFFIXES_FULL}))?)(?![\w])", re.IGNORECASE)
 
 

@@ -59,6 +59,7 @@ from . import feature_flags
 from . import interaction_copy as C
 from . import progress
 from . import stage_meter            # 79.19.40.48.1 (part 1): single_shot under a session (in_session)
+from . import suffixes_full as _suffixes_full     # 79.19.40.55.1 (Repair 3)
 from .topic_step import CODE_BOOKS, OPEN_TERM_STATUS
 
 logger = logging.getLogger(__name__)
@@ -904,13 +905,18 @@ FIRST_READ_CHAPTER_PULL = False     # v79.19.36 (F): the first read pulls no Cap
 _BARE_ARTICLE_RE = re.compile(
     r"^\s*(?:(?:l['’]\s*)?(?:art(?:icol[oi]|t)?\.?)\s*)?\d+(?:\s*-?\s*(?:bis|ter|quater|quinquies|sexies|septies|octies|"
     r"novies|decies)\b)?(?:\s*,?\s*(?:comma|co\.|c\.)\s*\d+(?:\s*-?\s*(?:bis|ter|quater))?)?\s*[.;:]?\s*$", re.I)
+# 79.19.40.55.1 (Repair 3, ARTICLE_SUFFIXES_FULL): the article's suffix by the shared full list (suffixes_full.ALT)
+_BARE_ARTICLE_FULL_RE = re.compile(
+    r"^\s*(?:(?:l['’]\s*)?(?:art(?:icol[oi]|t)?\.?)\s*)?\d+(?:\s*-?\s*(?:" + _suffixes_full.ALT + r")\b)?"
+    r"(?:\s*,?\s*(?:comma|co\.|c\.)\s*\d+(?:\s*-?\s*(?:bis|ter|quater))?)?\s*[.;:]?\s*$", re.I)
 
 
 def bare_article(item: Dict[str, Any]) -> bool:
     """v79.19.36 (hole 3): the institution names an article and nothing else -- its name (and its rubricated name, when
     it has one) a bare article reference."""
     names = [str(item.get(k) or "") for k in ("name", "rubricated") if str(item.get(k) or "").strip()]
-    return bool(names) and all(_BARE_ARTICLE_RE.match(x) for x in names)
+    rx = _BARE_ARTICLE_FULL_RE if _suffixes_full.on() else _BARE_ARTICLE_RE        # 79.19.40.55.1 (Repair 3)
+    return bool(names) and all(rx.match(x) for x in names)
 
 
 def bare_article_keep(searches: Sequence[Dict[str, Any]], pairs: Sequence[Tuple[Dict[str, Any], str]],
@@ -12049,6 +12055,9 @@ def decompose_records(state: Dict[str, Any], posture: Dict[str, Any], rows: Sequ
         issue_records.number(records)
         issue_records.refresh(records, analysis, state.get("questions") or [], state.get("sentences") or [])
     state["decompose_why"] = outcome
+    # 79.19.40.55.1 (Repair 1): a note's lead read here that became no live record (gated, undecomposed, removed by the
+    # fit) -- its row kept, the line step offers it as a lead with no record (distinction_notes.lead_norm)
+    _isolated("distinction_lead_rows", lambda: distinction_notes.keep_lead_rows(state, have, keys, aliases, outcome), {})
     if paths:                                   # v79.11 (6): for the nightly
         state["element_paths"] = {**(state.get("element_paths") or {}), **paths}
     _log("decompose_records", log)

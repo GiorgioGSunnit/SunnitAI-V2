@@ -50,6 +50,7 @@ import unicodedata
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from . import feature_flags
+from . import suffixes_full as _sx
 
 FLAG = "CLAIMS_FIRST"
 KINDS = ("qualificazione", "linea", "risposta", "rischio")
@@ -294,6 +295,9 @@ def numbers(text: Any) -> set:
         if w.isdigit():
             n = str(int(w))
             nxt = toks[i + 1] if i + 1 < len(toks) else ""
+            if _sx.on():            # 79.19.40.55.1 (Repair 3, ARTICLE_SUFFIXES_FULL): the shared list, «nonies» read
+                out.add(f"{n}-{_sx.canonical(nxt)}" if nxt in _sx.FULL else n)
+                continue
             out.add(f"{n}-{nxt}" if nxt in _LATIN else n)
         elif w in _NUMBER_WORDS:
             out.add(str(_NUMBER_WORDS[w]))

@@ -25,6 +25,8 @@ import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+from . import suffixes_full as _sx
+
 logger = logging.getLogger(__name__)
 
 FLAG = "STAGE_FROM_TITLE"
@@ -63,6 +65,8 @@ def _order(number: str) -> Tuple[int, int]:
     if not m:
         return (-1, 0)
     suffix = m.group(2)
+    if _sx.on():                    # 79.19.40.55.1 (Repair 3, ARTICLE_SUFFIXES_FULL): the shared list's place
+        return int(m.group(1)), _sx.position(suffix)
     return int(m.group(1)), SUFFIX_ORDER.index(suffix) if suffix in SUFFIX_ORDER else 0
 
 

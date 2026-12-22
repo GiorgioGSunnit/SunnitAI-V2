@@ -913,6 +913,28 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **A note's lead the corpus holds is offered (79.19.40.55.1; under NOTE_LEAD / NOTE_BRANCHES / NOTE_BRANCH_BOUND).**
+  - **The cause found.** A chosen, bound or note-level lead the decomposition read but made no record of (a civil
+    article whose text gives no requisite: «undecomposed»; a penal general-part article: «gated»; removed by the
+    fit's «no») was never a norm of the line step's input, so it was never offered. It is now a norm with no record
+    (`no_record`, `fed_source` «nota di distinzione»), offered whatever retrieval returned and whatever the fit said.
+  - **No record is built for it.** The line names it, but its elements are not read: the analysis lists none for it
+    (as a fed article's, `LINE_FROM_APPROVED` off). The computed part and the decomposition's counts do not hold it.
+  - **Only the role rules keep it out.** A fixed charge or act (it stays a candidate, never the line), a non-offence
+    on a penal view (an accused's general part, a c.c. article beside a civil view of its own, a non-offence with
+    `LINE_LIST_ORDER` on), heavier than the charge. The view rules that kept a lead out on .55 (another typed
+    contract's record, a rito procedure article) no longer do. Logged in `note_branches` «held» «why_not_held».
+  - **A lead the corpus does not hold** (no row read) is not offered (`LEAD_UNREAD`); nothing else changes.
+  - **A lead kept out still reaches the writer** through its note's `fetch` and `WRITER_MUST_USE`'s set. A
+    note-level `lead` outside the note's `groups` and `fetch` reaches `WRITER_MUST_USE` only.
+  - **The rows kept are the decomposition's.** A lead's record dropped by a later step (after the decomposition) is
+    offered only if the answer's own rows hold its text.
+- **A branch not settled stands when the chosen lead is not offered (79.19.40.55.1; NOTE_BRANCHES).** The model's
+  «linea» is then kept and logged («tenuta: ramo scelto non offerto»); on .55 it was demoted and the step failed.
+- **One shared suffix list (79.19.40.55.1; ARTICLE_SUFFIXES_FULL, off).** On, every reader listed under .55's entry
+  below reads bis to octiesdecies and «nonies» / «novies» (as «nonies») from `src/rag/suffixes_full.py`. The
+  scripts keep their own lists (they read no `src.rag` module): `article_links._SUFFIX` and `refers_estimate` still
+  stop at «decies»; `build_situation_index` reads more than the shared list.
 - **Notes by meaning (79.19.40.55; NOTES_BY_MEANING, off).**
   - **Only with `NOTE_FACTS_EACH`.** Without it nothing is embedded and no note joins by meaning (logged).
   - **The profile is the title and the facts.** A note whose title and facts say little of the case's words is not
@@ -940,7 +962,8 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     element lead, never a penal view's non-offence, never a branch not settled.
   - **The step's stato stays the fallback's** («candidato_1»): `WRITER_LINE_HOLDS` still reads it as a failed step.
 - **Every suffix in a charge's «articolo» (79.19.40.55; ARTICLE_SUFFIXES_FULL, off).**
-  - **Only `case_frame.value_articles`.** The other lists were checked and left as they are. They stop at «decies»
+  - **Only `case_frame.value_articles` (79.19.40.55.1: every reader below, see its entry).** The other lists were
+    checked and left as they are. They stop at «decies»
     and spell «novies» (a longer suffix read as the bare number, «21-nonies» as 21 where «nonies» is missing):
     `case_frame._SUFFIXES` (`_NUMBER_RUN_RE`, `CHARGE_NUMBERS_CHECK`; `_NUMBER_IN_TEXT_RE`, `FRAME_BY_NUMBERS`) and
     `_FRASE_SUF` / `_FRASE_ART_RE`; `ccnl_path` (a contract's article labels); `interactive_flow` (a label at a

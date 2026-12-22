@@ -57,6 +57,7 @@ import unicodedata
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .feature_flags import enabled as _enabled
+from . import suffixes_full as _suffixes_full
 
 logger = logging.getLogger(__name__)
 
@@ -235,6 +236,10 @@ _BARE_ART_RE = re.compile(r"\bart(?:t|icol[oi])?\.?\s*(\d+(?:[-\s]?(?:bis|ter|qu
                           r"novies|decies))?)", re.IGNORECASE)
 
 
+# 79.19.40.55.1 (Repair 3, ARTICLE_SUFFIXES_FULL): the same with the shared full list (suffixes_full.ALT)
+_BARE_ART_FULL_RE = re.compile(r"\bart(?:t|icol[oi])?\.?\s*(\d+(?:[-\s]?(?:" + _suffixes_full.ALT + r"))?)", re.IGNORECASE)
+
+
 def named(message: str, ws: Dict[str, Any]) -> Dict[str, Any]:
     """What the message names, by code: {"ids" (the set's items: an article by number and code, a bare number one item
     only carries, a line by its words, an item by its rubrica written out, the procedural section by its name),
@@ -262,8 +267,11 @@ def named(message: str, ws: Dict[str, Any]) -> Dict[str, Any]:
                 missing.append(label)
         spans.append(str(ref[0]))
     known_numbers = {str(n) for n in spans}
-    for m in _BARE_ART_RE.finditer(message or ""):          # «l'art. 1490», no code: the one item with that number
-        number = re.sub(r"\s+", "-", m.group(1).lower())
+    full = _suffixes_full.on()      # 79.19.40.55.1 (Repair 3): «novies» read as «nonies»
+    for m in (_BARE_ART_FULL_RE if full else _BARE_ART_RE).finditer(message or ""):     # «l'art. 1490», no code: the
+        number = re.sub(r"\s+", "-", m.group(1).lower())                              # one item with that number
+        if full:
+            number = _suffixes_full.canonical_text(number)
         if number in known_numbers:
             continue
         same = [i for i in items if _key(i["label"])[0].lower() == number]

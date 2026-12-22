@@ -89,6 +89,7 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from . import claims_first, deterministic_calls, feature_flags
+from . import suffixes_full as _suffixes_full
 
 logger = logging.getLogger(__name__)
 
@@ -1832,6 +1833,11 @@ _ARTICLE_REF = (r"\b(?:artt?\.|articol[oi])\s*\d+(?:[-\s]?(?:bis|ter|quater|quin
                 r"cost\.|[A-Za-z][\w.]*\s*(?:n\.\s*)?\d+/\d{4}))?")
 GRADE_BRACKET_RE = re.compile(r"[ \t]*\((?:di\s+)?grado\s+\d\b[^()\n]*\)", re.I)
 GRADE_AFTER_ARTICLE_RE = re.compile(r"(" + _ARTICLE_REF + r")[ \t]*(?:,|—|–|-)?[ \t]*(?:di\s+)?grado\s+\d\b", re.I)
+# 79.19.40.55.1 (Repair 3, ARTICLE_SUFFIXES_FULL): the article's suffix by the shared full list (suffixes_full.ALT)
+_ARTICLE_REF_FULL = _ARTICLE_REF.replace(
+    "(?:bis|ter|quater|quinquies|sexies|septies|octies|novies|decies)", "(?:" + _suffixes_full.ALT + ")")
+GRADE_AFTER_ARTICLE_FULL_RE = re.compile(r"(" + _ARTICLE_REF_FULL + r")[ \t]*(?:,|—|–|-)?[ \t]*(?:di\s+)?grado\s+\d\b",
+                                         re.I)
 
 
 def grade_words_out(text: str) -> Tuple[str, List[str]]:
@@ -1848,7 +1854,8 @@ def grade_words_out(text: str) -> Tuple[str, List[str]]:
         removed.append(m.group(0)[len(m.group(1)):].strip())
         return m.group(1)
 
-    out = GRADE_AFTER_ARTICLE_RE.sub(after, GRADE_BRACKET_RE.sub(bracket, text or ""))
+    grade_re = GRADE_AFTER_ARTICLE_FULL_RE if _suffixes_full.on() else GRADE_AFTER_ARTICLE_RE     # 79.19.40.55.1
+    out = grade_re.sub(after, GRADE_BRACKET_RE.sub(bracket, text or ""))
     return (tidy_touched(text, out) if removed else text), removed
 
 

@@ -29,6 +29,8 @@ import os
 import re
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from . import suffixes_full as _suffixes_full
+
 logger = logging.getLogger(__name__)
 
 _DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data")
@@ -705,6 +707,9 @@ FACTS_FIXED = ("I fatti della scheda sono fissi: non modificarli, non aggiungern
 # a section's id taken out with its mark
 _ART_ID_RE = re.compile(r"\b((?:art(?:icol[oi])?\.?|artt\.)\s*\d+(?:[-\s]?(?:bis|ter|quater|quinquies|sexies|septies|"
                         r"octies|novies|decies))?)\.\d+\.\d+\b", re.IGNORECASE)
+# 79.19.40.55.1 (Repair 3, ARTICLE_SUFFIXES_FULL): the same with the shared full list (suffixes_full.ALT)
+_ART_ID_FULL_RE = re.compile(r"\b((?:art(?:icol[oi])?\.?|artt\.)\s*\d+(?:[-\s]?(?:" + _suffixes_full.ALT + r"))?)\.\d+\.\d+\b",
+                             re.IGNORECASE)
 _SECTION_ID_RE = re.compile(r"\s*[(,]?\s*\b(?:sezione|sez\.)\s*\d+\.\d+\.\d+\b\s*\)?", re.IGNORECASE)
 # the case's sentence ids («S1», «(S2, S3)», «fatti S4 e S5»)
 _SID_GROUP_RE = re.compile(r"\s*\(\s*S\d{1,3}(?:\s*(?:[,;–-]|e)\s*S\d{1,3})*\s*\)")
@@ -726,7 +731,7 @@ def labels_out(text: str, log: Optional[Dict[str, Any]] = None) -> str:
     def gone(m: "re.Match[str]") -> str:
         found.append(m.group(0).strip(" ,()"))
         return ""
-    out = _ART_ID_RE.sub(keep_number, text or "")
+    out = (_ART_ID_FULL_RE if _suffixes_full.on() else _ART_ID_RE).sub(keep_number, text or "")    # 79.19.40.55.1
     out = _SECTION_ID_RE.sub(gone, out)
     out = _SID_GROUP_RE.sub(gone, out)
     out = _SID_RE.sub(gone, out)

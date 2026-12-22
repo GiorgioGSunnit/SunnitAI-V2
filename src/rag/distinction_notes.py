@@ -64,6 +64,11 @@ fetched (meaning_top, meaning_fetch). NOTE_BRANCH_BOUND (default false, with NOT
 branches and none chosen bounds the line to its branches' leads (bound_choice; line_step check_roles «bound»).
 LINE_FALLBACK_NOTE (line_step) -- a failed line step takes the note's line. See the sections.
 
+79.19.40.55.1 (Repair 1, no switch of its own): a chosen, bound or note-level lead the corpus holds is offered to the
+line step whatever retrieval returned and whatever the fit said -- a lead the decomposition read but made no record of
+is a norm with no record (keep_lead_rows, lead_norm); only a role rule keeps it from the «linea», logged in note_branches
+«held» «why_not_held» (held_check).
+
 With the switch off nothing is read, nothing changes.
 """
 from __future__ import annotations
@@ -1282,6 +1287,7 @@ def begin(state: Dict[str, Any]) -> None:
         for key in (MEANING_KEY, MEANING_LOGGED, BOUND_KEY, BOUND_LOGGED, FALLBACK_NOTE_KEY,
                     FALLBACK_NOTE_LOGGED):          # 79.19.40.55
             state.pop(key, None)
+        state.pop(LEAD_ROWS_KEY, None)              # 79.19.40.55.1
 
 
 def log_once(state: Dict[str, Any]) -> None:
@@ -1899,6 +1905,120 @@ def fallback_note_line(state: Dict[str, Any]) -> Dict[str, Any]:
             **{k: rec[k] for k in ("why",) if rec.get(k)}}
 
 
+# --- 79.19.40.55.1 (Repair 1): a chosen, bound or note-level lead the corpus holds is offered --------------------------
+# Found on a .54 server test: a chosen branch's «lead» logged under «lead» but «held.lead» empty. The cause, traced on
+# invented notes: the decomposition reads the lead's row (prefetch asks for it) but makes no record of it -- a civil
+# article whose text gives no requisite is «undecomposed», a penal general-part article (c.p. Libro I) is «gated»
+# (issue_records.decomposed_by_gate), a «no» of the fit removes it before both -- and apply took only a record (a norm of
+# the input) as a lead. Now (under NOTE_LEAD / NOTE_BRANCHES / NOTE_BRANCH_BOUND, no switch of its own): prefetch keeps
+# the notes it found (state «distinction_prefetch»), decompose_records the row of each of their leads that became no
+# live record (keep_lead_rows, prefetch_leads; LEAD_ROWS_KEY), and apply makes it a norm with no record (lead_norm:
+# analysis_step.note_lead_norm, «no_record», «fed_source» LEAD_SOURCE) the line step offers as a lead whatever
+# retrieval returned and whatever the fit said. Only a
+# role rule keeps a lead from the «linea» (line_step.lead_rule: a fixed charge or act, a non-offence on a penal view,
+# heavier than the charge); a lead with no row is not offered (LEAD_UNREAD). note_branches «held» names each lead not
+# held and why («why_not_held»). A lead kept out still reaches the writer (writer_labels: its note's «fetch») and
+# WRITER_MUST_USE's set (must_use_articles).
+LEAD_ROWS_KEY = "_distinction_lead_rows"
+LEAD_SOURCE = "nota di distinzione"
+LEAD_UNREAD = "non letto: il corpus non ha restituito l'articolo"           # «bozza»
+LEAD_NOT_OFFERED = "non offerto al passo della linea"                       # «bozza»
+
+
+def prefetch_leads(state: Dict[str, Any]) -> List[str]:
+    """The leads of the notes prefetch found (state «distinction_prefetch» «notes»): their «lead» articles and, with
+    NOTE_BRANCHES on, every branch's -- each under the label prefetch read it by (its «articles», by identity), else
+    fetch_form's; [] with NOTE_LEAD off."""
+    got = state.get("distinction_prefetch") if isinstance(state, dict) else None
+    if not note_lead() or not isinstance(got, dict) or not got.get("notes"):
+        return []
+    by_id = {str(n.get("id")): n for n in notes()}
+    found = [by_id[i] for i in got["notes"] if i in by_id]
+    leads = lead_labels(found) + ([b["lead"] for n in found for b in branches_of(n)] if branches_on() else [])
+    read = {identity(x): str(x) for x in got.get("articles") or []}
+    return list(dict.fromkeys(read.get(identity(x)) or fetch_form(x) for x in leads))
+
+
+def keep_lead_rows(state: Dict[str, Any], have: Dict[Any, Dict[str, Any]], keys: Dict[str, Any],
+                   aliases: Dict[str, str], outcome: Dict[str, str]) -> Dict[str, Any]:
+    """decompose_records, after its loop: {label: compact row} of each lead of the notes prefetch found
+    (prefetch_leads) that was read (have) and is no live record (none, a dropped stub, or removed by the fit) -- never
+    an abrogated one; state LEAD_ROWS_KEY. {} with the switch off or no lead."""
+    if not enabled() or not isinstance(state, dict):
+        return {}
+    labels = prefetch_leads(state)
+    if not labels:
+        return {}
+    from . import interactive_flow as flow
+    from .article_text import row_abrogated
+    records = state.get("records") or {}
+    out: Dict[str, Any] = {}
+    for label in labels:
+        name = aliases.get(label, label)
+        try:
+            key = keys.get(name) or flow._key(flow._parse_label(name))
+        except Exception:       # noqa: BLE001 -- an unparseable label: never read
+            continue
+        row = have.get(key)
+        if row is None or outcome.get(name) == "abrogated" or row_abrogated(row):
+            continue
+        rec = records.get(name)
+        if isinstance(rec, dict) and not rec.get("dropped") and outcome.get(name) != "fit_removed":
+            continue
+        out[str(name)] = flow._compact_row(row)
+    if out:
+        state[LEAD_ROWS_KEY] = out
+    return out
+
+
+def lead_norm(state: Dict[str, Any], inp: Dict[str, Any], label: str) -> Optional[Dict[str, Any]]:
+    """A lead with no norm of the input: a norm with no record from its row (the decomposition's, LEAD_ROWS_KEY, by
+    identity; else the answer's rows by key), «no_record» True, «fed_source» LEAD_SOURCE -- None with no row read or an
+    abrogated one."""
+    from . import analysis_step, interactive_flow as flow
+    from .article_text import row_abrogated
+    kept = state.get(LEAD_ROWS_KEY) if isinstance(state.get(LEAD_ROWS_KEY), dict) else {}
+    name = next((k for k in kept if identity(k) == identity(label)), None)
+    row = flow._restored_rows([kept[name]])[0] if name else None
+    if row is None:
+        try:
+            key = flow._key(flow._parse_label(fetch_form(label)))
+        except Exception:       # noqa: BLE001
+            return None
+        row = next((r for r in flow._restored_rows(state.get("rows") or []) if r.get("_article")
+                    and flow._key(r["_article"]) == key), None)
+        name = fetch_form(label)
+    if row is None or row_abrogated(row):
+        return None
+    return analysis_step.note_lead_norm(state, inp, str(name), row, LEAD_SOURCE)
+
+
+def held_check(inp: Dict[str, Any], leads: Sequence[str], lead_out: Dict[str, str], heavier: Sequence[str],
+               norms: Dict[str, Dict[str, Any]]) -> Dict[str, str]:
+    """{lead: why} for each lead (by its held article when it has one) that cannot take the «linea»: lead_out's reason
+    (not offered: unread, a role rule), else the line step's own role rule on the candidates it is offered
+    (line_step.lead_rule with them: a fixed charge or act), else LEAD_NOT_OFFERED when the candidates lack it."""
+    from . import line_step
+    with line_step.quiet():
+        cands, _ = line_step.line_candidates(inp)
+    why: Dict[str, str] = {}
+    for x in leads:
+        if x in lead_out:
+            why[x] = lead_out[x]
+            continue
+        n = norms.get(identity(x))
+        if n is None:
+            continue
+        art = str(n["article"])
+        if not any(c["article"] == art for c in cands):
+            why[art] = line_step.lead_rule(n, inp, heavier) or LEAD_NOT_OFFERED
+            continue
+        rule = line_step.lead_rule(n, inp, heavier, cands)
+        if rule:
+            why[art] = rule
+    return why
+
+
 # 79.19.40.24 (item 2): a reference to the note in the prose -- an orientation, a note, guidance, indications «given»
 # (indicato, fornito, ricevuto, dato, suggerito, segnalato, in premessa, sopra), or «nota di distinzione»; never one a
 # court, a party or the client gave («... indicato dalla Cassazione», «fornite dal cliente»)
@@ -2092,11 +2212,28 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
     sub: List[str] = []
     branch_lead: List[str] = []
     bound_held: List[Dict[str, str]] = []           # 79.19.40.55 (NOTE_BRANCH_BOUND)
+    # 79.19.40.55.1 (Repair 1): a lead with no norm of the input, read by the decomposition -- a norm with no record
+    heavier = [str(x) for x in state.get("heavier_than_charge") or []]
+    row_norms: Dict[str, Dict[str, Any]] = {}
+
+    def lead_of(x: str) -> Optional[Dict[str, Any]]:
+        n = by_norm.get(identity(x)) or row_norms.get(identity(x))
+        if n is not None:
+            return n
+        n = lead_norm(state, inp, x)
+        if n is None:
+            lead_out[x] = LEAD_UNREAD
+            return None
+        rule = line_step.lead_rule(n, inp, heavier)
+        if rule:                # a role rule: not offered
+            lead_out[x] = rule
+            return None
+        row_norms[identity(x)] = n
+        return n
     if note_lead():
         for x in lead_labels(applied) + list(branched.get("lead") or []):
-            n = by_norm.get(identity(x))
+            n = lead_of(x)
             if n is None:
-                lead_out[x] = "non è un record (non letto, o gate della scomposizione)"
                 continue
             if str(n["article"]) in lead:
                 continue
@@ -2107,10 +2244,10 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
                 "no" if line_step.said_no(n) else str((n.get("fit_check") or {}).get("fit") or n.get("fit") or "")
         # 79.19.40.55 (NOTE_BRANCH_BOUND): the bounding note's leads the corpus holds, by fused rank
         for item in (branched.get("bound") or {}).get("leads") or []:
-            n = by_norm.get(identity(item["lead"]))
+            n = lead_of(item["lead"])
             if n is None:
-                lead_out[item["lead"]] = "non è un record (non letto, o gate della scomposizione)"
-            elif str(n["article"]) not in lead and all(str(n["article"]) != h["lead"] for h in bound_held):
+                continue
+            if str(n["article"]) not in lead and all(str(n["article"]) != h["lead"] for h in bound_held):
                 bound_held.append({"label": item["label"], "lead": str(n["article"])})
         bound_held = bound_rank(state, bound_held) if bound_held else []
         for x in branched.get("subordinate") or []:
@@ -2120,8 +2257,6 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
             elif str(n["article"]) not in lead and str(n["article"]) not in sub and \
                     all(str(n["article"]) != h["lead"] for h in bound_held):
                 sub.append(str(n["article"]))
-    if branched:
-        branched["held"] = {"lead": branch_lead, "subordinate": sub}
     bound = [h["lead"] for h in bound_held]
     plan = branched.get("bound") if branched else None
     bound_rec: Optional[Dict[str, Any]] = None
@@ -2157,7 +2292,14 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
                           **({"branch_lead": branch_lead} if branch_lead else {}),      # 79.19.40.53
                           **({"subordinate": sub} if sub else {}),
                           **({"bound": bound, "bound_record": bound_rec} if bound else {}),     # 79.19.40.55
-                          **({"fallback_record": fallback_rec} if fallback_rec is not None else {})}
+                          **({"fallback_record": fallback_rec} if fallback_rec is not None else {}),
+                          **({"lead_norms": list(row_norms.values())} if row_norms else {})}    # 79.19.40.55.1
+    if branched:                # 79.19.40.55.1 (Repair 1): the leads that cannot take the «linea», and why
+        leads = list(dict.fromkeys(lead_labels(applied) + list(branched.get("lead") or []) +
+                                   [x["lead"] for x in (branched.get("bound") or {}).get("leads") or []]))
+        why = held_check(inp, leads, lead_out, heavier, {**by_norm, **row_norms}) if note_lead() else {}
+        branched["held"] = {"lead": [x for x in branch_lead if x not in why], "subordinate": sub,
+                            **({"why_not_held": why} if why else {})}
     _log(EVENT, {k: v for k, v in out.items() if k != "block"})
     return out
 

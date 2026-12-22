@@ -114,7 +114,8 @@ def test_a_lead_the_corpus_does_not_hold_is_logged_not_offered(notes, monkeypatc
     monkeypatch.setattr(DN, "notes", lambda: [{**NOTES[0], "lead": ["999 c.c."]}])
     state, inp = {}, _case()
     out = DN.apply(state, inp)
-    assert "lead" not in inp["distinction"] and out["lead_not_held"]["999 c.c."].startswith("non è un record")
+    # 79.19.40.55.1 (Repair 1): a lead the decomposition read is offered now -- one not held is one never read
+    assert "lead" not in inp["distinction"] and out["lead_not_held"]["999 c.c."] == DN.LEAD_UNREAD
 
 
 @pytest.mark.parametrize("fit", [{"fit_no_verified": True}, {"fit_check": {"fit": "no", "state": "weak"}}])

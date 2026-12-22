@@ -1266,6 +1266,38 @@ def fed_input(state: Dict[str, Any], out: Dict[str, Any], rows: Sequence[Dict[st
     out["fed"] = shaped
 
 
+def note_lead_norm(state: Dict[str, Any], inp: Dict[str, Any], label: str, row: Dict[str, Any],
+                   source: str) -> Optional[Dict[str, Any]]:
+    """79.19.40.55.1 (Repair 1, distinction_notes.lead_norm): a note's lead with no record, as fed_input shapes a fed
+    article -- applicability.norm_input on its row, the fit's verdict on it when one was given (verdict_check: «fit»
+    when verified, «fit_no_verified» on a verified «no», «fit_check»), shaped by make_input on the input's frame;
+    «no_record» True, «fed_source» source. None when make_input gives no norm."""
+    from . import interactive_flow as flow
+    ap = _ap()
+    rows = flow._restored_rows(state.get("rows") or [])
+    n = ap.norm_input(label, row, None, rows)
+    fit = state.get("applicability") if isinstance(state.get("applicability"), dict) else {}
+    key = flow._key(flow._parse_label(str(label)))
+    v = None
+    for got, verdict in ((fit or {}).get("verdicts") or {}).items():
+        try:
+            if flow._key(flow._parse_label(str(got))) == key:
+                v = verdict
+                break
+        except Exception:       # noqa: BLE001 -- an unparseable label: unjudged
+            continue
+    check = verdict_check(v)
+    n["fit"] = check.get("fit", "") if check.get("state") == ap.STATE_VERIFIED else ""
+    n["fit_no_verified"] = check.get("fit") == "no" and check.get("state") == ap.STATE_VERIFIED
+    if check:
+        n["fit_check"] = check
+    shaped = make_input(inp.get("frame"), [n], [])["norms"]
+    if not shaped:
+        return None
+    shaped[0].update(no_record=True, fed_source=source)
+    return shaped[0]
+
+
 RULING_ELEMENT_LEAD = "giurisprudenza"
 # v79.19.33: the step's rule on an element drawn from a ruling (build_messages adds it when one is in the input)
 RULING_ELEMENT_RULE = ("- Un elemento che inizia con «(giurisprudenza: …)» è il principio di una pronuncia già "

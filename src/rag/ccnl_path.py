@@ -42,6 +42,7 @@ from datetime import date, datetime
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from . import feature_flags
+from . import suffixes_full as _sx
 from .verbose_logger import vlog
 
 logger = logging.getLogger(__name__)
@@ -651,6 +652,11 @@ def topic_keywords(text: str, topics: Sequence[str]) -> List[str]:
 _HEADING_RE = re.compile(
     r"\b(Art(?:icolo|\.)?)\s*(\d{1,3}(?:\s*-?\s*(?:bis|ter|quater|quinquies|sexies|septies|octies|novies|decies))?)"
     r"\b\s*(?:[-–—.:)(]\s*|(?=\n)|(?<=\d)[ \t]+(?=(?-i:[A-ZÀ-Ü])))", re.IGNORECASE)
+# 79.19.40.55.1 (Repair 3, ARTICLE_SUFFIXES_FULL): the same with the shared full list (suffixes_full.ALT)
+_HEADING_FULL_RE = re.compile(
+    rf"\b(Art(?:icolo|\.)?)\s*(\d{{1,3}}(?:\s*-?\s*(?:{_sx.ALT}))?)"
+    r"\b\s*(?:[-–—.:)(]\s*|(?=\n)|(?<=\d)[ \t]+(?=(?-i:[A-ZÀ-Ü])))", re.IGNORECASE)
+_SUFFIX_JOIN_FULL_RE = re.compile(rf"(\d)-?({_sx.ALT})", re.IGNORECASE)
 # A heading with no separator ("Art. 186 Conservazione del posto") counts only at a line's start.
 _LINE_START_RE = re.compile(r"(?:^|\n)[ \t>*#|]*$")
 _TITLE_STOP = {"Al", "Il", "La", "Lo", "Le", "Gli", "I", "Ai", "Per", "Nel", "Nella", "Nei", "In", "Fermo", "Ferma",
@@ -690,9 +696,14 @@ def article_headings(text: str) -> List[Tuple[int, str, str]]:
     """[(position, "Art. 16", "Diritti e rapporti sindacali")] for every article heading in the text; the title
     is "" when the heading has none on its line ("Articolo 24 -")."""
     out = []
-    for m in _HEADING_RE.finditer(text or ""):
+    full = _sx.on()                 # 79.19.40.55.1 (Repair 3)
+    for m in (_HEADING_FULL_RE if full else _HEADING_RE).finditer(text or ""):
         number = re.sub(r"\s+", "", m.group(2))
-        number = re.sub(r"(\d)-?(bis|ter|quater|quinquies|sexies|septies|octies|novies|decies)", r"\1-\2", number, flags=re.I)
+        if full:                    # «novies» read as «nonies»
+            number = _SUFFIX_JOIN_FULL_RE.sub(lambda x: f"{x.group(1)}-{_sx.canonical(x.group(2))}", number)
+        else:
+            number = re.sub(r"(\d)-?(bis|ter|quater|quinquies|sexies|septies|octies|novies|decies)", r"\1-\2", number,
+                            flags=re.I)
         prefix = (text or "")[max(0, m.start() - 6):m.start()].lower()
         if re.search(r"(?:dell'|all'|nell'|dall'|sull'|l'|ex)\s*$", prefix):
             continue                                   # "dell'art. 7": a reference, not a heading

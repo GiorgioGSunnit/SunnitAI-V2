@@ -119,6 +119,14 @@ N. 79.19.40.55 (NOTE_BRANCH_BOUND, distinction_notes): an applied note with bran
    chosen branch's lead, else a note «lead», else the first bound lead -- never over a fixed charge, act or element
    lead, a penal view's non-offence, a branch not settled; none: as before. Both fill the answer's record
    (distinction_notes: note_branch_bound, line_fallback_note).
+O. 79.19.40.55.1 (Repair 1, under NOTE_LEAD / NOTE_BRANCHES / NOTE_BRANCH_BOUND): a note's lead (a chosen branch's, a
+   bound one, a note-level one) the corpus holds is a C candidate whatever retrieval returned and whatever the fit said
+   -- a record's norm, else a norm with no record from its row (inp «distinction» «lead_norms»: «no_record», «fed_source»
+   «nota di distinzione»); only a role rule keeps it from the «linea» (lead_rule: a fixed charge or act, a non-offence
+   on a penal view -- an accused's general part, a c.c. article beside a civil view of its own --, heavier than the
+   charge). (Repair 2) check_roles reads a branch not settled named «linea» as «subordinata» only when the chosen
+   branch's lead is among the candidates; otherwise the model's «linea» stands, logged «line_note_branch_sub» with
+   outcome BRANCH_SUB_KEPT.
 """
 from __future__ import annotations
 
@@ -196,6 +204,14 @@ BRANCH_SUB_ROAD = "nota di distinzione: ramo non accertato dai fatti, al più «
 BOUND_ROAD = "nota di distinzione: la linea è uno dei rami della nota"                               # «bozza»
 BOUND_EVENT = "line_note_bound"
 BRANCH_SUB_EVENT = "line_note_branch_sub"
+# 79.19.40.55.1 (Repair 2): a branch not settled named «linea» while the chosen branch's lead is not offered -- kept
+BRANCH_SUB_KEPT = "tenuta: ramo scelto non offerto"                                                  # «bozza»
+# 79.19.40.55.1 (Repair 1): the role rules that keep a note's lead from the «linea» (logged, distinction_notes
+# note_branches «held» «why_not_held»)
+LEAD_RULE_HEAVIER = "regola di ruolo: più grave dell'addebito"                                     # «bozza»
+LEAD_RULE_NON_OFFENCE = "regola di ruolo: non è un reato (vista penale)"                           # «bozza»
+LEAD_RULE_CHARGE = "regola di ruolo: addebito fissato (art. {article})"                            # «bozza»
+LEAD_RULE_ACT = "regola di ruolo: atto impugnato fissato (art. {article})"                         # «bozza»
 # 79.19.40.55 (LINE_FALLBACK_NOTE, default false): a failed line step, or one with no lead, takes the note's line
 FALLBACK_NOTE_FLAG = "LINE_FALLBACK_NOTE"
 FALLBACK_NOTE_BRANCH, FALLBACK_NOTE_LEAD, FALLBACK_NOTE_BOUND = "ramo", "lead", "vincolo"
@@ -677,6 +693,37 @@ def penal_view(inp: Dict[str, Any]) -> bool:
     return list_order() and candidate_order(inp)["frame"] == "penale"
 
 
+def civil_beside(inp: Dict[str, Any]) -> bool:
+    """4 Dec review (row 171): a penal frame with a civil matter beside it -- the civil norms are the civil view's step
+    (line_candidates' «beside»)."""
+    text = " ".join(str(s.get("text") or "") for s in inp.get("sentences") or [] if isinstance(s, dict))
+    return candidate_order(inp)["frame"] == "penale" and {"penale", "civile"} <= {
+        m.get("matter") for m in frame_matters_of(inp, text) if isinstance(m, dict)}
+
+
+def lead_rule(n: Dict[str, Any], inp: Dict[str, Any], heavier: Sequence[str] = (),
+              cands: Optional[Sequence[Dict[str, Any]]] = None) -> str:
+    """79.19.40.55.1 (Repair 1): the role rule that keeps a note's lead (a norm, with a record or none) from the
+    «linea», "" for none -- heavier than the charge (heavier: request_blueprint.heavier_than_charge's), a non-offence on
+    a penal view (penal_view; an accused's general part, «difesa_generale»; a c.c. article beside a civil view of its
+    own), and with the candidates given a fixed charge or act that is another article (fixed_charge, fixed_act)."""
+    A = _A()
+    art = str(n.get("article") or "")
+    if any(A.same_article(art, x) for x in heavier or []):
+        return LEAD_RULE_HEAVIER
+    if n.get(A.DEFENCE_GENERAL) or (penal_view(inp) and not offence(art)) or (civil_beside(inp) and civil_code(art)):
+        return LEAD_RULE_NON_OFFENCE
+    if cands is None:
+        return ""
+    fixed = fixed_charge(inp, cands)
+    if fixed.get("fixed") and not A.same_article(fixed["article"], art):
+        return LEAD_RULE_CHARGE.format(article=fixed["article"])
+    act = fixed_act(inp, cands) if not fixed.get("fixed") else {}
+    if act.get("fixed") and not A.same_article(act["article"], art):
+        return LEAD_RULE_ACT.format(article=act["article"])
+    return ""
+
+
 def candidate_order(inp: Dict[str, Any]) -> Dict[str, Any]:
     """v79.19.36.2: {"frame": «penale» | «civile» (any frame that is not penal: analysis_step.penal_frame on the frame
     and the settled charge), "order": the roads line_candidates takes, in order} -- PENAL_ORDER (the settled charge
@@ -836,19 +883,40 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
     # 79.19.40.28 (part 2, NOTE_LEAD): an applied note's «lead» articles (distinction_notes.apply: set with the switch
     # on) -- candidates whatever the fit said of them, never held back as a «no» nor cut from the six; check_roles lets
     # them take the «linea». The fit's judgment stays on the candidate, as it is
-    for art in (inp.get("distinction") or {}).get("lead") or []:
+    # 79.19.40.55.1 (Repair 1): a lead the corpus holds with no record -- its norm from its row (distinction_notes
+    # .lead_norm); a lead is offered whatever retrieval and the fit said, kept out by a role rule only (lead_rule: an
+    # accused's general part, a c.c. article beside a civil view; a penal view's non-offence goes below, as any)
+    lead_norms = [x for x in (inp.get("distinction") or {}).get("lead_norms") or [] if isinstance(x, dict)
+                  and x.get("article")]
+
+    def find_lead(art: Any) -> Optional[Dict[str, Any]]:
         n = find(art)
-        # 79.19.40.29 (part 2a): a remedy-set article (A.never_line: 1218 c.c. is one) may still be a note's lead --
-        # in a civil case the lead 1218 c.c. never reached the candidates on .28; an accused's general part never
-        if n is None or n.get(A.DEFENCE_GENERAL) or not usable({**n, "remedy": False}, candidate=True):
+        if n is not None or not lead_norms:
+            return n
+        return next((x for x in lead_norms if x["article"] == art), None) or \
+            next((x for x in lead_norms if A.same_article(x["article"], art)), None)
+
+    def lead_kept_out(n: Optional[Dict[str, Any]]) -> bool:
+        # 79.19.40.29 (part 2a): a remedy-set article (A.never_line: 1218 c.c. is one) may still be a note's lead; an
+        # accused's general part never. 79.19.40.55.1: the role rules only -- another typed contract's record, a rito
+        # procedure article (usable's view rules) no longer keep a lead out
+        return n is None or bool(n.get(A.DEFENCE_GENERAL) or (beside and civil_code(n.get("article"))))
+
+    def lead_candidate(n: Dict[str, Any], road: str) -> Dict[str, Any]:
+        seen.add(n["article"])
+        c = _candidate(n, f"C{len(out) + 1}", road, grades.get(n["article"]), inp)
+        if approved_on or guess:                # 79.19.40.45 (part 1c)
+            c["verdict"] = verdict_of(n)
+        if n.get("no_record"):                  # 79.19.40.55.1: no record -- as a fed article
+            c.update(no_record=True, fed_source=str(n.get("fed_source") or ""))
+        return c
+    for art in (inp.get("distinction") or {}).get("lead") or []:
+        n = find_lead(art)
+        if lead_kept_out(n):
             continue
         c = next((x for x in out + held_no if x["article"] == n["article"]), None)
         if c is None:
-            seen.add(n["article"])
-            c = _candidate(n, f"C{len(out) + 1}", str(roads.get("note_lead") or "nota di distinzione: linea"),
-                           grades.get(n["article"]), inp)
-            if approved_on or guess:            # 79.19.40.45 (part 1c)
-                c["verdict"] = verdict_of(n)
+            c = lead_candidate(n, str(roads.get("note_lead") or "nota di distinzione: linea"))
         elif c in held_no:
             held_no.remove(c)
         c["note_lead"] = True
@@ -861,18 +929,14 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
     # 79.19.40.55 (NOTE_BRANCH_BOUND): the bounding note's leads -- candidates whatever the fit said, as a lead is;
     # check_roles takes the «linea» among them
     for art in (inp.get("distinction") or {}).get("bound") or []:
-        n = find(art)
-        if n is None or n.get(A.DEFENCE_GENERAL) or not usable({**n, "remedy": False}, candidate=True):
+        n = find_lead(art)
+        if lead_kept_out(n):
             continue
         c = next((x for x in out + held_no if x["article"] == n["article"]), None)
         if c is not None and c.get("note_lead"):
             continue
         if c is None:
-            seen.add(n["article"])
-            c = _candidate(n, f"C{len(out) + 1}", str(roads.get("note_bound") or BOUND_ROAD),
-                           grades.get(n["article"]), inp)
-            if approved_on or guess:
-                c["verdict"] = verdict_of(n)
+            c = lead_candidate(n, str(roads.get("note_bound") or BOUND_ROAD))
         elif c in held_no:
             held_no.remove(c)
         c["note_bound"] = True
@@ -1471,6 +1535,8 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
     said: Dict[str, str] = {"said": "", "said_perche": ""}      # row 172: the reply's role for the fixed charge
     demoted: List[Dict[str, str]] = []
     sub_demoted: List[str] = []                                 # 79.19.40.53: a branch not settled named «linea»
+    # 79.19.40.55.1 (Repair 2): the chosen branch's lead among the candidates -- else a branch not settled stands
+    pick = next((x for x in branch_lead if x in known and known[x][1] == "C"), None)
     for it in items:
         rid = it["id"].upper()
         if rid not in known:
@@ -1497,7 +1563,11 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
         elif fixed_id and ruolo == LINEA and kind in ("C", "R"):
             demoted.append({"id": rid, "article": entry["article"], "perche": it["perche"]})
             ruolo = SUBORDINATA
-        if branch_sub and kind == "C" and rid in branch_sub and ruolo == LINEA and rid != fixed_id:
+        if branch_sub and kind == "C" and rid in branch_sub and ruolo == LINEA and rid != fixed_id and pick is None:
+            # 79.19.40.55.1 (Repair 2): the chosen branch's lead not offered -- the model's «linea» stands; logged
+            _log(BRANCH_SUB_EVENT, {"id": rid, "article": entry["article"], "perche": it["perche"],
+                                    "outcome": BRANCH_SUB_KEPT})
+        elif branch_sub and kind == "C" and rid in branch_sub and ruolo == LINEA and rid != fixed_id:
             # 79.19.40.53 (NOTE_BRANCHES): a branch the facts did not settle -- «subordinata» at most; logged
             _log(BRANCH_SUB_EVENT, {"id": rid, "article": entry["article"], "perche": it["perche"],
                                     "outcome": SUBORDINATA})
@@ -1573,7 +1643,6 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
         roles = [{"id": charge_id, "article": charge[0]["article"], "ruolo": LINEA, "perche": "", "altro": False,
                   "difesa": False}] + [r for r in roles if r["id"] != charge_id]
         lines, forced = roles[:1], charge_id
-    pick = next((x for x in branch_lead if x in known and known[x][1] == "C"), None)
     if not lines and sub_demoted and pick:
         # 79.19.40.53 (NOTE_BRANCHES): the «linea» was a branch the facts did not settle -- the settled branch's lead
         # is the «linea» (its own role, when the reply gave one, made «linea»)
@@ -1682,6 +1751,7 @@ def record_elements(label: str, inp: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 def _line(c: Dict[str, Any], inp: Dict[str, Any], why: str, stato: str) -> Dict[str, Any]:
     n = next((x for x in list(inp.get("norms") or []) + list(inp.get("fed") or [])       # 79.19.40.45: a fed article
+              + list((inp.get("distinction") or {}).get("lead_norms") or [])          # 79.19.40.55.1: a note's lead
               if x.get("article") == c["article"]), None) or {}
     return {"articolo": c["article"], "elemento_in_gioco": None, "elemento_id": None, "eid": None, "tesi": why,
             "tesi_modello": why, "cita_fatti": [], "cita_norma": [], "stato": stato, "candidato": c["id"],
