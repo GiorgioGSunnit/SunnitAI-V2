@@ -4136,7 +4136,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         raw, cut, seen, line_check = rematch_line(returned, raw, cut, seen, plan_line(verified), given, messages,
                                                   limit, call)
     from . import must_use              # 79.19.40.50 (WRITER_MUST_USE): the required articles, one rewrite at most
-    if must_use.enabled() and raw.strip() and not form:
+    # 79.19.40.54 (WRITER_LINE_HOLDS): the client's line opens the main-line section -- the same one rewrite
+    if (must_use.enabled() or must_use.line_holds_on()) and raw.strip() and not form:
         raw = must_use.apply(state, verified, raw, given, texts, case, call, limit)
     flagged: List[str] = []
     srcs_of_claims = claims.pop("_srcs", []) if claims is not None else []

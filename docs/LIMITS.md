@@ -913,6 +913,21 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **The main-line section argues the client's line (79.19.40.54; WRITER_LINE_HOLDS, off).**
+  - **An accused without a «linea difensiva» is not checked.** The step's lead is then the accusation's thesis or the
+    charge to contest; nothing in the view names the client's own line, so the check does not run (logged).
+  - **A civil defendant's line is the step's lead.** The code has no «linea della difesa» for a civil defendant: the
+    step chooses the lead for the client's side, so the lead is read as the client's line.
+  - **Only the step's own lead.** A matter part's line (the civil part beside a penal one) is never checked.
+  - **The section is found by its words.** A draft with no heading or sentence naming the «linea principale» (or
+    «in via principale», «tesi principale», «difesa principale») fails and the whole body is rewritten.
+  - **The heading's first article decides.** A heading naming the client's line after another article fails; one
+    naming it first and others after holds. The opening is read by position for a code's article; a special law's
+    article by its citation within the window and the rest of that line.
+  - **One rewrite, then the original.** A rewrite that still does not hold is thrown away whole, with whatever
+    `WRITER_MUST_USE` added in the same call; never a second call.
+  - **The writer's text for the line is the material's,** cut at 1,500 characters as `WRITER_MUST_USE`'s; a line
+    the writer was not handed goes with its label only.
 - **A note's branch picked from facts (79.19.40.53; NOTE_BRANCHES, off).**
   - **Branches are judged only in `NOTE_FACTS_EACH`'s call.** With it off no branch fact is asked and none is chosen
     (logged «fatti dei rami non giudicati»); `NOTE_FACTS_CHECK`'s batched call does not show them.

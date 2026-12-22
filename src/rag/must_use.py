@@ -22,6 +22,10 @@ past it, or a failed call, the original kept.
 
 Logged «writer_must_use» once per answer, uncut: {required, missing_before, rewritten, missing_after, kept «rewrite» |
 «original», why, seconds}. Every instruction a draft («bozza», docs/copy_review.md).
+
+79.19.40.54 (WRITER_LINE_HOLDS, default off): the main-line section must open on the client's main line (client_line,
+line_holds); failing, the same one rewrite -- one call with WRITER_MUST_USE's when both find something (see the
+section). Logged «writer_line_holds».
 """
 from __future__ import annotations
 
@@ -221,64 +225,296 @@ def _default_call(messages: List[Any], max_tokens: int) -> str:
     return writer_call(messages, max_tokens)
 
 
+# --- 79.19.40.54 (WRITER_LINE_HOLDS, default false): the main-line section argues the client's line ----------------------
+# The client's main line (client_line): the «linea difensiva» when the step gave one (opinion_writer.defence_lines: the
+# relabel's «difesa», else the step's DEFENCE_LINE); for an accused without it, none (the step's lead is then the
+# accusation's thesis or the charge to contest); else the step's «linea principale» (a claimant, a civil defendant, a
+# neutral side) -- none when the step failed (its lead FALLBACK_STATO), gave no lead, or the answer exposes no lead.
+# The check (line_holds), by code on the body: the main-line section (opinion_writer.main_line_section, as
+# WRITER_LINE_MATCH finds it) holds the line when its heading names it, or a citation of it starts within the first
+# LINE_HOLDS_HEAD_CHARS characters of the section, and the heading names no other article first. No section: fails.
+# Failing: one rewrite of that section (line_span; none: the body) with LINE_SYSTEM -- shared with WRITER_MUST_USE's
+# rewrite when both find something (one call, both instructions, both guards). The result kept only when the line
+# holds on the new body, it is not shorter than the section and drops no article the section had; else the original.
+# Logged «writer_line_holds» once per answer, uncut. Off: nothing of this runs.
+LINE_FLAG = "WRITER_LINE_HOLDS"
+HEAD_CHARS_SETTING = "LINE_HOLDS_HEAD_CHARS"
+HEAD_CHARS_DEFAULT = 400
+LINE_EVENT = "writer_line_holds"
+# how the client's line was read, and why the check did not run («bozza», log)
+LINE_HOW_DEFENCE = "linea difensiva"                                                                # «bozza» (log)
+LINE_HOW_LEAD = "linea principale"                                                                  # «bozza» (log)
+LINE_HOW_DEFENDANT = "linea principale (assistito convenuto)"                                       # «bozza» (log)
+LINE_NOT_VIEW = "nessuna vista verificata"                                                          # «bozza» (log)
+LINE_NOT_ACCUSED = "assistito imputato senza linea difensiva: la prima linea è la tesi dell'accusa"  # «bozza» (log)
+LINE_NOT_LEAD = "nessuna linea principale"                                                          # «bozza» (log)
+LINE_NOT_FAILED = "passo della linea fallito"                                                       # «bozza» (log)
+LINE_NOT_EXPOSED = "nessuna linea esposta"                                                          # «bozza» (log)
+# the check's outcome («bozza», log)
+LINE_WHY_HOLDS = "la sezione apre sulla linea dell'assistito"                                        # «bozza» (log)
+LINE_WHY_NO_SECTION = "nessuna sezione sulla linea principale"                                      # «bozza» (log)
+LINE_WHY_LATE = "l'articolo non è nel titolo né nei primi {n} caratteri della sezione"              # «bozza» (log)
+LINE_WHY_OTHER = "il titolo presenta come linea principale un altro articolo: {other}"              # «bozza» (log)
+LINE_WHY_STILL = "riscrittura scartata: la sezione non apre ancora sulla linea dell'assistito"       # «bozza» (log)
+LINE_WHY_DONE = "riscrittura tenuta: la sezione apre sulla linea dell'assistito"                    # «bozza» (log)
+LINE_SYSTEM = {                                                                                      # «bozza»
+    "it": ("Ricevi una parte di un parere legale, la linea principale dell'assistito (un articolo, con il suo testo), "
+           "le altre linee e i fatti del caso. Quella parte non apre sulla linea principale dell'assistito. Riscrivila "
+           "così: la linea principale è l'articolo indicato; nominalo nel titolo della sezione sulla linea principale e "
+           "argomentalo per primo, sui fatti del caso. Ciò che la parte argomentava prima resta, come linea "
+           "subordinata o come tesi contraria. Non tagliare nulla: restano tutte le frasi e tutti gli articoli. Cita "
+           "ogni articolo con il suo numero e il suo codice o la sua legge. Rispondi solo con la parte riscritta, "
+           "senza premesse."),
+    "en": ("You receive part of a legal opinion, the client's main line (one article, with its text), the other lines "
+           "and the case's facts. That part does not open on the client's main line. Rewrite it so: the main line is "
+           "the article given; name it in the heading of the main-line section and argue it first, on the case's "
+           "facts. What the part argued before stays, as a subordinate line or as the opposing thesis. Cut nothing: "
+           "every sentence and every article stays. Cite each article by its number and its code or law. Reply with "
+           "the rewritten part only, with no preamble."),
+}
+LINE_ADD = {                                                                                         # «bozza»
+    "it": ("Aggiungi inoltre ciascuno degli articoli o delle distinzioni elencati sotto, che la parte non cita, "
+           "ciascuno con il fatto del caso su cui si fonda."),
+    "en": "Also add each of the articles or distinctions listed below, which the part does not cite, each with the "
+          "fact of the case it rests on.",
+}
+LINE_HEAD = {"it": ("PARTE COME SCRITTA:", "LINEA PRINCIPALE DELL'ASSISTITO:", "ALTRE LINEE:", "linea subordinata"),
+             "en": ("THE PART AS WRITTEN:", "THE CLIENT'S MAIN LINE:", "OTHER LINES:", "subordinate line")}  # «bozza»
+
+
+def line_holds_on() -> bool:
+    from .feature_flags import enabled as _enabled
+    return _enabled(LINE_FLAG, False)
+
+
+def head_chars() -> int:
+    raw = os.getenv(HEAD_CHARS_SETTING)
+    if raw is None or not str(raw).strip():
+        return HEAD_CHARS_DEFAULT
+    try:
+        v = int(str(raw).strip())
+    except ValueError:
+        logger.warning("must_use: %s=%r is not a number: %s", HEAD_CHARS_SETTING, raw, HEAD_CHARS_DEFAULT)
+        return HEAD_CHARS_DEFAULT
+    return v if v > 0 else HEAD_CHARS_DEFAULT
+
+
+def client_line(verified: Optional[Dict[str, Any]], state: Optional[Dict[str, Any]] = None) -> Tuple[str, str]:
+    """(the client's main line's article, how it was read) -- ("", why none) when the check does not run."""
+    from .analysis_step import SIDE_DEFENCE
+    from .line_step import FALLBACK_STATO
+    from .opinion_writer import defence_lines, line_labels
+    if isinstance(state, dict) and state.get("no_lead_exposure"):
+        return "", LINE_NOT_EXPOSED
+    if not isinstance(verified, dict) or not isinstance(verified.get("analysis"), dict):
+        return "", LINE_NOT_VIEW
+    a = verified["analysis"]
+    accusa, difesa = defence_lines(verified)
+    lines = line_labels(verified)
+    if difesa and any(_same(difesa, x) for x in lines):
+        return difesa, LINE_HOW_DEFENCE
+    if accusa or (a.get("side") == SIDE_DEFENCE and verified.get("penal")):
+        return "", LINE_NOT_ACCUSED
+    lead = a.get("linea_principale")
+    if not isinstance(lead, dict) or not lead.get("articolo") or not lines:
+        return "", LINE_NOT_LEAD
+    if lead.get("stato") == FALLBACK_STATO:
+        return "", LINE_NOT_FAILED
+    return str(lead["articolo"]), LINE_HOW_DEFENDANT if a.get("side") == SIDE_DEFENCE else LINE_HOW_LEAD
+
+
+def line_holds(text: str, line: str, labels: Sequence[str]) -> Dict[str, Any]:
+    """{section_found, held, why}: the main-line section names the line in its heading or starts a citation of it
+    within its first head_chars() characters, and its heading names no other article first."""
+    from . import citations
+    from .opinion_writer import _cites, _key, _named, main_line_section
+    got = main_line_section(text)
+    if got["form"] == "none":
+        return {"section_found": False, "held": False, "why": LINE_WHY_NO_SECTION}
+    heads = got["announce"]
+    for h in heads:
+        names = _named(h, labels)
+        if names and not _same(names[0], line):
+            return {"section_found": True, "held": False, "why": LINE_WHY_OTHER.format(other=names[0])}
+    body, n = got["text"], head_chars()
+    # a code's article: a citation of it starting within the first n characters (read on the whole section, never cut)
+    early = any(_key(citations.label(r)) == _key(line) for at, r in citations.article_cites(body) if at < n)
+    if not early:               # a special law's: within the first n characters and the rest of the line they end in
+        from .opinion_writer import law_cited
+        early = law_cited(body[:n] + body[n:].split("\n", 1)[0], line)
+    if not early and not any(_cites(h, line) for h in heads):
+        return {"section_found": True, "held": False, "why": LINE_WHY_LATE.format(n=n)}
+    return {"section_found": True, "held": True, "why": LINE_WHY_HOLDS}
+
+
+def other_lines(verified: Optional[Dict[str, Any]], line: str, lang: str = "it") -> List[Tuple[str, str]]:
+    """(article, its role as the writer was told) of the step's other lines: the accusation's thesis, else a
+    subordinate line."""
+    from .opinion_writer import ACCUSA_STATUS, defence_lines, line_labels
+    accusa = defence_lines(verified)[0]
+    r = verified.get("relabel") if isinstance(verified, dict) else None
+    accuse = ([accusa] + list((r or {}).get("accuse") or [])) if accusa else []
+    word = LINE_HEAD["en" if str(lang).startswith("en") else "it"][3]
+    return [(x, ACCUSA_STATUS if any(y and _same(x, y) for y in accuse) else word)
+            for x in line_labels(verified) if not _same(x, line)]
+
+
+def _article_item(label: str, texts: Sequence[Dict[str, Any]]) -> str:
+    t = next((t for t in texts if _same(t.get("label"), label)), {})
+    body = " ".join(str(t.get("text") or "").split())
+    body = body[:TEXT_CHARS] + (" […]" if len(body) > TEXT_CHARS else "")
+    rub = str(t.get("rubrica") or "").strip()
+    return f"- art. {label}" + (f" ({rub})" if rub else "") + (f": {body}" if body else "")
+
+
+def line_messages(section: str, line: str, others: Sequence[Tuple[str, str]], texts: Sequence[Dict[str, Any]],
+                  case: str, gone: Optional[Dict[str, Any]] = None, lang: str = "it") -> List[Any]:
+    """The line rewrite's [system, human]; gone -- WRITER_MUST_USE's missing articles and pairs, the shared call."""
+    from langchain_core.messages import HumanMessage, SystemMessage
+    from . import article_pairs
+    lang = "en" if str(lang or "").lower().startswith("en") else "it"
+    part, main, rest, _ = LINE_HEAD[lang]
+    _, arts, dists, facts = REWRITE_HEAD[lang]
+    shared = bool(gone and (gone["articles"] or gone["pairs"]))
+    parts = [f"{part}\n{section.strip()}", f"{main}\n{_article_item(line, texts)}"]
+    if others:
+        parts.append(f"{rest}\n" + "\n".join(f"- art. {x}: {role}" for x, role in others))
+    if shared and gone["articles"]:
+        parts.append(f"{arts}\n" + "\n".join(_article_item(x, texts) for x in gone["articles"]))
+    if shared and gone["pairs"]:
+        items = []
+        for a, b in gone["pairs"]:
+            entries = article_pairs.between(a, b)
+            items.append(article_pairs.item_text(entries[0], a, b) if entries else f"- art. {a} / art. {b}")
+        parts.append(f"{dists}\n" + "\n".join(items))
+    parts.append(f"{facts}\n{(case or '').strip()}")
+    system = LINE_SYSTEM[lang] + (" " + LINE_ADD[lang] if shared else "")
+    return [SystemMessage(content=system), HumanMessage(content="\n\n".join(parts))]
+
+
+def line_check(state: Dict[str, Any], verified: Optional[Dict[str, Any]], raw: str,
+               given: Sequence[str]) -> Dict[str, Any]:
+    """The writer_line_holds log as the check leaves it (before any rewrite)."""
+    line, how = client_line(verified, state)
+    log: Dict[str, Any] = {"client_line": line, "how": how, "ran": bool(line), "section_found": False,
+                           "held_before": False, "why": "", "rewritten": False, "shared_with_must_use": False,
+                           "held_after": False, "kept": KEPT_ORIGINAL, "seconds": 0.0}
+    if not line:
+        log["why"] = how
+        return log
+    got = line_holds(raw, line, given)
+    log.update(section_found=got["section_found"], held_before=got["held"], held_after=got["held"], why=got["why"])
+    if not got["held"]:
+        log["why_before"] = got["why"]          # the check's own reason, kept whatever the rewrite's outcome
+    return log
+
+
+def _log_once(state: Dict[str, Any], key: str, event: str, log: Dict[str, Any]) -> None:
+    if isinstance(state, dict) and not state.get(key):
+        state[key] = True
+        _vlog(event, log)
+    if isinstance(state, dict):
+        state[event] = log
+
+
 def apply(state: Dict[str, Any], verified: Optional[Dict[str, Any]], raw: str, given: Sequence[str],
           texts: Sequence[Dict[str, Any]], case: str, call: Optional[Callable[[List[Any], int], str]] = None,
           limit: Optional[int] = None) -> str:
-    """The body with the required articles in: the original, or the line section rewritten once. Logged."""
+    """The body with the required articles in (WRITER_MUST_USE) and the client's line opening the main-line section
+    (79.19.40.54, WRITER_LINE_HOLDS): the original, or the line section rewritten once -- one call for both. Logged."""
     from .card_checks import _timed
     t0 = time.time()
-    need = required(state, verified, given)
-    before = missing(raw, need)
-    log: Dict[str, Any] = {"required": need["articles"] + [list(p) for p in need["pairs"]],
-                           "missing_before": _flat(before), "rewritten": False, "missing_after": _flat(before),
-                           "kept": KEPT_ORIGINAL, "why": "", "seconds": 0.0}
-    if need["not_given"]:
-        log["not_given"] = need["not_given"]
-    if need.get("from_notes"):          # 79.19.40.51 (part 3): the applied notes' articles among the required
-        log["from_notes"] = need["from_notes"]
+    lh = line_holds_on()
+    mu = enabled() or not lh            # called with WRITER_LINE_HOLDS off: the required articles, as on .53
+    held = line_check(state, verified, raw, given) if lh else None
+    line_bad = bool(held and held["ran"] and not held["held_before"])
+    log: Optional[Dict[str, Any]] = None
+    before: Dict[str, Any] = {"articles": [], "pairs": []}
+    need: Dict[str, Any] = {"articles": [], "pairs": []}
+    if mu:
+        need = required(state, verified, given)
+        before = missing(raw, need)
+        log = {"required": need["articles"] + [list(p) for p in need["pairs"]],
+               "missing_before": _flat(before), "rewritten": False, "missing_after": _flat(before),
+               "kept": KEPT_ORIGINAL, "why": "", "seconds": 0.0}
+        if need["not_given"]:
+            log["not_given"] = need["not_given"]
+        if need.get("from_notes"):          # 79.19.40.51 (part 3): the applied notes' articles among the required
+            log["from_notes"] = need["from_notes"]
+    mu_bad = bool(mu and _flat(before))
     out = raw
-    if not _flat(before):
+    if mu and not mu_bad:
         log["why"] = WHY_NOTHING
-    else:
+    if mu_bad or line_bad:
+        shared = mu_bad and line_bad
         lines = raw.split("\n")
         a, b = line_span(raw)
         section = "\n".join(lines[a:b])
-        log["section"] = {"from_line": a, "to_line": b, "chars": len(section)}
-        messages = rewrite_messages(section, before, texts, case, state.get("lang") or "it")
+        if mu_bad:
+            log["section"] = {"from_line": a, "to_line": b, "chars": len(section)}
+            if shared:
+                log["shared_with_line"] = True
+        if line_bad:
+            held["shared_with_must_use"] = shared
+            held["section"] = {"from_line": a, "to_line": b, "chars": len(section)}
+        lang = state.get("lang") or "it"
+        messages = line_messages(section, held["client_line"], other_lines(verified, held["client_line"], lang), texts,
+                                 case, before if mu_bad else None, lang) if line_bad else \
+            rewrite_messages(section, before, texts, case, lang)
         fn = call or _default_call
         if limit is None:
             from .opinion_writer import max_tokens
             limit = max_tokens()
+        why = ""
         try:
             new = str(_timed(lambda: fn(messages, limit), timeout_s()) or "").strip()
         except FutureTimeout:
-            new, log["why"] = None, WHY_TIMEOUT
+            new, why = None, WHY_TIMEOUT
         except Exception as exc:    # noqa: BLE001 -- the original stands
-            new, log["why"] = None, f"{WHY_FAILED}: {type(exc).__name__}: {exc}"[:200]
+            new, why = None, f"{WHY_FAILED}: {type(exc).__name__}: {exc}"[:200]
+        extra: Dict[str, Any] = {}
+        candidate = None
         if new is not None:
-            log["rewritten"] = True
             from .opinion_writer import _named
             had = _named(section, list(given))
             lost = [x for x in had if not present(new, x)]
             if not new:
-                log["why"] = WHY_EMPTY
+                why = WHY_EMPTY
             elif len(new) < len(section.strip()):
-                log["why"] = WHY_SHORTER
-                log["rewrite_chars"] = len(new)
+                why = WHY_SHORTER
+                extra["rewrite_chars"] = len(new)
             elif lost:
-                log["why"] = WHY_DROPPED
-                log["lost"] = lost
+                why = WHY_DROPPED
+                extra["lost"] = lost
             else:
                 tail = len(lines[a:b]) - len("\n".join(lines[a:b]).rstrip("\n").split("\n")) \
                     if section.strip() else 0       # the blank lines before the next heading kept
-                out = "\n".join(lines[:a] + [new] + [""] * tail + lines[b:])
-                after = missing(out, need)
-                log.update(kept=KEPT_REWRITE, missing_after=_flat(after),
-                           why=WHY_STILL if _flat(after) else WHY_DONE, rewrite_chars=len(new))
-    log["seconds"] = round(time.time() - t0, 2)
-    if isinstance(state, dict) and not state.get("_writer_must_use_logged"):
-        state["_writer_must_use_logged"] = True
-        _vlog(EVENT, log)
-    if isinstance(state, dict):
-        state[EVENT] = log
+                candidate = "\n".join(lines[:a] + [new] + [""] * tail + lines[b:])
+                if line_bad:
+                    after = line_holds(candidate, held["client_line"], given)
+                    if not after["held"]:
+                        why, extra["line_after"] = LINE_WHY_STILL, after["why"]
+                        candidate = None
+        for mine, on in ((log, mu_bad), (held, line_bad)):
+            if not on:
+                continue
+            mine["rewritten"] = new is not None
+            if candidate is None:
+                mine["why"] = why
+                mine.update(extra)
+        if candidate is not None:
+            out = candidate
+            if mu_bad:
+                after_mu = missing(out, need)
+                log.update(kept=KEPT_REWRITE, missing_after=_flat(after_mu),
+                           why=WHY_STILL if _flat(after_mu) else WHY_DONE, rewrite_chars=len(new))
+            if line_bad:
+                held.update(kept=KEPT_REWRITE, held_after=True, why=LINE_WHY_DONE, rewrite_chars=len(new))
+    seconds = round(time.time() - t0, 2)
+    if log is not None:
+        log["seconds"] = seconds
+        _log_once(state, "_writer_must_use_logged", EVENT, log)
+    if held is not None:
+        held["seconds"] = seconds
+        _log_once(state, "_writer_line_holds_logged", LINE_EVENT, held)
     return out
