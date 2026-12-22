@@ -20,6 +20,14 @@ Logs (uncut, once per answer): «act_choice» {named_act, candidates [{label, su
 today's fields (source, rows_matched, acts), on the act path when either switch is on (off: today's «act_choice» line);
 «act_by_stage» {area, client, stage, how_stage_found, row_id, act, fallback_question} with ACT_CHOOSE_BY_STAGE on.
 
+79.19.40.56 (REMEDY_BY_STAGE, default off; src/rag/remedy_by_stage.py): every row's «remedy» {label, articles} is the
+remedy the opinion argues; three rows each read by its own code rule, placed before the more general rule of its area
+(stage_reading) -- with REMEDY_BY_STAGE on only, so that the switch off leaves ACT_CHOOSE_BY_STAGE as on .55.1:
+«ottemperanza» (amministrativo, the private party: a final judgment and the administration not complying, before the
+TAR's judgment and the harmful act), «decreto_penale» (penale, the defence: a decreto penale di condanna served and not
+opposed, before the appeal and the conviction), «titolo_esecutivo» (civile, the claimant: an enforceable title and the
+debtor not paying, after the execution begun and before the judgment and the payment order).
+
 Every printed line and pattern below is a draft («bozza», docs/copy_review.md).
 """
 import json
@@ -61,6 +69,9 @@ NO_ROW = "nessuna riga per area, parte e fase"
 NAMED = "atto nominato nella richiesta: tabella non usata"
 
 
+REMEDY_FLAG = "REMEDY_BY_STAGE"          # 79.19.40.56: the three stages below are read with it on
+
+
 def _on(flag: str) -> bool:
     from .feature_flags import enabled
     return enabled(flag, False)
@@ -72,6 +83,11 @@ def pick_on() -> bool:
 
 def by_stage_on() -> bool:
     return _on(STAGE_FLAG)
+
+
+def remedy_rules_on() -> bool:
+    """79.19.40.56: the stages «ottemperanza», «decreto_penale», «titolo_esecutivo» read (REMEDY_BY_STAGE)."""
+    return _on(REMEDY_FLAG)
 
 
 def new_log() -> bool:
@@ -279,6 +295,28 @@ AGAINST_CLAIM_RE = re.compile(r"\brigett\w*|\brespint\w*|\binammissibil\w*|\bimp
                               r"\bprosciol\w*", _I)
 
 
+# 79.19.40.56 (REMEDY_BY_STAGE): the three stages' words («bozza»)
+FINAL_JUDGMENT_RE = re.compile(r"\b(?:sentenz|pronunc|decision)\w*\b[^.]{0,80}?\b(?:passat\w*\s+in\s+giudicato|"
+                               r"divenut\w*\s+(?:definitiv|irrevocabil|inoppugnabil)\w*|definitiv\w*|irrevocabil\w*|"
+                               r"inoppugnabil\w*|non\s+(?:impugnat|appellat|gravat)\w*)|\bgiudicato\b", _I)
+NOT_COMPLIED_RE = re.compile(r"\bnon\s+(?:ha|hanno|aveva|avevano|abbia|abbiano)\s+(?:ancora\s+|mai\s+)?(?:dato\s+"
+                             r"(?:esecuzione|seguito|attuazione|corso)|eseguit\w*|ottemperat\w*|adempiut\w*|provveduto|"
+                             r"conformat\w*)|\bnon\s+(?:esegue|ottempera|adempie|d[àa]\s+esecuzione)\b|"
+                             r"\binottemperan\w*|\bmancat\w*\s+(?:esecuzione|ottemperanza|attuazione)\b|"
+                             r"\b(?:rest|rimast)\w*\s+(?:inert|inadempient|inottemperant)\w*", _I)
+PENAL_DECREE_RE = re.compile(r"\bdecret\w*\s+penal\w*(?:\s+di\s+condanna)?\b", _I)
+SERVED_RE = re.compile(r"\bnotific\w*|\bricev\w*|\bconsegnat\w*|\brecapitat\w*", _I)
+ENFORCEABLE_NOW_RE = re.compile(r"\b(?:divenut|dichiarat|res)\w*\s+esecutiv\w*|\besecutivit\w*", _I)
+TITLE_RE = re.compile(r"\btitol\w*\s+esecutiv\w*|\bformula\s+esecutiva\b|\b(?:dichiarat|divenut|munit|res)\w*\s+"
+                      r"(?:provvisoriamente\s+)?esecutiv\w*|\bprovvisoriamente\s+esecutiv\w*|\besecutoriet\w*|"
+                      r"\bsentenz\w*\b[^.]{0,80}?\b(?:passat\w*\s+in\s+giudicato|definitiv\w*)", _I)
+NOT_PAID_RE = re.compile(r"\bnon\s+(?:ha|hanno|aveva|avevano|abbia|abbiano)\s+(?:ancora\s+|mai\s+)?(?:pagat|versat|"
+                         r"corrispost|saldat|adempiut|rimborsat|restituit)\w*|\bnon\s+(?:paga|pagano|versa|salda|"
+                         r"adempie|restituisce)\b|\b(?:mancat|omess)\w*\s+(?:pagament|versament)\w*|\binadempi\w*|"
+                         r"\brifiut\w*\s+di\s+pagare\b|\bnon\s+ha\s+(?:ancora\s+)?provveduto\s+al\s+pagamento\b",
+                         _I)
+
+
 _PIECE_RE = re.compile(r"(?<=\.)\s+(?=[A-ZÀ-Ý][a-zà-ÿ])")
 
 
@@ -359,6 +397,44 @@ def _words(code: str, found: tuple, bps: Dict[str, Any]) -> Dict[str, Any]:
             "blueprint": bps["value"]}
 
 
+def _two(code: str, first: tuple, second: tuple, bps: Dict[str, Any]) -> Dict[str, Any]:
+    """79.19.40.56: a stage two readings settle -- both words in «how», each sentence once in «sentence»."""
+    sentences = list(dict.fromkeys([first[0][:200], second[0][:200]]))
+    return {"stage": code, "how": f"parole del caso: «{first[1]}» e «{second[1]}»", "sentence": " / ".join(sentences),
+            "blueprint": bps["value"]}
+
+
+def ottemperanza_reading(sentences: Sequence[str]) -> Optional[tuple]:
+    """79.19.40.56 (amministrativo): (the judgment's reading, the non-compliance's) -- a final judgment the case states
+    and the administration not complying with it; None otherwise."""
+    judged = _found(FINAL_JUDGMENT_RE, sentences)
+    unmet = _found(NOT_COMPLIED_RE, sentences) if judged else None
+    return (judged, unmet) if judged and unmet else None
+
+
+def decree_reading(sentences: Sequence[str]) -> Optional[tuple]:
+    """79.19.40.56 (penale): (the sentence, the words) of a decreto penale di condanna the case states as served --
+    none when the case states an opposition already proposed or the decree enforceable."""
+    if _found(OPPOSED_RE, sentences):
+        return None
+    from . import intake
+    for s in sentences:
+        m = PENAL_DECREE_RE.search(s)
+        if not m or intake.hypothetical(s, m.start(), m.end()) or not SERVED_RE.search(s) \
+                or ENFORCEABLE_NOW_RE.search(s):
+            continue
+        return s, " ".join(m.group(0).split())
+    return None
+
+
+def title_reading(sentences: Sequence[str]) -> Optional[tuple]:
+    """79.19.40.56 (civile): (the title's reading, the non-payment's) -- an enforceable title the case states (a final
+    judgment, a payment order declared enforceable, the «formula esecutiva») and the debtor not paying."""
+    title = _found(TITLE_RE, sentences)
+    unpaid = _found(NOT_PAID_RE, sentences) if title else None
+    return (title, unpaid) if title and unpaid else None
+
+
 def _box(code: str, bps: Dict[str, Any]) -> Dict[str, Any]:
     return {"stage": code, "how": f"fase del blueprint: {bps['value']} ({bps['how']})", "blueprint": bps["value"]}
 
@@ -369,6 +445,11 @@ def stage_reading(area: str, family: str, side: str, sentences: Sequence[str], w
     first (per area, below); {stage: "", how: why} when none is established. Code rules only: the words of the
     stated sentences (fact_sentences), the blueprint's stage box when it is established (blueprint_stage)."""
     early = bps["value"] in ("pre_filing", "indagini", "primo_grado", "", "sconosciuto")
+    remedy = remedy_rules_on()          # 79.19.40.56: the three stages, each before the more general reading
+    if area == "amministrativo" and remedy and side == "attore":
+        got2 = ottemperanza_reading(sentences)
+        if got2:
+            return _two("ottemperanza", got2[0], got2[1], bps)
     if area == "penale":
         got = _found(IRREVOCABLE_RE, sentences)
         if got and ENFORCEMENT_RE.search(whole or ""):
@@ -376,6 +457,10 @@ def stage_reading(area: str, family: str, side: str, sentences: Sequence[str], w
         if got:
             return {"stage": "", "how": NO_STAGE + f": sentenza irrevocabile («{got[1]}») senza una questione "
                                                    "sull'esecuzione o sulla confisca", "blueprint": bps["value"]}
+        if remedy and side == "difesa":         # 79.19.40.56: a decree served, before the appeal and the conviction
+            got = decree_reading(sentences)
+            if got:
+                return _words("decreto_penale", got, bps)
         for s in sentences:
             m = APPEAL_COURT_RE.search(s)
             if m and APPEAL_OUTCOME_RE.search(s) and _found(APPEAL_OUTCOME_RE, [s]):
@@ -400,6 +485,10 @@ def stage_reading(area: str, family: str, side: str, sentences: Sequence[str], w
         got = _found(EXECUTION_RE, sentences)
         if got:
             return _words("esecuzione_iniziata", got, bps)
+        if remedy and side == "attore":         # 79.19.40.56: a title not paid, before the judgment and the decree
+            got2 = title_reading(sentences)
+            if got2:
+                return _two("titolo_esecutivo", got2[0], got2[1], bps)
         got = _judgment(sentences)
         if got:
             if APPEAL_COURT_RE.search(got[0]):
@@ -449,7 +538,7 @@ def client_fits(code: str, side: Dict[str, Any], family: str, stage: Dict[str, A
         return side["side"] == "difesa"
     if code == "debitore_o_terzo":
         return side["side"] in ("difesa", "terzo")
-    if code in ("attore", "privato"):
+    if code in ("attore", "privato", "creditore"):        # 79.19.40.56: «creditore»
         return side["side"] == "attore" and role not in ("persona_offesa", "parte_civile")
     if code == "lavoratore_o_datore":
         return family == "lavoro"

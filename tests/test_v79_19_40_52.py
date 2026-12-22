@@ -264,9 +264,11 @@ def test_each_table_row_reached_by_an_invented_case(row_id, family, role, stage,
 
 def test_every_row_of_the_table_has_a_case_above_and_the_table_is_a_draft():
     data = json.loads((ROOT / "data" / "act_choice.json").read_text(encoding="utf-8"))
-    assert {r["id"] for r in data["rows"]} == {r[0] for r in ROWS}
+    # 79.19.40.56 (REMEDY_BY_STAGE): P8, C9 and A5 and their stages, each with a case in test_v79_19_40_56.py; every
+    # row's «remedy»
+    assert {r["id"] for r in data["rows"]} == {r[0] for r in ROWS} | {"P8", "C9", "A5"}
     assert data["status"] == "bozza" and all(r["status"] == "bozza" for r in data["rows"])
-    assert all(set(r) == {"id", "area", "client", "stage", "act", "status"} for r in data["rows"])
+    assert all(set(r) == {"id", "area", "client", "stage", "act", "remedy", "status"} for r in data["rows"])
     assert all(r["client"] in data["clients"] and r["stage"] in data["stages"] for r in data["rows"])
     assert "non sono dell'avvocato" in data["_about"]
 
@@ -580,10 +582,12 @@ def test_smoke_act_prints_the_three_lines_and_drafts_nothing(monkeypatch, tmp_pa
     code = smoke_corpus.cmd_act(args, classify=lambda q: [dict(c) for c in CANDS], request_intake=intake_,
                                 single_shot=single_shot)
     lines = [json.loads(x) for x in capsys.readouterr().out.splitlines()]
-    assert code == 0 and lines[0]["switches"] == {k: True for k in SWITCHES}
+    # 79.19.40.56: REMEDY_BY_STAGE read on too, and the remedy_by_stage line (here: the act's choice never reached)
+    assert code == 0 and lines[0]["switches"] == {**{k: True for k in SWITCHES}, "REMEDY_BY_STAGE": True}
     assert lines[1][AC.CHOICE_EVENT]["picked"]["key"] == "appello_motivi"
     assert lines[2] == {AC.STAGE_EVENT: {"row_id": "P1"}} and lines[3][RB.PARTS_EVENT]["composed"] == "act_case/atto"
-    assert lines[4] == {"route": RB.ROUTE_ACT, "act": "Atto di appello", "source": AD.SOURCE_STAGE,
+    assert lines[4]["remedy_by_stage"]["ran"] is False and lines[4]["remedy_by_stage"]["handed"] is False
+    assert lines[5] == {"route": RB.ROUTE_ACT, "act": "Atto di appello", "source": AD.SOURCE_STAGE,
                         "template": "appello_motivi", "question": False, "drafted": False}
     assert not AC.pick_on() and not RB.all_parts_on()      # the environment untouched
 

@@ -1310,6 +1310,8 @@ def tier_of(label: str, given: Dict[str, Any]) -> str:
         return TIER_POSSIBLE if (given.get("approved_fit") or {}).get(label) == "dipende" else TIER_CONFIRMED
     if label in (given.get("procedural") or []):   # 79.19.40.39.1 (part 1): as grade 3 / grade 2 handed them before
         return TIER_CONFIRMED if (given.get("procedural_grade") or {}).get(label) == 3 else TIER_POSSIBLE
+    if label in (given.get("remedy") or []):       # 79.19.40.56 (REMEDY_BY_STAGE): the stage's remedy, code's choice
+        return TIER_CONFIRMED
     return ""
 
 
@@ -1468,6 +1470,9 @@ def status_line(label: str, given: Dict[str, Any], verified: Optional[Dict[str, 
         return "parte generale"
     if label in (given.get("distinction_note") or []):         # 79.19.40.23 (DISTINCTION_NOTES)
         return DISTINCTION_STATUS
+    if label in (given.get("remedy") or []):                   # 79.19.40.56 (REMEDY_BY_STAGE)
+        from .remedy_by_stage import REMEDY_STATUS
+        return REMEDY_STATUS
     if label in (given.get("grade3") or []):
         return "grado 3"
     if label in (given.get("procedural") or []):       # 79.19.40.39.1 (part 1): its record's grade, as before
@@ -3453,6 +3458,30 @@ def distinction_notes_block(state: Dict[str, Any]) -> str:
     return distinction_notes.given_note(state)
 
 
+REMEDY_HELD_KEYS = ("lines", "contract_type", "general_part", "grade3", "limiting", "grade2", "approved", "procedural",
+                    "general_part_possible", "distinction_note")
+
+
+def remedy_material(state: Dict[str, Any], given: Dict[str, Any]) -> Dict[str, Any]:
+    """79.19.40.56 (REMEDY_BY_STAGE): the remedy's articles (remedy_by_stage.writer_labels) the material does not hand
+    over by another road, under «remedy» -- a record's label when one holds it, else the label as a note's «fetch» is
+    read (its row read from the graph by write); the material unchanged with none."""
+    from . import distinction_notes, remedy_by_stage
+    wanted = remedy_by_stage.writer_labels(state)
+    if not wanted:
+        return given
+    by_norm = {distinction_notes.identity(x): x for x in (state.get("records") or {})}
+    held = {distinction_notes.identity(x) for k in REMEDY_HELD_KEYS for x in given.get(k) or []}
+    out: List[str] = []
+    for x in wanted:
+        label = by_norm.get(distinction_notes.identity(x), x)
+        if distinction_notes.identity(label) in held:
+            continue
+        held.add(distinction_notes.identity(label))
+        out.append(label)
+    return {**given, "remedy": out} if out else given
+
+
 def distinction_material(given: Dict[str, Any], texts: Sequence[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """79.19.40.23: {"given": the note's articles handed over with their text, "not_loaded": those the graph does not
     hold (skipped)} -- logged distinction_notes_material; None when the material holds none."""
@@ -4005,6 +4034,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     given_material = material(state, verified)          # v79.19.12 (item 2): lines + grade 3, grade 2 withheld
     from . import fit_feed                              # 79.19.40.39 (parts 1b, 1e): what the fit check approved
     given_material = fit_feed.writer_material(state, given_material)
+    given_material = remedy_material(state, given_material)        # 79.19.40.56 (REMEDY_BY_STAGE)
     # 79.19.37.1 (addendum, «B»): the same unit's articles that limit a line or a «Confermato», under «Confermati»
     limiting_rows = limiting_material(state, given_material, list(rows or []) + reserve_rows(state), limits, fetch)
     # v79.19.13: and the grade-2 records a road hands over (article_labels' order)
@@ -4014,13 +4044,15 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
               + given_material.get("approved", [])                          # 79.19.40.39 (parts 1a-1e)
               + given_material.get("procedural", [])                        # 79.19.40.39.1 (part 1)
               + given_material.get("general_part_possible", [])             # v79.19.35.1: the «Possibili»'s
-              + given_material.get("distinction_note", []))                 # 79.19.40.23
+              + given_material.get("distinction_note", [])                  # 79.19.40.23
+              + given_material.get("remedy", []))                           # 79.19.40.56
     # v79.19.10 (item 2): a general-part article's row may be in the reserve only (general_part_grading reads both);
     # v79.19.13: a grade-2 record's too
     road_rows = given_material["grade2"] + given_material.get("contract_type", []) \
         + given_material.get("distinction_note", []) \
         + given_material.get("approved", []) \
-        + given_material.get("procedural", [])     # v79.19.28: and the type's; 79.19.40.23: a note's; .39: approved
+        + given_material.get("procedural", []) \
+        + given_material.get("remedy", [])  # v79.19.28: and the type's; 79.19.40.23: a note's; .39: approved; .56
     wanted = {_key(x) for x in general_part_labels(verified)} | {_key(x) for x in road_rows}
     have = {_row_key(r) for r in rows or [] if r.get("_article")}
     extra = [r for r in reserve_rows(state) if r.get("_article") and _row_key(r) in wanted - have]
@@ -4032,6 +4064,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         extra += graph_rows(missing, fetch)
     extra += limiting_rows
     keep = given_material.get("distinction_note", []) if note_fetch_to_writer() else []      # 79.19.40.27 (part 2)
+    keep = list(keep) + list(given_material.get("remedy", []))     # 79.19.40.56: the remedy never left out
     texts = article_texts(labels, list(rows or []) + extra, records, keep)
     pairs_block = ""
     from . import article_pairs         # 79.19.40.48 (ARTICLE_PAIRS, part 3): before annotate -- a ruling source the
@@ -4040,6 +4073,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     texts = annotate(texts, given_material, verified, state)      # v79.19.20: status, elements, checked passages
     note_log = distinction_material(given_material, texts)        # 79.19.40.23: a note's article the graph lacks
     note = distinction_notes_block(state)
+    from . import remedy_by_stage       # 79.19.40.56 (REMEDY_BY_STAGE): the remedy's block ("" none or off)
+    remedy_block = remedy_by_stage.hand(state, texts)
     given = [t["label"] for t in texts if t.get("text")]
     to_cover = cover_labels(texts)      # 79.19.40.30 (part 2): «Linee» and «Confermati» given
     cover = to_cover if cover_given() or writer_sections() else []      # 79.19.40.31 (part 1): the sections' list
@@ -4064,6 +4099,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         out += f"\n\n{pairs_block}" if pairs_block else ""             # 79.19.40.48 (part 3, ARTICLE_PAIRS)
         out += f"\n\n{charged_block(charged)}" if charged else ""       # 79.19.40.41 (part 2b)
         out += f"\n\n{CHARGE_UNREAD_WRITER}" if (state or {}).get("charge_unread") and not charged else ""  # .43 (1)
+        out += f"\n\n{remedy_block}" if remedy_block else ""           # 79.19.40.56 (REMEDY_BY_STAGE)
         return out + (f"\n\n{PROCEDURE_HEADING}:\n{PROCEDURE_NONE_WRITER}" if no_procedure else "")
     human = make_human(texts)
     sources = given_rulings(texts)                 # v79.19.33: the checked rulings given as sources
@@ -4144,7 +4180,9 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                                                   limit, call)
     from . import must_use              # 79.19.40.50 (WRITER_MUST_USE): the required articles, one rewrite at most
     # 79.19.40.54 (WRITER_LINE_HOLDS): the client's line opens the main-line section -- the same one rewrite
-    if (must_use.enabled() or must_use.line_holds_on()) and raw.strip() and not form:
+    # 79.19.40.56 (REMEDY_BY_STAGE): and the remedy's section -- the same one rewrite
+    if (must_use.enabled() or must_use.line_holds_on() or remedy_by_stage.pending(state) is not None) and raw.strip() \
+            and not form:
         raw = must_use.apply(state, verified, raw, given, texts, case, call, limit)
     flagged: List[str] = []
     srcs_of_claims = claims.pop("_srcs", []) if claims is not None else []

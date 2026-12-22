@@ -913,6 +913,34 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **The remedy by stage (79.19.40.56; REMEDY_BY_STAGE, off).**
+  - **Only what the table holds.** 22 rows (`data/act_choice.json`, bozza): a case outside them (a tax matter, an
+    appeal in a labour case, a civil defendant after judgment for the client, a stage no rule reads) gets no remedy
+    and the log says why. The first matching row wins; a case at two stages at once gets the first rule's.
+  - **The stage is read by words, never by the model.** The three new readings: «ottemperanza» -- a sentence naming a
+    judgment («sentenza», «pronuncia», «decisione») with «passata in giudicato», «definitiva», «irrevocabile»,
+    «inoppugnabile», «non impugnata», or the word «giudicato», and a sentence saying it was not complied with («non ha
+    dato esecuzione», «non ha ottemperato», «inottemperanza», «rimasta inerte» …); the private party only.
+    «decreto_penale» -- «decreto penale (di condanna)» in a sentence saying it was served or received («notificato»,
+    «ricevuto», «consegnato»), no opposition stated, the decree not stated enforceable; the defence only.
+    «titolo_esecutivo» -- an enforceable title («titolo esecutivo», «formula esecutiva», «dichiarato esecutivo»,
+    «provvisoriamente esecutivo», a judgment «passata in giudicato» / «definitiva») and a sentence saying the debtor
+    did not pay; the claimant only. A judgment the case states as final in other words is not read.
+  - **The three stages need this switch** -- also for `ACT_CHOOSE_BY_STAGE`, so that this switch off leaves the act
+    path as on .55.1.
+  - **A note's lead of the same procedure code wins whatever its article.** The code cannot tell a remedy article
+    from another of c.p.a., c.p.c. or c.p.p.: a note leading on any of them names the remedy first. A note lead of
+    another code (c.p., c.c.) is not a remedy: the row's stands.
+  - **The heading list is fixed.** «rimedio», «rimedi», «azione», «azioni esperibili», «cosa fare», «iniziative»,
+    «strategia processuale», and the writer's own «iniziativa», «impugnazione», «impugnazioni», «mezzi di tutela»,
+    «strumenti di tutela», «prossimi passi». A remedy argued under any other heading (the main line's included) and
+    no such heading: the rewrite runs. With `WRITER_SECTIONS` on the fixed sections hold none of them: the remedy
+    section comes by the rewrite.
+  - **Label words only when the corpus holds no article.** The check then looks for every word of the label (four
+    letters or more, a stem: its last letter off) in one such section.
+  - **Not in the claims-first message.** With `CLAIMS_FIRST` on the block does not reach the claims call (as the
+    other blocks); the check and the rewrite still run on its text.
+  - **One rewrite at most.** A rewrite that fails any guard keeps the original for every check that shared it.
 - **A note's lead the corpus holds is offered (79.19.40.55.1; under NOTE_LEAD / NOTE_BRANCHES / NOTE_BRANCH_BOUND).**
   - **The cause found.** A chosen, bound or note-level lead the decomposition read but made no record of (a civil
     article whose text gives no requisite: «undecomposed»; a penal general-part article: «gated»; removed by the

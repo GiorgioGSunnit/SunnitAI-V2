@@ -589,6 +589,32 @@ EXTRA = (
     ("line_step", "LEAD_RULE_NON_OFFENCE", "Passo della linea: regola di ruolo — non è un reato nella vista penale (log) — bozza (79.19.40.55.1)"),
     ("line_step", "LEAD_RULE_CHARGE", "Passo della linea: regola di ruolo — addebito fissato (log) — bozza (79.19.40.55.1)"),
     ("line_step", "LEAD_RULE_ACT", "Passo della linea: regola di ruolo — atto impugnato fissato (log) — bozza (79.19.40.55.1)"),
+    ("remedy_by_stage", "BLOCK", "Parere (REMEDY_BY_STAGE): il blocco del rimedio nel messaggio al redattore — bozza (79.19.40.56)"),
+    ("remedy_by_stage", "BLOCK_NOTE", "Parere (REMEDY_BY_STAGE): il blocco del rimedio quando la nota indica un altro articolo dello stesso codice di procedura — bozza (79.19.40.56)"),
+    ("remedy_by_stage", "BLOCK_ARTICLES", "Parere (REMEDY_BY_STAGE): gli articoli del rimedio tra parentesi nel blocco — bozza (79.19.40.56)"),
+    ("remedy_by_stage", "BLOCK_ARTICLE", "Parere (REMEDY_BY_STAGE): un articolo nel blocco — bozza (79.19.40.56)"),
+    ("remedy_by_stage", "BLOCK_STAGE", "Parere (REMEDY_BY_STAGE): la fase con la frase del caso letta dalla regola — bozza (79.19.40.56)"),
+    ("remedy_by_stage", "REMEDY_STATUS", "Parere (REMEDY_BY_STAGE): lo stato dell'articolo del rimedio nel messaggio al redattore — bozza (79.19.40.56)"),
+    ("remedy_by_stage", "HEADINGS", "Parere (REMEDY_BY_STAGE): i titoli che valgono come sezione sul rimedio (controllo) — bozza (79.19.40.56)"),
+    ("remedy_by_stage", "LABEL_STOP", "Parere (REMEDY_BY_STAGE): le parole dell'etichetta che il controllo non cerca — bozza (79.19.40.56)"),
+    ("remedy_by_stage", "REMEDY_SYSTEM", "Parere (REMEDY_BY_STAGE): l'istruzione della riscrittura quando manca solo il rimedio — bozza (79.19.40.56)"),
+    ("remedy_by_stage", "REMEDY_ADD", "Parere (REMEDY_BY_STAGE): l'istruzione aggiunta alla riscrittura condivisa (WRITER_MUST_USE / WRITER_LINE_HOLDS) — bozza (79.19.40.56)"),
+    ("remedy_by_stage", "REMEDY_HEAD", "Parere (REMEDY_BY_STAGE): i titoli del messaggio della riscrittura — bozza (79.19.40.56)"),
+    ("remedy_by_stage", "WHY_FORM", "Log remedy_by_stage: perché non è dato un rimedio — modulo degli istituti — bozza (79.19.40.56)"),
+    ("remedy_by_stage", "WHY_NO_REMEDY", "Log remedy_by_stage: la riga non ha un rimedio — bozza (79.19.40.56)"),
+    ("remedy_by_stage", "WHY_NOTE_SAME", "Log remedy_by_stage: il rimedio è già la linea della nota — bozza (79.19.40.56)"),
+    ("remedy_by_stage", "WHY_STILL", "Log remedy_by_stage: riscrittura scartata, manca la sezione sul rimedio — bozza (79.19.40.56)"),
+    ("remedy_by_stage", "NOTE_AS_LINE", "Log remedy_by_stage: la nota indica lo stesso articolo — bozza (79.19.40.56)"),
+    ("remedy_by_stage", "NOTE_AS_FIRST", "Log remedy_by_stage: la nota indica un altro articolo, prima della riga — bozza (79.19.40.56)"),
+    ("remedy_by_stage", "NOT_IN_CORPUS", "Log del server: un articolo del rimedio che il corpus non ha — bozza (79.19.40.56)"),
+    ("act_choice", "FINAL_JUDGMENT_RE", "Fase «ottemperanza» (REMEDY_BY_STAGE): una sentenza definitiva — schema — bozza (79.19.40.56)"),
+    ("act_choice", "NOT_COMPLIED_RE", "Fase «ottemperanza» (REMEDY_BY_STAGE): l'amministrazione non ha eseguito — schema — bozza (79.19.40.56)"),
+    ("act_choice", "PENAL_DECREE_RE", "Fase «decreto_penale» (REMEDY_BY_STAGE): il decreto penale di condanna — schema — bozza (79.19.40.56)"),
+    ("act_choice", "SERVED_RE", "Fase «decreto_penale» (REMEDY_BY_STAGE): il decreto notificato o ricevuto — schema — bozza (79.19.40.56)"),
+    ("act_choice", "ENFORCEABLE_NOW_RE", "Fase «decreto_penale» (REMEDY_BY_STAGE): il decreto già esecutivo, escluso — schema — bozza (79.19.40.56)"),
+    ("act_choice", "TITLE_RE", "Fase «titolo_esecutivo» (REMEDY_BY_STAGE): il titolo esecutivo — schema — bozza (79.19.40.56)"),
+    ("act_choice", "NOT_PAID_RE", "Fase «titolo_esecutivo» (REMEDY_BY_STAGE): il debitore non paga — schema — bozza (79.19.40.56)"),
+    ("../scripts/smoke_corpus", "NOT_REACHED", "smoke_corpus.py act: la riga remedy_by_stage quando la scelta dell'atto non è raggiunta — bozza (79.19.40.56)"),
     ("act_choice", "PICK_LINE", "Atto (ACT_PICK_TEMPLATE): la riga in apertura con il modello usato e gli altri — bozza (79.19.40.52, parte 1)"),
     ("act_choice", "PICK_LINE_ALONE", "Atto (ACT_PICK_TEMPLATE): la riga con il modello usato, senza altri — bozza (79.19.40.52, parte 1)"),
     ("act_choice", "CHOSEN_LINE", "Atto (ACT_CHOOSE_BY_STAGE): la riga in apertura con l'atto scelto e il perché — bozza (79.19.40.52, parte 2)"),
@@ -954,6 +980,10 @@ DATA = (
                           "valgono come posto per i motivi in un modello — bozza (79.19.40.37)"),
     ("act_by_stage.json", "Atto (REQUEST_TYPES): quale atto per rito, ruolo e fase, come fornito — righe in bozza "
                           "(79.19.40.37)"),
+    # 79.19.40.56 (REMEDY_BY_STAGE): the act table's printed words -- the act, the remedy, the client and stage labels
+    ("act_choice.json", "Atto (ACT_CHOOSE_BY_STAGE) e parere (REMEDY_BY_STAGE): per area, parte e fase l'atto, il "
+                        "rimedio con i suoi articoli, le parole della parte e della fase — bozza (79.19.40.52, "
+                        "79.19.40.56)"),
 )
 # 79.19.40.1: the keys of a data file that are printed to the user (the rest: prompts, patterns, settings)
 PRINTED_KEYS = {"opinion_note": ("note", "closing", "line_names", "line_item", "article_item", "rubrica", "party",
@@ -1221,6 +1251,15 @@ def data_rows():
                 rows.append((f"data/{stem}.general_passage.{i}", str(pattern), where))
             if data.get("title_start"):
                 rows.append((f"data/{stem}.title_start", str(data["title_start"]), where))
+            continue
+        if stem == "act_choice":                         # 79.19.40.56: each row's act and remedy, the labels
+            for r in data.get("rows") or []:
+                rem = r.get("remedy") or {}
+                rows.append((f"data/{stem}[{r.get('id')}].act", str(r.get("act") or ""), where))
+                rows.append((f"data/{stem}[{r.get('id')}].remedy",
+                             f"{rem.get('label')} ({', '.join(rem.get('articles') or [])})", where))
+            for key in ("clients", "stages"):
+                rows += [(f"data/{stem}.{key}[{k}]", str(v), where) for k, v in (data.get(key) or {}).items()]
             continue
         if stem == "distinction_note_facts":             # 79.19.40.35.1: each note's required facts
             for nid, entry in (data.get("notes") or {}).items():

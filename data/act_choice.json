@@ -1,5 +1,5 @@
 {
- "_about": "79.19.40.52 (ACT_CHOOSE_BY_STAGE). Quale atto redigere quando la richiesta chiede un atto senza nominarlo («l'atto più opportuno»). Una riga vale quando l'area, la parte assistita e la fase coincidono; vale la prima riga che coincide. La fase è letta dal codice (src/rag/act_choice.py: la fase del blueprint e le parole del caso), mai dal modello; «clients» e «stages» danno le parole stampate nella riga «Atto scelto: … Perché: <parte> — <fase>.». Contenuto: indicazioni giuridiche scritte da noi (Code), in bozza; non sono dell'avvocato. Si corregge qui, senza una nuova build.",
+ "_about": "79.19.40.52 (ACT_CHOOSE_BY_STAGE). Quale atto redigere quando la richiesta chiede un atto senza nominarlo («l'atto più opportuno»). Una riga vale quando l'area, la parte assistita e la fase coincidono; vale la prima riga che coincide. La fase è letta dal codice (src/rag/act_choice.py: la fase del blueprint e le parole del caso), mai dal modello; «clients» e «stages» danno le parole stampate nella riga «Atto scelto: … Perché: <parte> — <fase>.». Contenuto: indicazioni giuridiche scritte da noi (Code), in bozza; non sono dell'avvocato. Si corregge qui, senza una nuova build. 79.19.40.56 (REMEDY_BY_STAGE): ogni riga ha «remedy» {label, articles}: il rimedio che il parere deve argomentare per lo stato del procedimento (articoli del corpus come le «fetch» di una nota; un articolo che il corpus non ha: resta l'etichetta). Le righe P8, C9 e A5 (fasi «decreto_penale», «titolo_esecutivo», «ottemperanza») stanno prima della riga più generale della loro area; le loro fasi si leggono con REMEDY_BY_STAGE acceso.",
  "status": "bozza",
  "clients": {
   "imputato": "imputato",
@@ -13,9 +13,11 @@
   "lavoratore_o_datore": "lavoratore o datore di lavoro",
   "attore": "attore",
   "privato": "privato",
-  "amministrazione_o_controinteressato": "amministrazione o controinteressato"
+  "amministrazione_o_controinteressato": "amministrazione o controinteressato",
+  "creditore": "creditore"
  },
  "stages": {
+  "decreto_penale": "decreto penale di condanna notificato",
   "condanna_primo_grado": "condanna in primo grado",
   "sentenza_appello": "sentenza d'appello",
   "misura_cautelare_personale": "misura cautelare personale applicata",
@@ -23,6 +25,7 @@
   "richiesta_archiviazione": "il pubblico ministero ha chiesto l'archiviazione",
   "nessun_procedimento": "nessun procedimento ancora avviato",
   "irrevocabile_esecuzione": "sentenza irrevocabile, questione sull'esecuzione o sulla confisca",
+  "titolo_esecutivo": "titolo esecutivo in mano al creditore, il debitore non paga",
   "causa_pendente": "causa pendente in primo grado",
   "cautelare_pendente": "procedimento cautelare pendente",
   "decreto_ingiuntivo": "decreto ingiuntivo notificato",
@@ -30,6 +33,7 @@
   "esecuzione_iniziata": "esecuzione forzata iniziata",
   "lavoro_nessuna_causa": "controversia di lavoro, nessuna causa pendente",
   "nessuna_causa": "nessuna causa pendente",
+  "ottemperanza": "sentenza definitiva che l'amministrazione non ha eseguito",
   "atto_lesivo": "provvedimento, diniego o aggiudicazione che lede il privato",
   "silenzio": "silenzio dell'amministrazione",
   "ricorso_tar_pendente": "ricorso pendente davanti al TAR",
@@ -37,11 +41,33 @@
  },
  "rows": [
   {
+   "id": "P8",
+   "area": "penale",
+   "client": "imputato",
+   "stage": "decreto_penale",
+   "act": "Opposizione a decreto penale di condanna",
+   "remedy": {
+    "label": "Opposizione",
+    "articles": [
+     "461 c.p.p."
+    ],
+    "status": "bozza"
+   },
+   "status": "bozza"
+  },
+  {
    "id": "P1",
    "area": "penale",
    "client": "imputato",
    "stage": "condanna_primo_grado",
    "act": "Atto di appello",
+   "remedy": {
+    "label": "Appello",
+    "articles": [
+     "593 c.p.p."
+    ],
+    "status": "bozza"
+   },
    "status": "bozza"
   },
   {
@@ -50,6 +76,13 @@
    "client": "imputato",
    "stage": "sentenza_appello",
    "act": "Ricorso per cassazione",
+   "remedy": {
+    "label": "Ricorso per cassazione",
+    "articles": [
+     "606 c.p.p."
+    ],
+    "status": "bozza"
+   },
    "status": "bozza"
   },
   {
@@ -58,6 +91,13 @@
    "client": "indagato",
    "stage": "misura_cautelare_personale",
    "act": "Richiesta di riesame",
+   "remedy": {
+    "label": "Riesame",
+    "articles": [
+     "309 c.p.p."
+    ],
+    "status": "bozza"
+   },
    "status": "bozza"
   },
   {
@@ -66,6 +106,13 @@
    "client": "indagato",
    "stage": "avviso_415bis",
    "act": "Memoria difensiva ex art. 415-bis c.p.p.",
+   "remedy": {
+    "label": "Memorie e richieste dopo l'avviso di conclusione delle indagini",
+    "articles": [
+     "415-bis c.p.p."
+    ],
+    "status": "bozza"
+   },
    "status": "bozza"
   },
   {
@@ -74,6 +121,13 @@
    "client": "persona_offesa",
    "stage": "richiesta_archiviazione",
    "act": "Opposizione alla richiesta di archiviazione",
+   "remedy": {
+    "label": "Opposizione alla richiesta di archiviazione",
+    "articles": [
+     "410 c.p.p."
+    ],
+    "status": "bozza"
+   },
    "status": "bozza"
   },
   {
@@ -82,6 +136,14 @@
    "client": "persona_offesa",
    "stage": "nessun_procedimento",
    "act": "Atto di querela",
+   "remedy": {
+    "label": "Querela",
+    "articles": [
+     "336 c.p.p.",
+     "120 c.p."
+    ],
+    "status": "bozza"
+   },
    "status": "bozza"
   },
   {
@@ -90,6 +152,28 @@
    "client": "qualsiasi",
    "stage": "irrevocabile_esecuzione",
    "act": "Incidente di esecuzione",
+   "remedy": {
+    "label": "Incidente di esecuzione",
+    "articles": [
+     "666 c.p.p."
+    ],
+    "status": "bozza"
+   },
+   "status": "bozza"
+  },
+  {
+   "id": "C9",
+   "area": "civile",
+   "client": "creditore",
+   "stage": "titolo_esecutivo",
+   "act": "Atto di precetto",
+   "remedy": {
+    "label": "Precetto",
+    "articles": [
+     "480 c.p.c."
+    ],
+    "status": "bozza"
+   },
    "status": "bozza"
   },
   {
@@ -98,6 +182,13 @@
    "client": "convenuto",
    "stage": "causa_pendente",
    "act": "Comparsa di costituzione e risposta",
+   "remedy": {
+    "label": "Costituzione e risposta",
+    "articles": [
+     "167 c.p.c."
+    ],
+    "status": "bozza"
+   },
    "status": "bozza"
   },
   {
@@ -106,6 +197,13 @@
    "client": "attore",
    "stage": "causa_pendente",
    "act": "Memoria integrativa ex art. 171-ter c.p.c.",
+   "remedy": {
+    "label": "Memorie integrative",
+    "articles": [
+     "171-ter c.p.c."
+    ],
+    "status": "bozza"
+   },
    "status": "bozza"
   },
   {
@@ -114,6 +212,13 @@
    "client": "convenuto",
    "stage": "cautelare_pendente",
    "act": "Memoria di costituzione nel procedimento cautelare",
+   "remedy": {
+    "label": "Costituzione nel procedimento cautelare",
+    "articles": [
+     "669-sexies c.p.c."
+    ],
+    "status": "bozza"
+   },
    "status": "bozza"
   },
   {
@@ -122,6 +227,13 @@
    "client": "debitore",
    "stage": "decreto_ingiuntivo",
    "act": "Atto di citazione in opposizione a decreto ingiuntivo",
+   "remedy": {
+    "label": "Opposizione a decreto ingiuntivo",
+    "articles": [
+     "645 c.p.c."
+    ],
+    "status": "bozza"
+   },
    "status": "bozza"
   },
   {
@@ -130,6 +242,13 @@
    "client": "parte_soccombente",
    "stage": "sentenza_primo_grado",
    "act": "Atto di appello",
+   "remedy": {
+    "label": "Appello",
+    "articles": [
+     "339 c.p.c."
+    ],
+    "status": "bozza"
+   },
    "status": "bozza"
   },
   {
@@ -138,6 +257,14 @@
    "client": "debitore_o_terzo",
    "stage": "esecuzione_iniziata",
    "act": "Ricorso in opposizione all'esecuzione o agli atti esecutivi",
+   "remedy": {
+    "label": "Opposizione all'esecuzione o agli atti esecutivi",
+    "articles": [
+     "615 c.p.c.",
+     "617 c.p.c."
+    ],
+    "status": "bozza"
+   },
    "status": "bozza"
   },
   {
@@ -146,6 +273,13 @@
    "client": "lavoratore_o_datore",
    "stage": "lavoro_nessuna_causa",
    "act": "Ricorso ex art. 414 c.p.c.",
+   "remedy": {
+    "label": "Ricorso al giudice del lavoro",
+    "articles": [
+     "414 c.p.c."
+    ],
+    "status": "bozza"
+   },
    "status": "bozza"
   },
   {
@@ -154,6 +288,29 @@
    "client": "attore",
    "stage": "nessuna_causa",
    "act": "Atto di citazione",
+   "remedy": {
+    "label": "Citazione",
+    "articles": [
+     "163 c.p.c."
+    ],
+    "status": "bozza"
+   },
+   "status": "bozza"
+  },
+  {
+   "id": "A5",
+   "area": "amministrativo",
+   "client": "privato",
+   "stage": "ottemperanza",
+   "act": "Ricorso per l'ottemperanza",
+   "remedy": {
+    "label": "Giudizio di ottemperanza",
+    "articles": [
+     "112 c.p.a.",
+     "114 c.p.a."
+    ],
+    "status": "bozza"
+   },
    "status": "bozza"
   },
   {
@@ -162,6 +319,13 @@
    "client": "privato",
    "stage": "atto_lesivo",
    "act": "Ricorso al TAR",
+   "remedy": {
+    "label": "Azione di annullamento",
+    "articles": [
+     "29 c.p.a."
+    ],
+    "status": "bozza"
+   },
    "status": "bozza"
   },
   {
@@ -170,6 +334,14 @@
    "client": "privato",
    "stage": "silenzio",
    "act": "Ricorso avverso il silenzio (art. 117 c.p.a.)",
+   "remedy": {
+    "label": "Azione avverso il silenzio",
+    "articles": [
+     "31 c.p.a.",
+     "117 c.p.a."
+    ],
+    "status": "bozza"
+   },
    "status": "bozza"
   },
   {
@@ -178,6 +350,13 @@
    "client": "amministrazione_o_controinteressato",
    "stage": "ricorso_tar_pendente",
    "act": "Memoria di costituzione in giudizio",
+   "remedy": {
+    "label": "Costituzione in giudizio",
+    "articles": [
+     "46 c.p.a."
+    ],
+    "status": "bozza"
+   },
    "status": "bozza"
   },
   {
@@ -186,6 +365,13 @@
    "client": "parte_soccombente",
    "stage": "sentenza_tar",
    "act": "Appello al Consiglio di Stato",
+   "remedy": {
+    "label": "Appello al Consiglio di Stato",
+    "articles": [
+     "100 c.p.a."
+    ],
+    "status": "bozza"
+   },
    "status": "bozza"
   }
  ]

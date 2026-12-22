@@ -8683,9 +8683,14 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
         mark("rulings_check")       # v79.19.20: the rulings checked against the case, before the writer and the section
         # v79.19.33: the material's articles the check before the step did not see (else, as before, all of them)
         _isolated("rulings_check", lambda: writer_rulings_after_step(state, verified, all_rows, case))
+        from . import remedy_by_stage   # 79.19.40.56 (REMEDY_BY_STAGE): the stage's remedy, after the line step
+        if remedy_by_stage.enabled():
+            _isolated("remedy_by_stage", lambda: remedy_by_stage.prepare(state, case), None)
         mark("opinion_writer")
         state["opinion_writer"] = _isolated("opinion_writer", lambda: opinion_writer.write(
             state, verified, all_rows, case, rendered or ""), None)
+        if remedy_by_stage.enabled():   # 79.19.40.56: once per answer, uncut
+            _isolated("remedy_by_stage_log", lambda: remedy_by_stage.log_once(state))
     _isolated("article_pairs_log", lambda: article_pairs.log_once(state))      # 79.19.40.48: once per answer
     _isolated("card_checks_log", lambda: card_checks.log_once(state))          # 79.19.40.50: once per answer
     _isolated("distinction_notes_log", lambda: distinction_notes.log_once(state))      # 79.19.40.51: once per answer

@@ -26,6 +26,10 @@ Logged «writer_must_use» once per answer, uncut: {required, missing_before, re
 79.19.40.54 (WRITER_LINE_HOLDS, default off): the main-line section must open on the client's main line (client_line,
 line_holds); failing, the same one rewrite -- one call with WRITER_MUST_USE's when both find something (see the
 section). Logged «writer_line_holds».
+
+79.19.40.56 (REMEDY_BY_STAGE, default off): the remedy section (remedy_by_stage.section_check) is a third check of the
+same one rewrite -- joined to the call when either of the other two finds something (remedy_by_stage.joined), alone
+otherwise (remedy_by_stage.messages); its guard: the result has the remedy section. Its outcome in «remedy_by_stage».
 """
 from __future__ import annotations
 
@@ -423,11 +427,19 @@ def apply(state: Dict[str, Any], verified: Optional[Dict[str, Any]], raw: str, g
     """The body with the required articles in (WRITER_MUST_USE) and the client's line opening the main-line section
     (79.19.40.54, WRITER_LINE_HOLDS): the original, or the line section rewritten once -- one call for both. Logged."""
     from .card_checks import _timed
+    from . import remedy_by_stage
     t0 = time.time()
     lh = line_holds_on()
-    mu = enabled() or not lh            # called with WRITER_LINE_HOLDS off: the required articles, as on .53
+    rem = remedy_by_stage.pending(state)    # 79.19.40.56 (REMEDY_BY_STAGE): None with the switch off or none handed
+    mu = enabled() or not (lh or rem is not None)   # called with WRITER_LINE_HOLDS off: the required articles (.53)
     held = line_check(state, verified, raw, given) if lh else None
     line_bad = bool(held and held["ran"] and not held["held_before"])
+    rem_bad = False
+    if rem is not None:
+        found = remedy_by_stage.check(state, raw)["found"]
+        rem.update(section_found_before=found, section_found_after=found, rewritten=False, shared_with=[],
+                   kept=KEPT_ORIGINAL)
+        rem_bad = not found
     log: Optional[Dict[str, Any]] = None
     before: Dict[str, Any] = {"articles": [], "pairs": []}
     need: Dict[str, Any] = {"articles": [], "pairs": []}
@@ -445,7 +457,7 @@ def apply(state: Dict[str, Any], verified: Optional[Dict[str, Any]], raw: str, g
     out = raw
     if mu and not mu_bad:
         log["why"] = WHY_NOTHING
-    if mu_bad or line_bad:
+    if mu_bad or line_bad or rem_bad:
         shared = mu_bad and line_bad
         lines = raw.split("\n")
         a, b = line_span(raw)
@@ -458,9 +470,22 @@ def apply(state: Dict[str, Any], verified: Optional[Dict[str, Any]], raw: str, g
             held["shared_with_must_use"] = shared
             held["section"] = {"from_line": a, "to_line": b, "chars": len(section)}
         lang = state.get("lang") or "it"
-        messages = line_messages(section, held["client_line"], other_lines(verified, held["client_line"], lang), texts,
-                                 case, before if mu_bad else None, lang) if line_bad else \
-            rewrite_messages(section, before, texts, case, lang)
+        if line_bad:
+            messages = line_messages(section, held["client_line"], other_lines(verified, held["client_line"], lang),
+                                     texts, case, before if mu_bad else None, lang)
+        elif mu_bad:
+            messages = rewrite_messages(section, before, texts, case, lang)
+        else:                   # 79.19.40.56: the remedy alone
+            messages = remedy_by_stage.messages(state, section, texts, case, lang)
+        if rem_bad:
+            rem["shared_with"] = [x for x, on in ((remedy_by_stage.OTHER_MUST_USE, mu_bad),
+                                                  (remedy_by_stage.OTHER_LINE_HOLDS, line_bad)) if on]
+            rem["section"] = {"from_line": a, "to_line": b, "chars": len(section)}
+            if mu_bad or line_bad:          # one call: the remedy joined to the other instruction
+                messages = remedy_by_stage.joined(state, messages, texts, lang)
+                for mine, on in ((log, mu_bad), (held, line_bad)):
+                    if on:
+                        mine["shared_with_remedy"] = True
         fn = call or _default_call
         if limit is None:
             from .opinion_writer import max_tokens
@@ -495,7 +520,9 @@ def apply(state: Dict[str, Any], verified: Optional[Dict[str, Any]], raw: str, g
                     if not after["held"]:
                         why, extra["line_after"] = LINE_WHY_STILL, after["why"]
                         candidate = None
-        for mine, on in ((log, mu_bad), (held, line_bad)):
+                if rem_bad and candidate is not None and not remedy_by_stage.check(state, candidate)["found"]:
+                    why, candidate = remedy_by_stage.WHY_STILL, None        # 79.19.40.56: the remedy's own guard
+        for mine, on in ((log, mu_bad), (held, line_bad), (rem, rem_bad)):
             if not on:
                 continue
             mine["rewritten"] = new is not None
@@ -510,7 +537,11 @@ def apply(state: Dict[str, Any], verified: Optional[Dict[str, Any]], raw: str, g
                            why=WHY_STILL if _flat(after_mu) else WHY_DONE, rewrite_chars=len(new))
             if line_bad:
                 held.update(kept=KEPT_REWRITE, held_after=True, why=LINE_WHY_DONE, rewrite_chars=len(new))
+            if rem_bad:
+                rem.update(kept=KEPT_REWRITE, section_found_after=True, rewrite_chars=len(new))
     seconds = round(time.time() - t0, 2)
+    if rem is not None:
+        rem["seconds"] = round(float(rem.get("seconds") or 0.0) + seconds, 2)
     if log is not None:
         log["seconds"] = seconds
         _log_once(state, "_writer_must_use_logged", EVENT, log)

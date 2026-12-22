@@ -33,7 +33,12 @@ Subcommands (docs/SMOKE_CORPUS.md has one example of each):
                                        the act's analysis and choice (prepared), the catalogue search on the act's
                                        name; ACT_PICK_TEMPLATE, ACT_CHOOSE_BY_STAGE and REQUEST_ALL_PARTS read on in
                                        this process alone (the environment untouched): the act_choice, act_by_stage
-                                       and request_parts lines, then the route, the act and the template
+                                       and request_parts lines, then the route, the act and the template;
+                                       79.19.40.56: REMEDY_BY_STAGE read on too, and the remedy_by_stage line up to
+                                       «handed» (the remedy the same case's opinion would argue, each article read
+                                       from the corpus)
+  remedies [--env F]                   79.19.40.56: read-only, no case -- every row of data/act_choice.json, its
+                                       remedy's label and articles and whether the corpus holds each
   line --case PATH [--env F] [--compare]
                                        79.19.40.45 (part 5): the pipeline on the case up to the line step, stopped
                                        there (no answer written): the frame's rito and the stated charge or the
@@ -84,7 +89,7 @@ def _setup(env: str) -> None:
         load_dotenv(env, override=False)
 
 
-# --- fetch ---------------------------------------------------------------------------------------------------------------
+# --- fetch ------------------------------------------------------------------------------------------------------------
 
 def charge_labels(raw: str) -> List[str]:
     """The labels a charge gives for what the operator writes («322 d.lgs. 14/2019», «art. 640 c.p.»): the frame's
@@ -203,7 +208,7 @@ def cmd_role(args) -> int:
     return 0 if got["ids"] else 1
 
 
-# --- line (79.19.40.45, part 5) -----------------------------------------------------------------------------------------
+# --- line (79.19.40.45, part 5) ---------------------------------------------------------------------------------------
 
 class StopAtLine(BaseException):
     """Raised when the line step returns: past every «except Exception» of the pipeline (_isolated), so nothing after
@@ -375,7 +380,7 @@ def cmd_pairs(args, lookup=None) -> int:
     return 0
 
 
-# --- cards (79.19.40.50) ------------------------------------------------------------------------------------------------
+# --- cards (79.19.40.50) ----------------------------------------------------------------------------------------------
 
 def card_switches(on: bool):
     """A context: CARD_RESCUE, CARD_AT_FIT and WRITER_MUST_USE read as «on» in this process alone (the environment
@@ -422,7 +427,7 @@ def cmd_cards(args, run_flow=None) -> int:
     return 0
 
 
-# --- notes (79.19.40.51) ------------------------------------------------------------------------------------------------
+# --- notes (79.19.40.51) ----------------------------------------------------------------------------------------------
 
 def corpus_holds(labels: Sequence[str], fetch=None, documents=None) -> Dict[str, bool]:
     """{label: the corpus holds it} -- each read as the live path reads a «fetch» article: its fetch_form label
@@ -499,22 +504,25 @@ def no_lead_why(got: Dict[str, Any], seen: Sequence[tuple]) -> str:
     return f"status {step.get('status') or ''}: {step.get('error') or 'nessuna linea'}".strip()
 
 
-# --- act (79.19.40.52) ----------------------------------------------------------------------------------------------------
+# --- act (79.19.40.52) ------------------------------------------------------------------------------------------------
 
 def act_switches(on: bool):
-    """A context: ACT_PICK_TEMPLATE, ACT_CHOOSE_BY_STAGE and REQUEST_ALL_PARTS read as «on» in this process alone (the
-    environment untouched), restored after."""
+    """A context: ACT_PICK_TEMPLATE, ACT_CHOOSE_BY_STAGE and REQUEST_ALL_PARTS -- 79.19.40.56: and REMEDY_BY_STAGE --
+    read as «on» in this process alone (the environment untouched), restored after."""
     import contextlib
-    from src.rag import act_choice, request_blueprint
+    from src.rag import act_choice, remedy_by_stage, request_blueprint
 
     @contextlib.contextmanager
     def ctx():
-        own = (act_choice.pick_on, act_choice.by_stage_on, request_blueprint.all_parts_on)
+        own = (act_choice.pick_on, act_choice.by_stage_on, request_blueprint.all_parts_on,
+               act_choice.remedy_rules_on, remedy_by_stage.enabled)
         act_choice.pick_on = act_choice.by_stage_on = request_blueprint.all_parts_on = (lambda: on)
+        act_choice.remedy_rules_on = remedy_by_stage.enabled = (lambda: on)
         try:
             yield
         finally:
-            act_choice.pick_on, act_choice.by_stage_on, request_blueprint.all_parts_on = own
+            (act_choice.pick_on, act_choice.by_stage_on, request_blueprint.all_parts_on, act_choice.remedy_rules_on,
+             remedy_by_stage.enabled) = own
     return ctx()
 
 
@@ -532,8 +540,15 @@ def run_to_act(text: str, classify=None, request_intake=None, single_shot=None) 
     def keep(event, data=None, duration_ms=None):          # captured, never printed
         seen.append((event, copy.deepcopy(data)))
 
-    got: Dict[str, Any] = {"route": "", "prep": None, "candidates": [], "picked": None}
+    got: Dict[str, Any] = {"route": "", "prep": None, "candidates": [], "picked": None, "chosen_on": None}
     verbose_logger.vlog = keep
+    own_choose = act_drafting.choose
+
+    def choose(blueprint, posture, case, state=None, act_path=False):     # 79.19.40.56: what the choice read, kept
+        if act_path:
+            got["chosen_on"] = {"bp": blueprint, "posture": posture, "case": case, "state": state}
+        return own_choose(blueprint, posture, case, state=state, act_path=act_path)
+    act_drafting.choose = choose
     try:
         with reading_store.no_write():                      # read-only: the store is read, never written
             res = (request_intake or intake.request_intake)(text)
@@ -555,23 +570,50 @@ def run_to_act(text: str, classify=None, request_intake=None, single_shot=None) 
                     got.update(candidates=cands, picked=pick)
     finally:
         verbose_logger.vlog = own
+        act_drafting.choose = own_choose
     got["seen"] = seen
     return got
 
 
-def cmd_act(args, classify=None, request_intake=None, single_shot=None) -> int:
-    """79.19.40.52: the act's choice on one case (read-only; nothing drafted)."""
-    from src.rag import act_choice, request_blueprint
+REMEDY_KEYS = ("ran", "why_not", "area", "client", "stage", "how_stage_found", "sentence", "row_id", "label",
+               "articles", "articles_not_in_corpus", "note_remedy", "handed")
+NOT_REACHED = "scelta dell'atto non raggiunta: nessuna lettura di area, parte e fase"
+
+
+def remedy_line(chosen_on, lookup=None) -> Dict[str, Any]:
+    """79.19.40.56: the remedy_by_stage line up to «handed» on what the act's choice read (remedy_by_stage.compute --
+    the opinion's own reading), each article read from the corpus as a note's «fetch» (corpus_holds)."""
+    from src.rag import distinction_notes as dn
+    from src.rag import remedy_by_stage
+    if not chosen_on:
+        rec = {**remedy_by_stage.new_record(), "why_not": NOT_REACHED}
+    else:
+        rec = remedy_by_stage.compute(chosen_on.get("state") or {}, chosen_on.get("bp") or {},
+                                      chosen_on.get("posture") or {}, chosen_on.get("case") or "")
+        wanted = rec.pop("_writer", None) or []
+        if wanted:
+            held = (lookup or corpus_holds)(list(dict.fromkeys(wanted)))
+            rec["articles_not_in_corpus"] = [a for a in rec["articles"] if not held.get(dn.fetch_form(a))]
+            rec["handed"] = True
+    return {k: rec.get(k) for k in REMEDY_KEYS}
+
+
+def cmd_act(args, classify=None, request_intake=None, single_shot=None, lookup=None) -> int:
+    """79.19.40.52: the act's choice on one case (read-only; nothing drafted). 79.19.40.56: the remedy_by_stage line."""
+    from src.rag import act_choice, remedy_by_stage, request_blueprint
     text = Path(args.case).read_text(encoding="utf-8")
     with act_switches(True):
         emit({"switches": {"ACT_PICK_TEMPLATE": act_choice.pick_on(), "ACT_CHOOSE_BY_STAGE": act_choice.by_stage_on(),
-                           "REQUEST_ALL_PARTS": request_blueprint.all_parts_on()},
+                           "REQUEST_ALL_PARTS": request_blueprint.all_parts_on(),
+                           "REMEDY_BY_STAGE": remedy_by_stage.enabled()},
               "min_score": act_choice.min_score()})
         got = run_to_act(text, classify, request_intake, single_shot)
+        remedy = remedy_line(got.get("chosen_on"), lookup)
     seen = got["seen"]
     for event in (act_choice.CHOICE_EVENT, act_choice.STAGE_EVENT, request_blueprint.PARTS_EVENT):
         line = next((d for e, d in reversed(seen) if e == event), None)
         emit({event: line})
+    emit({remedy_by_stage.EVENT: remedy})
     prep = got.get("prep") if isinstance(got.get("prep"), dict) else {}
     act = ((prep or {}).get("choice") or {}).get("act") or {}
     pick = got.get("picked") or {}
@@ -580,6 +622,25 @@ def cmd_act(args, classify=None, request_intake=None, single_shot=None) -> int:
         "source"), "template": pick.get("key") or (cands[0].get("key") if len(cands) == 1 else None),
           "question": bool((prep or {}).get("answer")) or (len(cands) >= 2 and not pick), "drafted": False})
     return 0 if got["route"] == request_blueprint.ROUTE_ACT else 1
+
+
+# --- remedies (79.19.40.56) -------------------------------------------------------------------------------------------
+
+def cmd_remedies(args, lookup=None) -> int:
+    """79.19.40.56: every row's remedy and whether the corpus holds each of its articles (read-only, no case)."""
+    from src.rag import act_choice
+    rows = [r for r in act_choice.table().get("rows") or [] if isinstance(r, dict)]
+    remedies = {str(r.get("id")): (r.get("remedy") if isinstance(r.get("remedy"), dict) else {}) for r in rows}
+    every = list(dict.fromkeys(str(a) for x in remedies.values() for a in x.get("articles") or []))
+    held = (lookup or corpus_holds)(every) if every else {}
+    for r in rows:
+        rem = remedies[str(r.get("id"))]
+        arts = [str(a) for a in rem.get("articles") or []]
+        emit({"row": r.get("id"), "area": r.get("area"), "client": r.get("client"), "stage": r.get("stage"),
+              "label": rem.get("label") or None, "articles": {a: bool(held.get(a)) for a in arts}})
+    emit({"summary": "remedies", "rows": len(rows), "articles": len(every),
+          "not_in_corpus": [a for a in every if not held.get(a)]})
+    return 0
 
 
 def main(argv: Sequence[str] = ()) -> int:
@@ -609,6 +670,8 @@ def main(argv: Sequence[str] = ()) -> int:
     p.add_argument("--env", dest="env_after", default=None, help="an env file loaded first (never printed)")
     p = sub.add_parser("notes")
     p.add_argument("--env", dest="env_after", default=None, help="an env file loaded first (never printed)")
+    p = sub.add_parser("remedies")
+    p.add_argument("--env", dest="env_after", default=None, help="an env file loaded first (never printed)")
     p = sub.add_parser("act")
     p.add_argument("--case", required=True, help="a text file with the case and its request, as a user would send it")
     p.add_argument("--env", dest="env_after", default=None, help="an env file loaded first (never printed)")
@@ -620,7 +683,7 @@ def main(argv: Sequence[str] = ()) -> int:
     _setup(getattr(args, "env_after", None) or args.env)
     run = {"fetch": cmd_fetch, "same-unit": cmd_same_unit, "name-step": cmd_name_step, "frame": cmd_frame,
            "role": cmd_role, "line": cmd_line, "pairs": cmd_pairs, "cards": cmd_cards, "notes": cmd_notes,
-           "act": cmd_act}[args.cmd]
+           "act": cmd_act, "remedies": cmd_remedies}[args.cmd]
     try:
         return run(args)
     except Exception as exc:        # noqa: BLE001 -- the step could not run: said, the settings never printed

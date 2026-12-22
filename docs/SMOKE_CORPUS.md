@@ -190,14 +190,31 @@ An invented folder (the ids and articles invented); the lines show the shape onl
 venv/bin/python scripts/smoke_corpus.py act --env .env.v45 --case /tmp/caso_atto.txt
 ```
 
-Read-only. The request as the API serves it, stopped at the choice of the act and of its template: the intake (`intake.request_intake`: the blueprint and its parts), the act's analysis (`interactive_flow.single_shot`, the «atto» form: no opinion written; `act_drafting.prepared` chooses the act), then the catalogue search on the act's name and the template pick -- the act is never drafted, nothing is written (the reading store read, not written). `ACT_PICK_TEMPLATE`, `ACT_CHOOSE_BY_STAGE` and `REQUEST_ALL_PARTS` are read on in this process alone (the environment and the env file untouched). It prints: the switches and the score a template must reach; the `act_choice`, `act_by_stage` and `request_parts` lines (null when not written: a request not routed to the act has no act lines); then the route, the act, its source, the template and whether a question would be asked. Exit code 0 when the request reached the act's route, 1 when it did not, 2 when it could not run (settings, graph, model).
+Read-only. The request as the API serves it, stopped at the choice of the act and of its template: the intake (`intake.request_intake`: the blueprint and its parts), the act's analysis (`interactive_flow.single_shot`, the «atto» form: no opinion written; `act_drafting.prepared` chooses the act), then the catalogue search on the act's name and the template pick -- the act is never drafted, nothing is written (the reading store read, not written). `ACT_PICK_TEMPLATE`, `ACT_CHOOSE_BY_STAGE` and `REQUEST_ALL_PARTS` are read on in this process alone (the environment and the env file untouched). It prints: the switches and the score a template must reach; the `act_choice`, `act_by_stage` and `request_parts` lines (null when not written: a request not routed to the act has no act lines); then the route, the act, its source, the template and whether a question would be asked. 79.19.40.56: `REMEDY_BY_STAGE` is read on too (its three stages for the act's choice as well), and after the three lines the `remedy_by_stage` line up to `handed` -- the remedy the same case's opinion would be handed, on what the act's choice read (area, side, stage; an applied note's lead), each article read from the corpus as a note's `fetch` (`articles_not_in_corpus`); a request that never reached the act's choice: `why_not` says so. Exit code 0 when the request reached the act's route, 1 when it did not, 2 when it could not run (settings, graph, model).
 
 An invented case (the names, templates and scores invented); the lines show the shape only, they are not results:
 
 ```
-{"switches": {"ACT_PICK_TEMPLATE": true, "ACT_CHOOSE_BY_STAGE": true, "REQUEST_ALL_PARTS": true}, "min_score": 0.62}
+{"switches": {"ACT_PICK_TEMPLATE": true, "ACT_CHOOSE_BY_STAGE": true, "REQUEST_ALL_PARTS": true, "REMEDY_BY_STAGE": true}, "min_score": 0.62}
 {"act_choice": {"named_act": "Opposizione alla richiesta di archiviazione", "candidates": [{"label": "Opposizione alla richiesta di archiviazione", "sublabel": "art. 410 c.p.p.", "score": 0.74}, {"label": "Opposizione all'archiviazione", "sublabel": "udienza camerale", "score": 0.7}], "picked": {"key": "opp_arch", "label": "Opposizione alla richiesta di archiviazione"}, "why": "il punteggio più alto (0.74, soglia 0.62)", "asked": false, "source": "stage_table", "rows_matched": [], "acts": ["Opposizione alla richiesta di archiviazione"]}}
 {"act_by_stage": {"area": "penale", "client": "persona_offesa", "stage": "richiesta_archiviazione", "how_stage_found": "parole del caso: «chiesto l'archiviazione»", "row_id": "P5", "act": "Opposizione alla richiesta di archiviazione", "fallback_question": false, "sentence": "Il pubblico ministero ha chiesto l'archiviazione del procedimento.", "role": "persona_offesa", "side_how": "testo"}}
 {"request_parts": {"parts": ["atto"], "recipe_per_part": [{"part": "atto", "recipe": "act_case/atto", "in_answer": "l'atto"}], "composed": "act_case/atto"}}
+{"remedy_by_stage": {"ran": true, "why_not": "", "area": "penale", "client": "persona_offesa", "stage": "richiesta_archiviazione", "how_stage_found": "parole del caso: «chiesto l'archiviazione»", "sentence": "Il pubblico ministero ha chiesto l'archiviazione del procedimento.", "row_id": "P5", "label": "Opposizione alla richiesta di archiviazione", "articles": ["410 c.p.p."], "articles_not_in_corpus": [], "note_remedy": null, "handed": true}}
 {"route": "act_case", "act": "Opposizione alla richiesta di archiviazione", "source": "stage_table", "template": "opp_arch", "question": false, "drafted": false}
+```
+
+## remedies: every row's remedy in the corpus (79.19.40.56)
+
+```
+venv/bin/python scripts/smoke_corpus.py remedies --env .env.v45
+```
+
+Read-only, no case. For every row of `data/act_choice.json`: its id, area, client and stage, its remedy's label and each remedy article with whether the corpus holds it (read as a note's `fetch`: `distinction_notes.fetch_form`, the charge fetch's graph read); then a summary with the number of rows, of distinct articles and the articles the corpus does not hold. Whatever `REMEDY_BY_STAGE` says. Exit code 0.
+
+An invented corpus (which article is missing is invented); the lines show the shape only:
+
+```
+{"row": "P8", "area": "penale", "client": "imputato", "stage": "decreto_penale", "label": "Opposizione", "articles": {"461 c.p.p.": true}}
+{"row": "A5", "area": "amministrativo", "client": "privato", "stage": "ottemperanza", "label": "Giudizio di ottemperanza", "articles": {"112 c.p.a.": true, "114 c.p.a.": false}}
+{"summary": "remedies", "rows": 22, "articles": 26, "not_in_corpus": ["114 c.p.a."]}
 ```
