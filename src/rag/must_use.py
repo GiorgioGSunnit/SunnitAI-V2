@@ -396,6 +396,55 @@ def line_messages(section: str, line: str, others: Sequence[Tuple[str, str]], te
     return [SystemMessage(content=system), HumanMessage(content="\n\n".join(parts))]
 
 
+def rewrite_fit(state: Dict[str, Any], build: Callable[[Sequence[Dict[str, Any]]], List[Any]],
+                texts: Sequence[Dict[str, Any]], case: str, limit: int, messages: List[Any]
+                ) -> Tuple[List[Any], Dict[str, Any], Callable[[int], List[Any]]]:
+    """79.19.40.57 (Repair 1, no switch): the rewrite's prompt measured as the writer's (writer_context); over its
+    budget, the articles' texts in it down to their pointed commi (writer_context.reduce_text), then, still over, out
+    (the reference stays) -- never the section, the case, the remedy's block or articles. (the messages, the record --
+    under the writer's «writer_context» as «rewrite», when the writer is running --, smaller: the messages trimmed to a
+    given target)."""
+    from . import remedy_by_stage, writer_context
+    from .opinion_writer import _key
+    ctx = writer_context.new_record(limit)
+    ctx["measured_before"] = ctx["measured_after"] = writer_context.measure_messages(messages)
+    ctx["why"] = writer_context.WHY_FITS
+    if isinstance(state, dict) and isinstance(state.get(writer_context.KEY), dict):    # the writer's, while it runs
+        state[writer_context.KEY]["rewrite"] = ctx
+    work = (state or {}).get(remedy_by_stage.WORK) or {}
+    keep = {_key(str(x)) for x in work.get("accept") or []}
+
+    def smaller(target: int) -> List[Any]:
+        ts = [dict(t) for t in texts]
+        now = writer_context.measure_messages(build(ts))
+        cuts: List[Dict[str, Any]] = []
+        for reduce in (True, False):
+            for t in sorted([t for t in ts if t.get("text") and _key(str(t.get("label"))) not in keep],
+                            key=lambda t: -len(str(t.get("text") or ""))):
+                if now <= target:
+                    break
+                if reduce:
+                    pointed, focus = writer_context.pointers(state, t["label"], case, t.get("elements") or ())
+                    got = writer_context.reduce_text(str(t["text"]), pointed, focus)
+                    if got is None:
+                        continue
+                    t["text"] = got
+                else:
+                    t["text"] = ""
+                after = writer_context.measure_messages(build(ts))
+                if after < now:
+                    cuts.append({"what": writer_context.CUT_REWRITE_REDUCED if reduce else
+                                 writer_context.CUT_REWRITE_OUT, "article": t["label"], "tokens": now - after})
+                now = after
+        ctx["cuts"], ctx["measured_after"] = cuts, now
+        return build(ts)
+    if ctx["measured_before"] > ctx["budget"]:
+        messages = smaller(ctx["budget"])
+        ctx["why"] = writer_context.WHY_TRIMMED if ctx["measured_after"] <= ctx["budget"] \
+            else writer_context.WHY_STILL_OVER
+    return messages, ctx, smaller
+
+
 def line_check(state: Dict[str, Any], verified: Optional[Dict[str, Any]], raw: str,
                given: Sequence[str]) -> Dict[str, Any]:
     """The writer_line_holds log as the check leaves it (before any rewrite)."""
@@ -470,19 +519,24 @@ def apply(state: Dict[str, Any], verified: Optional[Dict[str, Any]], raw: str, g
             held["shared_with_must_use"] = shared
             held["section"] = {"from_line": a, "to_line": b, "chars": len(section)}
         lang = state.get("lang") or "it"
-        if line_bad:
-            messages = line_messages(section, held["client_line"], other_lines(verified, held["client_line"], lang),
-                                     texts, case, before if mu_bad else None, lang)
-        elif mu_bad:
-            messages = rewrite_messages(section, before, texts, case, lang)
-        else:                   # 79.19.40.56: the remedy alone
-            messages = remedy_by_stage.messages(state, section, texts, case, lang)
+
+        def build(ts: Sequence[Dict[str, Any]]) -> List[Any]:     # 79.19.40.57 (Repair 1): rebuilt when trimmed
+            if line_bad:
+                got = line_messages(section, held["client_line"], other_lines(verified, held["client_line"], lang),
+                                    ts, case, before if mu_bad else None, lang)
+            elif mu_bad:
+                got = rewrite_messages(section, before, ts, case, lang)
+            else:               # 79.19.40.56: the remedy alone
+                got = remedy_by_stage.messages(state, section, ts, case, lang)
+            if rem_bad and (mu_bad or line_bad):    # one call: the remedy joined to the other instruction
+                got = remedy_by_stage.joined(state, got, ts, lang)
+            return got
+        messages = build(texts)
         if rem_bad:
             rem["shared_with"] = [x for x, on in ((remedy_by_stage.OTHER_MUST_USE, mu_bad),
                                                   (remedy_by_stage.OTHER_LINE_HOLDS, line_bad)) if on]
             rem["section"] = {"from_line": a, "to_line": b, "chars": len(section)}
-            if mu_bad or line_bad:          # one call: the remedy joined to the other instruction
-                messages = remedy_by_stage.joined(state, messages, texts, lang)
+            if mu_bad or line_bad:
                 for mine, on in ((log, mu_bad), (held, line_bad)):
                     if on:
                         mine["shared_with_remedy"] = True
@@ -491,12 +545,35 @@ def apply(state: Dict[str, Any], verified: Optional[Dict[str, Any]], raw: str, g
             from .opinion_writer import max_tokens
             limit = max_tokens()
         why = ""
+        from . import writer_context
+        messages, ctx, smaller = rewrite_fit(state, build, texts, case, limit, messages)
         try:
-            new = str(_timed(lambda: fn(messages, limit), timeout_s()) or "").strip()
+            try:
+                new = str(_timed(lambda: fn(messages, limit), timeout_s()) or "").strip()
+            except FutureTimeout:
+                raise
+            except Exception as exc:    # noqa: BLE001 -- 79.19.40.57 (Repair 1): refused for length, once more
+                if not writer_context.is_length_error(exc):
+                    raise
+                ctx["retried"] = True
+                again = smaller(writer_context.retry_budget(ctx["budget"]))
+                if [m.content for m in again] == [m.content for m in messages]:
+                    ctx.update(fell_back=True, why=writer_context.WHY_NOTHING_MORE)
+                    raise
+                messages = again
+                try:
+                    new = str(_timed(lambda: fn(messages, limit), timeout_s()) or "").strip()
+                    ctx["why"] = writer_context.WHY_RETRIED
+                except Exception as exc2:   # noqa: BLE001
+                    ctx.update(fell_back=True, why=writer_context.WHY_FELL_BACK if
+                               writer_context.is_length_error(exc2) else writer_context.WHY_OTHER_ERROR)
+                    raise
         except FutureTimeout:
             new, why = None, WHY_TIMEOUT
         except Exception as exc:    # noqa: BLE001 -- the original stands
             new, why = None, f"{WHY_FAILED}: {type(exc).__name__}: {exc}"[:200]
+            if not ctx["fell_back"]:
+                ctx.update(fell_back=True, why=writer_context.WHY_OTHER_ERROR)
         extra: Dict[str, Any] = {}
         candidate = None
         if new is not None:

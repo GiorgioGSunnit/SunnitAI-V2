@@ -913,6 +913,39 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **The writer's prompt fits the model (79.19.40.57, Repair 1; no switch).**
+  - **Counted by estimate, not by the model's tokenizer.** No tokenizer is reachable offline (the model is served over
+    HTTP; a /tokenize call per answer would be one more network call). The prompt is counted at
+    `WRITER_CHARS_PER_TOKEN` (2.5) characters per token plus 8 per message: Italian legal text runs about 3, so the
+    count errs high. At the defaults, with the writer's thinking on, the budget is 32,768 − 5,000 − 600 = 27,168
+    tokens, about 67,900 characters: a prompt of about 68k to 85k characters that the server accepted before is now
+    trimmed. Measure on the server and raise `WRITER_CHARS_PER_TOKEN` if the count proves too high.
+  - **The trim's order is the brief's, then two more steps.** (a) grade-2 material beyond the lines (the material's
+    «grade2», the general part's «possibili», procedural articles not graded 3), whole, longest first; (b) each
+    article's rulings' passages beyond the first two; (c) the applied notes' «fetch» articles, then the lines', down
+    to their pointed commi (the opening; the commi the case or the notes name, the fit's verdict names, the record's
+    requisites hold; the parts sharing two word stems with the fit's passage or the line's elements), marked «[testo
+    ridotto]»; (d) the notes' block down to each note's branch line and first paragraph. Not in the brief, used only
+    when still over: (e) the pairs' block, then the other articles beyond the lines, the notes' «fetch» and the
+    remedy, whole, longest first. Still over after all of it: the call is made as it stands.
+  - **A comma is found only when the text splits.** An article whose text has no numbered commi and one sentence is
+    not reduced; an article with no pointer keeps its opening only. A comma named as «primo», «secondo» … is read;
+    «comma 2-bis» is read from the record's requisites and the fit, not from the case's words.
+  - **One retry, from the untrimmed prompt, at three quarters of the budget.** When that cuts nothing more (the
+    prompt was already under it), no second call is made: the legacy page runs and the log says so
+    («nulla più da tagliare»). Another error is not retried.
+  - **Not covered.** The claims-first path (`CLAIMS_FIRST`), the other side's section, the line-match rewrite
+    (`WRITER_LINE_MATCH`), the repair call of `WRITER_APPROVED` and the claim check keep their own calls, unmeasured.
+  - **The act's step cuts only the note.** Its brief holds no article text: over its budget the note goes down to its
+    first paragraph, then out; logged `writer_context` with «step»: «act» (an act written in sections logs the
+    largest call's figures, the cuts of all).
+- **A lighter note lead is the accused's «linea difensiva» (79.19.40.57, Repair 2; NOTE_LEAD_AS_DEFENCE, off).**
+  - **Set by code after the reply.** The model is not told; its reason for that candidate, when it gave one, is the
+    line's thesis, else none. A general-part «linea difensiva» the reply named gives way (logged «displaced»).
+  - **Only with a fixed charge.** A charge only supposed, a guess, a charge the fit said «no» to: as today.
+- **A settling lead wins only when held (79.19.40.57, Repair 3; NOTE_BOUND_NEEDS_HELD, off).**
+  - **Held is tested before the step, as `held_check` tests it after.** The line step's candidates are read with that
+    lead alone as the note's lead; a lead the step then still refuses for another reason is counted as held.
 - **The remedy by stage (79.19.40.56; REMEDY_BY_STAGE, off).**
   - **Only what the table holds.** 22 rows (`data/act_choice.json`, bozza): a case outside them (a tax matter, an
     appeal in a labour case, a civil defendant after judgment for the client, a stage no rule reads) gets no remedy

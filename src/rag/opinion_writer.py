@@ -4139,6 +4139,73 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         system = system + PARERE_ISTITUTI_OPENING
     if must:                                    # 79.19.40.39 (part 1e): each «sì» argued or set aside; .39.1 (part
         system = system + (fit_feed.MUST_ADDRESS_RULE_FORM if form else fit_feed.MUST_ADDRESS_RULE)   # 5a): the form too
+    # 79.19.40.57 (Repair 1, no switch): the whole prompt measured against the window, trimmed by priority when over
+    from . import writer_context
+    must_all = list(must)
+    full = {"texts": texts, "note": note, "pairs": pairs_block}
+
+    def rebuilt(ts: List[Dict[str, Any]], n: str, p: str) -> Dict[str, Any]:
+        """The message and what depends on the texts given, as above, from these texts, note and pairs (make_human
+        reads them, the cover and the must list here: set to these)."""
+        nonlocal note, pairs_block, cover, must
+        g = [t["label"] for t in ts if t.get("text")]
+        tc = cover_labels(ts)
+        cv = tc if cover_given() or writer_sections() else []
+        mu = [x for x in must_all if x in g]
+        note, pairs_block, cover, must = n, p, cv, mu
+        hu = make_human(ts)
+        src = given_rulings(ts)
+        onr = [q["estremi"] for t in ts if t.get("text") for q in t.get("passages") or [] if q.get("norma")]
+        cg = case_rulings(ts)
+        sy = system_text(bool(src), two_parts=bool(parts), questions=not unasked, cover=bool(cv), on_rule=bool(onr),
+                         case_rulings=must_cite() and bool(cg), figures=bool(fixed), line_rulings=line_given(ts))
+        if form:
+            sy = istituti_system(istituti_client(state)) + ISTITUTI_ITEM_RULE
+        elif opening:
+            sy = sy + PARERE_ISTITUTI_OPENING
+        if mu:
+            sy = sy + (fit_feed.MUST_ADDRESS_RULE_FORM if form else fit_feed.MUST_ADDRESS_RULE)
+        return {"system": sy, "human": hu, "given": g, "to_cover": tc, "cover": cv, "must": mu, "sources": src,
+                "on_rule_given": onr, "case_given": cg}
+
+    def composed(ts: List[Dict[str, Any]], n: str, p: str) -> List[str]:
+        r = rebuilt(ts, n, p)
+        return [r["system"], r["human"]]
+    context_groups = {"lines": given_material["lines"], "remedy": given_material.get("remedy", []),
+                      "fetch": list(given_material.get("distinction_note", [])),
+                      "grade2": list(given_material["grade2"]) + list(given_material.get("general_part_possible", []))
+                      + [x for x in given_material.get("procedural", [])
+                         if (given_material.get("procedural_grade") or {}).get(x) != 3]}
+    short = ""
+
+    def short_block() -> str:
+        nonlocal short
+        if not short and note:
+            from . import distinction_notes
+            short = distinction_notes.short_note(state)
+        return short
+    ctx = writer_context.new_record(max_tokens())
+    ctx["measured_before"] = ctx["measured_after"] = writer_context.measure([system, human])
+    ctx["why"] = writer_context.WHY_FITS
+
+    def fit_to(target: int) -> None:
+        nonlocal texts, note, pairs_block, system, human, given, to_cover, cover, must, sources, on_rule_given, \
+            case_given
+        ts, n, p, cuts, after = writer_context.trim(full["texts"], full["note"], full["pairs"], composed, target,
+                                                    context_groups, state, case, short_block())
+        r = rebuilt(ts, n, p)
+        texts, note, pairs_block = ts, n, p
+        system, human, given, to_cover, cover, must = r["system"], r["human"], r["given"], r["to_cover"], r["cover"], \
+            r["must"]
+        sources, on_rule_given, case_given = r["sources"], r["on_rule_given"], r["case_given"]
+        ctx["cuts"], ctx["measured_after"] = cuts, after
+        if cuts:
+            logger.warning("opinion_writer: the prompt (%d tokens by estimate) was over its budget of %d: %d cut(s), "
+                           "%d tokens now", ctx["measured_before"], target, len(cuts), after)
+    if ctx["measured_before"] > ctx["budget"]:
+        fit_to(ctx["budget"])
+        ctx["why"] = writer_context.WHY_TRIMMED if ctx["measured_after"] <= ctx["budget"] \
+            else writer_context.WHY_STILL_OVER
     messages = [SystemMessage(content=system), HumanMessage(content=human)]
     raw, error = "", ""
     material_chars = sum(int(t.get("chars") or 0) for t in texts)
@@ -4163,12 +4230,37 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
               if claims_first.enabled() and not form else None)
     if claims is not None:
         raw, error = claims.pop("raw"), claims.pop("error")
+        ctx["why"] = writer_context.WHY_CLAIMS
     else:
         try:
             raw = str((call or _default_call)(messages, limit) or "")
         except Exception as exc:        # noqa: BLE001 -- no opinion: the page stands
             error = f"{type(exc).__name__}: {exc}"[:300]
-            logger.warning("opinion_writer: the call failed: %s", error)
+            if writer_context.is_length_error(exc):     # 79.19.40.57 (Repair 1): once more, a quarter less
+                before_retry = list(messages)
+                fit_to(writer_context.retry_budget(ctx["budget"]))
+                ctx["retried"] = True
+                ctx["retry_budget"] = writer_context.retry_budget(ctx["budget"])
+                messages = [SystemMessage(content=system), HumanMessage(content=human)]
+                if [m.content for m in messages] == [m.content for m in before_retry]:
+                    ctx.update(fell_back=True, why=writer_context.WHY_NOTHING_MORE)
+                else:
+                    logger.warning("opinion_writer: refused for length (%s); retrying once at %d tokens", error,
+                                   ctx["retry_budget"])
+                    try:
+                        raw, error = str((call or _default_call)(messages, limit) or ""), ""
+                        ctx["why"] = writer_context.WHY_RETRIED
+                    except Exception as exc2:   # noqa: BLE001 -- the legacy page, said so
+                        error = f"{type(exc2).__name__}: {exc2}"[:300]
+                        ctx.update(fell_back=True, why=writer_context.WHY_FELL_BACK if
+                                   writer_context.is_length_error(exc2) else writer_context.WHY_OTHER_ERROR)
+                if ctx["fell_back"]:
+                    logger.warning("opinion_writer: refused for length twice -- no opinion, the legacy page runs: %s",
+                                   error)
+            else:
+                ctx.update(fell_back=True, why=writer_context.WHY_OTHER_ERROR)
+                logger.warning("opinion_writer: the call failed: %s", error)
+    writer_context.store(state, ctx)
     call_s = round(time.time() - t_call, 1)
     seen = reply_seen()                 # 79.19.40.30 (part 1): the last call's finish, cap and tokens (this thread's)
     returned = raw                      # 79.19.40.34 (part 2): the draft as the writer returned it
@@ -4360,6 +4452,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         _log_claims(claims)
     elif fell_back:                     # the claims call failed or held no claim: why, and its reply's length
         out["claims_fallback"] = fell_back
+    writer_context.log_once(state)      # 79.19.40.57 (Repair 1): once per answer, the rewrite's under «rewrite»
     return out
 
 

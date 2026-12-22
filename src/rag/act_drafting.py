@@ -995,15 +995,64 @@ def write_act(b: Dict[str, Any], act: str, call: Optional[Callable[[List[Any], i
     cut = False
     t_in, t_out, calls = 0, 0, 0
 
+    from . import writer_context        # 79.19.40.57 (Repair 1, no switch): each call measured, the note cut first
+    ctx = writer_context.new_record(limit)
+    ctx["why"] = writer_context.WHY_FITS
+    note = str(b.get("nota") or "")
+
+    def fitted(system: str, msg: str, target: int) -> Tuple[str, List[Dict[str, Any]], int]:
+        """msg within target: the note down to its first paragraph, then out; (msg, cuts, tokens)."""
+        now = writer_context.measure([system, msg])
+        if now <= target or not note or note not in msg:
+            return msg, [], now
+        first = writer_context.first_paragraph(note)
+        tries = [(writer_context.CUT_ACT_NOTE, f"{first} {writer_context.REDUCED}")] if first != note.strip() else []
+        tries += [(writer_context.CUT_ACT_NOTE_OUT, "")]
+        cuts: List[Dict[str, Any]] = []
+        out = msg
+        for what, repl in tries:
+            out = msg.replace(note, repl)
+            after = writer_context.measure([system, out])
+            cuts = [{"what": what, "article": "", "tokens": writer_context.measure([system, msg]) - after}]
+            if after <= target:
+                return out, cuts, after
+        return out, cuts, writer_context.measure([system, out])
+
     def run(system: str, msg: str) -> Tuple[str, bool]:
         nonlocal t_in, t_out, calls
         opinion_writer.reply_reset()
         calls += 1
+        original = msg
+        before = writer_context.measure([system, msg])
+        sent, cuts, after = fitted(system, msg, ctx["budget"])
+        ctx["measured_before"] = max(ctx["measured_before"], before)
+        ctx["measured_after"] = max(ctx["measured_after"], after)
+        ctx["cuts"] += cuts
+        if cuts and ctx["why"] == writer_context.WHY_FITS:
+            ctx["why"] = writer_context.WHY_TRIMMED if after <= ctx["budget"] else writer_context.WHY_STILL_OVER
+        msg = sent
         try:
             raw = str((call or _default_call)([SystemMessage(content=system), HumanMessage(content=msg)], limit) or "")
         except Exception as exc:        # noqa: BLE001 -- a section not written stays out (logged)
-            logger.warning("act_drafting: a writer call failed: %s", exc)
             raw = ""
+            if writer_context.is_length_error(exc):     # once more, a quarter less; then the section stays out
+                ctx["retried"] = True
+                again, more, _ = fitted(system, original, writer_context.retry_budget(ctx["budget"]))
+                if again == msg:
+                    ctx.update(fell_back=True, why=writer_context.WHY_NOTHING_MORE)
+                    logger.warning("act_drafting: refused for length, nothing left to cut -- the section stays out")
+                else:
+                    ctx["cuts"] += more
+                    try:
+                        raw = str((call or _default_call)([SystemMessage(content=system), HumanMessage(content=again)],
+                                                          limit) or "")
+                        ctx["why"] = writer_context.WHY_RETRIED
+                    except Exception as exc2:   # noqa: BLE001
+                        ctx.update(fell_back=True, why=writer_context.WHY_FELL_BACK if
+                                   writer_context.is_length_error(exc2) else writer_context.WHY_OTHER_ERROR)
+                        logger.warning("act_drafting: refused again (%s) -- the section stays out", exc2)
+            else:
+                logger.warning("act_drafting: a writer call failed: %s", exc)
         seen = opinion_writer.reply_seen()
         t_in += int(seen.get("tokens_in") or 0) or _tokens(system) + _tokens(msg)
         t_out += int(seen.get("tokens_out") or 0) or _tokens(raw)
@@ -1039,6 +1088,7 @@ def write_act(b: Dict[str, Any], act: str, call: Optional[Callable[[List[Any], i
     text = act_tidy(text, label_log)                    # 79.19.40.39.1 (part 4b)
     text = _note_refs_out(text, b, label_log)           # 79.19.40.51 (part 3, NOTES_TO_ACT)
     log = {**log, **{k: v for k, v in label_log.items() if v}}
+    writer_context._vlog(writer_context.EVENT, {**ctx, "step": "act", "calls": calls})      # 79.19.40.57 (Repair 1)
     out = {"text": text, "sections": [s["id"] for s in sections], "calls": calls, "split": split, "cut": cut,
            "tokens_in": t_in, "tokens_out": t_out,
            "checks": {k: v for k, v in log.items() if v and k in ("articles_removed", "rulings_stripped",

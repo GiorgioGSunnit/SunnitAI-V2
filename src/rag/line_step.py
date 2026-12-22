@@ -1779,6 +1779,56 @@ def build_analysis(inp: Dict[str, Any], lead: Dict[str, Any], sub: Optional[Dict
             "fallback_skipped_reason": FALLBACK_RULE if fallback else A.SKIP_LINE_VERIFIED}
 
 
+# 79.19.40.57 (Repair 2, NOTE_LEAD_AS_DEFENCE, default false): an accused with a fixed charge and an applied note whose
+# lead (the chosen branch's, a note «lead», else the bound lead the line takes under NOTE_BRANCH_BOUND) is another
+# offence, not heavier than the charge -- that article is the «linea difensiva» (a requalification), set by code after
+# check_roles; the charge stays the «linea», the accusation's thesis. Before, lead_rule kept it from the «linea» (logged
+# «regola di ruolo: addebito fissato» under note_branches «why_not_held») and nothing took it up. The lead taken: the
+# chosen branch's first, then a note «lead», then the bound leads in their rank; never the charge or another charged
+# article, never a non-offence, never one of heavier_than_charge's (those are never offered: lead_rule). A «linea
+# difensiva» the reply gave another id (an accused's general-part D) gives way, named in the log («displaced»). Then
+# WRITER_LINE_HOLDS checks the opinion against it (must_use.client_line: the step's «linea difensiva»). Logged
+# note_lead_as_defence {charge, article, note, branch, id, was, displaced?}. Off: .56.
+LEAD_AS_DEFENCE_EVENT = "note_lead_as_defence"
+
+
+def lead_as_defence(inp: Dict[str, Any], got: Dict[str, Any], cands: Sequence[Dict[str, Any]],
+                    fixed: Dict[str, Any]) -> Dict[str, Any]:
+    """The checked reply with the note's lead as the «linea difensiva» (see above); got unchanged when the switch is off
+    or the case is not one."""
+    from . import distinction_notes
+    if not distinction_notes.lead_as_defence_on() or not accused(inp) or not (fixed or {}).get("fixed"):
+        return got
+    A = _A()
+    dist = inp.get("distinction") or {}
+    charge = str(fixed["article"])
+    charged = set(fixed.get("charged_ids") or []) | {str(fixed.get("id") or "")}
+    heavier = [str(x) for x in dist.get("heavier") or []]
+    bound_order = [str(x) for x in dist.get("bound") or []]
+    order = [c for c in cands if c.get("note_branch_lead")] + \
+        [c for c in cands if c.get("note_lead") and not c.get("note_branch_lead")] + \
+        sorted((c for c in cands if c.get("note_bound") and not c.get("note_lead")),
+               key=lambda c: bound_order.index(c["article"]) if c["article"] in bound_order else len(bound_order))
+    pick = next((c for c in order if c["id"] not in charged and not A.same_article(c["article"], charge)
+                 and offence(c["article"]) and not any(A.same_article(c["article"], h) for h in heavier)), None)
+    if pick is None:
+        return got
+    roles = list(got.get("roles") or [])
+    mine = next((r for r in roles if r["id"] == pick["id"]), None)
+    if mine is not None and mine["ruolo"] == LINEA:
+        return got                          # the lead is the «linea» (no fixed charge took it): nothing to set
+    displaced = [r["id"] for r in roles if r["ruolo"] == DIFENSIVA and r["id"] != pick["id"]]
+    roles = [r for r in roles if r["id"] != pick["id"] and r["ruolo"] != DIFENSIVA]
+    roles.append({"id": pick["id"], "article": pick["article"], "ruolo": DIFENSIVA,
+                  "perche": str((mine or {}).get("perche") or ""), "altro": False, "difesa": True})
+    origin = (dist.get("lead_from") or {}).get(pick["article"]) or {}
+    rec = {"charge": charge, "article": pick["article"], "note": origin.get("note"), "branch": origin.get("branch"),
+           "id": pick["id"], "was": str((mine or {}).get("ruolo") or ""),
+           **({"displaced": displaced} if displaced else {})}
+    _log(LEAD_AS_DEFENCE_EVENT, rec)
+    return {**got, "roles": roles, "defence": pick["id"], "note_lead_as_defence": rec}
+
+
 def analysis_from_roles(inp: Dict[str, Any], got: Dict[str, Any], cands: Sequence[Dict[str, Any]],
                         others: Sequence[Dict[str, Any]], defences: Sequence[Dict[str, Any]] = ()) -> Dict[str, Any]:
     """The analysis of a checked reply: the «linea», the «subordinata» within the bounds, v79.19.36.1 the «linea
@@ -2253,6 +2303,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
             counters["line_step_id_read"] = len(got.get("read_ids") or {})
             counters["line_step_truncated"] = int(bool(got.get("truncated")))
             counters["line_step_ignored"] = len(got.get("ignored") or [])
+            got = lead_as_defence(inp, got, cands, fixed)       # 79.19.40.57 (Repair 2): {} off -- as .56
             analysis = analysis_from_roles(inp, got, cands, others, defences)
             counters["line_step_subs_dropped"] = len(got.get("subs_dropped") or [])
             counters["line_step_defence"] = int(bool((analysis or {}).get(A.DEFENCE_LINE)))

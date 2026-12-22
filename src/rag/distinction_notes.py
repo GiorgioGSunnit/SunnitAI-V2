@@ -1474,7 +1474,8 @@ def branch_line(branch: Dict[str, Any], when: Dict[str, str], texts: Dict[str, s
     return BRANCH_LINE.format(label=branch["label"], lead=branch["lead"], facts=facts)
 
 
-def branch_record(state: Dict[str, Any], applied: Sequence[Dict[str, Any]], log: Dict[str, Any]) -> Dict[str, Any]:
+def branch_record(state: Dict[str, Any], applied: Sequence[Dict[str, Any]], log: Dict[str, Any],
+                  held: Optional[Callable[[str], bool]] = None) -> Dict[str, Any]:
     """apply (switch on): {per_note {id: branch_choice + why}, line_from, subordinate_from, lead [the line note's
     chosen «lead»], subordinate [the other branches' leads, the other notes' chosen ones], chosen_leads, lines {id:
     BRANCH_LINE}} -- every note with branches the answer judged or applied; state BRANCHES_KEY."""
@@ -1524,8 +1525,15 @@ def branch_record(state: Dict[str, Any], applied: Sequence[Dict[str, Any]], log:
         sub += [b["lead"] for b in branches_of(note) if b["id"] != bid]
     lead_ids = {identity(x) for x in lead}
     # 79.19.40.55 (NOTE_BRANCH_BOUND): an applied note with none chosen bounds the line; its leads and the others'
-    bound = bound_choice(per, applied_ids, by_id, bool(chosen) or bool(note_lead() and lead_labels(applied))) \
-        if bound_on() else {}
+    settled = bool(chosen) or bool(note_lead() and lead_labels(applied))
+    settling_not_held: List[str] = []
+    if held is not None and settled and bound_on():     # 79.19.40.57 (Repair 3, NOTE_BOUND_NEEDS_HELD)
+        settling = list(dict.fromkeys(list(lead) + (lead_labels(applied) if note_lead() else [])))
+        if not any(held(x) for x in settling):
+            settled, settling_not_held = False, settling
+    bound = bound_choice(per, applied_ids, by_id, settled) if bound_on() else {}
+    if bound and settling_not_held:
+        bound["settling_not_held"] = settling_not_held
     if bound:
         lead_ids |= {identity(x["lead"]) for x in bound.get("leads") or []}
         sub += list(bound.get("subordinate") or [])
@@ -1822,6 +1830,77 @@ def bound_on() -> bool:
     return feature_flags.enabled(BOUND_FLAG, False)
 
 
+# --- 79.19.40.57 (Repair 3, NOTE_BOUND_NEEDS_HELD, default false): a settling lead wins only when held ----------------
+# Above, a chosen branch, or a note «lead», of an applied note wins over another note's bound set whether or not the
+# line step can take it: on the server's log the chosen lead was kept from the «linea» (a fixed charge, not offered) and
+# the other note's bound set gave way all the same (note_branch_bound «un ramo scelto o il lead di una nota…»), leaving
+# the model free outside both forks. On: the settling leads (the line note's chosen branch's lead, the applied notes'
+# «lead») win only when one of them is held -- offered and able to be the «linea» (lead_holds: a norm of the input or
+# one read from its row; no role rule; among the line step's candidates; no fixed charge or act that is another
+# article), the test held_check makes after the step's input is set. None held: the other note's bound set applies as if
+# no branch had been chosen elsewhere; the record's «settling_not_held» names the leads. Needs NOTE_BRANCHES,
+# NOTE_BRANCH_BOUND and NOTE_LEAD on. Off: .56.
+NEEDS_HELD_FLAG = "NOTE_BOUND_NEEDS_HELD"
+
+
+def bound_needs_held() -> bool:
+    from . import feature_flags
+    return feature_flags.enabled(NEEDS_HELD_FLAG, False)
+
+
+def lead_holds(state: Dict[str, Any], inp: Dict[str, Any], label: str, heavier: Sequence[str],
+               by_norm: Dict[str, Dict[str, Any]]) -> bool:
+    """The lead is held: a norm (the input's, else one read from its row: lead_norm), no role rule (line_step.lead_rule
+    without candidates), offered among the line step's candidates with it as a lead (line_candidates on the input with
+    this lead alone), and no rule on those candidates (lead_rule with them: a fixed charge or act that is another
+    article)."""
+    from . import line_step
+    n = by_norm.get(identity(label)) or lead_norm(state, inp, label)
+    if n is None or line_step.lead_rule(n, inp, heavier):
+        return False
+    art = str(n["article"])
+    probe = {**inp, "distinction": {"lead": [art], **({"lead_norms": [n]} if n.get("no_record") else {})}}
+    with line_step.quiet():
+        cands, _ = line_step.line_candidates(probe)
+    if not any(c["article"] == art for c in cands):
+        return False
+    return not line_step.lead_rule(n, inp, heavier, cands)
+
+
+# --- 79.19.40.57 (Repair 2, NOTE_LEAD_AS_DEFENCE, default false; line_step): a lighter lead is the defence's line -----
+# Where each lead offered to the line step comes from: {article: {note, branch}} (branch: the chosen branch's id, a
+# bound lead's branch id, None for a note «lead»), with heavier_than_charge's articles -- inp «distinction» «lead_from» and
+# «heavier», set with the switch on only.
+DEFENCE_FLAG = "NOTE_LEAD_AS_DEFENCE"
+
+
+def lead_as_defence_on() -> bool:
+    from . import feature_flags
+    return feature_flags.enabled(DEFENCE_FLAG, False)
+
+
+def lead_origin(applied: Sequence[Dict[str, Any]], branched: Dict[str, Any], label: str,
+                bound_note: Optional[str] = None) -> Dict[str, Any]:
+    """{note, branch} of a lead label: the applied note whose chosen branch leads with it, else whose «lead» it is,
+    else (bound_note) the bounding note's branch it leads; {} for none."""
+    k = identity(label)
+    per = (branched or {}).get("per_note") or {}
+    for note in applied:
+        nid = str(note.get("id"))
+        bid = (per.get(nid) or {}).get("chosen")
+        if bid and any(b["id"] == bid and identity(b["lead"]) == k for b in branches_of(note)):
+            return {"note": nid, "branch": bid}
+    for note in applied:
+        if any(identity(x) == k for x in note.get("lead") or []):
+            return {"note": str(note.get("id")), "branch": None}
+    for note in applied:
+        if bound_note and str(note.get("id")) == str(bound_note):
+            b = next((b for b in branches_of(note) if identity(b["lead"]) == k), None)
+            if b is not None:
+                return {"note": str(bound_note), "branch": b["id"]}
+    return {}
+
+
 def bound_choice(per: Dict[str, Dict[str, Any]], applied_ids: Sequence[str], by_id: Dict[str, Dict[str, Any]],
                  settled: bool) -> Dict[str, Any]:
     """{note, why, leads [{label, lead}], subordinate [leads], not_bound [ids], settled?} -- {} when no applied note is
@@ -1874,7 +1953,8 @@ def bound_line(state: Dict[str, Any]) -> Dict[str, Any]:
     return {"note": rec.get("note"), "why": rec.get("why") or "", "bound": list(rec.get("bound") or []),
             "model_line": rec.get("model_line"), "line_taken": rec.get("line_taken"),
             "replaced": bool(rec.get("replaced")),
-            **{k: rec[k] for k in ("not_held", "subordinate", "not_bound", "not_offered", "step") if rec.get(k)}}
+            **{k: rec[k] for k in ("not_held", "subordinate", "not_bound", "not_offered", "step", "settling_not_held")
+               if rec.get(k)}}
 
 
 # --- 79.19.40.55 (LINE_FALLBACK_NOTE, line_step; default false): a failed line step takes the note's line -------------
@@ -2208,12 +2288,14 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
     lead_fit: Dict[str, str] = {}
     # 79.19.40.53 (NOTE_BRANCHES): the branch the facts settle -- its «lead» a note «lead» (the first note's), the other
     # branches' and the other notes' chosen ones subordinate candidates; {} with the switch off
-    branched = branch_record(state, applied, log) if branches_on() else {}
+    heavier = [str(x) for x in state.get("heavier_than_charge") or []]
+    # 79.19.40.57 (Repair 3, NOTE_BOUND_NEEDS_HELD): a settling lead wins over a bound set only when held
+    holds = (lambda x: lead_holds(state, inp, x, heavier, by_norm)) if bound_needs_held() and note_lead() else None
+    branched = branch_record(state, applied, log, holds) if branches_on() else {}
     sub: List[str] = []
     branch_lead: List[str] = []
     bound_held: List[Dict[str, str]] = []           # 79.19.40.55 (NOTE_BRANCH_BOUND)
     # 79.19.40.55.1 (Repair 1): a lead with no norm of the input, read by the decomposition -- a norm with no record
-    heavier = [str(x) for x in state.get("heavier_than_charge") or []]
     row_norms: Dict[str, Dict[str, Any]] = {}
 
     def lead_of(x: str) -> Optional[Dict[str, Any]]:
@@ -2268,7 +2350,9 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
                      **({"not_held": [x["lead"] for x in plan.get("leads") or [] if x["lead"] in lead_out]}
                         if plan.get("note") and any(x["lead"] in lead_out for x in plan.get("leads") or []) else {}),
                      **({"not_offered": BOUND_NOT_LEAD} if plan.get("note") and not note_lead() else {}),
-                     **({"not_offered": BOUND_NOT_HELD} if plan.get("note") and note_lead() and not bound else {})}
+                     **({"not_offered": BOUND_NOT_HELD} if plan.get("note") and note_lead() and not bound else {}),
+                     **({"settling_not_held": list(plan["settling_not_held"])}       # 79.19.40.57 (Repair 3)
+                        if plan.get("settling_not_held") else {})}
         state[BOUND_KEY] = bound_rec
         if bound:
             branched["lines"] = {**(branched.get("lines") or {}), str(plan["note"]): BOUND_LINE.format(
@@ -2294,6 +2378,15 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
                           **({"bound": bound, "bound_record": bound_rec} if bound else {}),     # 79.19.40.55
                           **({"fallback_record": fallback_rec} if fallback_rec is not None else {}),
                           **({"lead_norms": list(row_norms.values())} if row_norms else {})}    # 79.19.40.55.1
+    if lead_as_defence_on():    # 79.19.40.57 (Repair 2, NOTE_LEAD_AS_DEFENCE): each offered lead's note and branch
+        lead_from: Dict[str, Dict[str, Any]] = {}
+        for x in lead_labels(applied) + list(branched.get("lead") or []) + \
+                [item["lead"] for item in (branched.get("bound") or {}).get("leads") or []]:
+            n = by_norm.get(identity(x)) or row_norms.get(identity(x))
+            got = lead_origin(applied, branched, x, (branched.get("bound") or {}).get("note"))
+            if n is not None and got and str(n["article"]) not in lead_from:
+                lead_from[str(n["article"])] = got
+        inp["distinction"].update(lead_from=lead_from, heavier=list(heavier))
     if branched:                # 79.19.40.55.1 (Repair 1): the leads that cannot take the «linea», and why
         leads = list(dict.fromkeys(lead_labels(applied) + list(branched.get("lead") or []) +
                                    [x["lead"] for x in (branched.get("bound") or {}).get("leads") or []]))
@@ -2371,6 +2464,24 @@ def given_note(state: Dict[str, Any]) -> str:
         return ""
     got = state.get("distinction_notes")
     return str(got.get("block") or "") if isinstance(got, dict) else ""
+
+
+def short_note(state: Dict[str, Any]) -> str:
+    """79.19.40.57 (Repair 1d): the writer's block with each applied note's text down to its first paragraph -- the
+    heading, the rule, each title and branch line kept; "" when the block cannot be rebuilt as given (then never
+    cut)."""
+    from .writer_context import first_paragraph
+    full = given_note(state)
+    got = state.get("distinction_notes") if isinstance(state, dict) else None
+    if not full or not isinstance(got, dict) or not got.get("applied"):
+        return ""
+    by_id = {str(n.get("id")): n for n in notes()}
+    applied = [by_id[i] for i in got["applied"] if i in by_id]
+    branched = state.get(BRANCHES_KEY) if isinstance(state.get(BRANCHES_KEY), dict) else {}
+    lines = branched.get("lines") if branched else None
+    if block(applied, lines) != full:
+        return ""
+    return block([{**n, "text": first_paragraph(str(n.get("text") or ""))} for n in applied], lines)
 
 
 def writer_labels(state: Dict[str, Any]) -> List[str]:

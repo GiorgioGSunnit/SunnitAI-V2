@@ -133,6 +133,8 @@ def test_with_the_switches_off_the_template_step_and_its_logs_are_51_s(monkeypat
         gen = T37._Gen()
         step = mod.on_template(T37._prep(), lambda q: [dict(c) for c in cands], gen, T37.CATALOG,
                                call=lambda m, k: "## Diritto\nMotivo.")
+        # 79.19.40.57 (Repair 1, no switch): the act's writing step logs its own writer_context -- the rest as .51's
+        seen = [x for x in seen if x[0] != "writer_context"]
         out.append((step, gen.calls, seen, mod.compose(T37._prep(), step["body"], step["line"])))
     assert out[0] == out[1]
 
