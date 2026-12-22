@@ -101,6 +101,14 @@
    "status": "bozza"
   },
   {
+   "id": "C8",
+   "area": "civile",
+   "client": "attore",
+   "stage": "causa_pendente",
+   "act": "Memoria integrativa ex art. 171-ter c.p.c.",
+   "status": "bozza"
+  },
+  {
    "id": "C2",
    "area": "civile",
    "client": "convenuto",

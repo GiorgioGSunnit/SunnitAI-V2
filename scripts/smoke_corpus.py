@@ -424,14 +424,16 @@ def cmd_cards(args, run_flow=None) -> int:
 
 # --- notes (79.19.40.51) ------------------------------------------------------------------------------------------------
 
-def corpus_holds(labels: Sequence[str]) -> Dict[str, bool]:
-    """{label: the corpus holds it} -- each read as a «fetch» article is (distinction_notes.fetch_form), by the charge
-    fetch (a READ session; nothing written)."""
+def corpus_holds(labels: Sequence[str], fetch=None, documents=None) -> Dict[str, bool]:
+    """{label: the corpus holds it} -- each read as the live path reads a «fetch» article: its fetch_form label
+    (distinction_notes.fetch_form) handed as it is to the charge fetch (a READ session; nothing written).
+    79.19.40.55 (repair B): no more through charge_labels, which cut a law whose name does not start like «Codice»,
+    «Legge» or a citation («Testo unico in materia edilizia Edizione 2025») and reported it missing."""
     from src.rag import distinction_notes as dn
     from src.rag import interactive_flow as flow
-    forms = {x: charge_labels(dn.fetch_form(x))[0] for x in labels}
+    forms = {x: dn.fetch_form(x) for x in labels}
     rows: Dict[str, Any] = {}
-    flow._charge_fetch({}, list(dict.fromkeys(forms.values())), None, None, rows_out=rows)
+    flow._charge_fetch({}, list(dict.fromkeys(forms.values())), fetch, documents, rows_out=rows)
     return {x: forms[x] in rows for x in labels}
 
 

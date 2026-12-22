@@ -2088,6 +2088,18 @@ _VALUE_LAW_RE = re.compile(
     r"codice\b|cod\.|cost\.?|costituzione|d\.?\s?lgs\.?|decreto|d\.?\s?p\.?\s?r\.?|d\.?\s?l\.|r\.?\s?d\.|l\.|legge|"
     r"t\.?\s?u\.|testo\s+unico|regio)(?![a-zà-ü])", re.IGNORECASE)
 _VALUE_NUMBER_RE = re.compile(rf"(?<![\w.])(\d+(?:\s*-?\s*(?:{_SUFFIXES}))?)(?![\w])", re.IGNORECASE)
+# 79.19.40.55 (ARTICLE_SUFFIXES_FULL, default false): the list above stops at «decies» and spells «novies» only --
+# «art. 21-nonies l. 241/1990» was read as art. 21, «2-undecies» as art. 2. On: bis to octiesdecies, «nonies» and
+# «novies» both (parse_article writes «nonies»), longest first. Off: the list above.
+SUFFIXES_FULL_FLAG = "ARTICLE_SUFFIXES_FULL"
+_SUFFIXES_FULL = "|".join(sorted(("bis", "ter", "quater", "quinquies", "sexies", "septies", "octies", "novies", "nonies",
+                                  "decies", "undecies", "duodecies", "terdecies", "quaterdecies", "quinquiesdecies",
+                                  "sexiesdecies", "septiesdecies", "octiesdecies"), key=len, reverse=True))
+_VALUE_NUMBER_FULL_RE = re.compile(rf"(?<![\w.])(\d+(?:\s*-?\s*(?:{_SUFFIXES_FULL}))?)(?![\w])", re.IGNORECASE)
+
+
+def suffixes_full() -> bool:
+    return _flag_enabled(SUFFIXES_FULL_FLAG, False)
 _VALUE_PART_RE = re.compile(r"(?:\bn\.|\bnn\.|\bnr\.|\bnum\w*|\bcomm[ai]|\bco\.?|\bc\.|\blett\w*\.?|\blettera|"
                             r"\bpar\w*\.?|\bpunt[oi])\s*$", re.IGNORECASE)
 # 79.19.40.44 (part 2): a part written as an ordinal («1° comma») is the article's before it; a plural
@@ -2107,9 +2119,10 @@ def value_articles(value: Any) -> List[Dict[str, str]]:
     out: List[Dict[str, str]] = []
     pending: List[str] = []
     pos = 0
+    number_re = _VALUE_NUMBER_FULL_RE if suffixes_full() else _VALUE_NUMBER_RE     # 79.19.40.55
     while pos < len(flat):
         law_m = _VALUE_LAW_RE.search(flat, pos)
-        num_m = _VALUE_NUMBER_RE.search(flat, pos)
+        num_m = number_re.search(flat, pos)
         if num_m and (not law_m or num_m.start() < law_m.start()):
             before = flat[max(0, num_m.start() - 40):num_m.start()]
             digits = int(re.match(r"\d+", num_m.group(1)).group(0))

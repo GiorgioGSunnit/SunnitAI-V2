@@ -58,6 +58,12 @@ WRITER_MUST_USE's required set (must_use_articles); act_drafting's NOTES_TO_ACT 
 call and one picked by code from the facts (branch_choice); the chosen branch's «lead» a note lead, the other branches'
 leads subordinate candidates, its line above the note's text (branch_record; see the section).
 
+79.19.40.55: NOTES_BY_MEANING (default false, with NOTE_FACTS_EACH) -- the notes of the case's rito closest to the case
+by meaning (title and facts, embedded) join the notes its articles match, judged after them; an applied one's articles
+fetched (meaning_top, meaning_fetch). NOTE_BRANCH_BOUND (default false, with NOTE_BRANCHES) -- an applied note with
+branches and none chosen bounds the line to its branches' leads (bound_choice; line_step check_roles «bound»).
+LINE_FALLBACK_NOTE (line_step) -- a failed line step takes the note's line. See the sections.
+
 With the switch off nothing is read, nothing changes.
 """
 from __future__ import annotations
@@ -656,6 +662,20 @@ def match(labels: Iterable[str], rito: str, limit: Optional[int] = MAX_APPLIED,
     first = facts is not None and facts_first_on() and not each
     by: Dict[str, str] = {str(f[3]["id"]): "groups" for f in fits}
     fallback = ""
+    meaning_ids: List[str] = []
+    if each and isinstance(state, dict) and meaning_on():
+        # 79.19.40.55 (NOTES_BY_MEANING): of the rito's notes, the closest to the case by meaning join the ones the
+        # articles match -- judged after them (each_rank), as one note when found both ways
+        near = meaning_top(state, [f[3] for f in fits] + [f[3] for f in low])
+        for f in sorted(low, key=lambda x: near.index(str(x[3]["id"])) if str(x[3]["id"]) in near else len(near)):
+            nid = str(f[3]["id"])
+            if nid in near:
+                why.pop(nid, None)
+                by[nid] = MEANING_BY
+                fits.append(f)
+                meaning_ids.append(nid)
+        rec = meaning_run(state)
+        rec["added"] = list(dict.fromkeys(list(rec["added"]) + meaning_ids))
     if first and low:
         judged = [f[3] for f in fits] + [f[3] for f in low]
         told = facts(judged, [str(f[3]["id"]) for f in low])
@@ -702,6 +722,10 @@ def match(labels: Iterable[str], rito: str, limit: Optional[int] = MAX_APPLIED,
         log["by"] = {str(n["id"]): by.get(str(n["id"]), "groups") for n in applied}
         if fallback:
             log["facts_first_fallback"] = fallback
+    if each and isinstance(state, dict) and meaning_on():      # 79.19.40.55: the notes this call found by meaning
+        log["by_meaning"] = meaning_ids
+        rec = meaning_run(state)
+        rec["applied"] = [str(n["id"]) for n in applied if str(n["id"]) in rec["added"]]
     return applied, log
 
 
@@ -1025,10 +1049,17 @@ def each_rank(state: Dict[str, Any], found: Sequence[Dict[str, Any]], have: Sequ
     rows = flow._restored_rows(state.get("rows") or []) + flow._restored_rows(state.get("reserve") or [])
     rank_of = card_checks._rank_of(state, rows)
     have = list(have)
+    # 79.19.40.55 (NOTES_BY_MEANING): a note short of its groups came by meaning -- after every note the articles
+    # match, the closest first
+    sims = dict(meaning_run(state).get("sims") or {}) if meaning_on() else None
 
     def key(item: Tuple[int, Dict[str, Any]]):
         i, note = item
+        if sims is not None and groups_hit(note, have) < int(note.get("min_groups") or 1):
+            return (1, -float(sims.get(str(note["id"]), -2.0)), 0, i)
         ranks = [r for r in (rank_of(x) for x in matched_articles(note, have)) if isinstance(r, int)]
+        if sims is not None:
+            return (0, -groups_hit(note, have), min(ranks) if ranks else 10 ** 9, i)
         return (-groups_hit(note, have), min(ranks) if ranks else 10 ** 9, i)
     return [n for _, n in sorted(enumerate(found), key=key)]
 
@@ -1248,16 +1279,29 @@ def begin(state: Dict[str, Any]) -> None:
         state.pop("_distinction_facts_each_logged", None)
         state.pop(BRANCHES_KEY, None)               # 79.19.40.53
         state.pop(BRANCHES_LOGGED, None)
+        for key in (MEANING_KEY, MEANING_LOGGED, BOUND_KEY, BOUND_LOGGED, FALLBACK_NOTE_KEY,
+                    FALLBACK_NOTE_LOGGED):          # 79.19.40.55
+            state.pop(key, None)
 
 
 def log_once(state: Dict[str, Any]) -> None:
     """distinction_notes_facts once per answer, uncut, with NOTE_FACTS_EACH on (and the notes on); 79.19.40.53:
-    note_branches once per answer, uncut, with NOTE_BRANCHES on (and the notes on)."""
+    note_branches once per answer, uncut, with NOTE_BRANCHES on (and the notes on). 79.19.40.55: notes_by_meaning,
+    note_branch_bound, line_fallback_note once per answer, uncut, each with its switch on (and the notes on)."""
     if not isinstance(state, dict):
         return
     if enabled() and branches_on() and not state.get(BRANCHES_LOGGED):
         state[BRANCHES_LOGGED] = True
         _log(BRANCHES_EVENT, branches_line(state))
+    if enabled() and meaning_on() and not state.get(MEANING_LOGGED):
+        state[MEANING_LOGGED] = True
+        _log(MEANING_EVENT, meaning_line(state))
+    if enabled() and bound_on() and not state.get(BOUND_LOGGED):
+        state[BOUND_LOGGED] = True
+        _log(BOUND_EVENT, bound_line(state))
+    if enabled() and fallback_note_on() and not state.get(FALLBACK_NOTE_LOGGED):
+        state[FALLBACK_NOTE_LOGGED] = True
+        _log(FALLBACK_NOTE_EVENT, fallback_note_line(state))
     if not (enabled() and each_on()) or state.get("_distinction_facts_each_logged"):
         return
     state["_distinction_facts_each_logged"] = True
@@ -1473,6 +1517,12 @@ def branch_record(state: Dict[str, Any], applied: Sequence[Dict[str, Any]], log:
             per[nid]["why"] = BRANCH_WHY_SECOND.format(bid=bid, first=line_from)
         sub += [b["lead"] for b in branches_of(note) if b["id"] != bid]
     lead_ids = {identity(x) for x in lead}
+    # 79.19.40.55 (NOTE_BRANCH_BOUND): an applied note with none chosen bounds the line; its leads and the others'
+    bound = bound_choice(per, applied_ids, by_id, bool(chosen) or bool(note_lead() and lead_labels(applied))) \
+        if bound_on() else {}
+    if bound:
+        lead_ids |= {identity(x["lead"]) for x in bound.get("leads") or []}
+        sub += list(bound.get("subordinate") or [])
     seen: set = set()
     subordinate = []
     for x in sub:
@@ -1481,7 +1531,7 @@ def branch_record(state: Dict[str, Any], applied: Sequence[Dict[str, Any]], log:
             subordinate.append(x)
     rec = {"per_note": per, "line_from": line_from, "subordinate_from": [x for x in chosen if x != line_from],
            "lead": lead, "subordinate": subordinate, "chosen_leads": list(dict.fromkeys(chosen_leads)),
-           "lines": lines}
+           "lines": lines, **({"bound": bound} if bound else {})}
     state[BRANCHES_KEY] = rec
     return rec
 
@@ -1502,6 +1552,351 @@ def branches_line(state: Dict[str, Any]) -> Dict[str, Any]:
             "line_from": rec.get("line_from"), "subordinate_from": list(rec.get("subordinate_from") or []),
             "lead": list(rec.get("lead") or []), "subordinate": list(rec.get("subordinate") or []),
             **({"held": rec["held"]} if rec.get("held") else {})}
+
+
+# --- 79.19.40.55 (NOTES_BY_MEANING, default false): notes also candidates by meaning ----------------------------------
+# A note is judged only when the case's articles match its groups; when retrieval misses that article the note for
+# exactly that fork is never judged. On (and NOTE_FACTS_EACH on): each note of the case's rito that passes the status
+# has a profile -- its title and its facts, joined (never its text nor its branches' facts) -- embedded once by the
+# retrieval's embedding service (embed_documents) and kept by the profile's hash (a changed note embedded again); the
+# case embedded once (the query side, with the retrieval's instruction: lookups._cached_embed_query, which reuses an
+# embedding of the same text). The NOTES_MEANING_TOP closest, at NOTES_MEANING_MIN or more, join the notes the articles
+# match (match: a note found both ways once), judged after them, the closest first (each_rank), within NOTES_JUDGE_MAX;
+# NOTE_FACTS_EACH's call alone decides whether one applies. An applied note found by meaning only: its groups' articles,
+# «fetch», lead and branch leads fetched by the prefetch (meaning_fetch) and its groups' articles offered as the note's
+# «fetch» ones are (apply). A failed or late embedding (NOTES_MEANING_TIMEOUT_S): today's notes, logged. Logged
+# notes_by_meaning once per answer, uncut. NOTE_FACTS_EACH off: nothing, the log says so. Off: nothing embedded.
+MEANING_FLAG = "NOTES_BY_MEANING"
+MEANING_TOP_SETTING = "NOTES_MEANING_TOP"
+MEANING_TOP_DEFAULT = 12
+MEANING_MIN_SETTING = "NOTES_MEANING_MIN"
+MEANING_MIN_DEFAULT = 0.0
+MEANING_TIMEOUT_SETTING = "NOTES_MEANING_TIMEOUT_S"
+MEANING_TIMEOUT_DEFAULT = 5.0
+MEANING_EVENT = "notes_by_meaning"
+MEANING_KEY = "distinction_notes_meaning"
+MEANING_LOGGED = "_notes_by_meaning_logged"
+MEANING_BY = "meaning"
+MEANING_CASE_CHARS = 4000           # as the grade prefilter embeds the case (defensive_generation._prefiltered)
+MEANING_WHY_EACH_OFF = "NOTE_FACTS_EACH spento: nessuna nota cercata per significato"                 # «bozza» (log)
+MEANING_WHY_NO_CASE = "nessun testo del caso da confrontare"                                        # «bozza» (log)
+MEANING_WHY_TIMEOUT = "tempo scaduto"
+_PROFILE_VECTORS: Dict[str, List[float]] = {}
+
+
+def meaning_on() -> bool:
+    from . import feature_flags
+    return feature_flags.enabled(MEANING_FLAG, False)
+
+
+def meaning_top_n() -> int:
+    return int(_setting(MEANING_TOP_SETTING, MEANING_TOP_DEFAULT, True))
+
+
+def meaning_min() -> float:
+    """NOTES_MEANING_MIN: the least similarity a note found by meaning has (default 0; any number, a negative one too)."""
+    raw = os.getenv(MEANING_MIN_SETTING)
+    if raw is None or not str(raw).strip():
+        return MEANING_MIN_DEFAULT
+    try:
+        return float(str(raw).strip())
+    except ValueError:
+        logger.warning("distinction_notes: %s=%r is not a number: %s", MEANING_MIN_SETTING, raw, MEANING_MIN_DEFAULT)
+        return MEANING_MIN_DEFAULT
+
+
+def meaning_timeout_s() -> float:
+    return float(_setting(MEANING_TIMEOUT_SETTING, MEANING_TIMEOUT_DEFAULT, False))
+
+
+def meaning_profile(note: Dict[str, Any]) -> str:
+    """The note's profile: its title, then each fact, one a line."""
+    facts, _ = facts_of(note)
+    return "\n".join([str(note.get("title") or "").strip()] + [str(f).strip() for f in facts]).strip()
+
+
+def _profile_key(text: str) -> str:
+    """The profile's cache key: its text and the embedding model (another model, another vector)."""
+    from . import embedding_config
+    model = f"{os.getenv('EMBEDDING_MODEL') or ''}|{embedding_config.text_mode()}"
+    return hashlib.sha1(f"{model}\n{text}".encode("utf-8")).hexdigest()
+
+
+def _embed_profiles(texts: List[str]) -> List[List[float]]:
+    """The profiles embedded as the retrieval embeds documents."""
+    from .ai_chat import embedding_model
+    return [list(v) for v in embedding_model.embed_documents(texts)]
+
+
+def _embed_case(text: str) -> List[float]:
+    """The case embedded as the retrieval embeds a query (cached by its text)."""
+    from .lookups import _cached_embed_query
+    return list(_cached_embed_query(text))
+
+
+def _cosine(a: Sequence[float], b: Sequence[float]) -> float:
+    num = sum(x * y for x, y in zip(a, b))
+    den = (sum(x * x for x in a) ** 0.5) * (sum(y * y for y in b) ** 0.5)
+    return num / den if den else 0.0
+
+
+def meaning_run(state: Dict[str, Any]) -> Dict[str, Any]:
+    """The answer's record: {sims {id: similarity}, profiles, top, added, applied, fetched_for, seconds, error, failed}."""
+    rec = state.get(MEANING_KEY)
+    if not isinstance(rec, dict):
+        rec = {"sims": {}, "profiles": 0, "top": [], "added": [], "applied": [], "fetched_for": {}, "seconds": 0.0,
+               "error": "", "failed": False}
+        state[MEANING_KEY] = rec
+    return rec
+
+
+def meaning_case(state: Dict[str, Any]) -> str:
+    """The case as the writer reads it (interactive_flow.case_text), else its sentences; cut at MEANING_CASE_CHARS."""
+    text = ""
+    try:
+        from . import interactive_flow as flow
+        text = flow.case_text(state)
+    except Exception:           # noqa: BLE001 -- the sentences then
+        text = ""
+    if not str(text or "").strip():
+        text = " ".join(t for _, t in _case_sentences(state))
+    return str(text or "")[:MEANING_CASE_CHARS]
+
+
+def meaning_sims(state: Dict[str, Any], pool: Sequence[Dict[str, Any]]) -> Dict[str, float]:
+    """{note id: similarity to the case} for the pool's notes -- embedded within NOTES_MEANING_TIMEOUT_S an answer; a
+    failed or late embedding: {} for the answer (logged «error»)."""
+    import contextvars
+    from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutTimeout
+    rec = meaning_run(state)
+    if rec["failed"]:
+        return {}
+    want = [n for n in pool if str(n["id"]) not in rec["sims"]]
+    if want:
+        case = meaning_case(state)
+        if not case.strip():
+            rec["failed"], rec["error"] = True, MEANING_WHY_NO_CASE
+            return {}
+
+        def work() -> Dict[str, float]:
+            texts = {str(n["id"]): meaning_profile(n) for n in want}
+            missing = {}
+            for text in texts.values():
+                key = _profile_key(text)
+                if key not in _PROFILE_VECTORS and key not in missing:
+                    missing[key] = text
+            if missing:
+                for key, vec in zip(list(missing), _embed_profiles(list(missing.values()))):
+                    _PROFILE_VECTORS[key] = list(vec)
+            query = _embed_case(case)
+            return {nid: _cosine(query, _PROFILE_VECTORS[_profile_key(text)]) for nid, text in texts.items()}
+        t0 = time.time()
+        pool_ = ThreadPoolExecutor(max_workers=1, thread_name_prefix="notes_meaning")
+        error = ""
+        got: Dict[str, float] = {}
+        try:
+            fut = pool_.submit(contextvars.copy_context().run, work)
+            got = fut.result(timeout=max(0.1, meaning_timeout_s() - float(rec["seconds"])))
+        except FutTimeout:
+            error = MEANING_WHY_TIMEOUT
+        except Exception as exc:        # noqa: BLE001 -- a failed embedding: today's notes for the answer
+            error = f"{type(exc).__name__}: {exc}"[:200]
+        finally:
+            pool_.shutdown(wait=False)
+        rec["seconds"] = round(float(rec["seconds"]) + time.time() - t0, 3)
+        if error:
+            rec["failed"], rec["error"] = True, error
+            return {}
+        rec["sims"].update(got)
+    return {str(n["id"]): float(rec["sims"][str(n["id"])]) for n in pool if str(n["id"]) in rec["sims"]}
+
+
+def meaning_top(state: Dict[str, Any], pool: Sequence[Dict[str, Any]]) -> List[str]:
+    """The ids of the NOTES_MEANING_TOP notes of the pool closest to the case, at NOTES_MEANING_MIN or more, closest
+    first (a tie by the pool's order); [] when the embedding failed."""
+    sims = meaning_sims(state, pool)
+    order = {str(n["id"]): i for i, n in enumerate(pool)}
+    floor = meaning_min()
+    ranked = sorted((k for k in sims if k in order), key=lambda k: (-sims[k], order[k]))
+    top = [k for k in ranked if sims[k] >= floor][:meaning_top_n()]
+    rec = meaning_run(state)
+    rec["profiles"] = max(int(rec["profiles"]), len(sims))
+    rec["top"] = [{"id": k, "sim": round(sims[k], 4)} for k in top]
+    return top
+
+
+def note_own_articles(note: Dict[str, Any]) -> List[str]:
+    """The note's articles: its groups', its «fetch», its «lead», its branches' leads -- each once, by identity."""
+    out: List[str] = []
+    seen: set = set()
+    labels = [str(x) for g in note.get("groups") or [] for x in g or []] + [str(x) for x in note.get("fetch") or []] + \
+        [str(x) for x in note.get("lead") or []] + [b["lead"] for b in branches_of(note)]
+    for x in labels:
+        if norm(x) and identity(x) not in seen:
+            seen.add(identity(x))
+            out.append(x)
+    return out
+
+
+def meaning_fetch(state: Dict[str, Any], found: Sequence[Dict[str, Any]], plog: Dict[str, Any],
+                  by_id: Dict[str, str]) -> List[str]:
+    """prefetch: the articles of each applied note this call found by meaning only (note_own_articles) -- wanted as a
+    «fetch» article is; the record's «fetched_for» {id: [labels as fetched]}."""
+    ids = set(plog.get("by_meaning") or [])
+    rec = meaning_run(state)
+    out: List[str] = []
+    for note in found:
+        nid = str(note["id"])
+        if nid not in ids:
+            continue
+        mine = note_own_articles(note)
+        rec["fetched_for"][nid] = list(dict.fromkeys(by_id.get(identity(x)) or fetch_form(x) for x in mine))
+        out += mine
+    return out
+
+
+def meaning_offered(state: Dict[str, Any], applied: Sequence[Dict[str, Any]], wanted: List[str]) -> List[str]:
+    """apply: «wanted» (the applied notes' «fetch» articles) and the groups' articles of each applied note found by
+    meaning in this answer -- offered to the line step and handed to the writer as «fetch» articles are."""
+    added = set(meaning_run(state)["added"])
+    have = {identity(x) for x in wanted}
+    out = list(wanted)
+    for note in applied:
+        if str(note["id"]) not in added:
+            continue
+        for x in [str(a) for g in note.get("groups") or [] for a in g or []]:
+            if norm(x) and identity(x) not in have:
+                have.add(identity(x))
+                out.append(x)
+    return out
+
+
+def meaning_line(state: Dict[str, Any]) -> Dict[str, Any]:
+    """notes_by_meaning: {on, profiles, top [{id, sim}], added, judged_from_meaning, applied_from_meaning, fetched_for,
+    seconds, error} (and «why» with NOTE_FACTS_EACH off)."""
+    rec = state.get(MEANING_KEY) if isinstance(state.get(MEANING_KEY), dict) else {}
+    run = state.get(EACH_RUN) if isinstance(state.get(EACH_RUN), dict) else {}
+    added = list(rec.get("added") or [])
+    return {"on": meaning_on(), "profiles": int(rec.get("profiles") or 0), "top": list(rec.get("top") or []),
+            "added": added, "judged_from_meaning": [x for x in added if x in (run.get("judged") or [])],
+            "applied_from_meaning": list(rec.get("applied") or []),
+            "fetched_for": {k: list(v) for k, v in (rec.get("fetched_for") or {}).items()},
+            "seconds": float(rec.get("seconds") or 0.0), "error": str(rec.get("error") or ""),
+            **({} if each_on() else {"why": MEANING_WHY_EACH_OFF})}
+
+
+# --- 79.19.40.55 (NOTE_BRANCH_BOUND, default false): no branch chosen, the line still chosen inside the note ------------
+# With NOTE_BRANCHES on, an applied note with «branches» where the facts met no branch, or two or more, gives up on .53
+# and the model picks the line among every candidate, often outside the fork. On: such a note bounds the line --
+# none met, its branches' leads; two or more met, the met branches' leads (bound_choice). The leads the corpus holds are
+# C candidates whatever the fit said, as a chosen lead is (line_step: marked «note_bound», kept in the six, «linea» over
+# a «no»), ordered by fused rank; check_roles takes one of them as the «linea» -- another named so is «subordinata» and
+# the first bound lead of the model's own ranking takes its place. Every role rule before it still wins (a fixed charge
+# or act, the charge forced for an accused, a penal view's offence, heavier_than_charge's norms are never candidates).
+# A chosen branch, or a note «lead», of an applied note wins: then no note bounds and the unbound notes' leads are
+# subordinate; two unbound notes: the first in match's order bounds, the other's leads subordinate. BOUND_LINE above the
+# bounding note's text (line step, writer, act). Needs NOTE_LEAD on (the leads offered as a chosen lead is). Logged
+# note_branch_bound once per answer, uncut. Off: .54.
+BOUND_FLAG = "NOTE_BRANCH_BOUND"
+BOUND_EVENT = "note_branch_bound"
+BOUND_KEY = "distinction_note_bound"
+BOUND_LOGGED = "_note_branch_bound_logged"
+BOUND_WHY_NONE = "nessun ramo"
+BOUND_WHY_MANY = "più rami"
+BOUND_LINE = "Il caso rientra in questa distinzione; la linea va scelta tra: {choices}."                 # «bozza»
+BOUND_CHOICE = "{label} ({lead})"
+BOUND_NOT_BRANCHES = "NOTE_BRANCHES spento: nessun ramo letto"                                       # «bozza» (log)
+BOUND_NOT_LEAD = "NOTE_LEAD spento: i rami non offerti alla linea"                                  # «bozza» (log)
+BOUND_NOT_HELD = "nessun «lead» dei rami nel corpus"                                                # «bozza» (log)
+BOUND_SETTLED = "un ramo scelto o il «lead» di una nota: i rami di {ids} subordinati"               # «bozza» (log)
+
+
+def bound_on() -> bool:
+    from . import feature_flags
+    return feature_flags.enabled(BOUND_FLAG, False)
+
+
+def bound_choice(per: Dict[str, Dict[str, Any]], applied_ids: Sequence[str], by_id: Dict[str, Dict[str, Any]],
+                 settled: bool) -> Dict[str, Any]:
+    """{note, why, leads [{label, lead}], subordinate [leads], not_bound [ids], settled?} -- {} when no applied note is
+    unbound (none chosen because none met, or two or more). settled: a chosen branch or a note «lead» -- no note bounds."""
+    eligible = []
+    for nid in applied_ids:
+        p, note = per.get(nid), by_id.get(nid)
+        if not p or note is None or p.get("chosen"):
+            continue
+        met = [bid for bid, v in (p.get("branches") or {}).items() if v.get("met")]
+        if p.get("why") == BRANCH_WHY_NONE:
+            eligible.append((nid, BOUND_WHY_NONE, list(branches_of(note)), []))
+        elif len(met) >= 2 and p.get("why") == BRANCH_WHY_MANY.format(n=len(met), ids=", ".join(f"«{x}»" for x in met)):
+            eligible.append((nid, BOUND_WHY_MANY, [b for b in branches_of(note) if b["id"] in met],
+                             [b for b in branches_of(note) if b["id"] not in met]))
+    if not eligible:
+        return {}
+    if settled:
+        subs = [b["lead"] for _, _, mine, rest in eligible for b in mine + rest]
+        return {"note": None, "why": BOUND_SETTLED.format(ids=", ".join(f"«{e[0]}»" for e in eligible)), "leads": [],
+                "subordinate": subs, "not_bound": [e[0] for e in eligible], "settled": True}
+    nid, why, mine, rest = eligible[0]
+    bound = {identity(b["lead"]) for b in mine}
+    subs = [x for x in [b["lead"] for b in rest] + [b["lead"] for _, _, m, r in eligible[1:] for b in m + r]
+            if identity(x) not in bound]
+    return {"note": nid, "why": why, "leads": [{"label": b["label"], "lead": b["lead"]} for b in mine],
+            "subordinate": subs, "not_bound": [e[0] for e in eligible[1:]]}
+
+
+def bound_rank(state: Dict[str, Any], items: List[Dict[str, str]]) -> List[Dict[str, str]]:
+    """The bound leads by fused rank (card_checks._rank_of: the rows', else the grade cap's cut rank), unknown last, a
+    tie in the note's order."""
+    from . import card_checks
+    from . import interactive_flow as flow
+    rows = flow._restored_rows(state.get("rows") or []) + flow._restored_rows(state.get("reserve") or [])
+    rank_of = card_checks._rank_of(state, rows)
+
+    def key(p: Tuple[int, Dict[str, str]]):
+        r = rank_of(p[1]["lead"])
+        return (r if isinstance(r, int) else 10 ** 9, p[0])
+    return [x for _, x in sorted(enumerate(items), key=key)]
+
+
+def bound_line(state: Dict[str, Any]) -> Dict[str, Any]:
+    """note_branch_bound: {note, why, bound, model_line, line_taken, replaced} (and what kept a note from bounding)."""
+    rec = state.get(BOUND_KEY) if isinstance(state.get(BOUND_KEY), dict) else None
+    if rec is None:
+        return {"note": None, "why": "" if branches_on() else BOUND_NOT_BRANCHES, "bound": [], "model_line": None,
+                "line_taken": None, "replaced": False}
+    return {"note": rec.get("note"), "why": rec.get("why") or "", "bound": list(rec.get("bound") or []),
+            "model_line": rec.get("model_line"), "line_taken": rec.get("line_taken"),
+            "replaced": bool(rec.get("replaced")),
+            **{k: rec[k] for k in ("not_held", "subordinate", "not_bound", "not_offered", "step") if rec.get(k)}}
+
+
+# --- 79.19.40.55 (LINE_FALLBACK_NOTE, line_step; default false): a failed line step takes the note's line -------------
+# apply keeps the answer's record {ran, from, line} (state FALLBACK_NOTE_KEY, inp «distinction» «fallback_record»);
+# line_step.analyse fills it; logged line_fallback_note once per answer, uncut.
+FALLBACK_NOTE_KEY = "distinction_line_fallback_note"
+FALLBACK_NOTE_LOGGED = "_line_fallback_note_logged"
+FALLBACK_NOTE_EVENT = "line_fallback_note"
+
+
+def bound_taken(state: Dict[str, Any]) -> List[str]:
+    """The bound lead the line step took as the «linea» -- [] with the switch off, no bound, or another line."""
+    if not bound_on() or not isinstance(state, dict) or not isinstance(state.get(BOUND_KEY), dict):
+        return []
+    rec = state[BOUND_KEY]
+    taken = rec.get("line_taken")
+    return [str(taken)] if taken and taken in (rec.get("bound") or []) else []
+
+
+def fallback_note_on() -> bool:
+    from . import line_step
+    return line_step.fallback_note_on()
+
+
+def fallback_note_line(state: Dict[str, Any]) -> Dict[str, Any]:
+    rec = state.get(FALLBACK_NOTE_KEY) if isinstance(state.get(FALLBACK_NOTE_KEY), dict) else {}
+    return {"ran": bool(rec.get("ran")), "from": rec.get("from"), "line": rec.get("line"),
+            **{k: rec[k] for k in ("why",) if rec.get(k)}}
 
 
 # 79.19.40.24 (item 2): a reference to the note in the prose -- an orientation, a note, guidance, indications «given»
@@ -1634,6 +2029,8 @@ def prefetch(state: Dict[str, Any], wanted: Sequence[str]) -> List[str]:
     wanted_ = fetch_labels(found) + (lead_labels(found) if note_lead() else [])     # 79.19.40.28: read the lead too
     if note_lead() and branches_on():   # 79.19.40.53: every branch's lead (the chosen one leads, the others subordinate)
         wanted_ += [b["lead"] for n in found for b in branches_of(n)]
+    if meaning_on() and each_on():      # 79.19.40.55: a note found by meaning only -- its articles read too
+        wanted_ += meaning_fetch(state, found, plog, by_id)
     labels = list(dict.fromkeys(by_id.get(identity(x)) or fetch_form(x) for x in wanted_))
     state["distinction_prefetch"] = {"notes": [str(n["id"]) for n in found], "articles": labels, "rito": rito,
                                      **({"facts_first": [k for k, v in plog["by"].items() if v == "facts_first"]}
@@ -1667,6 +2064,8 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
         early = set((state.get("distinction_prefetch") or {}).get("facts_first") or [])
         log["by"] = {k: "facts_first" if k in early else v for k, v in log["by"].items()}
     wanted = fetch_labels(applied)
+    if meaning_on() and each_on():      # 79.19.40.55: a note found by meaning -- its groups' articles offered too
+        wanted = meaning_offered(state, applied, wanted)
     by_norm = {identity(n.get("article")): n for n in inp.get("norms") or [] if isinstance(n, dict)}   # .25 (1b)
     candidates: List[str] = []
     refused: Dict[str, str] = {}
@@ -1692,6 +2091,7 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
     branched = branch_record(state, applied, log) if branches_on() else {}
     sub: List[str] = []
     branch_lead: List[str] = []
+    bound_held: List[Dict[str, str]] = []           # 79.19.40.55 (NOTE_BRANCH_BOUND)
     if note_lead():
         for x in lead_labels(applied) + list(branched.get("lead") or []):
             n = by_norm.get(identity(x))
@@ -1705,14 +2105,43 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
                 branch_lead.append(str(n["article"]))
             lead_fit[str(n["article"])] = "no verificato" if n.get("fit_no_verified") else \
                 "no" if line_step.said_no(n) else str((n.get("fit_check") or {}).get("fit") or n.get("fit") or "")
+        # 79.19.40.55 (NOTE_BRANCH_BOUND): the bounding note's leads the corpus holds, by fused rank
+        for item in (branched.get("bound") or {}).get("leads") or []:
+            n = by_norm.get(identity(item["lead"]))
+            if n is None:
+                lead_out[item["lead"]] = "non è un record (non letto, o gate della scomposizione)"
+            elif str(n["article"]) not in lead and all(str(n["article"]) != h["lead"] for h in bound_held):
+                bound_held.append({"label": item["label"], "lead": str(n["article"])})
+        bound_held = bound_rank(state, bound_held) if bound_held else []
         for x in branched.get("subordinate") or []:
             n = by_norm.get(identity(x))
             if n is None:
                 lead_out[x] = "non è un record (non letto, o gate della scomposizione)"
-            elif str(n["article"]) not in lead and str(n["article"]) not in sub:
+            elif str(n["article"]) not in lead and str(n["article"]) not in sub and \
+                    all(str(n["article"]) != h["lead"] for h in bound_held):
                 sub.append(str(n["article"]))
     if branched:
         branched["held"] = {"lead": branch_lead, "subordinate": sub}
+    bound = [h["lead"] for h in bound_held]
+    plan = branched.get("bound") if branched else None
+    bound_rec: Optional[Dict[str, Any]] = None
+    if bound_on() and plan:             # 79.19.40.55: the answer's record, the line step fills the rest
+        bound_rec = {"note": plan.get("note"), "why": plan.get("why") or "", "bound": bound, "model_line": None,
+                     "line_taken": None, "replaced": False,
+                     **({"subordinate": sub} if sub else {}),
+                     **({"not_bound": list(plan["not_bound"])} if plan.get("not_bound") else {}),
+                     **({"not_held": [x["lead"] for x in plan.get("leads") or [] if x["lead"] in lead_out]}
+                        if plan.get("note") and any(x["lead"] in lead_out for x in plan.get("leads") or []) else {}),
+                     **({"not_offered": BOUND_NOT_LEAD} if plan.get("note") and not note_lead() else {}),
+                     **({"not_offered": BOUND_NOT_HELD} if plan.get("note") and note_lead() and not bound else {})}
+        state[BOUND_KEY] = bound_rec
+        if bound:
+            branched["lines"] = {**(branched.get("lines") or {}), str(plan["note"]): BOUND_LINE.format(
+                choices=", ".join(BOUND_CHOICE.format(label=h["label"], lead=h["lead"]) for h in bound_held))}
+    fallback_rec: Optional[Dict[str, Any]] = None
+    if fallback_note_on():              # 79.19.40.55 (LINE_FALLBACK_NOTE): the answer's record, the line step fills it
+        fallback_rec = {"ran": False, "from": None, "line": None}
+        state[FALLBACK_NOTE_KEY] = fallback_rec
     if dir_load_on():           # 79.19.40.51 (part 1): where each applied note came from
         log["source"] = {str(n["id"]): source_of(n["id"]) for n in applied}
     out = {**log, "candidates": candidates, "not_candidates": refused, "writer": writer,
@@ -1720,12 +2149,15 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
            **({"lead": lead, "lead_fit": lead_fit} if lead else {}),
            **({"lead_not_held": lead_out} if lead_out else {}),
            **({"branch_subordinate": sub} if sub else {}),
+           **({"bound": bound} if bound else {}),                                       # 79.19.40.55
            "block": block(applied, branched.get("lines") if branched else None)}
     state["distinction_notes"] = out
     inp["distinction"] = {"block": out["block"], "articles": candidates, "ids": log["applied"],
                           **({"lead": lead} if lead else {}),
                           **({"branch_lead": branch_lead} if branch_lead else {}),      # 79.19.40.53
-                          **({"subordinate": sub} if sub else {})}
+                          **({"subordinate": sub} if sub else {}),
+                          **({"bound": bound, "bound_record": bound_rec} if bound else {}),     # 79.19.40.55
+                          **({"fallback_record": fallback_rec} if fallback_rec is not None else {})}
     _log(EVENT, {k: v for k, v in out.items() if k != "block"})
     return out
 
@@ -1783,6 +2215,7 @@ def must_use_articles(state: Dict[str, Any]) -> List[str]:
     held = {identity(x): str(x) for x in list(got.get("lead") or []) + list(got.get("writer") or [])}
     out: List[str] = []
     chosen = branch_leads_chosen(state)     # 79.19.40.53 (NOTE_BRANCHES): each chosen branch's «lead»; [] off
+    chosen += bound_taken(state)            # 79.19.40.55 (NOTE_BRANCH_BOUND): the bound lead the line took; [] off
     for x in lead_labels(applied) + chosen + [y for n in applied for y in main_line_articles(n)]:
         label = held.get(identity(x), str(x))
         if identity(label) not in {identity(y) for y in out}:

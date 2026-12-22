@@ -24,6 +24,8 @@ FULL_EVENT_KEYS = {"line_pool": None, "line_candidates": None, "line_candidate_o
                    "act_by_stage": None, "request_parts": None,
                    "note_branches": None, "line_note_branch_sub": None,       # 79.19.40.53: uncut
                    "writer_line_holds": None,                                  # 79.19.40.54: uncut
+                   "notes_by_meaning": None, "note_branch_bound": None,        # 79.19.40.55: uncut
+                   "line_fallback_note": None, "line_note_bound": None,
                    # 79.19.40.48.1 (part 1): the timings' five fields whole, and the calls per stage
                    "interactive_single_shot_timings": {"round1", "round1_stages", "answer", "answer_stages", "counters"},
                    "stage_calls": None, "given_by_frame": None,

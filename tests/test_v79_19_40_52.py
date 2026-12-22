@@ -227,6 +227,9 @@ ROWS = [
      "La sentenza di condanna di Mario Rossi è divenuta irrevocabile e il giudice ha disposto la confisca dell'auto."),
     ("C1", "civile", "convenuto", "primo_grado",
      "La società Alfa ha notificato a Mario Rossi un atto di citazione davanti al Tribunale di Roma."),
+    # 79.19.40.55: the claimant's pending suit (the row added after C1)
+    ("C8", "civile", "attore", "primo_grado",
+     "Mario Rossi ha convenuto la società Alfa davanti al Tribunale di Roma e la causa è pendente."),
     ("C2", "civile", "convenuto", "primo_grado",
      "La società Alfa ha depositato un ricorso ex art. 700 c.p.c. contro Mario Rossi e l'udienza è fissata."),
     ("C3", "civile", "convenuto", "primo_grado",

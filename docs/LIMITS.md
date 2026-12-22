@@ -913,6 +913,45 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **Notes by meaning (79.19.40.55; NOTES_BY_MEANING, off).**
+  - **Only with `NOTE_FACTS_EACH`.** Without it nothing is embedded and no note joins by meaning (logged).
+  - **The profile is the title and the facts.** A note whose title and facts say little of the case's words is not
+    found by meaning, whatever its text says; the branches' facts are not in the profile.
+  - **The similarity is the retrieval's embedding.** The case is embedded as a query (with the retrieval's
+    instruction), the profiles as documents. The floor (`NOTES_MEANING_MIN`) is 0: only a negative similarity is
+    left out by default.
+  - **Profiles are kept in the process only.** A restarted worker embeds them again on its first answer; nothing is
+    written to `state/`.
+  - **A failed or late embedding gives today's notes** for the whole answer; it is not asked again in the answer.
+  - **A note found by meaning only has its articles read by the prefetch.** An article the corpus does not hold, or
+    the decomposition's gate drops, is not offered; its groups' articles are judged by the fit like any other.
+- **A note bounds the line when no branch is chosen (79.19.40.55; NOTE_BRANCH_BOUND, off).**
+  - **Only when the facts were judged.** A note applied with `NOTE_FACTS_EACH` off (branches not judged), or one
+    whose branches are malformed, does not bound.
+  - **A settled lead wins.** A chosen branch or a note-level `lead` of any applied note: no note bounds, the unbound
+    notes' leads are subordinate.
+  - **No retry.** The model's other line is made «subordinata» and a bound lead takes its place in the same reply.
+  - **Every earlier role rule wins.** A fixed charge, act or element lead; the charge forced for an accused; a penal
+    view's non-offence is never taken; a bound lead heavier than the charge is never a candidate.
+  - **A lead the corpus does not hold is not offered.** With none held the note does not bound (logged).
+  - **The first step fills the log.** A matter's own step after it (the civil part beside a penal one) does not.
+- **A failed line step takes the note's line (79.19.40.55; LINE_FALLBACK_NOTE, off).**
+  - **Only a candidate.** The note's lead must be among the step's candidates; never over a fixed charge, act or
+    element lead, never a penal view's non-offence, never a branch not settled.
+  - **The step's stato stays the fallback's** («candidato_1»): `WRITER_LINE_HOLDS` still reads it as a failed step.
+- **Every suffix in a charge's «articolo» (79.19.40.55; ARTICLE_SUFFIXES_FULL, off).**
+  - **Only `case_frame.value_articles`.** The other lists were checked and left as they are. They stop at «decies»
+    and spell «novies» (a longer suffix read as the bare number, «21-nonies» as 21 where «nonies» is missing):
+    `case_frame._SUFFIXES` (`_NUMBER_RUN_RE`, `CHARGE_NUMBERS_CHECK`; `_NUMBER_IN_TEXT_RE`, `FRAME_BY_NUMBERS`) and
+    `_FRASE_SUF` / `_FRASE_ART_RE`; `ccnl_path` (a contract's article labels); `interactive_flow` (a label at a
+    line's end); `opinion_writer._ARTICLE_REF`; `comma_material.SUFFIXES`; `followup`; `act_drafting` (a section
+    name); `stage_title.SUFFIX_ORDER`; `edge_expand` (its order and its label pattern); the scripts
+    `article_links._SUFFIX`, `refers_estimate`; `unlinked_citations` and `fetch_audit` (to «decies», both
+    spellings). To «terdecies»: `limiting.SUFFIXES` («novies» only), `claims_first._LATIN`. To «septiesdecies»:
+    `scripts/decompose_report`. No «nonies»: `scripts/build_situation_index` (to «vicies»). Complete:
+    `article_suffix` (the table), `doc_lookup` (through it), `cp_offences`, `rulings`, `distinction_notes`,
+    `scripts/link_reach`, `scripts/article_links.SUFFIXES`, `scripts/exp_relations`. `procedural_facts`' 452 list
+    is the code's own range (to «terdecies»), not a reader.
 - **The main-line section argues the client's line (79.19.40.54; WRITER_LINE_HOLDS, off).**
   - **An accused without a «linea difensiva» is not checked.** The step's lead is then the accusation's thesis or the
     charge to contest; nothing in the view names the client's own line, so the check does not run (logged).
