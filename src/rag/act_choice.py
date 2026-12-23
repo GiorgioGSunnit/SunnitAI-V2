@@ -240,6 +240,9 @@ def side_reading(state: Dict[str, Any], posture: Dict[str, Any]) -> Dict[str, An
         how = str(((state or {}).get("intake") or {}).get("confidence", {}).get("role") or RB.DEFAULT)
         established = how != RB.DEFAULT
     side = "difesa" if role in DEFENDING else "attore" if role in CLAIMING else "terzo" if role == "terzo" else ""
+    if side == "terzo":                 # 79.19.40.61 (A4, CLIENT_POSITION_ALWAYS): a third party's side by stands_with
+        from . import client_position
+        side = client_position.terzo_side(state) or side
     if not side:
         established = False
     return {"role": role, "side": side, "established": bool(established), "how": how}

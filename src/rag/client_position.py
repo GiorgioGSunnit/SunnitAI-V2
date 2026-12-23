@@ -54,6 +54,26 @@ names a party reads the whole sentence the piece belongs to (issue_records.whole
 One side line (side_line), built from the result: the old ones (the client lines, the role reading, OPINION_NOTE's «Il
 parere è scritto per …», NOT_ESTABLISHED) never printed beside it. Logged «client_position» {client, client_from,
 reading_a, reading_b, reading_c | null, checks, decided_by, position, role, side, seconds}.
+
+79.19.40.61 (part A, still CLIENT_POSITION_ALWAYS; off: .60): the side reading repaired.
+  A1 every «frase» (A's lists, B, C) and C's «citazione»: the piece id is the leading «S<n>» / «R<n>» token (parse_id),
+     the rest a quote; an id that cannot be read is logged «id_unreadable» with the raw value, never a silent «none».
+  A2 Reading A's derivation, first that applies wins (reading_a, EVIDENCE_RULES): 1 a criminal proceeding against the
+     client -> accusato; 2 a conduct of his -> accusato (mutual conduct: accusato with rule 1 or the request's defence
+     wording, DEFENCE_WORDS; else both entries kept and Reading B decides); 3 a conduct he suffered, none of his (or a
+     criminal proceeding he started) -> offeso; 4 a civil / labour / administrative proceeding he started or that is
+     against him -> promotore / resistente; 5 a claim -> promotore / resistente; 6 an «interessati» entry naming him
+     -> terzo. An «assistito» answer contradicting its proceeding is dropped and logged «self_contradiction».
+  A3 the positions offered to B and C and those A may derive follow the area (area_of: the frame's rito, the intake's
+     as fallback; two areas «misto»; none «sconosciuto»): POSITIONS_BY_AREA; the side line's words likewise
+     (POSITION_WORDS_BY_AREA).
+  A4 «interessati» in Reading A: a third party with whom his interest lies -> terzo with «stands_with»; of_record, the
+     act table (terzo_side) and the plan's order (resists_in_penal) read it as a two-way side; the side line says it.
+  A5 the client (pick_client_61): a request pattern first (CLIENT_PATTERNS, CLIENT_PATTERNS_61); «del <ruolo> <Nome>»
+     -> the name, the noun kept as «client_role»; a bare role noun -> the frame party described with it, else the noun
+     itself (when the case uses it); a blueprint, frame or model name only if the case or the request holds it.
+  A6 decide as .60, B's emptiness said («why_empty»). A7 the log: area, positions_offered, client_role, id_parse per
+     reading, self_contradiction, interessati, stands_with, evidence_rule.
 """
 from __future__ import annotations
 
@@ -357,8 +377,8 @@ def of_record(rec: Dict[str, Any]) -> Tuple[str, str]:
     p = rec.get("primary") if rec.get("verified") else None
     if not p:
         return "", "neutro"
-    if p["client_is"] == "terzo":
-        return "terzo", "neutro"
+    if p["client_is"] == "terzo":         # 79.19.40.61 (A4): a third party's side by «stands_with» (only .61 sets it)
+        return "terzo", STANDS_SIDE.get(str(p.get("stands_with") or ""), "neutro")
     return ROLE_OF.get((p["client_is"], p["kind"])) or ROLE_OF.get((p["client_is"], "altro")) or ("", "neutro")
 
 
@@ -550,29 +570,6 @@ _STOP_NOUNS = {"caso", "parte", "persona", "cliente", "assistito", "assistita", 
 NAME_SYSTEM = ("Leggi le frasi numerate e rispondi solo con un oggetto JSON, senza altro testo: "
                "{\"assistito\": \"nome della persona o dell'ente che l'avvocato è chiamato ad assistere\", "
                "\"frase\": \"S… o R…\"}. Se nessuna frase lo dice, {\"assistito\": \"\", \"frase\": \"\"}.")  # «bozza»
-SYSTEM_A = ("Leggi il caso, diviso in frasi numerate (S1, S2, …; R1, R2, … sono le frasi della richiesta), e rispondi solo "
-            "con un oggetto JSON, senza altro testo. Ogni voce indica l'id della frase su cui si fonda; non dedurre nulla "
-            "che il caso non dica.\n"
-            "{\"procedimenti\": [{\"id\": \"P1\", \"tipo\": \"causa_civile | ricorso_amministrativo | "
-            "procedimento_penale | esecuzione | procedura_autorita | altro\", \"promosso_da\": \"nome di chi lo ha "
-            "iniziato (per il penale: lo Stato)\", \"contro\": \"nome di chi lo subisce\", \"stato\": \"pendente | "
-            "deciso | solo_annunciato\", \"frase\": \"S…\"}],\n"
-            " \"assistito\": [{\"procedimento\": \"P1\", \"posizione\": \"lo_ha_promosso | promosso_contro | "
-            "intervenuto_o_chiamato | nominato_non_parte | non_coinvolto\", \"frase\": \"S…\"}],\n"
-            " \"pretese\": [{\"chi_pretende\": \"nome\", \"verso_chi\": \"nome\", \"frase\": \"S…\"}],\n"
-            " \"condotte\": [{\"autore\": \"nome di chi ha tenuto la condotta che il caso descrive come reato\", "
-            "\"offeso\": \"nome di chi l'ha subita\", \"frase\": \"S…\"}],\n"
-            " \"vuole\": {\"cosa\": \"resistere | nuova_azione | entrambi | solo_parere\", \"frase\": \"S… o R…\"}}\n"
-            "«procedimenti»: soltanto una causa davanti a un giudice o un'indagine del pubblico ministero; la procedura "
-            "di un'autorità (espropriazione, gara, sanzione, permesso) è «procedura_autorita», un fatto e non un "
-            "procedimento contro l'assistito. «pretese»: chi chiede o potrebbe chiedere qualcosa a chi, fuori da un "
-            "procedimento. «condotte»: di chi è la condotta che il caso descrive come reato e chi l'ha subita.")  # «bozza»
-SYSTEM_B = ("Leggi il caso, diviso in frasi numerate, e rispondi solo con un oggetto JSON, senza altro testo: "
-            "{\"posizione\": \"accusato | offeso | promotore | resistente | terzo\", \"frase\": \"S… o R…\"}. "
-            "accusato: un procedimento penale è contro l'assistito, o la condotta che il caso descrive come reato è "
-            "sua; offeso: l'ha subita; promotore: ha iniziato, o vuole iniziare, una causa o una pretesa; resistente: "
-            "la causa o la pretesa è contro di lui; terzo: è coinvolto in una lite tra altri. La frase è quella su cui "
-            "la risposta si fonda.")                                                                  # «bozza»
 SYSTEM_C = ("Due letture del caso danno all'assistito posizioni diverse. Leggi il caso, diviso in frasi numerate, e "
             "scegli una delle due; rispondi solo con un oggetto JSON, senza altro testo: {\"posizione\": \"una delle "
             "due\", \"frase\": \"S… o R…\", \"citazione\": \"le parole esatte della frase\"}.")         # «bozza»
@@ -585,9 +582,6 @@ SIDE_LINE_UNDETERMINED = ("Il parere è scritto per {client}; la sua posizione n
                           "la presuppone.")                                                         # «bozza»
 SIDE_LINE_NO_CLIENT = ("Il caso non indica la parte assistita: il parere espone la posizione di ciascuna "
                        "parte.")                                                                    # «bozza»
-POSITION_WORDS = {"accusato": "a cui si addebita il fatto (la difesa)", "offeso": "persona offesa dal fatto",
-                  "promotore": "che propone la pretesa", "resistente": "contro cui la pretesa è rivolta",
-                  "terzo": "terzo rispetto alla lite tra le altre parti"}                            # «bozza»
 NO_CLIENT_RULE = ("\n\nIl caso non indica quale parte è assistita: esponi la posizione di ciascuna parte e dillo "
                   "all'inizio del parere.")                                                         # «bozza»
 DROP_TARGET = "la frase citata non nomina chi subisce il procedimento"                            # «bozza» (log)
@@ -625,34 +619,11 @@ def _listing(sents: Sequence[Tuple[str, str]]) -> str:
 
 
 def _clean_name(x: str) -> str:
-    x = " ".join(str(x or "").split()).strip(" ,.;:«»\"'")
+    x = " ".join(str(x or "").split()).strip(" ,;:«»\"'")
+    # 79.19.40.61 (A5): an abbreviation keeps its last dot («Ristoro Verde S.r.l.»); any other final dot goes
+    x = x if re.search(r"(?:\b[A-Za-z]{1,3}\.){2,}$", x) else x.rstrip(" .,;:")
     x = re.sub(r"^(?:la|il|lo|l['’]|i|gli|le)\s*", "", x, flags=re.IGNORECASE)
     return x.strip()
-
-
-def role_noun_party(noun: str, state: Dict[str, Any], dicts: Sequence[Dict[str, Any]]) -> str:
-    """A role noun («appaltatore») matched to the frame party named with it: in its name, else the one frame party a
-    case sentence holding the noun names alone; "" otherwise."""
-    from .applicability import _plain_words
-    stem = (_plain_words(noun) or [""])[0][:6]
-    if len(stem) < 4:
-        return ""
-    parties = frame_parties(state)
-    hit = [p["nome"] for p in parties if any(w.startswith(stem) for w in _plain_words(p["nome"]))]
-    if len(hit) == 1:
-        return str(hit[0])
-    found = set()
-    for d in dicts:
-        if d.get("source") == "richiesta" or not any(w.startswith(stem) for w in _plain_words(d["text"])):
-            continue
-        named = [p["nome"] for p in parties if names_party(d["text"], p["nome"], [])]
-        if len(named) == 1:
-            found.add(str(named[0]))
-        elif len(named) > 1:            # the party named nearest the noun (NOUN_REACH characters at most), when one
-            near = nearest(d["text"], stem, named)
-            if near:
-                found.add(near)
-    return found.pop() if len(found) == 1 else ""
 
 
 NOUN_REACH = 40
@@ -675,43 +646,9 @@ def nearest(text: str, stem: str, names: Sequence[str]) -> str:
 
 
 def client_by_code(state: Dict[str, Any], dicts: Sequence[Dict[str, Any]]) -> Tuple[str, str]:
-    """(the client, the pattern) from the request's sentences by CLIENT_PATTERNS: the R… sentences, the user's request
-    and message (the case's numbered sentences leave them out), then the case's sentences."""
-    from . import issue_records
-    from .fact_signals import case_only
-    wholes = whole_of(dicts)
-    asked = [wholes.get(d["id"], d["text"]) for d in dicts if d.get("source") == "richiesta"]
-    message = str((state or {}).get("text") or "")
-    in_case = set(issue_records._whole_sentences(case_only(message)))
-    said = issue_records._whole_sentences(str((state or {}).get("request") or "")) + \
-        [s for s in issue_records._whole_sentences(message) if s not in in_case]
-    request_pool = list(dict.fromkeys(asked + said))
-    case_pool = [t for t in dict.fromkeys(wholes.get(d["id"], d["text"]) for d in dicts
-                                          if d.get("source") != "richiesta") if t not in request_pool]
-    for pool in (request_pool, case_pool):
-        got = _by_patterns(state, dicts, pool)
-        if got[0]:
-            return got
-    return "", ""
-
-
-def _by_patterns(state: Dict[str, Any], dicts: Sequence[Dict[str, Any]], pool: Sequence[str]) -> Tuple[str, str]:
-    for kind, pat in CLIENT_PATTERNS:
-        for text in pool:
-            for m in re.finditer(pat, text):
-                x = _clean_name(m.group("x"))
-                if not x:
-                    continue
-                first = x.split()[0]
-                if first[:1].islower():         # a role noun: the frame party named with it
-                    if first.lower() in _STOP_NOUNS:
-                        continue
-                    party = role_noun_party(first, state, dicts)
-                    if party:
-                        return party, f"{kind}:{first}"
-                    continue
-                return x, kind
-    return "", ""
+    """(the client, the pattern) from the request's sentences by code (client_from_request); ("", "") with none."""
+    got = client_from_request(state, dicts)
+    return (got["client"], got["kind"]) if got else ("", "")
 
 
 def client_by_model(dicts: Sequence[Dict[str, Any]], call: Callable[[List[Any], int], str]
@@ -724,127 +661,6 @@ def client_by_model(dicts: Sequence[Dict[str, Any]], call: Callable[[List[Any], 
     text = wholes.get(sid) or dict(sents).get(sid)
     ok = bool(name and text and names_party(text, name, []))
     return (name if ok else ""), {"answer": got, "ok": ok, **({"error": err} if err else {})}
-
-
-def pick_client(state: Dict[str, Any], dicts: Sequence[Dict[str, Any]], call: Callable[[List[Any], int], str]
-                ) -> Tuple[str, str, Optional[Dict[str, Any]]]:
-    """(the client, client_from, the model's reading or None): code, then the .59 client, then the model."""
-    got, kind = client_by_code(state, dicts)
-    if got:
-        return got, f"richiesta:{kind}", None
-    old = client_name(state)
-    if old:
-        bp = str((((state or {}).get("intake") or {}).get("blueprint") or {}).get("client") or "").strip()
-        return old, ("blueprint" if bp and _same(bp, old) else "quadro"), None
-    name, reading = client_by_model(dicts, call)
-    return name, ("modello" if name else ""), reading
-
-
-def reading_a(reply: Dict[str, Any], client: str, sents: Sequence[Tuple[str, str]], wholes: Dict[str, str],
-              parties: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
-    """{position, entries [{client_is, kind, state, sentence, by, against, proceeding?}], checks, dropped} -- the widened
-    reply checked and derived by code."""
-    texts = {**dict(sents), **{k: v for k, v in wholes.items() if k in dict(sents)}}
-    checks: List[Dict[str, Any]] = []
-    dropped: List[Dict[str, str]] = []
-
-    def note(what: str, why: str) -> bool:
-        checks.append({"what": what, "ok": not why, "why": why or "ok"})
-        if why:
-            dropped.append({"what": what, "why": why})
-        return not why
-    procs: Dict[str, Dict[str, Any]] = {}
-    for p in reply.get("procedimenti") or []:
-        if not isinstance(p, dict):
-            continue
-        pid = str(p.get("id") or f"P{len(procs) + 1}")
-        kind, st, sid = str(p.get("tipo") or "").strip(), str(p.get("stato") or "").strip(), str(p.get("frase") or "")
-        by, against = str(p.get("promosso_da") or "").strip(), str(p.get("contro") or "").strip()
-        what = f"{pid} ({kind}: {by or '-'} contro {against or '-'})"
-        why = ""
-        if kind == "procedura_autorita":
-            why = DROP_AUTHORITY
-        elif kind not in KINDS:
-            why = DROP_KIND
-        elif st not in STATES:
-            why = DROP_STATE
-        elif sid not in texts:
-            why = DROP_SENTENCE
-        elif kind == "procedimento_penale":
-            if not against or not names_party(texts[sid], against, parties):
-                why = DROP_TARGET
-        elif not by or not names_party(texts[sid], by, parties):
-            why = DROP_STARTER
-        elif not against or _same(by, against):
-            why = DROP_SAME
-        if note(what, why):
-            procs[pid] = {"kind": kind, "state": st, "sentence": sid, "by": by, "against": against}
-    entries: List[Dict[str, Any]] = []
-    for a in reply.get("assistito") or []:
-        if not isinstance(a, dict):
-            continue
-        pid, pos, sid = str(a.get("procedimento") or ""), str(a.get("posizione") or ""), str(a.get("frase") or "")
-        p = procs.get(pid)
-        why = ""
-        if p is None:
-            why = DROP_UNKNOWN
-        elif pos not in CLIENT_ROLES:
-            why = DROP_ROLE
-        elif sid not in texts:
-            why = DROP_SENTENCE
-        elif pos in ("lo_ha_promosso", "promosso_contro") and not client:
-            why = DROP_NO_CLIENT
-        elif pos == "lo_ha_promosso" and p["kind"] != "procedimento_penale" and not _same(client, p["by"]):
-            why = DROP_CLIENT_STARTER
-        elif pos == "promosso_contro" and not _same(client, p["against"]):
-            why = DROP_CLIENT_TARGET
-        if note(f"assistito in {pid}: {pos}", why):
-            is_ = client_is(pos, p["kind"])
-            if is_ != "estraneo":
-                entries.append({"kind": p["kind"], "state": p["state"], "client_is": is_, "sentence": sid,
-                                "by": p["by"], "against": p["against"], "proceeding": pid})
-    # a proceeding against the client the model did not place him in: code places him
-    for pid, p in procs.items():
-        if client and _same(client, p["against"]) and not any(e.get("proceeding") == pid for e in entries):
-            entries.append({"kind": p["kind"], "state": p["state"],
-                            "client_is": "accusato" if p["kind"] == "procedimento_penale" else "resistente",
-                            "sentence": p["sentence"], "by": p["by"], "against": p["against"], "proceeding": pid})
-    for c in reply.get("pretese") or []:
-        if not isinstance(c, dict):
-            continue
-        by, to, sid = str(c.get("chi_pretende") or "").strip(), str(c.get("verso_chi") or "").strip(), \
-            str(c.get("frase") or "")
-        what = f"pretesa: {by or '-'} verso {to or '-'}"
-        about = [x for x in (by, to) if x and client and _same(client, x)]
-        why = DROP_SENTENCE if sid not in texts else ("" if about and names_party(texts[sid], about[0], parties)
-                                                      else DROP_ABOUT)
-        if note(what, why):
-            entries.append({"kind": "pretesa", "state": "nessuno", "sentence": sid, "by": by, "against": to,
-                            "client_is": "promotore" if _same(client, by) else "resistente"})
-    for c in reply.get("condotte") or []:
-        if not isinstance(c, dict):
-            continue
-        who, hurt, sid = str(c.get("autore") or "").strip(), str(c.get("offeso") or "").strip(), \
-            str(c.get("frase") or "")
-        what = f"condotta: {who or '-'} verso {hurt or '-'}"
-        about = [x for x in (who, hurt) if x and client and _same(client, x)]
-        why = DROP_SENTENCE if sid not in texts else ("" if about and names_party(texts[sid], about[0], parties)
-                                                      else DROP_ABOUT)
-        if note(what, why):
-            entries.append({"kind": "procedimento_penale", "state": "nessuno", "sentence": sid, "by": who,
-                            "against": hurt, "client_is": "accusato" if _same(client, who) else "offeso",
-                            "conduct": True})
-    order = {"pendente": 0, "solo_annunciato": 1, "deciso": 2, "nessuno": 3}
-    live = sorted([e for e in entries if e["client_is"] in POSITIONS], key=lambda e: order.get(e.get("state"), 4))
-    return {"position": live[0]["client_is"] if live else "", "entries": live, "checks": checks, "dropped": dropped}
-
-
-def _grounded(got: Dict[str, Any], client: str, texts: Dict[str, str]) -> Tuple[str, str, bool]:
-    """(the position, its sentence, the sentence names the client) of a B or C reply ("" when out of schema)."""
-    pos, sid = str(got.get("posizione") or "").strip().lower(), str(got.get("frase") or "").strip()
-    if pos not in POSITIONS or sid not in texts:
-        return "", sid, False
-    return pos, sid, bool(client and names_party(texts[sid], client, []))
 
 
 def decide(a: str, b: str, b_ok: bool, c: Optional[str]) -> Tuple[str, str]:
@@ -864,10 +680,534 @@ def decide(a: str, b: str, b_ok: bool, c: Optional[str]) -> Tuple[str, str]:
     return "", "undetermined"
 
 
+# --- 79.19.40.61 (part A, under CLIENT_POSITION_ALWAYS): the side reading repaired ------------------------------------
+# A1 a piece id read from the leading token of «frase» / «citazione» (parse_id); A2 Reading A's derivation by an order of
+# evidence (EVIDENCE_RULES), an «assistito» that contradicts its proceeding dropped (self_contradiction); A3 the
+# positions offered and derived by the case's area (area_of, POSITIONS_BY_AREA); A4 «interessati» -- a third party
+# with whom his interest lies (stands_with); A5 the client's name (a role noun and its proper name, client_role; a
+# name from the blueprint, the frame or the model only if the case or the request holds it; more request patterns);
+# A6 the decision rule completed (decide, why B is empty); A7 the log's new fields.
+
+AREA_PENAL, AREA_CIVIL, AREA_MIXED, AREA_UNKNOWN = "penale", "civile", "misto", "sconosciuto"
+POSITIONS_BY_AREA = {
+    AREA_PENAL: ("accusato", "offeso", "terzo", NO_CLIENT),
+    AREA_CIVIL: ("promotore", "resistente", "terzo", NO_CLIENT),
+    AREA_MIXED: ("accusato", "offeso", "promotore", "resistente", "terzo", NO_CLIENT),
+    AREA_UNKNOWN: ("accusato", "offeso", "promotore", "resistente", "terzo", NO_CLIENT),
+}
+STANDS = {"con_chi_agisce": "promotore", "con_chi_resiste": "resistente", "proprio": "proprio"}
+STANDS_SIDE = {"resistente": "difesa", "promotore": "attore"}       # a third party's two-way side; «proprio»: none
+ID_OK, ID_UNREADABLE = "ok", "id_unreadable"
+_ID_RE = re.compile(r"^\s*[«\"'(\[]*\s*([SR])\s*(\d+)(?!\d)(?![A-Za-zÀ-ÿ])\s*[\].,;:)»\"'\-–—]*\s*(.*)$",
+                    re.IGNORECASE | re.DOTALL)
+DEFENCE_WORDS = (r"\bdifensore\s+d", r"\bdifesa\s+d", r"\bstrategia\s+difensiva")              # «bozza» (patterns)
+CLIENT_PATTERNS_61 = (                                                                              # «bozza» (patterns)
+    ("assisto", rf"(?i:\bassisto)\s+{_X}"),
+    ("mio_assistito", rf"(?i:\b(?:il\s+)?mio\s+(?:assistito|cliente)|\b(?:la\s+)?mia\s+(?:assistita|cliente))\s*,?\s*{_X}"),
+    ("difendo", rf"(?i:\bdifendo)\s+{_X}"),
+    ("per_conto", rf"(?i:\bper\s+conto\s+{_ART})\s*{_X}"),
+)
+SYSTEM_A = (                                                                                       # «bozza» (79.19.40.61: «interessati», ids)
+
+    "Leggi il caso, diviso in frasi numerate (S1, S2, …; R1, R2, … sono le frasi della richiesta), e rispondi solo "
+    "con un oggetto JSON, senza altro testo. Ogni voce indica l'id della frase su cui si fonda («frase»: soltanto l'id, "
+    "per esempio \"S3\"); non dedurre nulla che il caso non dica.\n"
+    "{\"procedimenti\": [{\"id\": \"P1\", \"tipo\": \"causa_civile | ricorso_amministrativo | "
+    "procedimento_penale | esecuzione | procedura_autorita | altro\", \"promosso_da\": \"nome di chi lo ha "
+    "iniziato (per il penale: lo Stato)\", \"contro\": \"nome di chi lo subisce\", \"stato\": \"pendente | "
+    "deciso | solo_annunciato\", \"frase\": \"S…\"}],\n"
+    " \"assistito\": [{\"procedimento\": \"P1\", \"posizione\": \"lo_ha_promosso | promosso_contro | "
+    "intervenuto_o_chiamato | nominato_non_parte | non_coinvolto\", \"frase\": \"S…\"}],\n"
+    " \"pretese\": [{\"id\": \"Q1\", \"chi_pretende\": \"nome\", \"verso_chi\": \"nome\", \"frase\": \"S…\"}],\n"
+    " \"condotte\": [{\"autore\": \"nome di chi ha tenuto la condotta che il caso descrive come reato\", "
+    "\"offeso\": \"nome di chi l'ha subita\", \"frase\": \"S…\"}],\n"
+    " \"interessati\": [{\"chi\": \"nome\", \"riguarda\": \"P1 o Q1\", \"con_chi\": \"con_chi_agisce | "
+    "con_chi_resiste | proprio\", \"frase\": \"S…\"}],\n"
+    " \"vuole\": {\"cosa\": \"resistere | nuova_azione | entrambi | solo_parere\", \"frase\": \"S… o R…\"}}\n"
+    "«procedimenti»: soltanto una causa davanti a un giudice o un'indagine del pubblico ministero; la procedura "
+    "di un'autorità (espropriazione, gara, sanzione, permesso) è «procedura_autorita», un fatto e non un "
+    "procedimento contro l'assistito. «pretese»: chi chiede o potrebbe chiedere qualcosa a chi, fuori da un "
+    "procedimento. «condotte»: di chi è la condotta che il caso descrive come reato e chi l'ha subita. "
+    "«interessati»: per ciascun procedimento o pretesa, chi altro ne è toccato senza esserne né chi agisce né chi lo "
+    "subisce (chi beneficia dell'atto impugnato, il chiamato in causa, il garante, l'assicuratore, il comproprietario), "
+    "e con chi sta il suo interesse: con chi agisce, con chi resiste, o un interesse proprio.")    # «bozza»
+SYSTEM_B_HEAD = ("Leggi il caso, diviso in frasi numerate, e rispondi solo con un oggetto JSON, senza altro testo: "
+                 "{\"posizione\": \"")                                                               # «bozza»
+SYSTEM_B_MID = "\", \"frase\": \"S… o R…\"}. "                                                      # «bozza»
+SYSTEM_B_TAIL = " «frase»: soltanto l'id della frase su cui la risposta si fonda, per esempio \"S3\"."  # «bozza»
+POSITION_DEFS = {                                                                                   # «bozza»
+    "accusato": "accusato: un procedimento penale è contro l'assistito, o la condotta che il caso descrive come reato "
+                "è sua",
+    "offeso": "offeso: l'assistito ha subito la condotta che il caso descrive come reato",
+    "promotore": "promotore: ha iniziato, o vuole iniziare, una causa o una pretesa",
+    "resistente": "resistente: la causa o la pretesa è contro di lui",
+    "terzo": "terzo: è toccato da una lite o da un procedimento tra altri senza esserne parte (chi beneficia dell'atto "
+             "impugnato, il chiamato in causa, il garante, l'assicuratore, il responsabile civile)",
+    NO_CLIENT: "nessun_assistito: l'assistito non ha parte in alcuna lite, pretesa o procedimento del caso",
+}
+# the side line's words per area (A3) and a third party's side (A4)
+POSITION_WORDS_BY_AREA = {                                                                          # «bozza»
+    AREA_PENAL: {"accusato": "a cui si addebita il fatto (la difesa)", "offeso": "persona offesa dal fatto",
+                 "terzo": "terzo interessato nel procedimento penale"},
+    AREA_CIVIL: {"promotore": "che propone la pretesa", "resistente": "contro cui la pretesa è rivolta",
+                 "terzo": "terzo interessato"},
+    AREA_MIXED: {"accusato": "a cui si addebita il fatto (la difesa)", "offeso": "persona offesa dal fatto",
+                 "promotore": "che propone la pretesa", "resistente": "contro cui la pretesa è rivolta",
+                 "terzo": "terzo interessato"},
+}
+POSITION_WORDS_BY_AREA[AREA_UNKNOWN] = dict(POSITION_WORDS_BY_AREA[AREA_MIXED])
+STANDS_WORDS = {                                                                                    # «bozza»
+    AREA_PENAL: {"promotore": "dalla parte dell'accusa", "resistente": "dalla parte della difesa",
+                 "proprio": "con un interesse proprio"},
+    AREA_CIVIL: {"promotore": "dalla parte di chi agisce", "resistente": "dalla parte di chi resiste",
+                 "proprio": "con un interesse proprio"},
+}
+STANDS_WORDS[AREA_MIXED] = dict(STANDS_WORDS[AREA_CIVIL])
+STANDS_WORDS[AREA_UNKNOWN] = dict(STANDS_WORDS[AREA_CIVIL])
+ROLE_NOUN_SHOWN = "la parte indicata come {noun}"                                                   # «bozza»
+DROP_SELF = "posizione dell'assistito contraria al procedimento a cui si riferisce"                # «bozza» (log)
+DROP_OUT_OF_AREA = "posizione fuori dall'area del caso ({area})"                                   # «bozza» (log)
+DROP_STANDS = "«con_chi» fuori schema"                                                             # «bozza» (log)
+DROP_ID = "id della frase illeggibile"                                                             # «bozza» (log)
+DROP_ABSENT = "nome assente dal caso e dalla richiesta"                                            # «bozza» (log)
+B_EMPTY = {"error": "chiamata fallita o risposta illeggibile", "id": "id della frase illeggibile",   # «bozza» (log)
+           "none": "nessuna posizione", "schema": "posizione fuori schema", "area": "posizione fuori dall'area",
+           "no_client": "nessun_assistito", "sentence": "frase inesistente"}
+# A2: the rules of the derivation, first that applies wins (logged «evidence_rule»)
+EVIDENCE_RULES = {"1": "procedimento penale contro l'assistito", "2": "condotta dell'assistito",
+                  "2_open": "condotte reciproche senza parola della difesa: decide la lettura B",
+                  "3": "condotta subita dall'assistito", "4": "procedimento civile, del lavoro o amministrativo",
+                  "5": "pretesa", "6": "terzo interessato"}                                         # «bozza» (log)
+
+
+def parse_id(value: Any) -> Tuple[str, str, str]:
+    """(the piece id, the rest as a quote, ok | id_unreadable | empty): the id is the leading token «S<n>» or «R<n>»
+    (any case, a trailing mark allowed); whatever follows is not the id."""
+    raw = " ".join(str(value or "").split()) if value is not None else ""
+    if not raw:
+        return "", "", "empty"
+    m = _ID_RE.match(raw)
+    if not m:
+        return "", "", ID_UNREADABLE
+    return f"{m.group(1).upper()}{int(m.group(2))}", m.group(3).strip(), ID_OK
+
+
+def area_family(rito: Any) -> str:
+    r = str(rito or "").strip().lower()
+    if not r or r in ("sconosciuto", "unknown", "none"):
+        return ""
+    return AREA_PENAL if r.startswith("penale") else AREA_CIVIL
+
+
+def area_of(state: Dict[str, Any]) -> Tuple[str, str]:
+    """(the case's area, where it comes from): the frame's verified rito, the intake's rito (the request's reading the
+    blueprint is built with) as fallback; the two in different areas: «misto»; neither: «sconosciuto»."""
+    from . import case_frame
+    frame = ""
+    try:
+        frame = area_family(case_frame.bound(state, "rito")) if case_frame.held(state) else ""
+    except Exception:           # noqa: BLE001 -- no frame: the intake's
+        frame = ""
+    intake = state.get("intake") if isinstance(state.get("intake"), dict) else {}
+    other = area_family(intake.get("rito") or ((state.get("posture") or {}).get("family")
+                                               if isinstance(state.get("posture"), dict) else ""))
+    if frame and other and frame != other:
+        return AREA_MIXED, "quadro+richiesta"
+    if frame:
+        return frame, "quadro"
+    if other:
+        return other, "richiesta"
+    return AREA_UNKNOWN, ""
+
+
+def role_stem(noun: Any) -> str:
+    """A role noun's stem for singular and plural: the plain word less a final vowel («appaltatore» -> «appaltator»)."""
+    from .applicability import _plain_words
+    words = _plain_words(noun)
+    w = words[-1] if words else ""
+    return w[:-1] if len(w) > 4 and w[-1] in "aeiou" else w
+
+
+def role_in(text: Any, noun: str) -> bool:
+    """The text holds the role noun, singular or plural (its stem and at most two letters more)."""
+    from .applicability import _plain_words
+    stem = role_stem(noun)
+    return len(stem) >= 4 and any(w.startswith(stem) and len(w) - len(stem) <= 2 for w in _plain_words(text))
+
+
+def is_client(x: Any, client: str, role: str = "") -> bool:
+    """A name the model wrote is the client: the same party; a client who is a role noun alone (no one named for that
+    role), the role noun singular or plural. A client with a proper name is never matched by his role noun (the
+    carabiniere Sempronio is not «i carabinieri»)."""
+    if not client or not str(x or "").strip():
+        return False
+    return _same(client, x) or bool(role and _same(client, role) and role_in(x, role))
+
+
+def names_client(text: str, client: str, role: str, parties: Sequence[Dict[str, Any]] = ()) -> bool:
+    """The sentence names the client: his name (or a frame party that is the same party), or his role noun."""
+    return bool(client and names_party(text, client, parties)) or bool(role and role_in(text, role))
+
+
+def occurs(name: str, state: Dict[str, Any], dicts: Sequence[Dict[str, Any]]) -> bool:
+    """A content word of the name (three letters or more, plain words) is in the case or the request."""
+    from .case_frame import name_tokens
+    words = {w for w in name_tokens(name) if len(w) >= 3}
+    if not words:
+        return False
+    pool = " ".join([str(d.get("text") or "") for d in dicts] + [str((state or {}).get(k) or "")
+                                                                  for k in ("text", "request")])
+    have = set(name_tokens(pool))
+    return bool(words & have) or any(role_in(pool, w) for w in words if len(w) >= 5)
+
+
+def role_noun_party_61(noun: str, state: Dict[str, Any], dicts: Sequence[Dict[str, Any]]) -> str:
+    """The frame party described with the role noun (singular or plural, on its stem): its name, another field of it
+    (ruolo_nel_fatto), else the one party a case sentence holding the noun names (the nearest within NOUN_REACH); ""
+    otherwise."""
+    stem = role_stem(noun)
+    if len(stem) < 4:
+        return ""
+    parties = frame_parties(state)
+    hit = [p["nome"] for p in parties if role_in(p["nome"], noun)]
+    if len(hit) != 1:
+        hit = [p["nome"] for p in parties if any(role_in(v, noun) for k, v in p.items()
+                                                  if k not in ("nome", "lato") and isinstance(v, str))]
+    if len(hit) == 1:
+        return str(hit[0])
+    found = set()
+    for d in dicts:
+        if d.get("source") == "richiesta" or not role_in(d["text"], noun):
+            continue
+        named = [p["nome"] for p in parties if names_party(d["text"], p["nome"], [])]
+        if len(named) == 1:
+            found.add(str(named[0]))
+        elif len(named) > 1:
+            near = nearest(d["text"], stem, named)
+            if near:
+                found.add(near)
+    return found.pop() if len(found) == 1 else ""
+
+
+def _from_match(x: str, state: Dict[str, Any], dicts: Sequence[Dict[str, Any]]) -> Tuple[str, str, bool]:
+    """(the client, his role noun, mapped to a frame party) of a pattern's «X» ("" when no client)."""
+    words = x.split()
+    first = words[0]
+    if not first[:1].islower():
+        return x, "", False
+    if first.lower() in _STOP_NOUNS:
+        return "", "", False
+    rest = " ".join(words[1:]).strip()
+    if rest and rest[:1].isupper():         # «del carabiniere Sempronio»: the proper name, the noun kept
+        return rest, first, False
+    party = role_noun_party_61(first, state, dicts)
+    if party:
+        return party, first, True
+    case = " ".join(str(d.get("text") or "") for d in dicts if d.get("source") != "richiesta")
+    if role_in(case, first):                # no one named for that role: the client is the role noun the case uses
+        return first, first, False
+    return "", "", False                    # a word the case never uses as a party («legale di fiducia»): none
+
+
+def client_from_request(state: Dict[str, Any], dicts: Sequence[Dict[str, Any]]) -> Dict[str, str]:
+    """{client, kind, role}: the request's sentences by CLIENT_PATTERNS and CLIENT_PATTERNS_61 (the R… sentences, the
+    user's request and message), then the case's sentences; {} with none."""
+    from . import issue_records
+    from .fact_signals import case_only
+    wholes = whole_of(dicts)
+    asked = [wholes.get(d["id"], d["text"]) for d in dicts if d.get("source") == "richiesta"]
+    message = str((state or {}).get("text") or "")
+    in_case = set(issue_records._whole_sentences(case_only(message)))
+    said = issue_records._whole_sentences(str((state or {}).get("request") or "")) + \
+        [s for s in issue_records._whole_sentences(message) if s not in in_case]
+    request_pool = list(dict.fromkeys(asked + said))
+    case_pool = [t for t in dict.fromkeys(wholes.get(d["id"], d["text"]) for d in dicts
+                                          if d.get("source") != "richiesta") if t not in request_pool]
+    for pool in (request_pool, case_pool):
+        for kind, pat in CLIENT_PATTERNS + CLIENT_PATTERNS_61:
+            for text in pool:
+                for m in re.finditer(pat, text):
+                    x = _clean_name(m.group("x"))
+                    if not x:
+                        continue
+                    client, role, mapped = _from_match(x, state, dicts)
+                    if client:
+                        return {"client": client, "kind": f"{kind}:{role}" if mapped else kind, "role": role}
+    return {}
+
+
+def pick_client_61(state: Dict[str, Any], dicts: Sequence[Dict[str, Any]], call: Callable[[List[Any], int], str]
+                   ) -> Dict[str, Any]:
+    """{client, from, role, discarded [{from, name, why}], reading?}: a request pattern first; then the blueprint's,
+    the frame's, the model's client -- each only if the case or the request holds the name."""
+    got = client_from_request(state, dicts)
+    if got:
+        return {"client": got["client"], "from": f"richiesta:{got['kind']}", "role": got["role"], "discarded": []}
+    from . import case_frame
+    discarded: List[Dict[str, str]] = []
+    bp = str((((state or {}).get("intake") or {}).get("blueprint") or {}).get("client") or "").strip()
+    try:
+        from .request_blueprint import UNKNOWN
+    except Exception:           # noqa: BLE001
+        UNKNOWN = "sconosciuto"
+    framed = ""
+    try:
+        framed = str(case_frame.bound(state, "cliente") or "").strip() if case_frame.held(state) else ""
+    except Exception:           # noqa: BLE001
+        framed = ""
+    for source, name in (("blueprint", bp if bp != UNKNOWN else ""), ("quadro", framed)):
+        if not name:
+            continue
+        if occurs(name, state, dicts):
+            return {"client": name, "from": source, "role": "", "discarded": discarded}
+        discarded.append({"from": source, "name": name, "why": DROP_ABSENT})
+    name, reading = client_by_model(dicts, call)
+    if name and not occurs(name, state, dicts):
+        discarded.append({"from": "modello", "name": name, "why": DROP_ABSENT})
+        name = ""
+    return {"client": name, "from": "modello" if name else "", "role": "", "discarded": discarded,
+            "reading": reading}
+
+
+def defence_wording(texts: Sequence[str]) -> bool:
+    return any(re.search(p, t, re.IGNORECASE) for p in DEFENCE_WORDS for t in texts)
+
+
+_STATE_ORDER_61 = {"pendente": 0, "solo_annunciato": 1, "deciso": 2, "nessuno": 3}
+
+
+def reading_a(reply: Dict[str, Any], client: str, sents: Sequence[Tuple[str, str]], wholes: Dict[str, str],
+              parties: Sequence[Dict[str, Any]], area: str = AREA_UNKNOWN, role: str = "",
+              defence: bool = False) -> Dict[str, Any]:
+    """{position, entries, every, checks, dropped, evidence_rule, id_parse, id_raw, self_contradiction, interessati,
+    outside_area} -- the reply checked and derived by code (79.19.40.61: A1 ids, A2 the order of evidence, A3 the area's
+    positions, A4 «interessati»)."""
+    texts = {**dict(sents), **{k: v for k, v in wholes.items() if k in dict(sents)}}
+    offered = POSITIONS_BY_AREA.get(area) or POSITIONS_BY_AREA[AREA_UNKNOWN]
+    checks: List[Dict[str, Any]] = []
+    dropped: List[Dict[str, str]] = []
+    unreadable: List[str] = []
+    contradictions: List[Dict[str, str]] = []
+
+    def note(what: str, why: str) -> bool:
+        checks.append({"what": what, "ok": not why, "why": why or "ok"})
+        if why:
+            dropped.append({"what": what, "why": why})
+        return not why
+
+    def sid_of(raw: Any) -> str:
+        sid, _, st = parse_id(raw)
+        if st == ID_UNREADABLE:
+            unreadable.append(str(raw)[:200])
+        return sid
+
+    def mine(x: Any) -> bool:
+        return is_client(x, client, role)
+
+    def names(text: str, who: str) -> bool:
+        return names_party(text, who, parties) or (mine(who) and names_client(text, client, role, parties))
+
+    def sentence_why(raw: Any, sid: str) -> str:
+        if not sid and parse_id(raw)[2] == ID_UNREADABLE:
+            return DROP_ID
+        return "" if sid in texts else DROP_SENTENCE
+    procs: Dict[str, Dict[str, Any]] = {}
+    for p in reply.get("procedimenti") or []:
+        if not isinstance(p, dict):
+            continue
+        pid = str(p.get("id") or f"P{len(procs) + 1}")
+        kind, st = str(p.get("tipo") or "").strip(), str(p.get("stato") or "").strip()
+        sid = sid_of(p.get("frase"))
+        by, against = str(p.get("promosso_da") or "").strip(), str(p.get("contro") or "").strip()
+        what = f"{pid} ({kind}: {by or '-'} contro {against or '-'})"
+        why = ""
+        if kind == "procedura_autorita":
+            why = DROP_AUTHORITY
+        elif kind not in KINDS:
+            why = DROP_KIND
+        elif st not in STATES:
+            why = DROP_STATE
+        else:
+            why = sentence_why(p.get("frase"), sid)
+        if not why:
+            if kind == "procedimento_penale":
+                if not against or not names(texts[sid], against):
+                    why = DROP_TARGET
+            elif not by or not names(texts[sid], by):
+                why = DROP_STARTER
+            elif not against or _same(by, against):
+                why = DROP_SAME
+        if note(what, why):
+            procs[pid] = {"kind": kind, "state": st, "sentence": sid, "by": by, "against": against}
+    called: List[Dict[str, Any]] = []
+    for a in reply.get("assistito") or []:
+        if not isinstance(a, dict):
+            continue
+        pid, pos = str(a.get("procedimento") or ""), str(a.get("posizione") or "")
+        sid = sid_of(a.get("frase"))
+        p = procs.get(pid)
+        why = ""
+        if p is None:
+            why = DROP_UNKNOWN
+        elif pos not in CLIENT_ROLES:
+            why = DROP_ROLE
+        else:
+            why = sentence_why(a.get("frase"), sid)
+        if not why and pos in ("lo_ha_promosso", "promosso_contro") and not client:
+            why = DROP_NO_CLIENT
+        if not why and ((pos == "lo_ha_promosso" and not mine(p["by"]))
+                        or (pos == "promosso_contro" and not mine(p["against"]))):
+            why = DROP_SELF         # A2: it never decides
+            contradictions.append({"proceeding": pid, "posizione": pos, "promosso_da": p["by"],
+                                   "contro": p["against"]})
+        if note(f"assistito in {pid}: {pos}", why) and pos == "intervenuto_o_chiamato":
+            called.append({"kind": p["kind"], "state": p["state"], "sentence": sid, "by": p["by"],
+                           "against": p["against"], "proceeding": pid})
+    claims: List[Dict[str, Any]] = []
+    for c in reply.get("pretese") or []:
+        if not isinstance(c, dict):
+            continue
+        by, to = str(c.get("chi_pretende") or "").strip(), str(c.get("verso_chi") or "").strip()
+        sid = sid_of(c.get("frase"))
+        what = f"pretesa: {by or '-'} verso {to or '-'}"
+        why = sentence_why(c.get("frase"), sid)
+        about = [x for x in (by, to) if x and mine(x)]
+        if not why:
+            why = "" if about and names(texts[sid], about[0]) else DROP_ABOUT
+        if note(what, why):
+            claims.append({"kind": "pretesa", "state": "nessuno", "sentence": sid, "by": by, "against": to,
+                           **({"claim": str(c["id"])} if c.get("id") else {})})
+    conducts: List[Dict[str, Any]] = []
+    for c in reply.get("condotte") or []:
+        if not isinstance(c, dict):
+            continue
+        who, hurt = str(c.get("autore") or "").strip(), str(c.get("offeso") or "").strip()
+        sid = sid_of(c.get("frase"))
+        what = f"condotta: {who or '-'} verso {hurt or '-'}"
+        why = sentence_why(c.get("frase"), sid)
+        about = [x for x in (who, hurt) if x and mine(x)]
+        if not why:
+            why = "" if about and names(texts[sid], about[0]) else DROP_ABOUT
+        if note(what, why):
+            conducts.append({"kind": "procedimento_penale", "state": "nessuno", "sentence": sid, "by": who,
+                             "against": hurt, "conduct": True})
+    interested: List[Dict[str, Any]] = []
+    for c in reply.get("interessati") or []:
+        if not isinstance(c, dict):
+            continue
+        who, about, with_ = str(c.get("chi") or "").strip(), str(c.get("riguarda") or "").strip(), \
+            str(c.get("con_chi") or "").strip()
+        sid = sid_of(c.get("frase"))
+        what = f"interessato: {who or '-'} ({about or '-'}, {with_ or '-'})"
+        why = DROP_STANDS if with_ not in STANDS else sentence_why(c.get("frase"), sid)
+        if not why:
+            why = "" if who and mine(who) and names(texts[sid], who) else DROP_ABOUT if who and mine(who) else \
+                DROP_NOT_CLIENT
+        if note(what, why):
+            kind = (procs.get(about) or {}).get("kind") or ("pretesa" if about.upper().startswith("Q") else "altro")
+            interested.append({"kind": kind, "state": (procs.get(about) or {}).get("state") or "nessuno",
+                               "sentence": sid, "by": (procs.get(about) or {}).get("by", ""),
+                               "against": (procs.get(about) or {}).get("against", ""), "about": about,
+                               "stands_with": STANDS[with_]})
+
+    def first(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        return sorted(items, key=lambda e: _STATE_ORDER_61.get(e.get("state"), 4))
+    penal = [p for p in procs.values() if p["kind"] == "procedimento_penale"]
+    civil = [p for p in procs.values() if p["kind"] != "procedimento_penale"]
+    authored = [c for c in conducts if mine(c["by"])]
+    suffered = [c for c in conducts if mine(c["against"])]
+    rules: List[Tuple[str, List[Dict[str, Any]]]] = [
+        ("1", [{**p, "client_is": "accusato", "rule": "1"} for p in penal if mine(p["against"])]),
+    ]
+    open_mutual = bool(authored and suffered and not rules[0][1] and not defence and "accusato" in offered)
+    rules.append(("2", [] if open_mutual else [{**c, "client_is": "accusato", "rule": "2"} for c in authored]))
+    rules.append(("3", [] if authored else
+                  [{**c, "client_is": "offeso", "rule": "3"} for c in suffered]
+                  + [{**p, "client_is": "offeso", "rule": "3"} for p in penal
+                     if mine(p["by"]) and not mine(p["against"])]))
+    rules.append(("4", [{**p, "client_is": "promotore" if mine(p["by"]) else "resistente", "rule": "4"}
+                        for p in civil if mine(p["by"]) or mine(p["against"])]))
+    rules.append(("5", [{**c, "client_is": "promotore" if mine(c["by"]) else "resistente", "rule": "5"}
+                        for c in claims]))
+    rules.append(("6", [{**e, "client_is": "terzo", "rule": "6"} for e in interested]
+                  + [{**e, "client_is": "terzo", "stands_with": "proprio", "rule": "6"} for e in called
+                     if not any(i.get("about") == e["proceeding"] for i in interested)]))
+    every = [e for _, items in rules for e in items]
+    outside: List[Dict[str, str]] = []
+    position, entries, rule_used = "", [], ""
+    for rid, items in rules:
+        if rid == "2" and open_mutual:
+            position, entries, rule_used = "", first([{**c, "client_is": "accusato", "rule": "2_open"}
+                                                     for c in authored]
+                                                    + [{**c, "client_is": "offeso", "rule": "2_open"}
+                                                       for c in suffered]), "2_open"
+            break
+        if not items:
+            continue
+        ok = [e for e in items if e["client_is"] in offered]
+        for e in items:
+            if e["client_is"] not in offered:
+                outside.append({"rule": rid, "position": e["client_is"], "sentence": e["sentence"],
+                                "why": DROP_OUT_OF_AREA.format(area=area)})
+        if ok:
+            position, entries, rule_used = first(ok)[0]["client_is"], first(ok), rid
+            break
+    for e in entries:
+        e.setdefault("rule", rule_used)
+    return {"position": position, "entries": entries, "every": every, "checks": checks, "dropped": dropped,
+            "evidence_rule": rule_used, "id_parse": ID_UNREADABLE if unreadable else ID_OK,
+            **({"id_raw": unreadable} if unreadable else {}), "self_contradiction": contradictions,
+            "interessati": interested, "outside_area": outside}
+
+
+def system_b(offered: Sequence[str]) -> str:
+    """Reading B's question with the area's positions only (A3)."""
+    return (SYSTEM_B_HEAD + " | ".join(offered) + SYSTEM_B_MID + "; ".join(POSITION_DEFS[p] for p in offered) + "."
+            + SYSTEM_B_TAIL)
+
+
+def grounded_61(got: Dict[str, Any], client: str, role: str, texts: Dict[str, str], offered: Sequence[str],
+                err: str = "", parties: Sequence[Dict[str, Any]] = ()) -> Dict[str, Any]:
+    """A B or C reply read: {position, sentence, names_client, id_parse, id_raw?, quote?, empty?} -- the id from the
+    leading token of «frase» (else of «citazione»); a position outside the area or «nessun_assistito» is no position,
+    said why («empty»)."""
+    pos = str(got.get("posizione") or "").strip().lower()
+    sid, quote, st = parse_id(got.get("frase"))
+    if st != ID_OK and got.get("citazione") is not None:
+        sid2, quote2, st2 = parse_id(got.get("citazione"))
+        if st2 == ID_OK:
+            sid, quote, st = sid2, quote2, ID_OK
+    out: Dict[str, Any] = {"position": "", "sentence": sid, "names_client": False,
+                           "id_parse": ID_UNREADABLE if st == ID_UNREADABLE else ID_OK}
+    if st == ID_UNREADABLE:
+        out["id_raw"] = str(got.get("frase") or "")[:200]
+    if quote:
+        out["quote"] = quote[:200]
+    if err:
+        out["empty"] = B_EMPTY["error"]
+    elif not pos:
+        out["empty"] = B_EMPTY["none"]
+    elif pos == NO_CLIENT:
+        out["empty"] = B_EMPTY["no_client"]
+    elif pos not in POSITIONS:
+        out["empty"] = B_EMPTY["schema"]
+    elif pos not in offered:
+        out["empty"] = B_EMPTY["area"]
+    elif st == ID_UNREADABLE:
+        out["empty"] = B_EMPTY["id"]
+    elif sid not in texts:
+        out["empty"] = B_EMPTY["sentence"]
+    else:
+        out["position"] = pos
+        out["names_client"] = names_client(texts[sid], client, role, parties)
+    return out
+
+
 def run_always(state: Dict[str, Any], call: Optional[Callable[[List[Any], int], str]] = None
                ) -> Optional[Dict[str, Any]]:
-    """Part 3: the client, readings A, B (and C), the decision; the record in state KEY (as .59's, every consumer
-    unchanged), the frames stamped, logged."""
+    """Part 3 (79.19.40.60), repaired by 79.19.40.61 (part A): the client, the area, readings A, B (and C), the
+    decision; the record in state KEY (every consumer unchanged; a third party's «stands_with»), the frames stamped,
+    logged."""
     t0 = time.time()
     fn = call or _call
     dicts = sentence_dicts(state)
@@ -875,58 +1215,88 @@ def run_always(state: Dict[str, Any], call: Optional[Callable[[List[Any], int], 
     wholes = whole_of(dicts)
     texts = {**dict(sents), **{k: v for k, v in wholes.items() if k in dict(sents)}}
     parties = frame_parties(state)
-    client, client_from, name_reading = pick_client(state, dicts, fn)
-    log: Dict[str, Any] = {"client": client, "client_from": client_from}
-    if name_reading is not None:
-        log["client_reading"] = name_reading
+    area, area_from = area_of(state)
+    offered = POSITIONS_BY_AREA[area]
+    picked = pick_client_61(state, dicts, fn)
+    client, role = picked["client"], picked["role"]
+    log: Dict[str, Any] = {"client": client, "client_from": picked["from"], "client_role": role, "area": area,
+                           "area_from": area_from, "positions_offered": list(offered)}
+    if picked.get("discarded"):
+        log["client_discarded"] = picked["discarded"]
+    if picked.get("reading") is not None:
+        log["client_reading"] = picked["reading"]
     if not client:
         rec = {"client": "", "proceedings": [], "wants": [], "verified": False, "primary": None,
-               "client_is": NO_CLIENT, "decided_by": "no_client", "position": NO_CLIENT}
+               "client_is": NO_CLIENT, "decided_by": "no_client", "position": NO_CLIENT, "area": area}
         state[KEY] = rec
         stamp(state)
         _vlog(EVENT, {**log, "reading_a": None, "reading_b": None, "reading_c": None, "checks": [],
+                      "self_contradiction": [], "interessati": [], "stands_with": None, "evidence_rule": "",
                       "decided_by": "no_client", "position": NO_CLIENT, "role": "", "side": "neutro",
                       "seconds": round(time.time() - t0, 2)})
         return rec
-    got_a, err_a = _ask(fn, SYSTEM_A, HUMAN_A.format(client=client, sentences=_listing(sents)), MAX_TOKENS_A)
-    a = reading_a(got_a, client, sents, wholes, parties)
-    got_b, err_b = _ask(fn, SYSTEM_B, HUMAN_A.format(client=client, sentences=_listing(sents)), MAX_TOKENS_SMALL)
-    b, sb, b_ok = _grounded(got_b, client, texts)
+    shown = f"{client} ({role})" if role and not _same(client, role) else client
+    asked_texts = [wholes.get(d["id"], d["text"]) for d in dicts if d.get("source") == "richiesta"] + \
+        [str(state.get("request") or "")]
+    got_a, err_a = _ask(fn, SYSTEM_A, HUMAN_A.format(client=shown, sentences=_listing(sents)), MAX_TOKENS_A)
+    a = reading_a(got_a, client, sents, wholes, parties, area, role, defence_wording(asked_texts))
+    got_b, err_b = _ask(fn, system_b(offered), HUMAN_A.format(client=shown, sentences=_listing(sents)),
+                        MAX_TOKENS_SMALL)
+    rb = grounded_61(got_b, client, role, texts, offered, err_b, parties)
+    b, sb, b_ok = rb["position"], rb["sentence"], rb["names_client"]
     c_log: Optional[Dict[str, Any]] = None
     c = None
     if a["position"] and b and a["position"] != b:
         sa = a["entries"][0]["sentence"]
-        got_c, err_c = _ask(fn, SYSTEM_C, HUMAN_C.format(client=client, a=a["position"], sa=sa, ta=texts.get(sa, ""),
+        got_c, err_c = _ask(fn, SYSTEM_C, HUMAN_C.format(client=shown, a=a["position"], sa=sa, ta=texts.get(sa, ""),
                                                           b=b, sb=sb, tb=texts.get(sb, ""), sentences=_listing(sents)),
                             MAX_TOKENS_SMALL)
-        c, sc, c_ok = _grounded(got_c, client, texts)
-        c = c if c in (a["position"], b) else (c or None)
-        c_log = {"answer": got_c, "position": c, "sentence": sc, "names_client": c_ok,
-                 **({"error": err_c} if err_c else {})}
+        rc = grounded_61(got_c, client, role, texts, (a["position"], b), err_c, parties)
+        c = rc["position"] or None
+        c_log = {"answer": got_c, **rc, **({"error": err_c} if err_c else {})}
     position, by = decide(a["position"], b, b_ok, c)
     entries = [e for e in a["entries"] if e["client_is"] == position] if position else []
-    if position and not entries:            # from B or C alone: the record's entry from their sentence
-        entries = [{"kind": "procedimento_penale" if position in ("accusato", "offeso") else "altro",
-                    "state": "nessuno", "client_is": position, "sentence": sb if position == b else "",
-                    "by": "", "against": ""}]
+    if position and not entries:            # from B or C alone: A's entry of that position, else one from B's sentence
+        entries = [e for e in a["every"] if e["client_is"] == position][:1]
+    if position and not entries:
+        kind = "procedimento_penale" if position in ("accusato", "offeso") and area != AREA_CIVIL else "altro"
+        entries = [{"kind": kind, "state": "nessuno", "client_is": position,
+                    "sentence": sb if position == b else ((c_log or {}).get("sentence") or ""), "by": "", "against": "",
+                    **({"stands_with": "proprio"} if position == "terzo" else {})}]
+    stands_with = entries[0].get("stands_with") if entries and position == "terzo" else None
     wants: List[str] = []
     w = got_a.get("vuole") if isinstance(got_a.get("vuole"), dict) else {}
-    if str(w.get("cosa") or "") in WANTS and str(w.get("frase") or "") in texts:
+    wsid = parse_id(w.get("frase"))[0]
+    if str(w.get("cosa") or "") in WANTS and wsid in texts:
         wants = ["resistere", "nuova_azione"] if w["cosa"] == "entrambi" else [str(w["cosa"])]
     rest = [e for e in a["entries"] if e not in entries]
     rec = {"client": client, "proceedings": entries + rest, "wants": wants, "verified": bool(position),
-           "primary": entries[0] if entries else None, "decided_by": by, "position": position or UNDETERMINED}
+           "primary": entries[0] if entries else None, "decided_by": by, "position": position or UNDETERMINED,
+           "area": area, "client_role": role, **({"stands_with": stands_with} if stands_with else {})}
     rec["client_is"] = position or NOT_ESTABLISHED_IS
     state[KEY] = rec
     stamp(state)
-    role, side = of_record(rec)
+    role_, side = of_record(rec)
+    b_log = {"answer": got_b, **rb, **({"error": err_b} if err_b else {})}
+    if by == "a_only":
+        b_log["why_empty"] = rb.get("empty") or (B_EMPTY["none"] if not b else "")
     _vlog(EVENT, {**log, "reading_a": {"answer": got_a, "position": a["position"], "entries": a["entries"],
-                                       **({"error": err_a} if err_a else {})},
-                  "reading_b": {"answer": got_b, "position": b, "sentence": sb, "names_client": b_ok,
-                                **({"error": err_b} if err_b else {})},
-                  "reading_c": c_log, "checks": a["checks"], "dropped": a["dropped"], "decided_by": by,
-                  "position": rec["position"], "role": role, "side": side, "seconds": round(time.time() - t0, 2)})
+                                       "id_parse": a["id_parse"], **({"id_raw": a["id_raw"]} if a.get("id_raw") else {}),
+                                       "outside_area": a["outside_area"], **({"error": err_a} if err_a else {})},
+                  "reading_b": b_log, "reading_c": c_log, "checks": a["checks"], "dropped": a["dropped"],
+                  "self_contradiction": a["self_contradiction"], "interessati": a["interessati"],
+                  "stands_with": stands_with, "evidence_rule": a["evidence_rule"], "decided_by": by,
+                  "position": rec["position"], "role": role_, "side": side, "seconds": round(time.time() - t0, 2)})
     return rec
+
+
+def side_words(position: str, area: str, stands_with: Optional[str] = None) -> str:
+    """The side line's words for a position in an area (A3), a third party's side after them (A4); "" none."""
+    words = (POSITION_WORDS_BY_AREA.get(area) or POSITION_WORDS_BY_AREA[AREA_UNKNOWN]).get(position, "")
+    if words and position == "terzo" and stands_with:
+        more = (STANDS_WORDS.get(area) or STANDS_WORDS[AREA_UNKNOWN]).get(stands_with, "")
+        words = f"{words}, {more}" if more else words
+    return words
 
 
 def side_line(state: Dict[str, Any]) -> str:
@@ -937,12 +1307,35 @@ def side_line(state: Dict[str, Any]) -> str:
     if rec.get("decided_by") == "no_client" or not rec.get("client"):
         return SIDE_LINE_NO_CLIENT
     from . import party_names
-    shown = party_names.label(rec["client"], "") if hasattr(party_names, "label") else rec["client"]
+    client = str(rec["client"])
+    role = str(rec.get("client_role") or "")
+    if role and _same(client, role):
+        shown = ROLE_NOUN_SHOWN.format(noun=client)
+    else:
+        shown = party_names.label(client, "") if hasattr(party_names, "label") else client
     pos = rec.get("position")
-    if pos not in POSITION_WORDS:
+    words = side_words(str(pos or ""), str(rec.get("area") or AREA_UNKNOWN), rec.get("stands_with"))
+    if not words:
         return SIDE_LINE_UNDETERMINED.format(client=shown)
     line = SIDE_LINE_UNSURE if rec.get("decided_by") == "low_confidence" else SIDE_LINE
-    return line.format(client=shown, position=POSITION_WORDS[pos])
+    return line.format(client=shown, position=words)
+
+
+def terzo_side(state: Optional[Dict[str, Any]]) -> str:
+    """A4: a third party's two-way side («difesa» standing with who resists, «attore» with who acts), for the readers
+    that need one (act_choice.side_reading); "" otherwise or with the switch off."""
+    if not always() or not isinstance((state or {}).get(KEY), dict):
+        return ""
+    rec = state[KEY]
+    if rec.get("position") != "terzo":
+        return ""
+    return STANDS_SIDE.get(str(rec.get("stands_with") or ""), "")
+
+
+def resists_in_penal(state: Optional[Dict[str, Any]]) -> bool:
+    """A4: a third party standing with the accused in a criminal case (writer_plan's order reads him as the accused's
+    side); False otherwise or with the switch off."""
+    return terzo_side(state) == "difesa" and (state or {}).get(KEY, {}).get("area") == AREA_PENAL
 
 
 def writer_rule(state: Dict[str, Any]) -> str:

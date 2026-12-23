@@ -913,6 +913,40 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **The side reading repaired, and the notes' self-test (79.19.40.61; part A under CLIENT_POSITION_ALWAYS, off; part B a
+  script).**
+  - **The area is read from the frame's rito, else the intake's.** The request blueprint holds no area of its own; the
+    intake's rito (what the blueprint is built with) is the fallback. «Misto» only when the two name different areas
+    (criminal and not); a civil claim from an offence that the frame and the intake both read as civil is «civile», and
+    «accusato» / «offeso» are then not offered.
+  - **A role noun is the client only when the case uses it.** «Legale dell'appaltatore» with no one named as
+    appaltatore: the client is «appaltatore» when a case sentence holds the noun (singular or plural), and every name
+    check compares on it; a noun the case never uses («legale di fiducia») gives no client from the request. A client
+    with a proper name is never matched by his role noun in Reading A («Sempronio, carabiniere» is not «i carabinieri»);
+    Readings B and C accept the noun as naming him.
+  - **A name from the blueprint, the frame or the model is kept if one content word of it (three letters or more) is
+    in the case or the request.** «Mario Bianchi» stands when the case says «Bianchi»; a name sharing no word is
+    discarded and logged.
+  - **The order of evidence adds one case the brief does not list:** a criminal proceeding the client started (his
+    complaint), with none against him and no conduct of his, reads «offeso» (rule 3).
+  - **«Undetermined» still happens** when no entry of Reading A survives its checks (the cited sentence names no one
+    it is about, a self-contradiction, every derived position outside the area) and Reading B is empty, unreadable,
+    outside the area, «nessun_assistito», or rests on a sentence that does not name the client.
+  - **A third party's side is two-way only for the line step, the act table and the plan's order.** Standing with who
+    resists: «difesa»; with who acts: «attore»; an interest of his own: neutral. In a criminal case a third party with
+    the accused is ordered by penalty as the accused is.
+  - **The notes' self-test runs the note steps alone.** Its sentences come from the case text with the asks read by
+    rule (intake.requested_blocks); the answer also adds the system's assumed sentences from the analysis, which the
+    tool does not run. One note a call unless `--batch-as-production N`; the answer batches 4 notes a call
+    (EACH_BATCH) in its ranking's order, so a verdict can differ with the notes beside it. `--with-meaning` ranks
+    among the loaded notes of the rito read from the case text alone (no frame). `--with-retrieval` runs round 1's
+    selection up to the pool (the analysis call, the selection, the method and regime candidates), not the first read's
+    search, the frame's queries or any gate. NOTE_FACTS_EACH is switched on for the tool when the env has it off (said
+    in the settings).
+  - **No limit on a note's text length.** The loader checks fields, 1-3 facts, at most 2 contrary facts, the status,
+    the leads, «yields_to», duplicate ids and (NOTE_BRANCHES) 2-4 branches of 1-2 «when»; it never measures «text».
+    Only the writer's budget step shortens a note, to its first paragraph, when the material is over its target; the
+    meaning profile reads the title and the facts only. No NOTE_TEXT_MAX setting was added.
 - **Whole sentences, fixed judging, the side always, companions by lift, outcomes need a fact, narrow lists, the writer's
   length (79.19.40.60; seven switches, off).**
   - **SENTENCES_WHOLE splits by marks, not by grammar.** A piece ends at the last «;», «:», dash or comma before 260

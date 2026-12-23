@@ -225,8 +225,8 @@ def risk(label: str, state: Dict[str, Any], rows: Sequence[Dict[str, Any]]) -> D
 
 def accused(state: Dict[str, Any]) -> bool:
     from . import client_position, request_blueprint
-    if client_position.role_side(state) is not None:
-        return client_position.client_is_now(state) == "accusato"
+    if client_position.role_side(state) is not None:     # 79.19.40.61 (A4): a third party with the accused too
+        return client_position.client_is_now(state) == "accusato" or client_position.resists_in_penal(state)
     got = request_blueprint.settled_role(state) or {}
     from .analysis_step import SIDE_DEFENCE
     return got.get("side") == SIDE_DEFENCE and str(got.get("family") or "").startswith("penale")

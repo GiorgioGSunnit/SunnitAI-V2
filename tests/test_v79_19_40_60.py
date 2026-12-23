@@ -331,13 +331,16 @@ def _always(monkeypatch, replies, sents=SENTS3, client="Marco Riva"):
     dicts = [{"id": i, "text": t, "source": "caso"} for i, t in sents]
     monkeypatch.setattr(CP, "sentence_dicts", lambda state: dicts)
     monkeypatch.setattr(CP, "frame_parties", lambda state: [])
-    monkeypatch.setattr(CP, "client_by_code", lambda state, d: (client, "legale") if client else ("", ""))
+    # 79.19.40.61: the request's client by client_from_request; Reading B's question built per area (system_b)
+    monkeypatch.setattr(CP, "client_from_request",
+                        lambda state, d: {"client": client, "kind": "legale", "role": ""} if client else {})
     monkeypatch.setattr(CP, "client_name", lambda state: "")
     asked = []
 
     def call(m, t):
         system = m[0].content
-        which = "A" if system == CP.SYSTEM_A else "B" if system == CP.SYSTEM_B else "C" if system == CP.SYSTEM_C \
+        which = "A" if system == CP.SYSTEM_A else "B" if system.startswith(CP.SYSTEM_B_HEAD) else "C" \
+            if system == CP.SYSTEM_C \
             else "N"
         asked.append(which)
         return json.dumps(replies.get(which, {}))
