@@ -2378,6 +2378,12 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
                           **({"bound": bound, "bound_record": bound_rec} if bound else {}),     # 79.19.40.55
                           **({"fallback_record": fallback_rec} if fallback_rec is not None else {}),
                           **({"lead_norms": list(row_norms.values())} if row_norms else {})}    # 79.19.40.55.1
+    from . import client_position       # 79.19.40.59 (part 1, CLIENT_POSITION): a procedure lead the other side's
+    if client_position.enabled():
+        state.pop(client_position.OPPONENT_KEY, None)
+        taken = client_position.take_opponent_leads(state, inp)
+        if taken:
+            out["opponent_action"] = taken
     if lead_as_defence_on():    # 79.19.40.57 (Repair 2, NOTE_LEAD_AS_DEFENCE): each offered lead's note and branch
         lead_from: Dict[str, Dict[str, Any]] = {}
         for x in lead_labels(applied) + list(branched.get("lead") or []) + \

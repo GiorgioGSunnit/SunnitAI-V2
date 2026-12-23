@@ -913,6 +913,12 @@ def client_side(frame: Optional[Dict[str, Any]], client: str = "", client_roles:
       4. else (no verified role, no side word anywhere, or both sides' words) -> neutral («why» empty).
     79.15.1's claimant() read «roles» (attore, ricorrente) on the ruolo only and «party_words» on the party only
     after no defendant ruolo; the brief's sets now read on both."""
+    from . import client_position       # 79.19.40.59 (part 1, CLIENT_POSITION): the record's side, nothing else
+    stamped = client_position.frame_side(frame)
+    if stamped is not None:
+        side = stamped.get("side")
+        return (side if side in (SIDE_CLAIMANT, SIDE_DEFENCE) else SIDE_NEUTRAL), \
+            f"posizione dell'assistito: {stamped.get('client_is')}"
     f = frame if isinstance(frame, dict) else {}
     if settled in (SIDE_CLAIMANT, SIDE_DEFENCE):       # 79.19.40.39 (part 3b): the role settled for the blueprint
         return settled, "ruolo stabilito"               # client decides first (request_blueprint.settle_role)

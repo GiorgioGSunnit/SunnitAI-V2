@@ -1312,6 +1312,13 @@ def tier_of(label: str, given: Dict[str, Any]) -> str:
         return TIER_CONFIRMED if (given.get("procedural_grade") or {}).get(label) == 3 else TIER_POSSIBLE
     if label in (given.get("remedy") or []):       # 79.19.40.56 (REMEDY_BY_STAGE): the stage's remedy, code's choice
         return TIER_CONFIRMED
+    if label in (given.get("opponent_action") or []):      # 79.19.40.59 (part 1): the other side's action
+        return TIER_CONFIRMED
+    if label in (given.get("outcome") or []):              # 79.19.40.59 (part 5): an outcome's lead
+        return TIER_POSSIBLE
+    if label in (given.get("companion") or []):            # 79.19.40.59 (part 4): its main article's group
+        main = (given.get("companion_of") or {}).get(label)
+        return (tier_of(main, given) if main and main not in (given.get("companion") or []) else "") or TIER_POSSIBLE
     return ""
 
 
@@ -1446,6 +1453,9 @@ def status_line(label: str, given: Dict[str, Any], verified: Optional[Dict[str, 
     2, <the road>». v79.19.35.2 (row 153): an accused's lines by the defence relabel (defence_lines) -- the «Linea
     difensiva» DIFESA_STATUS, the accusation's line ACCUSA_STATUS, never «linea verificata (principale)»."""
     from .analysis_step import VERIFIED
+    if label in (given.get("opponent_action_all") or []):     # 79.19.40.59 (part 1, CLIENT_POSITION): whatever road
+        from .client_position import OPPONENT_STATUS
+        return OPPONENT_STATUS
     if label in (given.get("lines") or []):
         accusa, difesa = defence_lines(verified)
         if difesa and _key(difesa) == _key(label):
@@ -1473,6 +1483,12 @@ def status_line(label: str, given: Dict[str, Any], verified: Optional[Dict[str, 
     if label in (given.get("remedy") or []):                   # 79.19.40.56 (REMEDY_BY_STAGE)
         from .remedy_by_stage import REMEDY_STATUS
         return REMEDY_STATUS
+    if label in (given.get("outcome") or []):                  # 79.19.40.59 (part 5, WRITER_PLAN)
+        from .writer_plan import status as outcome_status
+        return outcome_status(label, given)
+    if label in (given.get("companion") or []):                # 79.19.40.59 (part 4, ARTICLES_IN_GROUPS)
+        from .article_groups import status as companion_status
+        return companion_status(label, given)
     if label in (given.get("grade3") or []):
         return "grado 3"
     if label in (given.get("procedural") or []):       # 79.19.40.39.1 (part 1): its record's grade, as before
@@ -2696,6 +2712,10 @@ def _offences_named(sentence: str, offences: Dict[str, Dict[str, Any]]) -> List[
     return out
 
 
+def _unmarked(sentence: str) -> str:
+    return sentence.replace(VERIFY_MARK, " ")
+
+
 def figure_issues(sentence: str, offences: Optional[Dict[str, Dict[str, Any]]]) -> List[Dict[str, Any]]:
     """[{kind «pena» | «prescrizione», articles, said, code}] -- the figures of a sentence its offence's text does not
     give (see above); [] with no offence or no figure."""
@@ -3077,7 +3097,8 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
            dated: str = "", rulings: Sequence[str] = (), passages: Optional[Dict[str, str]] = None,
            rites: Sequence[Dict[str, Any]] = (), offences: Optional[Dict[str, Dict[str, Any]]] = None,
            no_terms: bool = False, figures: Optional[Dict[str, Any]] = None,
-           drop: Sequence[str] = (), caselaw: bool = False) -> Tuple[str, Dict[str, Any]]:
+           drop: Sequence[str] = (), caselaw: bool = False,
+           established: Optional[Dict[str, Any]] = None) -> Tuple[str, Dict[str, Any]]:
     """The four code checks on the prose: (the text as printed, {"articles_removed": [...], "rulings_stripped": [...],
     "terms_flagged": [...], "terms_unmarked_by_known": [...], "facts_contested": [...]}). v79.19.10 (item 1):
     terms_unmarked_by_known {terms, sentence} -- the terms absent from the rendered section that the known text (the
@@ -3102,6 +3123,8 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
     known_norm = _norm(known)
     ctx = date_context(dated or f"{known or ''}\n{rendered or ''}")
     log: Dict[str, Any] = empty_log()
+    if established is not None:         # 79.19.40.59 (part 3, FACTS_ESTABLISHED): the marks the old test would add
+        log["established_tags"] = {"before": 0, "after": 0}
     if rulings:
         log["rulings_cited"] = []
     if caselaw:                         # 79.19.40.33 (part 3): UNSOURCED_CASELAW
@@ -3283,10 +3306,21 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                 log["terms_removed"].append({"terms": list(dict.fromkeys(missing)), "sentence": stripped[:200]})
                 dropped(stripped)
                 continue
+            counting = established is not None and not stripped.endswith(VERIFY_MARK)    # 79.19.40.59 (part 3)
+            if counting:
+                from .facts_established import figure_known
+                would = bool(missing) or bool(figure_issues(stripped, offences) if offences else [])
+                missing = [t for t in missing if not figure_known(t, established)]
+                log["established_tags"]["before"] += int(would)
             if missing and not stripped.endswith(VERIFY_MARK):
                 log["terms_flagged"].append({"terms": list(dict.fromkeys(missing)), "sentence": stripped[:200]})
                 stripped = f"{stripped} {VERIFY_MARK}"
             issues = figure_issues(stripped, offences) if offences else []
+            if issues and established is not None:      # 79.19.40.59 (part 3): a pena every figure of which is known
+                from .facts_established import figure_known
+                issues = [] if figure_known(_unmarked(stripped), established) else issues
+            if counting and (missing or issues):
+                log["established_tags"]["after"] += 1
             if issues:                  # v79.19.37 (A): a pena or a prescription the article does not give
                 log["pena_flagged"].append({"issues": issues, "sentence": stripped[:200]})
                 if not stripped.endswith(VERIFY_MARK):
@@ -4035,6 +4069,18 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     from . import fit_feed                              # 79.19.40.39 (parts 1b, 1e): what the fit check approved
     given_material = fit_feed.writer_material(state, given_material)
     given_material = remedy_material(state, given_material)        # 79.19.40.56 (REMEDY_BY_STAGE)
+    # 79.19.40.59 (parts 1, 4, 5): the other side's actions, the plan's outcome leads, the companions -- every switch
+    # off: the material unchanged, no plan, no group
+    from . import article_groups, client_position, facts_established, found_listed, writer_plan
+    held59 = REMEDY_HELD_KEYS + ("remedy",)
+    given_material = client_position.material(state, given_material, held59)
+    plan59 = writer_plan.build(state, verified, list(rows or []) + reserve_rows(state)) if writer_plan.enabled() \
+        else None
+    groups59 = article_groups.groups(state, verified, plan59, case)
+    writer_plan.with_companions(plan59, groups59)
+    given_material = writer_plan.into_material(given_material, plan59, held59 + ("opponent_action",))
+    given_material = article_groups.into_material(given_material, groups59, held59 + ("opponent_action", "outcome"))
+    found_listed.store(state, verified, plan59, groups59)
     # 79.19.37.1 (addendum, «B»): the same unit's articles that limit a line or a «Confermato», under «Confermati»
     limiting_rows = limiting_material(state, given_material, list(rows or []) + reserve_rows(state), limits, fetch)
     # v79.19.13: and the grade-2 records a road hands over (article_labels' order)
@@ -4045,14 +4091,19 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
               + given_material.get("procedural", [])                        # 79.19.40.39.1 (part 1)
               + given_material.get("general_part_possible", [])             # v79.19.35.1: the «Possibili»'s
               + given_material.get("distinction_note", [])                  # 79.19.40.23
-              + given_material.get("remedy", []))                           # 79.19.40.56
+              + given_material.get("remedy", [])                            # 79.19.40.56
+              + given_material.get("opponent_action", [])                   # 79.19.40.59 (part 1)
+              + given_material.get("outcome", [])                           # 79.19.40.59 (part 5)
+              + given_material.get("companion", []))                        # 79.19.40.59 (part 4)
     # v79.19.10 (item 2): a general-part article's row may be in the reserve only (general_part_grading reads both);
     # v79.19.13: a grade-2 record's too
     road_rows = given_material["grade2"] + given_material.get("contract_type", []) \
         + given_material.get("distinction_note", []) \
         + given_material.get("approved", []) \
         + given_material.get("procedural", []) \
-        + given_material.get("remedy", [])  # v79.19.28: and the type's; 79.19.40.23: a note's; .39: approved; .56
+        + given_material.get("remedy", []) \
+        + given_material.get("opponent_action", []) + given_material.get("outcome", []) \
+        + given_material.get("companion", [])  # v79.19.28: the type's; .23: a note's; .39: approved; .56; .59
     wanted = {_key(x) for x in general_part_labels(verified)} | {_key(x) for x in road_rows}
     have = {_row_key(r) for r in rows or [] if r.get("_article")}
     extra = [r for r in reserve_rows(state) if r.get("_article") and _row_key(r) in wanted - have]
@@ -4063,14 +4114,25 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     if missing:
         extra += graph_rows(missing, fetch)
     extra += limiting_rows
+    cut59: Dict[str, str] = {}
+    if given_material.get("companion"):     # 79.19.40.59 (part 4): a companion repealed or not in force goes
+        cut59 = article_groups.gone(list(rows or []) + extra, given_material["companion"], case)
+        if cut59:
+            given_material = {**given_material, "companion": [x for x in given_material["companion"]
+                                                               if x not in cut59]}
+            labels = [x for x in labels if x not in cut59]
     keep = given_material.get("distinction_note", []) if note_fetch_to_writer() else []      # 79.19.40.27 (part 2)
     keep = list(keep) + list(given_material.get("remedy", []))     # 79.19.40.56: the remedy never left out
+    keep += list(given_material.get("opponent_action", [])) + list(given_material.get("outcome", [])) \
+        + list(given_material.get("companion", []))                 # 79.19.40.59: never left out by the total
     texts = article_texts(labels, list(rows or []) + extra, records, keep)
     pairs_block = ""
     from . import article_pairs         # 79.19.40.48 (ARTICLE_PAIRS, part 3): before annotate -- a ruling source the
     if article_pairs.enabled():         # corpus holds joins the rulings record the passages are read from
         pairs_block = article_pairs.for_writer(state, [t["label"] for t in texts if t.get("text")])
     texts = annotate(texts, given_material, verified, state)      # v79.19.20: status, elements, checked passages
+    if given_material.get("companion"):         # 79.19.40.59 (part 4): each companion after its main article
+        texts = article_groups.order_texts(texts, given_material)
     note_log = distinction_material(given_material, texts)        # 79.19.40.23: a note's article the graph lacks
     note = distinction_notes_block(state)
     from . import remedy_by_stage       # 79.19.40.56 (REMEDY_BY_STAGE): the remedy's block ("" none or off)
@@ -4090,6 +4152,15 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     # 79.19.40.39 (part 1e); 79.19.40.40 (part 3c): the form's own number (WRITER_MUST_ADDRESS_FORM, 0: none)
     must = [x for x in fit_feed.must_address(state, given_material, form=bool(form)) if x in given]
     charged = charged_labels(state)     # 79.19.40.41 (part 2b): only these are charged
+    est59: Optional[Dict[str, Any]] = None      # 79.19.40.59 (part 3, FACTS_ESTABLISHED): the case's facts, the results
+    est_block = ""
+    if facts_established.enabled():
+        est_found, est_results = facts_established.facts(state, case), facts_established.computed(rendered)
+        est_block = facts_established.block(est_found, est_results)
+        est59 = facts_established.record(est_found, est_results)
+    plan_block = writer_plan.block(plan59)      # 79.19.40.59 (part 5, WRITER_PLAN): "" with no plan
+    rules59 = (facts_established.RULE if est59 is not None else "") + (writer_plan.RULE if plan59 else "") \
+        + (article_groups.RULE if given_material.get("companion") else "")
 
     def make_human(ts: Sequence[Dict[str, Any]]) -> str:      # 79.19.40.33 (part 1): rebuilt after a context cut
         out = human_message(case, ts, rendered, questions_line(state) or asked_line(state), reference,   # v79.19.16:
@@ -4103,6 +4174,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         out += f"\n\n{CHARGE_UNREAD_WRITER}" if (state or {}).get("charge_unread") and not charged else ""  # .43 (1)
         out += f"\n\n{remedy_block}" if remedy_block else ""           # 79.19.40.56 (REMEDY_BY_STAGE)
         out += f"\n\n{secondary_block}" if secondary_block else ""     # 79.19.40.58 (SECONDARY_ARGUED)
+        out += f"\n\n{est_block}" if est_block else ""               # 79.19.40.59 (part 3, FACTS_ESTABLISHED)
+        out += f"\n\n{plan_block}" if plan_block else ""             # 79.19.40.59 (part 5, WRITER_PLAN)
         return out + (f"\n\n{PROCEDURE_HEADING}:\n{PROCEDURE_NONE_WRITER}" if no_procedure else "")
     human = make_human(texts)
     sources = given_rulings(texts)                 # v79.19.33: the checked rulings given as sources
@@ -4142,6 +4215,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         system = system + PARERE_ISTITUTI_OPENING
     if must:                                    # 79.19.40.39 (part 1e): each «sì» argued or set aside; .39.1 (part
         system = system + (fit_feed.MUST_ADDRESS_RULE_FORM if form else fit_feed.MUST_ADDRESS_RULE)   # 5a): the form too
+    system += rules59                           # 79.19.40.59 (parts 3, 4, 5): "" with the switches off
     # 79.19.40.57 (Repair 1, no switch): the whole prompt measured against the window, trimmed by priority when over
     from . import writer_context
     must_all = list(must)
@@ -4168,6 +4242,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
             sy = sy + PARERE_ISTITUTI_OPENING
         if mu:
             sy = sy + (fit_feed.MUST_ADDRESS_RULE_FORM if form else fit_feed.MUST_ADDRESS_RULE)
+        sy += rules59                           # 79.19.40.59
         return {"system": sy, "human": hu, "given": g, "to_cover": tc, "cover": cv, "must": mu, "sources": src,
                 "on_rule_given": onr, "case_given": cg}
 
@@ -4179,6 +4254,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                       "grade2": list(given_material["grade2"]) + list(given_material.get("general_part_possible", []))
                       + [x for x in given_material.get("procedural", [])
                          if (given_material.get("procedural_grade") or {}).get(x) != 3]}
+    if given_material.get("companion"):         # 79.19.40.59 (part 4): cut first, down to the heading and first comma
+        context_groups["companion"] = list(given_material["companion"])
     short = ""
 
     def short_block() -> str:
@@ -4264,6 +4341,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                 ctx.update(fell_back=True, why=writer_context.WHY_OTHER_ERROR)
                 logger.warning("opinion_writer: the call failed: %s", error)
     writer_context.store(state, ctx)
+    article_groups.log(state, groups59, texts, cut59, ctx.get("cuts") or [])     # 79.19.40.59 (part 4)
     call_s = round(time.time() - t_call, 1)
     seen = reply_seen()                 # 79.19.40.30 (part 1): the last call's finish, cap and tokens (this thread's)
     returned = raw                      # 79.19.40.34 (part 2): the draft as the writer returned it
@@ -4273,14 +4351,20 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
             and not form:
         raw, cut, seen, line_check = rematch_line(returned, raw, cut, seen, plan_line(verified), given, messages,
                                                   limit, call)
+    plan_checked: Dict[str, Any] = {}   # 79.19.40.59 (part 5, WRITER_PLAN): a section per outcome, one re-ask
+    rewrites59 = writer_plan.skipped() if plan59 else []
+    if plan59 and claims is None and raw.strip():
+        plan_checked = writer_plan.run_check(plan59, raw, messages, limit, call or _default_call)
+        raw = plan_checked["raw"]
     from . import must_use              # 79.19.40.50 (WRITER_MUST_USE): the required articles, one rewrite at most
     # 79.19.40.54 (WRITER_LINE_HOLDS): the client's line opens the main-line section -- the same one rewrite
     # 79.19.40.56 (REMEDY_BY_STAGE): and the remedy's section -- the same one rewrite
     if (must_use.enabled() or must_use.line_holds_on() or remedy_by_stage.pending(state) is not None) and raw.strip() \
-            and not form:
+            and not form and not plan59:   # 79.19.40.59 (part 5): with the plan, no rewrite
         raw = must_use.apply(state, verified, raw, given, texts, case, call, limit)
-    if secondary_argued.enabled():      # 79.19.40.58 (SECONDARY_ARGUED): the missing secondary paragraphs, one call --
-        raw = secondary_argued.apply(state, verified, raw, texts, case, call, limit)    # every check below reads them
+    if secondary_argued.enabled() and not plan59:      # 79.19.40.58 (SECONDARY_ARGUED): the missing secondary
+        raw = secondary_argued.apply(state, verified, raw, texts, case, call, limit)    # paragraphs, one call
+    writer_plan.log(state, plan59, plan_checked, rewrites59)
     flagged: List[str] = []
     srcs_of_claims = claims.pop("_srcs", []) if claims is not None else []
     if claims is not None and raw.strip():      # v79.19.30: a legal statement no kept claim holds, marked
@@ -4295,8 +4379,13 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                        offences=state.get("offence_procedure"), no_terms=bool(no_procedure),
                        figures=figures_context(rendered, case, "\n".join([case, rendered] + list(sources)))
                        if fixed else None, drop=(claimed or {}).get("remove") or (),
-                       caselaw=caselaw_on()) \
+                       caselaw=caselaw_on(),
+                       established=facts_established.known([case, rendered] + [str(t.get("text") or "")
+                                                                                for t in texts])
+                       if est59 is not None else None) \
         if raw.strip() else ("", empty_log())
+    if est59 is not None:               # 79.19.40.59 (part 3): the tags before and after, once
+        facts_established.log(est59, log)
     if form and text:                   # 79.19.40.37: both sections of the institutes form
         text = istituti_sections(text)
         text, log["istituti_items_removed"] = istituti_items(text, given)      # 79.19.40.38 (part 6c)

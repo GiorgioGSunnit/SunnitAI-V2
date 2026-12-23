@@ -913,6 +913,27 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **Client position, opinion for a case, established facts, groups, plan, found listed (79.19.40.59; six switches, off).**
+  - **CLIENT_POSITION: plain words decide a name.** A starter is accepted when the cited sentence shares a name word
+    with the starter or with a frame party sharing a name word with it: a starter named only by role («la società»)
+    with no name in the sentence is dropped. Two parties with a shared surname count as the same party. The side
+    comes from one entry (pending first): a client in two pending proceedings is read from the first the reply lists.
+    The opponent-action rule reads the code of procedure from the lead's law (c.p.c. for civil suits and enforcement,
+    c.p.a., c.p.p.); a special law's procedure is not recognised.
+  - **CLIENT_POSITION without a blueprint client** uses the frame's «cliente»; with neither, every «started it» and
+    «started against» answer is dropped and the position is «non accertata».
+  - **CASE_GETS_OPINION needs `REQUEST_TYPES`** (it acts in `request_blueprint.applied`). An act asked with a case is
+    answered with the opinion too.
+  - **FACTS_ESTABLISHED compares values, not meaning.** A figure counts as known when the same number appears anywhere
+    in the case, the block or a handed text: a figure of the case reused for another fact is not tagged.
+  - **ARTICLES_IN_GROUPS: co-cited companions exist only for main articles with a `co_cited_lines` log** (the verified
+    lines). A companion another road already hands keeps its road, status and place (not moved beside its main
+    article). The steps listed as `exempted_from` are read from their traces (record `dropped`, the grade funnel, the
+    fit's «no», the general-part gate's list); a step that leaves no trace is not listed.
+  - **WRITER_PLAN's section check** looks for a section of the body citing each outcome's lead (`must_use.sections`):
+    one section citing two leads counts for both. With a plan the claims path (`CLAIMS_FIRST`) is not checked.
+  - **FOUND_LISTED prints no ruling date** while `rulings.PRINT_DATES` is off (row 141). A companion that is not a
+    record gets no rulings (rulings_for_record builds on records only).
 - **The secondary set argued (79.19.40.58; SECONDARY_ARGUED, off).**
   - **An act request is read three ways.** The recipe's form «atto», the intake's form «atto» (answered with the
     opinion when `ACT_DRAFTING` is off) or the blueprint's «asked» «atto»: the switch does nothing. A parere with also

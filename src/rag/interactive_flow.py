@@ -8318,10 +8318,17 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
         posture["stage"] = state["posture"].get("stage", posture.get("stage"))
         # 79.19.40.39 (part 2b / 3b): the blueprint client's role settled once -- the line step's side, the header and
         # the act table read it (request_blueprint.settle_role; never «neutro»)
-        if _isolated("request_blueprint_role", lambda: _bp_mod.settle_role(state), None):
+        from . import client_position as _cp_mod      # 79.19.40.59 (part 1, CLIENT_POSITION): the record, not a reading
+        if not (_cp_mod.enabled() and isinstance(state.get(_cp_mod.KEY), dict)) and \
+                _isolated("request_blueprint_role", lambda: _bp_mod.settle_role(state), None):
             posture["role"] = state["posture"].get("role", posture.get("role"))
             posture["role_why"] = state["posture"].get("role_why", posture.get("role_why"))
             posture["family"] = state["posture"].get("family", posture.get("family"))     # 79.19.40.39.1 (part 2)
+    from . import client_position as _cp_mod2      # 79.19.40.59 (part 1, CLIENT_POSITION): every consumer's side
+    if _cp_mod2.enabled() and isinstance(state.get(_cp_mod2.KEY), dict) and \
+            _isolated("client_position_settle", lambda: _cp_mod2.settle(state), None):
+        posture["role"] = state["posture"].get("role", posture.get("role"))
+        posture["role_why"] = state["posture"].get("role_why", posture.get("role_why"))
     _log("posture", posture)
     if not client and not assumption:   # 79.19.40.43 (part 2): no client from the frame, a role settled -- the side said
         assumption = _isolated("client_side_line", lambda: side_only_line(state, posture), "") or ""
@@ -10428,6 +10435,19 @@ def writer_rulings(state: Dict[str, Any], verified: Optional[Dict[str, Any]], ro
                  if isinstance(x, dict) and x.get("id") and x.get("source") != "sistema"]
     checked, log = rulings_mod.check_against_case(record, sentences, call)
     log["articles"] = labels
+    from . import found_listed      # 79.19.40.59 (part 6, FOUND_LISTED): the main articles and companions the labels
+    extra = _isolated("found_listed_labels", lambda: found_listed.extra_labels(state, verified, labels, rows), []) \
+        if found_listed.enabled() else []     # miss -- their own build, its rulings past the filters kept alone
+    if extra:
+        ectx = {"records": {k: records[k] for k in extra}, "circumstances": {}, "case": case,
+                "candidates": [dict(STEP_ASIDE_NO_CANDIDATE)], "assessment": {},
+                "similar_rulings": similar_rulings(state)}
+        passage_ctx(ectx, state)
+        more = _isolated("found_listed_build", lambda: (build or rulings_record)(ectx, rows), None) or {}
+        if more.get(found_listed.AFTER_FILTERS):
+            checked = {**checked, found_listed.AFTER_FILTERS: {**(checked.get(found_listed.AFTER_FILTERS) or {}),
+                                                               **more[found_listed.AFTER_FILTERS]}}
+        log["found_listed_extra"] = extra
     state["rulings_record"], state["rulings_check"] = checked, log
     _log("rulings_check", log)
     funnel_add(state, record, log)      # 79.19.40.30 (part 3a)
@@ -10532,6 +10552,10 @@ def writer_rulings_after_step(state: Dict[str, Any], verified: Optional[Dict[str
         record["on_rule_pool"] = {**(before.get("on_rule_pool") or {}), **(after.get("on_rule_pool") or {})}
     if "line_pool" in before or "line_pool" in after:             # 79.19.40.33 (part 1): both builds' fixed sets
         record["line_pool"] = {**(before.get("line_pool") or {}), **(after.get("line_pool") or {})}
+    from . import found_listed          # 79.19.40.59 (part 6, FOUND_LISTED): both builds' rulings past the filters
+    if found_listed.AFTER_FILTERS in before or found_listed.AFTER_FILTERS in after:
+        record[found_listed.AFTER_FILTERS] = {**(before.get(found_listed.AFTER_FILTERS) or {}),
+                                              **(after.get(found_listed.AFTER_FILTERS) or {})}
     if before.get("on_rule_checked") or after.get("on_rule_checked"):   # 79.19.40.32 (part 2b): both checks' third
         record["on_rule_checked"] = True                                # answers
         record["on_rule_ok"] = list(before.get("on_rule_ok") or []) + list(after.get("on_rule_ok") or [])
@@ -10861,8 +10885,14 @@ def opinion_answer(state: Dict[str, Any], page: str, rows: Sequence[Dict[str, An
     from . import corpus_laws, opinion_writer
     op = dict(state.get("opinion_writer") or {})
     unavailable = str((op.get("procedure_unavailable") or {}).get("line") or "")     # 79.19.40.12 (F)
+    from . import found_listed          # 79.19.40.59 (part 6): the rulings past the filters, before the record is cut
+    after59 = (state.get("rulings_record") or {}).get(found_listed.AFTER_FILTERS) if found_listed.enabled() else None
     text = step_aside_answer(state, opinion_writer.final_text(op.get("text") or "", rendered, unavailable), rows, case,
                              rendered)
+    from . import client_position       # 79.19.40.59 (part 1, CLIENT_POSITION): no verified position, said in one line
+    unsettled = client_position.not_established_line(state)
+    if unsettled and text:
+        text = f"{unsettled}\n\n{text}"
     titles: List[Dict[str, str]] = []
     text = corpus_laws.cite_titles(text, titles, op.get("articles") or [])     # 79.19.40.12 (G): the given labels
     from . import followup, opinion_note    # 79.19.40 (OPINION_NOTE): the note above, the closing line under -- by code
@@ -10884,6 +10914,8 @@ def opinion_answer(state: Dict[str, Any], page: str, rows: Sequence[Dict[str, An
         note_log: Dict[str, Any] = {}
         text = _isolated("opinion_note", lambda: opinion_note.apply(text, state, note_log), text) or text
         _log("opinion_note", note_log)
+    if found_listed.enabled():      # 79.19.40.59 (part 6, FOUND_LISTED): the two code blocks, before the sources
+        text = _isolated("found_listed", lambda: found_listed.apply(state, text, after59), text) or text
     from . import law_currency      # 79.19.40.11 (item 3, SOURCES_CURRENCY): the sources block, last -- by code
     state.pop("sources_block", None)
     if law_currency.enabled():
@@ -13665,10 +13697,15 @@ def hold_frame(state: Dict[str, Any]) -> None:
     read's institution the frame's (frame_institution, when the analysis ran without it). Flag off: nothing."""
     from . import case_frame
     got = (state.get("intake") or {}).pop("case_frame", None) if isinstance(state.get("intake"), dict) else None
+    from . import client_position       # 79.19.40.59 (part 1, CLIENT_POSITION): the position, read once, at intake
     if not case_frame.enabled() or not isinstance(got, dict):
+        if client_position.enabled():
+            _isolated("client_position", lambda: client_position.run(state))
         return
     state["case_frame"] = got
     case_frame.settle(state)            # v79.19.0 (item 2): state["frame"], the corrected frame, written once
+    if client_position.enabled():       # before any reader of the frame's role
+        _isolated("client_position", lambda: client_position.run(state))
     if isinstance(state.get("analysis"), dict):     # the extraction's «posizione»: the frame role's side
         pos = case_frame.position(state, state["analysis"].get("posizione"), "analysis.posizione")
         if pos is not None:

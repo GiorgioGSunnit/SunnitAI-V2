@@ -890,6 +890,9 @@ def settle_role(state: Dict[str, Any], text: Optional[str] = None) -> Optional[D
 def settled_role(state: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """The role settle_role stored ({} with none or the switch off)."""
     got = (state or {}).get("role_settled")
+    from . import client_position       # 79.19.40.59 (part 1, CLIENT_POSITION): the record's, established or not
+    if client_position.role_side(state) is not None and isinstance(got, dict) and got.get("by") == client_position.EVENT:
+        return dict(got)
     return dict(got) if enabled() and isinstance(got, dict) and got.get("role") else {}
 
 
@@ -1247,6 +1250,42 @@ def recipe(blueprint: Dict[str, Any]) -> Dict[str, Any]:
     return {"asked": blueprint.get("asked"), "route": TODAY, "form": TODAY, "deliverable": ""}
 
 
+# --- 79.19.40.59 (part 2, CASE_GETS_OPINION, default off): a narrated case gets the opinion ------------------------------
+# With «given» «caso» the recipe is the opinion whatever «asked» says: the blueprint's «asked» becomes «parere» (the one
+# read kept in «asked_read»); an «asked» «istituti», or «istituti» among the parts or «also», adds «istituti» to «also» --
+# the opinion then opens with the short institutes section (opinion_writer.PARERE_ISTITUTI_OPENING, «## Istituti in
+# gioco», before the lines). The institutes form stays for a request with no case. Logged «case_gets_opinion» {asked,
+# given, recipe_before, recipe_after} for every request with a case. Off: nothing of this runs.
+CASE_OPINION_FLAG = "CASE_GETS_OPINION"
+CASE_OPINION_EVENT = "case_gets_opinion"
+
+
+def case_opinion_on() -> bool:
+    return _on(CASE_OPINION_FLAG)
+
+
+def case_opinion(bp: Dict[str, Any], log: bool = True) -> Dict[str, Any]:
+    """The blueprint with the opinion's «asked» when it gives a case (part 2); else as it is."""
+    if not isinstance(bp, dict) or bp.get("given") != "caso":
+        return bp
+    asked = bp.get("asked")
+    also = [x for x in bp.get("also") or [] if x != "parere"]
+    if asked == "istituti" or "istituti" in (bp.get("parts") or []):
+        also = list(dict.fromkeys(also + ["istituti"]))
+    out = {**bp, "asked": "parere", "also": also}
+    if asked != "parere":
+        out["asked_read"] = asked
+    if log:
+        from .verbose_logger import vlog
+
+        def shown(b: Dict[str, Any]) -> str:
+            r = recipe(b)
+            return f"{r.get('route')}/{r.get('form')}" + ("+" + "+".join(r.get("also")) if r.get("also") else "")
+        vlog(CASE_OPINION_EVENT, {"asked": asked, "given": bp.get("given"), "recipe_before": shown(bp),
+                                  "recipe_after": shown(out)})
+    return out
+
+
 def applied(result: Dict[str, Any], message: str, upload: str = "", refers_to_upload: bool = False,
             call: Optional[Callable[[List[Any]], str]] = None, settled: Optional[Dict[str, Any]] = None,
             log: bool = True) -> Dict[str, Any]:
@@ -1261,6 +1300,8 @@ def applied(result: Dict[str, Any], message: str, upload: str = "", refers_to_up
     the recipe: an act with ACT_DRAFTING off is the recipe's opinion, never a disagreement); settled: the user's reply
     (confirm_answer), read in place of the rules and the model. log False: no log line (scripts/blueprint_report.py)."""
     bp = read(message, upload, result, call, log=log, settled=settled)
+    if case_opinion_on():               # 79.19.40.59 (part 2, CASE_GETS_OPINION): a case gets the opinion
+        bp = case_opinion(bp, log=log)
     if object_decides_on() or settled:
         result = object_aligned(result, bp, upload, log=log)
     out = _recipe_applied(result, bp, upload, refers_to_upload)

@@ -1478,6 +1478,12 @@ _OFFENDED_ROLES = ("persona_offesa", "parte_civile", "querelante", "danneggiato"
 def _offender_side(frame: Dict[str, Any]) -> List[Dict[str, Any]]:
     """The frame's parties on the offender's side: the counterparty when the client is the offended party, else the
     client's own side (an accused client)."""
+    from . import client_position       # 79.19.40.59 (part 1, CLIENT_POSITION): the record's position
+    stamped = client_position.frame_side(frame)
+    if stamped is not None:
+        want = {"offeso": "controparte", "accusato": "cliente"}.get(str(stamped.get("client_is")), "")
+        return [p for p in (frame or {}).get("parti") or [] if isinstance(p, dict) and want
+                and (p.get("lato") or "") == want]
     role = str(((frame or {}).get("ruolo") or {}).get("valore") or "")
     want = "controparte" if role in _OFFENDED_ROLES else "cliente"
     return [p for p in (frame or {}).get("parti") or [] if isinstance(p, dict) and (p.get("lato") or "") == want]

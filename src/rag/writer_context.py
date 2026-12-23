@@ -51,6 +51,7 @@ CUT_LINE = "articolo della linea ridotto ai commi indicati"                     
 CUT_NOTE = "testo della nota ridotto alla riga del ramo e al primo paragrafo"                         # «bozza» (log)
 CUT_PAIRS = "blocco delle coppie di articoli"                                                        # «bozza» (log)
 CUT_OTHER = "altro articolo oltre le linee"                                                          # «bozza» (log)
+CUT_COMPANION = "articolo collegato ridotto all'intestazione e alla prima virgola"                   # «bozza» (log)
 CUT_REWRITE_REDUCED = "testo dell'articolo nella riscrittura ridotto ai commi indicati"              # «bozza» (log)
 CUT_REWRITE_OUT = "testo dell'articolo tolto dalla riscrittura (resta il riferimento)"               # «bozza» (log)
 CUT_ACT_NOTE = "nota nell'atto ridotta al primo paragrafo"                                           # «bozza» (log)
@@ -242,7 +243,9 @@ def trim(texts: List[Dict[str, Any]], note: str, pairs: str,
       (e) beyond the brief's list, still over: the pairs' block, then the other articles beyond the lines, the notes'
           «fetch» and the remedy, whole, the longest first.
     Never cut: the case, the lines' pointed commi, a branch line, the remedy's block and articles (groups["remedy"]),
-    the instruction. Still over after all: returned as it stands (the call is made)."""
+    the instruction. Still over after all: returned as it stands (the call is made). 79.19.40.59 (part 4,
+    ARTICLES_IN_GROUPS): before (a), the companions (groups["companion"]) each down to its heading and first comma, the
+    longest first; never cut whole by (a) or (e). No companion: as before."""
     from .opinion_writer import _key
     texts = [dict(t) for t in texts]
     cuts: List[Dict[str, Any]] = []
@@ -252,6 +255,7 @@ def trim(texts: List[Dict[str, Any]], note: str, pairs: str,
         return {_key(x) for x in groups.get(name) or []}
     lines, fetch, remedy, grade2 = keys("lines"), keys("fetch"), keys("remedy"), keys("grade2")
     never = lines | remedy
+    companion = keys("companion") - never           # 79.19.40.59 (part 4): empty with the switch off
 
     def step(what: str, article: str, change: Callable[[], None]) -> None:
         nonlocal now
@@ -272,7 +276,15 @@ def trim(texts: List[Dict[str, Any]], note: str, pairs: str,
 
     if now <= target:
         return texts, note, pairs, cuts, now
-    for t in by_length(lambda t: _key(t["label"]) in grade2 - never - fetch):          # (a)
+    if companion:                                                                      # (0) 79.19.40.59 (part 4)
+        from .article_groups import reduced as companion_reduced
+        for t in by_length(lambda t: _key(t["label"]) in companion):
+            if now <= target:
+                break
+            r = companion_reduced(str(t["text"]))
+            if r != str(t["text"]):
+                step(CUT_COMPANION, t["label"], lambda t=t, r=r: t.update(text=r, chars=len(r), reduced=True))
+    for t in by_length(lambda t: _key(t["label"]) in grade2 - never - fetch - companion):          # (a)
         if now <= target:
             break
         step(CUT_GRADE2, t["label"], out(t))
@@ -301,7 +313,7 @@ def trim(texts: List[Dict[str, Any]], note: str, pairs: str,
             nonlocal pairs
             pairs = ""
         step(CUT_PAIRS, "", no_pairs)
-    for t in by_length(lambda t: _key(t["label"]) not in never | fetch):
+    for t in by_length(lambda t: _key(t["label"]) not in never | fetch | companion):
         if now <= target:
             break
         step(CUT_OTHER, t["label"], out(t))

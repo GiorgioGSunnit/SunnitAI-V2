@@ -2914,6 +2914,11 @@ def bound(holder: Optional[Dict[str, Any]], field: str, posture: Optional[Dict[s
     -> the charge's label (None without an article; None too when the posture -- posture, else the holder's -- is
     penal and the article is no penal provision: the frame had no rito to check it against, the posture's decides --
     refused, logged charge_rito_dropped, the rules' charge fills it); istituto -> its words; quesiti -> the list."""
+    if field == "ruolo":                # 79.19.40.59 (part 1, CLIENT_POSITION): the record's role, or none
+        from . import client_position
+        cp = client_position.role_side(holder)
+        if cp is not None:
+            return cp[0] or None
     got = held(holder)
     if got is None:
         return None

@@ -2196,6 +2196,9 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
                                                                      if e["id"] == r.get("element_id")), "")}
     out = {"kept": [entry(r) for r in kept],
            "orientations": orientations, "landmarks": landmarks or {}, "log": log}
+    from . import found_listed      # 79.19.40.59 (part 6, FOUND_LISTED): every ruling past the filters, rank order
+    if found_listed.enabled():
+        out[found_listed.AFTER_FILTERS] = {k: [entry(r) for r in v] for k, v in graded.items()}
     if fixing:              # 79.19.40.33 (part 1): the rule-chosen set, every record article
         out["line_pool"] = line_pool
     if on_lines():          # 79.19.40.30 (part 3b): each article's rulings with a quoted passage, in the kept's order
