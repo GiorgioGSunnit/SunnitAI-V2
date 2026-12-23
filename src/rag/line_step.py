@@ -203,6 +203,7 @@ BRANCH_SUB_ROAD = "nota di distinzione: ramo non accertato dai fatti, al più «
 # 79.19.40.55 (NOTE_BRANCH_BOUND): the road of a bounding note's lead -- the «linea» is one of them
 BOUND_ROAD = "nota di distinzione: la linea è uno dei rami della nota"                               # «bozza»
 BOUND_EVENT = "line_note_bound"
+RECOMMENDED_ROAD = "nota di distinzione: raccomandata"          # 79.19.40.62 (NOTE_AUTHORITY)  # «bozza»
 BRANCH_SUB_EVENT = "line_note_branch_sub"
 # 79.19.40.55.1 (Repair 2): a branch not settled named «linea» while the chosen branch's lead is not offered -- kept
 BRANCH_SUB_KEPT = "tenuta: ramo scelto non offerto"                                                  # «bozza»
@@ -852,6 +853,14 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
     # 79.19.40.23 (DISTINCTION_NOTES): an applied note's «fetch» records the fit did not refuse (distinction_notes.apply)
     for art in (inp.get("distinction") or {}).get("articles") or []:
         add(find(art), str(roads.get("distinction") or "nota di distinzione"))
+    # 79.19.40.62 (NOTE_AUTHORITY, distinction_notes): a recommend note's leads -- added as the «fetch» ones (the fit's
+    # «no» held back as on any candidate), marked «note_recommended», kept in the six (pinned); never forced
+    for art in (inp.get("distinction") or {}).get("recommended") or []:
+        n = find(art)
+        add(n, str(roads.get("note_recommended") or RECOMMENDED_ROAD))
+        c = next((x for x in out + held_no if n is not None and x["article"] == n["article"]), None)
+        if c is not None:
+            c["note_recommended"] = True
     not_charged: List[Dict[str, Any]] = []      # 79.19.40.45.1 (part 1): approved offences a stated charge keeps out
     if approved_on:
         # 79.19.40.45 (part 1b): every article the fit approved -- any source, any grade -- the «sì» first, then the
@@ -994,7 +1003,7 @@ def line_candidates(inp: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dic
                 chosen.append(g)
             else:
                 pinned = [c for c in g if c.get("road") == settled_road or act_road(c) or c.get("note_lead")
-                          or c.get("note_bound")]
+                          or c.get("note_bound") or c.get("note_recommended")]
                 if pinned:
                     chosen.append(pinned)
         out = [c for g in chosen for c in g]

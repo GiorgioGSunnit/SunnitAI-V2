@@ -35,10 +35,12 @@ FULL_EVENT_KEYS = {"line_pool": None, "line_candidates": None, "line_candidate_o
 # cut by _emit to its first 100 characters of repr (79.19.40.59's five lines unreadable in the server log).
 JSON_EVENTS = {"client_position", "client_position_opponent_action", "articles_in_groups", "writer_plan",
                "found_listed", "facts_established",                                     # 79.19.40.59's lines
-               "sentences", "judging_fixed", "judging_unjudged", "writer_call"}         # 79.19.40.60's own
+               "sentences", "judging_fixed", "judging_unjudged", "writer_call",         # 79.19.40.60's own
+               "run_record"}                                                            # 79.19.40.62 (RUN_RECORD)
 # Printed whatever VERBOSE_LOGGING says: an exception the pipeline caught, with its traceback (v45d: a run failed with
 # only "'bool' object is not iterable" to go on).
-ALWAYS_EVENTS = {"pipeline_exception", "intake"}     # v61: the request's intake, whatever VERBOSE_LOGGING says
+ALWAYS_EVENTS = {"pipeline_exception", "intake",     # v61: the request's intake, whatever VERBOSE_LOGGING says
+                 "run_record"}                       # 79.19.40.62: logged only with RUN_RECORD on -- then always
 
 
 # What traces a run: scripts/diagnose_long.py's case logs carry these whatever VERBOSE_LOGGING says.

@@ -86,6 +86,17 @@ REASK_LAYOUT = ("Nella stesura precedente mancano le sezioni del piano. Scrivi d
 MIN_WORDS_SETTING = "WRITER_OUTCOME_MIN_WORDS"                # 79.19.40.60 (part 7, WRITER_LENGTH)
 RULE_MIN_WORDS = (" Ogni sezione di esito ha almeno {n} parole, costruite dai fatti a favore e contro e dagli articoli "
                   "collegati, mai ripetendo.")                                                      # «bozza»
+# 79.19.40.62 (part 1, NOTE_FACT_STATES with WRITER_PLAN): each note outcome's standing, printed after its facts line,
+# and one sentence after the rule when the plan holds a conditional outcome
+STANDING_MET, STANDING_COND, STANDING_CONTRA = "accertato", "condizionato", "contradicted"
+BLOCK_STANDING_MET = "- stato: accertato dai fatti del caso"                                        # «bozza»
+BLOCK_STANDING_COND = "- stato: condizionato; da accertare: {facts}"                                # «bozza»
+BLOCK_STANDING_COND_BARE = "- stato: condizionato"                                                  # «bozza»
+BLOCK_CONTRARY = "- fatti contrari enunciati: {facts}"                                              # «bozza»
+BLOCK_CONTRARY_ITEM = "{fact} ({sentence})"                                                         # «bozza»
+RULE_CONDITIONAL = (" Per ogni esito condizionato indica il fatto da accertare, che cosa segue se è accertato e che "
+                    "cosa segue se non lo è. Indica comunque la posizione oggi più solida sui fatti enunciati: è il "
+                    "primo esito del piano. Non presentare un esito condizionato come conclusione accertata.")  # «bozza»
 SKIPPABLE = (("WRITER_MUST_USE", "must_use", "enabled"), ("WRITER_LINE_HOLDS", "must_use", "line_holds_on"),
              ("REMEDY_BY_STAGE", "remedy_by_stage", "enabled"), ("SECONDARY_ARGUED", "secondary_argued", "enabled"))
 
@@ -123,6 +134,8 @@ def rule(plan: Optional[Dict[str, Any]]) -> str:
     n = outcome_min_words()
     if n:
         out += RULE_MIN_WORDS.format(n=n)
+    if any((o.get("standing") or {}).get("state") == STANDING_COND for o in plan.get("outcomes") or []):
+        out += RULE_CONDITIONAL         # 79.19.40.62 (part 1): only with a conditional outcome
     return out
 
 
@@ -175,7 +188,26 @@ def note_outcomes(state: Dict[str, Any]) -> List[Dict[str, Any]]:
                 continue
             out.append({"lead": str(b["lead"]), "label": str(b["label"]), "facts": facts, "note": nid,
                         "branch": b["id"], "chosen": got.get("chosen") == b["id"]})
+            if dn.states_on():          # 79.19.40.62 (part 1): the outcome's standing
+                out[-1]["standing"] = standing(note, b, out[-1], state)
     return out
+
+
+def standing(note: Dict[str, Any], branch: Dict[str, Any], outcome: Dict[str, Any], state: Dict[str, Any]
+             ) -> Dict[str, Any]:
+    """{state accertato | condizionato, depends_on [the note's unknown core facts, the branch's unknown «when» facts],
+    contradicted [{fact, sentence}: the soft contrary facts found]} -- accertato: the chosen branch of a full note."""
+    from . import distinction_notes as dn
+    run = state.get(dn.EACH_RUN) if isinstance(state.get(dn.EACH_RUN), dict) else {}
+    entry = (run.get("per_note") or {}).get(str(note.get("id") or "")) or {}
+    contradicted = [{"fact": str(x.get("fact") or ""), "sentence": str(x.get("sentence") or "")}
+                    for x in entry.get("contradicted_soft") or []]
+    if outcome.get("chosen") and entry.get("state") == dn.FULL:
+        return {"state": STANDING_MET, "depends_on": [], "contradicted": contradicted}
+    facts, _ = dn.facts_of(note)
+    depends = [facts[int(k[1:]) - 1] for k in entry.get("depends_on") or [] if 0 < int(k[1:]) <= len(facts)]
+    depends += [f["fact"] for f in outcome.get("facts") or [] if f.get("state") != MET]
+    return {"state": STANDING_COND, "depends_on": list(dict.fromkeys(depends)), "contradicted": contradicted}
 
 
 def line_outcomes(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -378,6 +410,16 @@ def block(plan: Optional[Dict[str, Any]]) -> str:
             lines.append(BLOCK_FACTS.format(facts="; ".join(
                 BLOCK_FACT_MET.format(fact=f["fact"].rstrip(".;: "), sentence=f["sentence"]) if f["state"] == MET
                 else BLOCK_FACT_NOT.format(fact=f["fact"].rstrip(".;: ")) for f in o["facts"])))
+        st = o.get("standing")
+        if st:                          # 79.19.40.62 (part 1): after the facts line
+            if st["state"] == STANDING_MET:
+                lines.append(BLOCK_STANDING_MET)
+            else:
+                lines.append(BLOCK_STANDING_COND.format(facts="; ".join(x.rstrip(".;: ") for x in st["depends_on"]))
+                             if st["depends_on"] else BLOCK_STANDING_COND_BARE)
+            if st.get("contradicted"):
+                lines.append(BLOCK_CONTRARY.format(facts="; ".join(BLOCK_CONTRARY_ITEM.format(
+                    fact=x["fact"].rstrip(".;: "), sentence=x["sentence"]) for x in st["contradicted"])))
         if o.get("companions"):
             lines.append(BLOCK_COMPANIONS.format(articles=", ".join(
                 f"art. {corpus_laws.cited_label(x)}" for x in o["companions"])))
@@ -464,7 +506,8 @@ def log(state: Dict[str, Any], plan: Optional[Dict[str, Any]], checked: Dict[str
     if not plan:
         return
     rec = {"outcomes": [{"lead": o["lead"], "label": o["label"], "facts": o["facts"], "companions": o["companions"],
-                         "risk": o.get("risk") or {}} for o in plan["outcomes"]],
+                         "risk": o.get("risk") or {}, **({"standing": o["standing"]} if "standing" in o else {})}
+                        for o in plan["outcomes"]],
            "order_by": plan["order_by"], "sections_found": checked.get("sections_found") or [],
            "reasked": bool(checked.get("reasked")), "rewrites_skipped": list(rewrites)}
     for k in ("missing_first", "missing_after"):

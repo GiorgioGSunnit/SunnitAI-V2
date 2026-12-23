@@ -176,7 +176,13 @@ SKIP_STATUS = "«status» «{status}»: draft o approved"
 SKIP_LEAD = "«lead» {article} non è in «groups» né in «fetch»"
 SKIP_YIELDS = "«yields_to» nomina un id sconosciuto: {ids}"
 SKIP_DUPLICATE = "id ripetuto nella cartella ({n} note): tutte escluse"
-_DIR_FILES: Dict[str, Dict[str, Any]] = {}       # {path: {"sig": (size, mtime_ns), "notes": [...], "skipped": [...]}}
+# 79.19.40.62 (part 1): «core» and «soft_not», checked whatever NOTE_FACT_STATES says («bozza»: the log, smoke_corpus)
+SKIP_CORE_SHAPE = "«core» non è una lista non vuota di numeri"                                      # «bozza»
+SKIP_SOFT_SHAPE = "«soft_not» non è una lista di numeri"                                            # «bozza»
+SKIP_INDEX_RANGE = "«{field}» {n} fuori da 1-{m}"                                                   # «bozza»
+SKIP_INDEX_REPEAT = "«{field}» ripete {n}"                                                          # «bozza»
+SKIP_SOFT_NO_NOT = "«soft_not» senza «not_facts»"                                                   # «bozza»
+_DIR_FILES: Dict[str, Dict[str, Any]] = {}     # {path: {"sig": (size, mtime_ns), "notes": [...], "skipped": [...]}}
 _DIR_MERGED: Dict[str, Any] = {}
 
 
@@ -231,6 +237,14 @@ def note_problem(note: Any) -> str:
         return SKIP_SHAPE.format(field="not_facts")
     if len(not_facts) > NOT_FACTS_MAX:
         return SKIP_NOT_FACTS.format(n=len(not_facts))
+    why = index_problem(note, "core", len(facts))           # 79.19.40.62 (part 1): whatever the switch
+    if why:
+        return why
+    if note.get("soft_not") is not None and not not_facts:
+        return SKIP_SOFT_NO_NOT
+    why = index_problem(note, "soft_not", len(not_facts))
+    if why:
+        return why
     if str(note.get("status") or "") not in STATUSES:
         return SKIP_STATUS.format(status=note.get("status") or "-")
     own = note_articles(note)
@@ -364,6 +378,39 @@ def facts_of(note: Dict[str, Any]) -> Tuple[List[str], List[str]]:
     if isinstance(note.get("facts"), list):
         return [str(x) for x in note["facts"]], [str(x) for x in note.get("not_facts") or []]
     return list(required_facts()[0].get(str(note.get("id")), [])), []
+
+
+def index_problem(note: Dict[str, Any], field: str, n: int) -> str:
+    """79.19.40.62 (part 1): the reason «core» (a non-empty list) or «soft_not» (a list) is not a list of whole numbers
+    from 1 to n, each once -- "" when absent (None) or right. A bool is not a number."""
+    value = note.get(field)
+    if value is None:
+        return ""
+    if not isinstance(value, list) or not all(isinstance(x, int) and not isinstance(x, bool) for x in value) or \
+            (field == "core" and not value):
+        return SKIP_CORE_SHAPE if field == "core" else SKIP_SOFT_SHAPE
+    seen: set = set()
+    for x in value:
+        if not 1 <= x <= n:
+            return SKIP_INDEX_RANGE.format(field=field, n=x, m=n)
+        if x in seen:
+            return SKIP_INDEX_REPEAT.format(field=field, n=x)
+        seen.add(x)
+    return ""
+
+
+def core_of(note: Dict[str, Any]) -> Tuple[List[str], List[str]]:
+    """79.19.40.62 (part 1): (the core fact keys, the soft contrary keys) -- «core» absent: every fact («F1», …);
+    «soft_not» absent: none. A value index_problem refuses reads as absent (a data-file note is not checked by the
+    loader)."""
+    facts, not_facts = facts_of(note)
+    core = note.get("core")
+    keys = [f"F{i}" for i in core] if core is not None and not index_problem(note, "core", len(facts)) else \
+        [f"F{i}" for i in range(1, len(facts) + 1)]
+    soft = note.get("soft_not")
+    softs = [f"N{i}" for i in soft] if soft is not None and not_facts and \
+        not index_problem(note, "soft_not", len(not_facts)) else []
+    return keys, softs
 
 
 def norm(label: Any) -> str:
@@ -727,6 +774,9 @@ def match(labels: Iterable[str], rito: str, limit: Optional[int] = MAX_APPLIED,
         log["by"] = {str(n["id"]): by.get(str(n["id"]), "groups") for n in applied}
         if fallback:
             log["facts_first_fallback"] = fallback
+    if each and isinstance(state, dict) and states_on():      # 79.19.40.62 (part 1): each judged note's state
+        log["states"] = {k: v["state"] for k, v in (each_run(state).get("per_note") or {}).items()
+                         if isinstance(v, dict) and v.get("state")}
     if each and isinstance(state, dict) and meaning_on():      # 79.19.40.55: the notes this call found by meaning
         log["by_meaning"] = meaning_ids
         rec = meaning_run(state)
@@ -1150,11 +1200,76 @@ def each_decide(got: Dict[str, Any]) -> Tuple[bool, str]:
     return True, ""
 
 
+# --- 79.19.40.62 (part 1, NOTE_FACT_STATES, default false; needs NOTE_FACTS_EACH): full / open / out ------------------
+# A note's «core» facts (1-based numbers; absent: every fact) are the ones it requires; its «soft_not» contrary facts
+# (absent: none) do not reject it when found. From the reply each_reply already parses (each_decide untouched):
+#   full -- every core fact has a sentence id, no hard contrary fact has one;
+#   open -- a fact (core or supporting) has one, a core fact is «no», no hard contrary fact has one;
+#   out  -- a hard contrary fact has one, or no fact has one.
+# A found soft contrary fact is recorded (contradicted, its sentence) and changes no state. An open note applies as
+# guidance only (apply); with NOTE_AUTHORITY the table decides (authority). Off: .61.
+STATES_FLAG = "NOTE_FACT_STATES"
+FULL, OPEN, OUT = "full", "open", "out"
+SUPPORTED, UNKNOWN, CONTRADICTED = "supported", "unknown", "contradicted"
+
+
+def states_on() -> bool:
+    """NOTE_FACT_STATES on, with NOTE_FACTS_EACH on (alone it does nothing)."""
+    from . import feature_flags
+    return feature_flags.enabled(STATES_FLAG, False) and each_on()
+
+
+def each_state(got: Dict[str, Any], note: Dict[str, Any]) -> Dict[str, Any]:
+    """{state, why, fact_states {F1: {state supported | unknown, sentence?, core}, N1: {state contradicted | unknown,
+    sentence?, soft}}, contradicted_soft [{key, fact, sentence}], depends_on [the unknown core keys]} from a parsed
+    reply ({facts, not_facts}: sid | «no»)."""
+    core, soft = core_of(note)
+    _, not_texts = facts_of(note)
+    facts = dict(got.get("facts") or {})
+    nots = dict(got.get("not_facts") or {})
+    fact_states: Dict[str, Dict[str, Any]] = {}
+    for k, v in facts.items():
+        fact_states[k] = {**({"state": SUPPORTED, "sentence": v} if v != NO else {"state": UNKNOWN}), "core": k in core}
+    hard: List[str] = []
+    contradicted_soft: List[Dict[str, str]] = []
+    for k, v in nots.items():
+        is_soft = k in soft
+        if v != NO:
+            fact_states[k] = {"state": CONTRADICTED, "sentence": v, "soft": is_soft}
+            if is_soft:
+                i = int(k[1:]) - 1
+                contradicted_soft.append({"key": k, "fact": not_texts[i] if 0 <= i < len(not_texts) else "",
+                                          "sentence": v})
+            else:
+                hard.append(f"{k} ({v})")
+        else:
+            fact_states[k] = {"state": UNKNOWN, "soft": is_soft}
+    missing = [k for k in core if facts.get(k, NO) == NO]
+    if not facts:
+        state, why = OUT, EACH_WHY_NO_FACTS
+    elif hard:
+        state, why = OUT, EACH_WHY_NOT.format(ids=", ".join(hard))
+    elif all(v == NO for v in facts.values()):
+        state, why = OUT, EACH_WHY_FACT.format(ids=", ".join(facts))
+    elif missing:
+        state, why = OPEN, ""
+    else:
+        state, why = FULL, ""
+    return {"state": state, "why": why, "fact_states": fact_states, "contradicted_soft": contradicted_soft,
+            "depends_on": missing if state == OPEN else []}
+
+
 def _note_sig(note: Dict[str, Any]) -> str:
     facts, not_facts = facts_of(note)
     branch = [f"{k} {f}" for k, f in branch_keys(note)]        # 79.19.40.53: a branch's facts asked too
+    # 79.19.40.62 (part 1): «core» and «soft_not» when the note has them, and NOTE_FACT_STATES when on (an entry
+    # decided by the other rule never reused); a note with neither, the switch off: .61's signature
+    more = ([f"core={note['core']}"] if note.get("core") is not None else []) + \
+        ([f"soft_not={note['soft_not']}"] if note.get("soft_not") is not None else []) + \
+        ([STATES_FLAG] if states_on() else [])
     return str(note.get("id")) + ":" + hashlib.sha1("\n".join(facts + ["--"] + not_facts + (["==="] + branch if branch
-                                                                                           else [])).encode(
+                                                                                           else [])
+                                                              + (["+++"] + more if more else [])).encode(
         "utf-8")).hexdigest()[:10]
 
 
@@ -1206,7 +1321,8 @@ def facts_each(state: Dict[str, Any], found: Sequence[Dict[str, Any]], have: Seq
             run["per_note"][str(note["id"])] = {"facts": {f"F{i}": NO for i in range(1, len(f) + 1)},
                                                 "not_facts": {f"N{i}": NO for i in range(1, len(nf) + 1)},
                                                 "applies": False, "why": FACTS_NO_CASE,
-                                                **({"branches": no_branches(note)} if branch_keys(note) else {})}
+                                                **({"branches": no_branches(note)} if branch_keys(note) else {}),
+                                                **({"state": OUT} if states_on() else {})}      # 79.19.40.62
     elif ask:
         t0 = time.time()
         batches = [ask[i:i + EACH_BATCH] for i in range(0, len(ask), EACH_BATCH)]
@@ -1263,7 +1379,8 @@ def facts_each(state: Dict[str, Any], found: Sequence[Dict[str, Any]], have: Seq
             run["failed"] = True
             run["error"] = error
             for note in ask:
-                run["per_note"][str(note["id"])] = {"applies": False, "why": FACTS_FAILED}
+                run["per_note"][str(note["id"])] = {"applies": False, "why": FACTS_FAILED,
+                                                    **({"state": OUT} if states_on() else {})}      # 79.19.40.62
             return {str(n["id"]): FACTS_FAILED for n in found}
         for (items, _, _), raw in zip(jobs, replies):
             read = each_reply(raw, items, known)
@@ -1274,6 +1391,12 @@ def facts_each(state: Dict[str, Any], found: Sequence[Dict[str, Any]], have: Seq
                     why = FACTS_UNSEEN
                 entry = {"facts": got["facts"], "not_facts": got["not_facts"], "applies": applies, "why": why,
                          **({"branches": got["branches"]} if "branches" in got else {})}      # 79.19.40.53
+                if states_on():         # 79.19.40.62 (part 1): full and open apply, the states recorded
+                    st = each_state(got, note)
+                    entry.update(applies=st["state"] in (FULL, OPEN),
+                                 why=FACTS_UNSEEN if not got["answered"] and got["facts"] else st["why"],
+                                 state=st["state"], fact_states=st["fact_states"],
+                                 contradicted_soft=st["contradicted_soft"], depends_on=st["depends_on"])
                 run["per_note"][str(note["id"])] = entry
                 if got["answered"]:
                     said[_note_sig(note)] = entry
@@ -1380,6 +1503,7 @@ BRANCH_WHY_NOT_JUDGED = "fatti dei rami non giudicati (NOTE_FACTS_EACH spento)" 
 BRANCH_WHY_FAILED = "chiamata dei fatti fallita"                                                     # «bozza» (log)
 BRANCH_WHY_BAD = "rami non validi, ignorati: {why}"                                                  # «bozza» (log)
 BRANCH_WHY_SECOND = "ramo «{bid}» accertato, ma la linea viene dalla nota «{first}»: il suo «lead» è subordinato"  # «bozza»
+BRANCH_WHY_CONTRADICTED = "ramo «{bid}» con tutti i fatti, ma fatti contrari enunciati ({facts}): nessuno scelto"  # «bozza» (log, .62)
 
 
 def branches_on() -> bool:
@@ -1467,8 +1591,11 @@ def no_branches(note: Dict[str, Any]) -> Dict[str, Dict[str, str]]:
 def branch_choice(note: Dict[str, Any], entry: Optional[Dict[str, Any]],
                   known: Optional[set] = None) -> Dict[str, Any]:
     """{branches {bid: {when {W1: sid | «no»}, met}}, chosen: bid | None, why}: a branch is met when every «when» has a
-    sentence id (one of «known», when given); exactly one met is chosen."""
+    sentence id (one of «known», when given); exactly one met is chosen. 79.19.40.62 (part 1, NOTE_FACT_STATES on):
+    each branch also {contradicted_by: the note's soft contrary facts found}; with any, no branch is chosen (one met:
+    why BRANCH_WHY_CONTRADICTED)."""
     got = (entry or {}).get("branches") or {}
+    soft = [dict(x) for x in (entry or {}).get("contradicted_soft") or []] if states_on() else None
     per: Dict[str, Dict[str, Any]] = {}
     met: List[str] = []
     for i, b in enumerate(branches_of(note), 1):
@@ -1478,9 +1605,12 @@ def branch_choice(note: Dict[str, Any], entry: Optional[Dict[str, Any]],
             sid = str(said.get(f"W{j}") or NO)
             when[f"W{j}"] = sid if sid != NO and (known is None or sid in known) else NO
         ok = all(v != NO for v in when.values())
-        per[b["id"]] = {"when": when, "met": ok}
+        per[b["id"]] = {"when": when, "met": ok, **({"contradicted_by": list(soft)} if soft is not None else {})}
         if ok:
             met.append(b["id"])
+    if len(met) == 1 and soft:          # 79.19.40.62: listed, never chosen
+        return {"branches": per, "chosen": None, "why": BRANCH_WHY_CONTRADICTED.format(
+            bid=met[0], facts=", ".join(f"{x['key']} ({x['sentence']})" for x in soft))}
     if len(met) == 1:
         return {"branches": per, "chosen": met[0], "why": BRANCH_WHY_ONE.format(bid=met[0])}
     why = BRANCH_WHY_NONE if not met else BRANCH_WHY_MANY.format(n=len(met), ids=", ".join(f"«{x}»" for x in met))
@@ -1497,10 +1627,13 @@ def branch_line(branch: Dict[str, Any], when: Dict[str, str], texts: Dict[str, s
 
 
 def branch_record(state: Dict[str, Any], applied: Sequence[Dict[str, Any]], log: Dict[str, Any],
-                  held: Optional[Callable[[str], bool]] = None) -> Dict[str, Any]:
+                  held: Optional[Callable[[str], bool]] = None,
+                  levels: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
     """apply (switch on): {per_note {id: branch_choice + why}, line_from, subordinate_from, lead [the line note's
     chosen «lead»], subordinate [the other branches' leads, the other notes' chosen ones], chosen_leads, lines {id:
-    BRANCH_LINE}} -- every note with branches the answer judged or applied; state BRANCHES_KEY."""
+    BRANCH_LINE}} -- every note with branches the answer judged or applied; state BRANCHES_KEY. 79.19.40.62: levels
+    (levels_for; {} or None: .61) -- only a settling level (fix, or None) settles the line (a chosen branch, a note
+    «lead»), only a «bound» level (or None) may bound it; a recommend or guide note's line is note_line's."""
     run = state.get(EACH_RUN) if isinstance(state.get(EACH_RUN), dict) else {}
     sents = _case_sentences(state)
     texts = dict(sents)
@@ -1527,7 +1660,12 @@ def branch_record(state: Dict[str, Any], applied: Sequence[Dict[str, Any]], log:
             got = {**got, "chosen": None, "why": BRANCH_WHY_NOT_APPLIED.format(
                 why=(log.get("why") or {}).get(nid) or str((entry or {}).get("why") or FACTS_UNSEEN))}
         per[nid] = got
-    chosen = [nid for nid in applied_ids if (per.get(nid) or {}).get("chosen")]
+    levels = levels or {}
+
+    def level(nid: str) -> Optional[str]:
+        return (levels.get(nid) or {}).get("level")
+    settling = [n for n in applied if level(str(n["id"])) in SETTLING]
+    chosen = [nid for nid in applied_ids if (per.get(nid) or {}).get("chosen") and level(nid) in SETTLING]
     line_from = chosen[0] if chosen else None
     lead: List[str] = []
     sub: List[str] = []
@@ -1547,13 +1685,14 @@ def branch_record(state: Dict[str, Any], applied: Sequence[Dict[str, Any]], log:
         sub += [b["lead"] for b in branches_of(note) if b["id"] != bid]
     lead_ids = {identity(x) for x in lead}
     # 79.19.40.55 (NOTE_BRANCH_BOUND): an applied note with none chosen bounds the line; its leads and the others'
-    settled = bool(chosen) or bool(note_lead() and lead_labels(applied))
+    settled = bool(chosen) or bool(note_lead() and lead_labels(settling))
     settling_not_held: List[str] = []
     if held is not None and settled and bound_on():     # 79.19.40.57 (Repair 3, NOTE_BOUND_NEEDS_HELD)
-        settling = list(dict.fromkeys(list(lead) + (lead_labels(applied) if note_lead() else [])))
-        if not any(held(x) for x in settling):
-            settled, settling_not_held = False, settling
-    bound = bound_choice(per, applied_ids, by_id, settled) if bound_on() else {}
+        leads_ = list(dict.fromkeys(list(lead) + (lead_labels(settling) if note_lead() else [])))
+        if not any(held(x) for x in leads_):
+            settled, settling_not_held = False, leads_
+    bound = bound_choice(per, [x for x in applied_ids if level(x) in (BOUND, None)], by_id, settled) \
+        if bound_on() else {}
     if bound and settling_not_held:
         bound["settling_not_held"] = settling_not_held
     if bound:
@@ -1565,6 +1704,15 @@ def branch_record(state: Dict[str, Any], applied: Sequence[Dict[str, Any]], log:
         if identity(x) not in lead_ids and identity(x) not in seen:
             seen.add(identity(x))
             subordinate.append(x)
+    if levels:                  # 79.19.40.62: a recommend or guide note's line above its text
+        run_ = state.get(EACH_RUN) if isinstance(state.get(EACH_RUN), dict) else {}
+        for note in applied:
+            nid = str(note["id"])
+            if level(nid) in (RECOMMEND, GUIDE):
+                entry = (run_.get("per_note") or {}).get(nid)
+                got_line = note_line(note, level(nid), per.get(nid) or branch_choice(note, entry, known), entry, texts)
+                if got_line:
+                    lines[nid] = got_line
     rec = {"per_note": per, "line_from": line_from, "subordinate_from": [x for x in chosen if x != line_from],
            "lead": lead, "subordinate": subordinate, "chosen_leads": list(dict.fromkeys(chosen_leads)),
            "lines": lines, **({"bound": bound} if bound else {})}
@@ -1839,6 +1987,7 @@ BOUND_KEY = "distinction_note_bound"
 BOUND_LOGGED = "_note_branch_bound_logged"
 BOUND_WHY_NONE = "nessun ramo"
 BOUND_WHY_MANY = "più rami"
+BOUND_WHY_CONTRADICTED = "un ramo con fatti contrari enunciati"                                   # «bozza» (log, .62)
 BOUND_LINE = "Il caso rientra in questa distinzione; la linea va scelta tra: {choices}."                 # «bozza»
 BOUND_CHOICE = "{label} ({lead})"
 BOUND_NOT_BRANCHES = "NOTE_BRANCHES spento: nessun ramo letto"                                       # «bozza» (log)
@@ -1933,8 +2082,11 @@ def bound_choice(per: Dict[str, Dict[str, Any]], applied_ids: Sequence[str], by_
         if not p or note is None or p.get("chosen"):
             continue
         met = [bid for bid, v in (p.get("branches") or {}).items() if v.get("met")]
-        if p.get("why") == BRANCH_WHY_NONE:
-            eligible.append((nid, BOUND_WHY_NONE, list(branches_of(note)), []))
+        contradicted = any((v or {}).get("contradicted_by") for v in (p.get("branches") or {}).values())
+        if p.get("why") == BRANCH_WHY_NONE or (contradicted and len(met) == 1):
+            # 79.19.40.62: one branch met with a soft contrary fact found -- bound to every branch, as none met
+            eligible.append((nid, BOUND_WHY_CONTRADICTED if contradicted and p.get("why") != BRANCH_WHY_NONE
+                             else BOUND_WHY_NONE, list(branches_of(note)), []))
         elif len(met) >= 2 and p.get("why") == BRANCH_WHY_MANY.format(n=len(met), ids=", ".join(f"«{x}»" for x in met)):
             eligible.append((nid, BOUND_WHY_MANY, [b for b in branches_of(note) if b["id"] in met],
                              [b for b in branches_of(note) if b["id"] not in met]))
@@ -2214,6 +2366,187 @@ def block(applied: Sequence[Dict[str, Any]], lines: Optional[Dict[str, str]] = N
     return "\n\n".join(parts)
 
 
+# --- 79.19.40.62 (part 2, NOTE_AUTHORITY, default false; needs NOTE_FACTS_EACH and NOTE_BRANCHES): what a note may do ---
+# Validation («status») and applicability (NOTE_FACT_STATES' «state»; off: every applied note «full») are two inputs;
+# authority gives one level from both and from the branches the facts meet:
+#   approved full, exactly one branch met, no soft contrary fact found  -> fix        (lead + branch_lead, as .61)
+#   approved full, one met, a soft contrary fact found                   -> bound      (bound)
+#   approved full, none or several met, no escape                        -> bound      (bound, as .61)
+#   approved full, none or several met, an escape                        -> recommend  (recommended)
+#   approved open                                                        -> guide      (articles)
+#   draft full                                                           -> recommend  (recommended)
+#   draft open                                                           -> guide      (articles)
+#   out                                                                  -> reject     (nothing: it does not apply)
+# A note with no branches (a note-level «lead» or none): approved full -- fix; with a soft contrary fact found or an
+# escape -- recommend. The escape (escape_of, computed in apply before the line step): the fit gave a verified «sì» to
+# an article none of the note's, citing a case sentence none of the note's facts or branch facts cites.
+AUTHORITY_FLAG = "NOTE_AUTHORITY"
+FIX, BOUND, RECOMMEND, GUIDE, REJECT = "fix", "bound", "recommend", "guide", "reject"
+SETTLING = (FIX, None)                  # a level that settles the line (None: the note as on .61)
+AUTH_WHY = {                                                                                         # «bozza» (log)
+    "one": "nota approvata, fatti completi, un solo ramo accertato",
+    "lead": "nota approvata, fatti completi, senza rami",
+    "soft": "fatti contrari non decisivi enunciati: {facts}",
+    "none": "nota approvata, fatti completi, nessun ramo o più rami accertati",
+    "escape": "il fit indica un altro articolo ({article}) su una frase che la nota non cita ({sentence})",
+    "draft": "nota in bozza: solo raccomandazione",
+    "open": "fatti essenziali non enunciati: {facts}",
+    "out": "la nota non si applica"}
+# the note's line above its text for a recommendation or guidance (block; never «Ramo accertato dai fatti»)
+RECOMMEND_BRANCH_LINE = "Ramo raccomandato, da verificare sui fatti: {label} ({lead}). Fatti: {facts}."  # «bozza»
+RECOMMEND_LINE = "Linea raccomandata, da verificare sui fatti, tra: {choices}."                      # «bozza»
+GUIDE_LINE = "Solo orientamento, nessuna linea accertata: da accertare {facts}."                     # «bozza»
+GUIDE_NO_FACTS = "i fatti della nota"                                                                # «bozza»
+
+
+def authority_on() -> bool:
+    """NOTE_AUTHORITY on, with NOTE_FACTS_EACH and NOTE_BRANCHES on (else nothing of it runs)."""
+    from . import feature_flags
+    return feature_flags.enabled(AUTHORITY_FLAG, False) and each_on() and branches_on()
+
+
+def _state_of(entry: Optional[Dict[str, Any]]) -> str:
+    """The entry's state; with NOTE_FACT_STATES off (no «state») an applied note is full, any other out."""
+    e = entry or {}
+    return str(e.get("state") or (FULL if e.get("applies") else OUT))
+
+
+def authority(note: Dict[str, Any], entry: Optional[Dict[str, Any]], choice: Optional[Dict[str, Any]],
+              escape: Optional[Dict[str, Any]]) -> str:
+    """One level (fix | bound | recommend | guide | reject) from the note's status, its entry's state, the branches its
+    facts meet (branch_choice) and the escape (escape_of, None: none)."""
+    st = _state_of(entry)
+    if st == OUT:
+        return REJECT
+    approved = str(note.get("status") or "") == APPROVED
+    if st == OPEN:
+        return GUIDE
+    if not approved:
+        return RECOMMEND
+    soft = bool((entry or {}).get("contradicted_soft"))
+    if not branches_of(note):
+        return RECOMMEND if soft or escape else FIX
+    met = [bid for bid, v in ((choice or {}).get("branches") or {}).items() if v.get("met")]
+    if len(met) == 1:
+        return BOUND if soft else FIX
+    return RECOMMEND if escape else BOUND
+
+
+def authority_why(note: Dict[str, Any], entry: Optional[Dict[str, Any]], choice: Optional[Dict[str, Any]],
+                  escape: Optional[Dict[str, Any]], level: str) -> str:
+    st = _state_of(entry)
+    if level == REJECT:
+        return AUTH_WHY["out"]
+    if st == OPEN:
+        return AUTH_WHY["open"].format(facts=", ".join((entry or {}).get("depends_on") or []) or "-")
+    if str(note.get("status") or "") != APPROVED:
+        return AUTH_WHY["draft"]
+    soft = (entry or {}).get("contradicted_soft") or []
+    if soft:
+        return AUTH_WHY["soft"].format(facts=", ".join(f"{x['key']} ({x['sentence']})" for x in soft))
+    if escape and level == RECOMMEND:
+        return AUTH_WHY["escape"].format(**escape)
+    if not branches_of(note):
+        return AUTH_WHY["lead"]
+    return AUTH_WHY["one"] if level == FIX else AUTH_WHY["none"]
+
+
+def _cited(why: Any) -> List[str]:
+    m = re.search(r"cita_fatti:\s*([^|]*)", str(why or ""))
+    return re.findall(r"\bS\d+\b", m.group(1)) if m else []
+
+
+def escape_of(fit: Optional[Dict[str, Any]], note: Dict[str, Any], entry: Optional[Dict[str, Any]],
+              known: Optional[set] = None) -> Optional[Dict[str, str]]:
+    """{article, sentence} of the first verified «sì» of the fit (state «applicability»: its verdicts, then its
+    judgments) on an article none of the note's (groups, «fetch», «lead», branch leads) citing a case sentence (one of
+    «known», when given) none of the note's facts or branch facts cites; None with none."""
+    own = note_articles(note) | {identity(x) for x in note.get("lead") or []} | \
+        {identity(b["lead"]) for b in branches_of(note)}
+    e = entry or {}
+    used = {str(v) for v in (e.get("facts") or {}).values() if v != NO} | \
+        {str(v) for b in (e.get("branches") or {}).values() for v in (b or {}).values() if v != NO}
+    fit = fit if isinstance(fit, dict) else {}
+    seen: List[Tuple[str, List[str]]] = []
+    for label, v in (fit.get("verdicts") or {}).items():
+        if isinstance(v, dict) and str(v.get("fit") or "").lower() in ("si", "sì") and v.get("state") == "verified":
+            seen.append((str(label), _cited(v.get("why"))))
+    for j in fit.get("judgments") or []:
+        if isinstance(j, dict) and str(j.get("fit") or "").lower() in ("si", "sì") and j.get("state") == "verified":
+            seen.append((str(j.get("article") or ""), [str(x) for x in j.get("cita_fatti") or []]))
+    for label, sids in seen:
+        if not label or identity(label) in own:
+            continue
+        for sid in sids:
+            if sid not in used and (known is None or sid in known):
+                return {"article": label, "sentence": sid}
+    return None
+
+
+def levels_for(state: Dict[str, Any], applied: Sequence[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """{id: {status, state, level, why, escape}} of each applied note -- NOTE_AUTHORITY on: authority's level; else
+    NOTE_FACT_STATES on: «guide» for an open note, None (as .61) for any other; {} with both off."""
+    if not (authority_on() or states_on()):
+        return {}
+    run = state.get(EACH_RUN) if isinstance(state.get(EACH_RUN), dict) else {}
+    known = {sid for sid, _ in _case_sentences(state)}
+    fit = state.get("applicability") if isinstance(state.get("applicability"), dict) else {}
+    out: Dict[str, Dict[str, Any]] = {}
+    for note in applied:
+        nid = str(note["id"])
+        entry = (run.get("per_note") or {}).get(nid)
+        if authority_on():
+            choice = branch_choice(note, entry, known)
+            esc = escape_of(fit, note, entry, known)
+            level = authority(note, entry, choice, esc)
+            out[nid] = {"status": str(note.get("status") or ""), "state": _state_of(entry), "level": level,
+                        "why": authority_why(note, entry, choice, esc, level), "escape": esc}
+        else:
+            st = _state_of(entry)
+            out[nid] = {"status": str(note.get("status") or ""), "state": st, "level": GUIDE if st == OPEN else None,
+                        "why": AUTH_WHY["open"].format(facts=", ".join((entry or {}).get("depends_on") or []) or "-")
+                        if st == OPEN else "", "escape": None}
+    return out
+
+
+def note_line(note: Dict[str, Any], level: Optional[str], choice: Dict[str, Any], entry: Optional[Dict[str, Any]],
+              texts: Dict[str, str]) -> str:
+    """The line above a recommend or guide note's text (block): a met branch recommended, the choices recommended,
+    or guidance with the facts still to establish; "" for any other level."""
+    if level == RECOMMEND:
+        branches = branches_of(note)
+        met = [b for b in branches if ((choice.get("branches") or {}).get(b["id"]) or {}).get("met")]
+        if len(met) == 1:
+            when = choice["branches"][met[0]["id"]]["when"]
+            order = list(texts)
+            sids = sorted({v for v in when.values() if v in texts}, key=order.index)
+            return RECOMMEND_BRANCH_LINE.format(label=met[0]["label"], lead=met[0]["lead"], facts="; ".join(
+                "«" + texts[sid].strip().rstrip(".;: ") + "»" for sid in sids))
+        pick = met or branches
+        choices = [BOUND_CHOICE.format(label=b["label"], lead=b["lead"]) for b in pick] or \
+            [str(x) for x in note.get("lead") or []]
+        return RECOMMEND_LINE.format(choices=", ".join(choices)) if choices else ""
+    if level == GUIDE:
+        facts, _ = facts_of(note)
+        missing = [facts[int(k[1:]) - 1] for k in (entry or {}).get("depends_on") or []
+                   if 0 < int(k[1:]) <= len(facts)]
+        return GUIDE_LINE.format(facts="; ".join("«" + f.strip().rstrip(".;: ") + "»" for f in missing)
+                                 or GUIDE_NO_FACTS)
+    return ""
+
+
+def recommended_of(note: Dict[str, Any], choice: Dict[str, Any]) -> List[str]:
+    """A recommend note's leads: the met branches' (one or several), else every branch's, else its «lead»."""
+    branches = branches_of(note)
+    met = [b["lead"] for b in branches if ((choice.get("branches") or {}).get(b["id"]) or {}).get("met")]
+    return met or [b["lead"] for b in branches] or [str(x) for x in note.get("lead") or []]
+
+
+def guide_of(note: Dict[str, Any]) -> List[str]:
+    """A guide note's leads and branch leads (ordinary candidates)."""
+    return list(dict.fromkeys([str(x) for x in note.get("lead") or []] + [b["lead"] for b in branches_of(note)]))
+
+
 def _log(event: str, data: Dict[str, Any]) -> None:
     try:
         from .verbose_logger import vlog
@@ -2313,7 +2646,13 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
     heavier = [str(x) for x in state.get("heavier_than_charge") or []]
     # 79.19.40.57 (Repair 3, NOTE_BOUND_NEEDS_HELD): a settling lead wins over a bound set only when held
     holds = (lambda x: lead_holds(state, inp, x, heavier, by_norm)) if bound_needs_held() and note_lead() else None
-    branched = branch_record(state, applied, log, holds) if branches_on() else {}
+    # 79.19.40.62 (NOTE_FACT_STATES, NOTE_AUTHORITY): each applied note's level ({} with both off: .61)
+    levels = levels_for(state, applied)
+
+    def level(note: Dict[str, Any]) -> Optional[str]:
+        return (levels.get(str(note["id"])) or {}).get("level")
+    settling = [n for n in applied if level(n) in SETTLING]
+    branched = branch_record(state, applied, log, holds, levels) if branches_on() else {}
     sub: List[str] = []
     branch_lead: List[str] = []
     bound_held: List[Dict[str, str]] = []           # 79.19.40.55 (NOTE_BRANCH_BOUND)
@@ -2335,7 +2674,7 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
         row_norms[identity(x)] = n
         return n
     if note_lead():
-        for x in lead_labels(applied) + list(branched.get("lead") or []):
+        for x in lead_labels(settling) + list(branched.get("lead") or []):
             n = lead_of(x)
             if n is None:
                 continue
@@ -2362,6 +2701,35 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
                     all(str(n["article"]) != h["lead"] for h in bound_held):
                 sub.append(str(n["article"]))
     bound = [h["lead"] for h in bound_held]
+    # 79.19.40.62: a guide note's leads and branch leads ordinary candidates (the fit's verdict stands); a recommend
+    # note's leads «recommended» (line_step: pinned, never forced)
+    recommended: List[str] = []
+    recommended_out: Dict[str, str] = {}
+    known_ = {sid for sid, _ in _case_sentences(state)} if levels else set()
+    run_ = state.get(EACH_RUN) if isinstance(state.get(EACH_RUN), dict) else {}
+    for note in applied:
+        lv = level(note)
+        if lv == GUIDE:
+            for x in guide_of(note):
+                n = by_norm.get(identity(x))
+                if n is None:
+                    refused[x] = "non è un record (gate della scomposizione, o non letto): solo al redattore"
+                elif n.get("fit_no_verified"):
+                    refused[x] = "giudizio «no» verificato"
+                elif line_step.said_no(n):
+                    refused[x] = "giudizio «no» non verificato"
+                elif str(n["article"]) not in candidates:
+                    candidates.append(str(n["article"]))
+        elif lv == RECOMMEND:
+            entry = (run_.get("per_note") or {}).get(str(note["id"]))
+            choice = ((branched.get("per_note") or {}).get(str(note["id"])) if branched else None) or \
+                branch_choice(note, entry, known_)
+            for x in recommended_of(note, choice):
+                n = by_norm.get(identity(x))
+                if n is None:
+                    recommended_out[x] = "non è un record (non letto, o gate della scomposizione)"
+                elif str(n["article"]) not in recommended and str(n["article"]) not in lead:
+                    recommended.append(str(n["article"]))
     plan = branched.get("bound") if branched else None
     bound_rec: Optional[Dict[str, Any]] = None
     if bound_on() and plan:             # 79.19.40.55: the answer's record, the line step fills the rest
@@ -2391,6 +2759,12 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
            **({"lead_not_held": lead_out} if lead_out else {}),
            **({"branch_subordinate": sub} if sub else {}),
            **({"bound": bound} if bound else {}),                                       # 79.19.40.55
+           **({"recommended": recommended} if recommended else {}),                     # 79.19.40.62
+           **({"recommended_not_held": recommended_out} if recommended_out else {}),
+           **({"authority": levels} if levels and authority_on() else {}),
+           **({"guide": [k for k, v in levels.items() if v.get("level") == GUIDE]}
+              if levels and not authority_on() else {}),
+           **({"writer_plan": "plan_off"} if states_on() and not _plan_on() else {}),
            "block": block(applied, branched.get("lines") if branched else None)}
     state["distinction_notes"] = out
     inp["distinction"] = {"block": out["block"], "articles": candidates, "ids": log["applied"],
@@ -2398,6 +2772,7 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
                           **({"branch_lead": branch_lead} if branch_lead else {}),      # 79.19.40.53
                           **({"subordinate": sub} if sub else {}),
                           **({"bound": bound, "bound_record": bound_rec} if bound else {}),     # 79.19.40.55
+                          **({"recommended": recommended} if recommended else {}),              # 79.19.40.62
                           **({"fallback_record": fallback_rec} if fallback_rec is not None else {}),
                           **({"lead_norms": list(row_norms.values())} if row_norms else {})}    # 79.19.40.55.1
     from . import client_position       # 79.19.40.59 (part 1, CLIENT_POSITION): a procedure lead the other side's
@@ -2408,7 +2783,7 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
             out["opponent_action"] = taken
     if lead_as_defence_on():    # 79.19.40.57 (Repair 2, NOTE_LEAD_AS_DEFENCE): each offered lead's note and branch
         lead_from: Dict[str, Dict[str, Any]] = {}
-        for x in lead_labels(applied) + list(branched.get("lead") or []) + \
+        for x in lead_labels(settling) + list(branched.get("lead") or []) + \
                 [item["lead"] for item in (branched.get("bound") or {}).get("leads") or []]:
             n = by_norm.get(identity(x)) or row_norms.get(identity(x))
             got = lead_origin(applied, branched, x, (branched.get("bound") or {}).get("note"))
@@ -2416,13 +2791,21 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
                 lead_from[str(n["article"])] = got
         inp["distinction"].update(lead_from=lead_from, heavier=list(heavier))
     if branched:                # 79.19.40.55.1 (Repair 1): the leads that cannot take the «linea», and why
-        leads = list(dict.fromkeys(lead_labels(applied) + list(branched.get("lead") or []) +
+        leads = list(dict.fromkeys(lead_labels(settling) + list(branched.get("lead") or []) +
                                    [x["lead"] for x in (branched.get("bound") or {}).get("leads") or []]))
         why = held_check(inp, leads, lead_out, heavier, {**by_norm, **row_norms}) if note_lead() else {}
         branched["held"] = {"lead": [x for x in branch_lead if x not in why], "subordinate": sub,
                             **({"why_not_held": why} if why else {})}
+    from . import run_record            # 79.19.40.62 (part 3, RUN_RECORD): what the line step was handed, by key
+    if run_record.enabled():
+        state[run_record.HANDED_KEY] = {k: list(inp["distinction"].get(k) or []) for k in run_record.HANDED_KEYS}
     _log(EVENT, {k: v for k, v in out.items() if k != "block"})
     return out
+
+
+def _plan_on() -> bool:
+    from . import writer_plan
+    return writer_plan.enabled()
 
 
 # --- 79.19.40.51 (part 3): the applied notes' articles the writer must use (must_use.required, WRITER_MUST_USE) ---------
@@ -2474,7 +2857,10 @@ def must_use_articles(state: Dict[str, Any]) -> List[str]:
     if not isinstance(got, dict) or not got.get("applied"):
         return []
     by_id = {str(n.get("id")): n for n in notes()}
-    applied = [by_id[i] for i in got["applied"] if i in by_id]
+    # 79.19.40.62: a recommend or guide note's lead and main line are not required (apply's «authority», «guide»)
+    advisory = set(got.get("guide") or []) | {k for k, v in (got.get("authority") or {}).items()
+                                              if isinstance(v, dict) and v.get("level") in (RECOMMEND, GUIDE)}
+    applied = [by_id[i] for i in got["applied"] if i in by_id and i not in advisory]
     held = {identity(x): str(x) for x in list(got.get("lead") or []) + list(got.get("writer") or [])}
     out: List[str] = []
     chosen = branch_leads_chosen(state)     # 79.19.40.53 (NOTE_BRANCHES): each chosen branch's «lead»; [] off

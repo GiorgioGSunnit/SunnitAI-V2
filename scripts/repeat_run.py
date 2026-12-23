@@ -19,6 +19,13 @@ Never the live service: 8000 and 8010 are refused whatever the pid file says, an
 conversation (its session id) and both answers saved (run<i>_then.json, run<i>_then.md): an act request is tested past
 the question «quale atto» or «quale variante». The comparison stays on the first turns.
 
+79.19.40.62 (part 3): with RUN_RECORD on in the env file -- DIR's parent folder (the run, one case folder each) gets
+run_header.json, written once: version, the env file's name and sha256, every switch it sets at the start (its
+entries with a switch word as value, and DISTINCTION_NOTES; never a secret's), the flags serve_test.sh forces, the
+case ids in order (each later case appended; a changed env file listed under «env_changed»); and each run's
+«run_record» line (src/rag/run_record.py, read from serve_test.log by the session id) is saved beside the answer as
+stages.json (run 1; stages_run<i>.json for the others).
+
 DIR default: repeat_run_<YYYYmmdd_HHMMSS>/ in the checkout. Exit 0 when every run answered, 1 when one did not, 2 on
 bad arguments or a refused port."""
 from __future__ import annotations
@@ -121,6 +128,49 @@ def query_line(log_path: str, sid: str) -> str:
     return found
 
 
+SERVE_TEST_FORCED = {"INTERACTIVE_FLOW": "true", "TOPIC_STEP": "true", "TOPIC_TABLES": "true",
+                     "INTERACTIVE_CASE_FIRST": "true"}          # scripts/serve_test.sh exports these whatever the file
+
+
+def file_sha256(path: str) -> str:
+    import hashlib
+    h = hashlib.sha256()
+    try:
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(65536), b""):
+                h.update(chunk)
+    except OSError:
+        return ""
+    return h.hexdigest()
+
+
+def write_header(out_dir: str, env_path: str, env: Dict[str, str], case_path: str) -> str:
+    """79.19.40.62: run_header.json in out_dir's parent -- created at a run's first case, the case appended after."""
+    from src import version
+    from src.rag import run_record
+    path = os.path.join(os.path.dirname(os.path.abspath(out_dir)), "run_header.json")
+    case_id = os.path.splitext(os.path.basename(case_path))[0]
+    sha = file_sha256(env_path)
+    head: Dict[str, Any] = {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            head = json.load(f)
+    except (OSError, ValueError):
+        head = {}
+    if not head:
+        head = {"version": version.current(), "env_file": os.path.basename(env_path), "env_sha256": sha,
+                "switches": run_record.header_switches(env),
+                "serve_test_forced": {**SERVE_TEST_FORCED, "CLAIMS_FIRST": env.get("CLAIMS_FIRST") or "false"},
+                "cases": []}
+    if case_id not in head["cases"]:
+        head["cases"].append(case_id)
+    if sha != head.get("env_sha256"):
+        head.setdefault("env_changed", []).append({"case": case_id, "env_sha256": sha})
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(head, f, ensure_ascii=False, indent=1)
+    return path
+
+
 def main(argv: Optional[Sequence[str]] = None, root: str = ROOT,
          post: Optional[Callable[[int, str], Dict[str, Any]]] = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
@@ -182,6 +232,9 @@ def main(argv: Optional[Sequence[str]] = None, root: str = ROOT,
     out_dir = opts.get("out") or os.path.join(root, time.strftime("repeat_run_%Y%m%d_%H%M%S"))
     os.makedirs(out_dir, exist_ok=True)
     trace_on = str(env.get("ARTICLE_TRACE") or "").strip().lower() in ("1", "true", "yes", "on")
+    record_on = str(env.get("RUN_RECORD") or "").strip().lower() in ("1", "true", "yes", "on")     # 79.19.40.62
+    if record_on:
+        write_header(out_dir, os.path.join(root, os.environ.get("ENV_FILE") or ".env.v45"), env, rest[0])
     print(f"repeat_run: {n} run(s) on port {port}, {len(text)} characters, out {out_dir}"
           + ("" if trace_on else " -- ARTICLE_TRACE is not on in the env file: no trace to compare"))
     post = post or post_chat
@@ -212,6 +265,15 @@ def main(argv: Optional[Sequence[str]] = None, root: str = ROOT,
         except (OSError, ValueError):
             pass
         line = query_line(os.path.join(root, "serve_test.log"), sid)
+        if record_on:                   # 79.19.40.62: the answer's run_record beside it
+            from src.rag import run_record
+            got = run_record.from_log(os.path.join(root, "serve_test.log"), sid)
+            if got is None:
+                print(f"run {k}: no run_record line for session {sid} in serve_test.log")
+            else:
+                with open(os.path.join(out_dir, "stages.json" if k == 1 else f"stages_run{k}.json"), "w",
+                          encoding="utf-8") as f:
+                    json.dump(got, f, ensure_ascii=False, indent=1)
         runs.append({"n": k, "sid": sid, "seconds": seconds, "trace": trace, "query": line})
         print(f"run {k}: session {sid}, {seconds} s")
         if then is not None:            # 79.19.40.38 (part 5b): the second turn of the same conversation

@@ -913,6 +913,31 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **Note fact states, note authority, run record, replay (79.19.40.62; NOTE_FACT_STATES, NOTE_AUTHORITY, RUN_RECORD,
+  off; scripts/notes_replay.py).**
+  - **«core» and «soft_not» are read only as the lawyer writes them.** A note without `core` takes every fact as
+    core (as .61); a note whose `core` or `soft_not` is malformed is skipped by the loader whatever the switch, with
+    the reason logged. The states come from the same reply the fit of the facts already gives: no new call.
+  - **A soft contrary fact never excludes.** It is listed with its sentence; a branch with one is never chosen, and a
+    note whose only met branch has one is bound to every branch (also with `NOTE_AUTHORITY` off). The bound level
+    hands nothing unless `NOTE_BRANCH_BOUND` is on, as on .61.
+  - **The escape reads the fit only.** A verified «sì» to an article none of the note's, citing a sentence none of the
+    note's facts or branch facts cites; a «sì» with no cited sentence is no escape.
+  - **A recommended lead is offered only when the corpus holds it** (resolved by the norm's record); one with no record
+    is logged `recommended_not_held` and not offered. The recommend and guide lines above the note's text exist only
+    with `NOTE_BRANCHES` on.
+  - **Outside the line step, applied notes' leads are still read as on .61** by the remedy by stage
+    (`remedy_by_stage.note_leads`), the secondary set (`secondary_argued`) and the act's drafting: a recommend or
+    guide note's lead can reach them. Not changed in this build (no refactoring outside the named functions).
+  - **The run record lists the switches a request read, not every switch.** A switch the request never asked about is
+    not in it; the process-wide list is reset at each request, so two requests served at once would mix their lists.
+    `stages.json` is read back from `serve_test.log`, which `serve_test.sh` truncates at each start: a case run after
+    a restart of the test copy keeps only its own lines.
+  - **notes_replay.py replays only a baseline with `stages.json`.** Runs before 79.19.40.62 have none: the facts'
+    replies are in the server log's `distinction_notes_facts` line, but the replay does not rebuild a case from logs
+    and says so per case. The main article is «determined» when the replay hands a lead or a branch's lead (the first
+    one); «same as baseline» when the baseline's line is still allowed (among the bound leads, or neither made
+    subordinate nor pinned before and dropped now); else «needs the model». Not measured on a run.
 - **The side reading repaired, and the notes' self-test (79.19.40.61; part A under CLIENT_POSITION_ALWAYS, off; part B a
   script).**
   - **The area is read from the frame's rito, else the intake's.** The request blueprint holds no area of its own; the

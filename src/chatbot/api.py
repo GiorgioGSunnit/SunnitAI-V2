@@ -2370,6 +2370,9 @@ def _interactive_reply(session, session_id: str, message: str, result: dict, mod
         })
     session._dirty = True
     chatbot._save_sessions()
+    from ..rag import run_record as _run_record     # 79.19.40.62 (RUN_RECORD): the answer's record, one JSON line
+    if _run_record.enabled():
+        _run_record.emit(result.get("state"), result["answer"])
     vlog("interactive_turn", {"session_id": session_id, "mode": mode, "kind": result.get("kind"),
                               "state": (result.get("interaction") or {}).get("state"),
                               "version": (result.get("interaction") or {}).get("version")})
@@ -3047,6 +3050,9 @@ async def _chat_answer(request: ChatRequest, current_user: Optional[dict], db: S
 
     _req_start = time.time()
     vlog("request_start", {"session_id": session_id, "message_length": len(request.message)})
+    from ..rag import run_record as _run_record     # 79.19.40.62 (RUN_RECORD): the switches read from here on
+    if _run_record.enabled():
+        _run_record.begin()
 
     from ..rag import intake as _intake_mod
     _intake_box: dict = {}          # v61: the request's intake, read once (_request_intake)

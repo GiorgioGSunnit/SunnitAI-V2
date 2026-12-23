@@ -788,7 +788,26 @@ _TRUE = {"1", "true", "yes", "on"}
 _FALSE = {"0", "false", "no", "off"}
 
 
+# 79.19.40.62 (part 3, RUN_RECORD, default false): every switch read through enabled() and the value it returned,
+# process-wide, cleared at each request's start (reset_read; src/rag/run_record.py writes it with the answer). Off:
+# nothing kept.
+RECORD_FLAG = "RUN_RECORD"
+_READ: dict = {}
+
+
+def recording() -> bool:
+    """RUN_RECORD on (read quietly: no warning, not itself recorded)."""
+    return str(os.getenv(RECORD_FLAG) or "").strip().lower() in _TRUE
+
+
 def enabled(name: str, default: bool = False) -> bool:
+    out = _value(name, default)
+    if recording():
+        _READ[name] = out
+    return out
+
+
+def _value(name: str, default: bool) -> bool:
     value = os.getenv(name)
     if value is None or not value.strip():
         return default
@@ -799,6 +818,15 @@ def enabled(name: str, default: bool = False) -> bool:
         return False
     logger.warning("%s=%r is not true/false: using %s", name, value, default)
     return default
+
+
+def read_flags() -> dict:
+    """The switches read since the last reset_read, with the value each returned (the last read)."""
+    return dict(_READ)
+
+
+def reset_read() -> None:
+    _READ.clear()
 
 
 # v79.19.35 (Flav, 2 Dec): the gates the .34 full run showed redundant (the noise they removed mostly below the grade
