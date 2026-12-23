@@ -4075,6 +4075,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     note = distinction_notes_block(state)
     from . import remedy_by_stage       # 79.19.40.56 (REMEDY_BY_STAGE): the remedy's block ("" none or off)
     remedy_block = remedy_by_stage.hand(state, texts)
+    from . import secondary_argued      # 79.19.40.58 (SECONDARY_ARGUED): the secondary set's block ("" none or off)
+    secondary_block = secondary_argued.block(secondary_argued.prepare(state, verified, texts))
     given = [t["label"] for t in texts if t.get("text")]
     to_cover = cover_labels(texts)      # 79.19.40.30 (part 2): «Linee» and «Confermati» given
     cover = to_cover if cover_given() or writer_sections() else []      # 79.19.40.31 (part 1): the sections' list
@@ -4100,6 +4102,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         out += f"\n\n{charged_block(charged)}" if charged else ""       # 79.19.40.41 (part 2b)
         out += f"\n\n{CHARGE_UNREAD_WRITER}" if (state or {}).get("charge_unread") and not charged else ""  # .43 (1)
         out += f"\n\n{remedy_block}" if remedy_block else ""           # 79.19.40.56 (REMEDY_BY_STAGE)
+        out += f"\n\n{secondary_block}" if secondary_block else ""     # 79.19.40.58 (SECONDARY_ARGUED)
         return out + (f"\n\n{PROCEDURE_HEADING}:\n{PROCEDURE_NONE_WRITER}" if no_procedure else "")
     human = make_human(texts)
     sources = given_rulings(texts)                 # v79.19.33: the checked rulings given as sources
@@ -4276,6 +4279,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     if (must_use.enabled() or must_use.line_holds_on() or remedy_by_stage.pending(state) is not None) and raw.strip() \
             and not form:
         raw = must_use.apply(state, verified, raw, given, texts, case, call, limit)
+    if secondary_argued.enabled():      # 79.19.40.58 (SECONDARY_ARGUED): the missing secondary paragraphs, one call --
+        raw = secondary_argued.apply(state, verified, raw, texts, case, call, limit)    # every check below reads them
     flagged: List[str] = []
     srcs_of_claims = claims.pop("_srcs", []) if claims is not None else []
     if claims is not None and raw.strip():      # v79.19.30: a legal statement no kept claim holds, marked

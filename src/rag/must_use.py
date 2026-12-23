@@ -397,20 +397,20 @@ def line_messages(section: str, line: str, others: Sequence[Tuple[str, str]], te
 
 
 def rewrite_fit(state: Dict[str, Any], build: Callable[[Sequence[Dict[str, Any]]], List[Any]],
-                texts: Sequence[Dict[str, Any]], case: str, limit: int, messages: List[Any]
+                texts: Sequence[Dict[str, Any]], case: str, limit: int, messages: List[Any], key: str = "rewrite"
                 ) -> Tuple[List[Any], Dict[str, Any], Callable[[int], List[Any]]]:
     """79.19.40.57 (Repair 1, no switch): the rewrite's prompt measured as the writer's (writer_context); over its
     budget, the articles' texts in it down to their pointed commi (writer_context.reduce_text), then, still over, out
     (the reference stays) -- never the section, the case, the remedy's block or articles. (the messages, the record --
     under the writer's «writer_context» as «rewrite», when the writer is running --, smaller: the messages trimmed to a
-    given target)."""
+    given target). 79.19.40.58: key -- the record's name under the writer's (SECONDARY_ARGUED's addendum: «secondary»)."""
     from . import remedy_by_stage, writer_context
     from .opinion_writer import _key
     ctx = writer_context.new_record(limit)
     ctx["measured_before"] = ctx["measured_after"] = writer_context.measure_messages(messages)
     ctx["why"] = writer_context.WHY_FITS
     if isinstance(state, dict) and isinstance(state.get(writer_context.KEY), dict):    # the writer's, while it runs
-        state[writer_context.KEY]["rewrite"] = ctx
+        state[writer_context.KEY][key] = ctx
     work = (state or {}).get(remedy_by_stage.WORK) or {}
     keep = {_key(str(x)) for x in work.get("accept") or []}
 

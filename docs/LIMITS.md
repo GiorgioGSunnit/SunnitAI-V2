@@ -913,6 +913,30 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **The secondary set argued (79.19.40.58; SECONDARY_ARGUED, off).**
+  - **An act request is read three ways.** The recipe's form «atto», the intake's form «atto» (answered with the
+    opinion when `ACT_DRAFTING` is off) or the blueprint's «asked» «atto»: the switch does nothing. A parere with also
+    [atto] is an opinion: it runs.
+  - **Content words are the fit's plain words less `claims_first.STOP_WORDS`.** That list also holds «caso»,
+    «cliente», «assistito», «parte»: a run of four is counted without them. A paraphrase of the case shares no run and
+    passes only with «da verificare».
+  - **A paragraph is a run of lines between blank lines**, heading lines out (a bold lead's text stays in). A
+    paragraph anywhere outside the main-line section counts (the remedy's, the risks', the conclusions'). The
+    main-line section is `must_use.line_span`'s, cut at the first heading inside it that names a subordinate line or
+    further arguments; with no main-line section, every paragraph counts.
+  - **A subordinate line is required even when the corpus gave no text for it.** The addendum then has the label
+    only. A note article not handed with its text is never required.
+  - **The addendum's paragraphs are matched by their mark** («[[art. …]]», taken out); one with no mark goes to the
+    first asked article it names. One that names none, or an article not asked, is dropped and logged with the
+    article it names (empty when none). An unmarked block right after a marked one is joined to it.
+  - **Where the paragraphs go.** A heading the draft already has («In via subordinata», «linea subordinata»,
+    «circostanze», «argomenti ulteriori») takes them at its section's end; else a new heading in the form of the
+    draft's main-line heading, without a number (the draft's numbers are not changed), after the main-line section and
+    the remedy's section (`REMEDY_BY_STAGE`) and after any secondary section the draft has; with none of these, at the
+    body's end. The computed block and the other side's section follow the body as before.
+  - **The reply's cap is the writer's** (`WRITER_MAX_TOKENS`), as for the rewrite.
+  - **Run after `WRITER_MUST_USE` / `WRITER_LINE_HOLDS` / `REMEDY_BY_STAGE`'s rewrite**, so those checks do not see
+    the addendum; the claims, the claim check, the checks and `WRITER_APPROVED`'s repair do.
 - **The writer's prompt fits the model (79.19.40.57, Repair 1; no switch).**
   - **Counted by estimate, not by the model's tokenizer.** No tokenizer is reachable offline (the model is served over
     HTTP; a /tokenize call per answer would be one more network call). The prompt is counted at
