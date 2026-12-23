@@ -56,6 +56,9 @@ def case_sentences(state: Dict[str, Any], case: str) -> List[Dict[str, str]]:
            and x.get("source") != "sistema" and str(x.get("text") or "").strip()]
     if got:
         return got
+    from . import issue_records         # 79.19.40.60 (part 1, SENTENCES_WHOLE): the pieces, numbered as the flow does
+    if issue_records.whole_on():
+        return [{"id": f"S{i}", "text": t} for i, t in enumerate(issue_records._split(case or ""), 1)]
     parts = [" ".join(x.split()) for x in re.split(r"(?<=[.;!?])\s+|\n+", case or "") if x.strip()]
     return [{"id": f"S{i}", "text": t} for i, t in enumerate(parts, 1)]
 
@@ -91,11 +94,53 @@ def block(found: Sequence[Dict[str, str]], results: Sequence[Dict[str, str]]) ->
     return "\n\n".join(parts)
 
 
-def known(texts: Sequence[str]) -> Dict[str, Any]:
-    """{fig: every figure value, dates: every (day, month, year)} the texts hold."""
+def known(texts: Sequence[str], articles: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    """{fig: every figure value, dates: every (day, month, year)} the texts hold; 79.19.40.60 (repair): «article_days»
+    {label: every duration the handed article's own text gives, in days} (article_days)."""
     from .opinion_writer import _dates, _fig_values
     joined = "\n".join(t for t in texts if t)
-    return {"fig": _fig_values(joined), "dates": {(d, m, y) for d, m, y, _ in _dates(joined)}}
+    return {"fig": _fig_values(joined), "dates": {(d, m, y) for d, m, y, _ in _dates(joined)},
+            "article_days": {k: article_days([v]) for k, v in (articles or {}).items() if v}}
+
+
+def article_days(texts: Sequence[str]) -> set:
+    """79.19.40.60 (repair, no switch): the durations the articles' texts give, in days -- every figure the text states
+    (lawyer_method.figures_in) and each sentence's pena bounds (pena_of: «da uno a cinque anni»)."""
+    import re
+    from . import lawyer_method as LM
+    out: set = set()
+    for t in texts or []:
+        if not t:
+            continue
+        try:
+            out |= set(LM.figures_in(t))
+            for s in re.split(r"(?<=[.;])\s+", t):
+                p = LM.pena_of(s)
+                for k in ("low", "high"):
+                    if p.get("known") and p.get(k) is not None:
+                        out.add(LM.figure_days(p[k]))
+        except Exception:       # noqa: BLE001 -- an unreadable text gives nothing
+            continue
+    return out
+
+
+def issue_given(issue: Dict[str, Any], have: Optional[Dict[str, Any]]) -> bool:
+    """79.19.40.60 (repair): a pena or prescription issue whose every figure the handed articles' texts give, by value
+    (days; a prescription's years as 360 days each) -- not tagged."""
+    from . import lawyer_method as LM
+    from .secondary_argued import _same
+    per = (have or {}).get("article_days") or {}
+    days = set().union(*[v for k, v in per.items() if any(_same(k, a) for a in issue.get("articles") or [])]) \
+        if per else set()
+    said = issue.get("said") or []
+    if not days or not said:
+        return False
+    try:
+        vals = [LM.figure_days(x) for x in said] if issue.get("kind") == "pena" else [round(float(y) * 360)
+                                                                                    for y in said]
+    except Exception:           # noqa: BLE001
+        return False
+    return all(v in days for v in vals)
 
 
 def figure_known(text: str, have: Optional[Dict[str, Any]]) -> bool:

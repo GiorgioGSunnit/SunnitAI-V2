@@ -16,6 +16,12 @@ The main articles and companions that are records and not among the writer's rul
 
 Logged «found_listed» {articles, rulings_listed, per_article, with_passage, without_passage}. Every printed line a
 draft («bozza», docs/copy_review.md).
+
+79.19.40.60 (part 6, FOUND_LISTED_NARROW, default off; needs FOUND_LISTED): «Norme esaminate» lists the outcomes' leads
+and their companions only (no plan: the main articles and their companions) -- «Altre norme consegnate» is not printed;
+«Pronunce del corpus sulle norme applicate», per article, the rulings with a stored passage first (at most
+RULINGS_LISTED_PER_ARTICLE), then at most RULINGS_BARE_PER_ARTICLE (default 3) without one; an article with no ruling
+gets no heading. Logged in «found_listed»: «narrow» true.
 """
 from __future__ import annotations
 
@@ -31,6 +37,9 @@ AFTER_FILTERS = "after_filters"
 WORK = "_found_listed"
 PER_ARTICLE_SETTING = "RULINGS_LISTED_PER_ARTICLE"
 PER_ARTICLE_DEFAULT = 5
+NARROW_FLAG = "FOUND_LISTED_NARROW"         # 79.19.40.60 (part 6)
+BARE_SETTING = "RULINGS_BARE_PER_ARTICLE"
+BARE_DEFAULT = 3
 NORMS_HEAD = "## Norme esaminate"                                                                   # «bozza»
 GROUP_HEAD = "**{title}**"                                                                          # «bozza»
 GROUP_OTHER = "Altre norme consegnate"                                                              # «bozza»
@@ -57,6 +66,20 @@ def per_article() -> int:
         return max(0, int(os.getenv(PER_ARTICLE_SETTING, str(PER_ARTICLE_DEFAULT))))
     except ValueError:
         return PER_ARTICLE_DEFAULT
+
+
+def narrow() -> bool:
+    """79.19.40.60 (part 6): FOUND_LISTED_NARROW, with FOUND_LISTED on."""
+    from .feature_flags import enabled as _enabled
+    return enabled() and _enabled(NARROW_FLAG, False)
+
+
+def bare_per_article() -> int:
+    """79.19.40.60 (part 6): env RULINGS_BARE_PER_ARTICLE (0: none), else BARE_DEFAULT."""
+    try:
+        return max(0, int(os.getenv(BARE_SETTING, str(BARE_DEFAULT))))
+    except ValueError:
+        return BARE_DEFAULT
 
 
 def _vlog(event: str, data: Any) -> None:
@@ -143,7 +166,7 @@ def norms_block(body: str, handed: Sequence[str], work: Dict[str, Any], texts: S
             groups.append({"title": f"{o['title']} — art. {corpus_laws.cited_label(o['lead'])}",
                            "members": [o["lead"]] + list(next((v for k, v in comp.items() if _same(k, o["lead"])),
                                                               []))})
-    elif any(comp.values()):
+    elif any(comp.values()) or narrow():        # 79.19.40.60 (part 6): narrow -- the main articles, each a group
         for m in work.get("mains") or []:
             groups.append({"title": f"art. {corpus_laws.cited_label(m)}", "members": [m] + list(comp.get(m) or [])})
     placed: List[str] = []
@@ -153,7 +176,7 @@ def norms_block(body: str, handed: Sequence[str], work: Dict[str, Any], texts: S
         placed += got
         if got:
             out_groups.append({"title": g["title"], "articles": got})
-    rest = [x for x in handed if x not in placed]
+    rest = [x for x in handed if x not in placed] if not narrow() else []      # .60 (part 6): no «Altre norme»
     if rest:
         out_groups.append({"title": GROUP_OTHER if out_groups else GROUP_ALL, "articles": rest})
     lines = [NORMS_HEAD]
@@ -189,22 +212,32 @@ def rulings_block(after: Dict[str, List[Dict[str, Any]]], work: Dict[str, Any], 
     lines: List[str] = []
     per: Dict[str, int] = {}
     with_p = without_p = 0
+    tight = narrow()                # 79.19.40.60 (part 6): passages first, then the bare ones capped apart
+    bare_cap = bare_per_article()
     for x in targets:
         got = next((v for k, v in (after or {}).items() if _same(k, x)), None) or []
+        if tight:
+            got = [r for r in got if " ".join(str(r.get("passage") or "").split())] + \
+                [r for r in got if not " ".join(str(r.get("passage") or "").split())]
         items: List[str] = []
+        n_with = n_bare = 0
         for r in got:
-            if len(items) >= cap:
+            if not tight and len(items) >= cap:
                 break
+            passage = " ".join(str(r.get("passage") or "").split())
+            if tight and (n_with >= cap if passage else n_bare >= bare_cap):
+                continue
             est = undated(str(r.get("estremi") or "")).strip()      # row 141: dates only with PRINT_DATES
             if not est or _norm_estremi(est) in seen:
                 continue
             seen.add(_norm_estremi(est))
-            passage = " ".join(str(r.get("passage") or "").split())
             if passage:
                 with_p += 1
+                n_with += 1
                 items.append(RULING_ITEM.format(estremi=est, passage=passage))
             else:
                 without_p += 1
+                n_bare += 1
                 items.append(RULING_ITEM_BARE.format(estremi=est))
         per[x] = len(items)
         if items:
@@ -228,6 +261,7 @@ def apply(state: Dict[str, Any], text: str, after: Optional[Dict[str, List[Dict[
     norms = norms_block(body, handed, work, op.get("texts") or [], state.get("records") or {})
     found = rulings_block(after or {}, work, estremi_printed(text))
     _vlog(EVENT, {"articles": norms["articles"], "rulings_listed": found["listed"], "per_article": found["per_article"],
-                  "with_passage": found["with_passage"], "without_passage": found["without_passage"]})
+                  "with_passage": found["with_passage"], "without_passage": found["without_passage"],
+                  **({"narrow": True} if narrow() else {})})
     return "\n\n".join(x for x in (text.rstrip(), norms["text"], found["text"]) if x)
 

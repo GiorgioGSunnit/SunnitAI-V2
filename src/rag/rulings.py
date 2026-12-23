@@ -368,7 +368,7 @@ def law_document(side: Dict[str, Any]) -> str:
 
 
 def fetch_old(session, side: Dict[str, Any], limit: int = FETCH_PER_ARTICLE) -> Dict[str, Dict[str, Any]]:
-    rows = session.run(FETCH_BY_NAME_QUERY, law=law_document(side), num=str(side["article"]), limit=limit,
+    rows = session.run(tied(FETCH_BY_NAME_QUERY), law=law_document(side), num=str(side["article"]), limit=limit,
                        su=su_pattern()).data()
     return group(rows)
 
@@ -891,6 +891,18 @@ FETCH_QUERY = (
     "toString(d.date_enacted) AS date_enacted, d.cites_linked_at IS NOT NULL AS linked, rs.id AS section, "
     "rs.abstract AS abstract ORDER BY coalesce(d.file_name, '') =~ $su DESC, coalesce(toString(d.date_enacted), '') DESC "
     "LIMIT $limit")
+TIE_KEY = ", d.id, rs.id "        # 79.19.40.60 (part 2, JUDGING_FIXED): same-date rulings in a fixed order before LIMIT
+
+
+def tied(query: str) -> str:
+    """79.19.40.60 (part 2): the fetch query with the ruling's id, then the section's, as the last ORDER BY keys (switch
+    on); unchanged off."""
+    from . import judging_fixed
+    if not judging_fixed.enabled() or TIE_KEY in query:
+        return query
+    return query.replace(" DESC LIMIT $limit", f" DESC{TIE_KEY}LIMIT $limit", 1)
+
+
 TEXT_QUERY = "UNWIND $ids AS id MATCH (s:Section {id: id}) RETURN s.id AS section, s.plain_text AS plain_text"
 
 
@@ -915,7 +927,7 @@ def su_pattern() -> str:
 
 
 def fetch(session, doc: str, num: str, limit: int = FETCH_PER_ARTICLE) -> Dict[str, Dict[str, Any]]:
-    rows = session.run(FETCH_QUERY, doc=doc, num=num, limit=limit, su=su_pattern()).data()
+    rows = session.run(tied(FETCH_QUERY), doc=doc, num=num, limit=limit, su=su_pattern()).data()
     out = group(rows)
     if len(rows) >= limit:
         _log("rulings_fetch_capped", {"doc": doc, "article": num, "sections": len(rows), "rulings": len(out)})

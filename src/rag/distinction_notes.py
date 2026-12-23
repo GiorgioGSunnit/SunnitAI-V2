@@ -1236,6 +1236,28 @@ def facts_each(state: Dict[str, Any], found: Sequence[Dict[str, Any]], have: Seq
                     replies.append(None)
         finally:
             pool.shutdown(wait=False)
+        from . import judging_fixed     # 79.19.40.60 (part 2, JUDGING_FIXED): a late or failed batch asked once more
+        if error and judging_fixed.enabled():
+            redo = [k for k, r in enumerate(replies) if r is None]
+            budget = judging_fixed.retry_budget(each_timeout_s() - float(run["seconds"]) - (time.time() - t0))
+            pool2 = ThreadPoolExecutor(max_workers=len(redo), thread_name_prefix="note_facts_retry")
+            try:
+                futs2 = {k: pool2.submit(contextvars.copy_context().run, fn, jobs[k][1], jobs[k][2]) for k in redo}
+                wait(list(futs2.values()), timeout=budget)
+                run["calls"] += len(redo)
+                for k, f in futs2.items():
+                    if f.done():
+                        try:
+                            replies[k] = f.result()
+                        except Exception:       # noqa: BLE001 -- still failed: said below
+                            replies[k] = None
+            finally:
+                pool2.shutdown(wait=False)
+            left = [str(n["id"]) for k in redo if replies[k] is None for _, n in jobs[k][0]]
+            judging_fixed.timeout("note_facts", [str(n["id"]) for k in redo for _, n in jobs[k][0]], True, not left,
+                                  left)
+            if not left:
+                error = ""
         run["seconds"] = round(float(run["seconds"]) + time.time() - t0, 2)
         if error:
             run["failed"] = True

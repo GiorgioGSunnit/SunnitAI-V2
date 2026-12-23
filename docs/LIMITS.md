@@ -913,6 +913,38 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **Whole sentences, fixed judging, the side always, companions by lift, outcomes need a fact, narrow lists, the writer's
+  length (79.19.40.60; seven switches, off).**
+  - **SENTENCES_WHOLE splits by marks, not by grammar.** A piece ends at the last «;», «:», dash or comma before 260
+    characters (a comma before a connective first), never before a quarter of the cap; a long run with none of them is
+    cut at a space. Display cuts stay: the plan issues (120), the writer's issue block (160), the method's short text
+    (220), the logs (200). Why the cap is 260 is written nowhere (commit 1a43cb1 added it); prompt size is a guess.
+    A fact split across two pieces is found by a reader that reads the whole sentence (the grounding, the frame's
+    citations, the client's position); a reader that matches a piece alone (a note's fact judged against S-ids) sees
+    the piece the model cites.
+  - **JUDGING_FIXED cannot make the server deterministic.** vLLM at temperature 0 decodes greedily and reads the seed
+    only when it samples; batching on the server can still change a token. Left as they are: READING_STORE (a hit
+    repeats the first run), the deadlines that fall back without a retry (the frame's 30 s, the first read, the line
+    step's reserve, read_procedural, card checks), the transport's silent retries, the grader's batch composition.
+    Thinking is observed, not forced off: `LLM_THINKING` decides it as before.
+  - **CLIENT_POSITION_ALWAYS reads a name by pattern.** The request patterns take a capitalised name or a role noun; a
+    role noun maps to a frame party only when the frame names one with that noun (in its name, or alone or nearest
+    within 40 characters in a case sentence). A client named only in a way no pattern covers falls to the blueprint's,
+    the frame's or the model's name. A position from B alone gets an entry with B's sentence; its kind is a guess
+    (penal for accusato / offeso, «altro» otherwise).
+  - **COMPANION_BY_LIFT's base share is the main article's area.** Areas: the penal codes, the civil codes, c.p.a.;
+    any other law alone. The counts are cached for the process and change only with a restart (an ingest does not
+    clear them). Offline the cost of a count could not be measured.
+  - **OUTCOMES_NEED_FACT exempts the first outcome and the client's line.** A branch counts a `when` fact met when its
+    record says so (`NOTE_BRANCHES`); a subordinate needs a fit judgment or verdict citing an S or R id.
+  - **FOUND_LISTED_NARROW lists only the groups.** A handed article outside every outcome or main group is not listed
+    at all.
+  - **WRITER_LENGTH cannot make the writer write longer.** «Massimo N parole» is a ceiling; the floor
+    (`WRITER_OUTCOME_MIN_WORDS`) is asked, never checked. The reasoning's tokens are estimated (tokens out less the
+    reply's estimate).
+  - **Repairs (no switch).** A pena or prescription figure the handed article's own text gives (by value, in days) is
+    not tagged -- only with `FACTS_ESTABLISHED` on. The JSON log lines are printed whole: a very large record is one
+    long line.
 - **Client position, opinion for a case, established facts, groups, plan, found listed (79.19.40.59; six switches, off).**
   - **CLIENT_POSITION: plain words decide a name.** A starter is accepted when the cited sentence shares a name word
     with the starter or with a frame party sharing a name word with it: a starter named only by role («la società»)

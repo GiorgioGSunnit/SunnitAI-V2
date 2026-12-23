@@ -30,6 +30,12 @@ FULL_EVENT_KEYS = {"line_pool": None, "line_candidates": None, "line_candidate_o
                    "interactive_single_shot_timings": {"round1", "round1_stages", "answer", "answer_stages", "counters"},
                    "stage_calls": None, "given_by_frame": None,
                    "remedy_by_function": None, "elements_test": None, "lead_fixed": None}      # 79.19.40.46
+# 79.19.40.60 (repair, no switch): these events are printed as one JSON object per line, never cut -- «[VERBOSE:event]
+# {…}», every field whole (the duration, when given, as «duration_ms»). Before, a field of an event in neither list was
+# cut by _emit to its first 100 characters of repr (79.19.40.59's five lines unreadable in the server log).
+JSON_EVENTS = {"client_position", "client_position_opponent_action", "articles_in_groups", "writer_plan",
+               "found_listed", "facts_established",                                     # 79.19.40.59's lines
+               "sentences", "judging_fixed", "judging_unjudged", "writer_call"}         # 79.19.40.60's own
 # Printed whatever VERBOSE_LOGGING says: an exception the pipeline caught, with its traceback (v45d: a run failed with
 # only "'bool' object is not iterable" to go on).
 ALWAYS_EVENTS = {"pipeline_exception", "intake"}     # v61: the request's intake, whatever VERBOSE_LOGGING says
@@ -63,6 +69,14 @@ def exception_data(stage: str, exc: BaseException, **detail: Any) -> dict:
 def _emit(event: str, data: dict = None, duration_ms: float = None):
     from .answer_log import prefix                  # v79.19.18: the answer's [sid=<session>], when one is bound
     parts = [f"{prefix()}[VERBOSE:{event}]"]
+    if event in JSON_EVENTS:            # 79.19.40.60: one JSON object, uncut
+        body = dict(data or {}) if isinstance(data, dict) else {"data": data}
+        if duration_ms is not None:
+            body["duration_ms"] = round(duration_ms, 1)
+        msg = f"{parts[0]} {json.dumps(body, ensure_ascii=False, default=str)}"
+        logger.info(msg)
+        print(msg, flush=True)
+        return
     if duration_ms is not None:
         parts.append(f"duration={duration_ms:.1f}ms")
     if data:

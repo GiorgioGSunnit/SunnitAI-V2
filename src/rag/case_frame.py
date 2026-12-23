@@ -1657,6 +1657,9 @@ def _default_call(messages: List[Any], kwargs: Dict[str, Any]) -> str:
     from . import ai_chat
     ai_chat._stage_count()
     started = time.time()
+    from . import judging_fixed         # 79.19.40.60 (part 2): at 0 and the seed, observed (switch on)
+    kwargs = judging_fixed.fixed_kwargs(kwargs)
+    judging_fixed.observe(kwargs)
     response = ai_chat.chat_model.bind(**kwargs).invoke(messages)
     ai_chat._stage_call("case_frame", started, response)
     return ai_chat._reply_text(response, kwargs.get("max_tokens"))
@@ -2009,16 +2012,24 @@ def numbered_sentences(text: str, case_text: str = "") -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     seen = set()
 
-    def add(piece: str, source: str) -> None:
+    def add(piece: str, source: str, part: Optional[int] = None) -> None:
         key = piece[:issue_records.SENTENCE_CHARS].lower()
         if key in seen or len(out) >= NUMBERS_MAX:
             return
         seen.add(key)
         out.append({"id": f"S{len(out) + 1}", "text": piece[:NUMBERS_CHARS], "source": source, "full": piece})
-    for piece in _pieces(case_only(case_text or text)):
-        add(piece, "caso")
-    for piece in _pieces(text):
-        add(piece, "richiesta")
+        if part is not None:
+            out[-1]["part_of"] = part
+    if issue_records.whole_on():        # 79.19.40.60 (part 1, SENTENCES_WHOLE): the pieces, numbered as the fit's
+        for piece, n, _k in issue_records.split_parts(case_only(case_text or text)):
+            add(piece, "caso", n)
+        for piece, n, _k in issue_records.split_parts(text):
+            add(piece, "richiesta", n)
+    else:
+        for piece in _pieces(case_only(case_text or text)):
+            add(piece, "caso")
+        for piece in _pieces(text):
+            add(piece, "richiesta")
     body = str(text or "")
     spans = []
     for s in out:
@@ -2068,6 +2079,9 @@ class Cited(str):
         asked = _ids_of(value)
         good = sorted((i for i in asked if i in by_id), key=lambda i: int(i[1:]))
         texts = [by_id[i]["text"] for i in good]
+        from . import issue_records     # 79.19.40.60 (part 1, SENTENCES_WHOLE): a cited piece reads its whole sentence
+        if issue_records.whole_on() and any(s.get("part_of") is not None for s in sents):
+            texts = issue_records.whole_texts(list(sents), good)
         obj = super().__new__(cls, " ".join(texts))
         obj.asked, obj.ids, obj.texts = asked, good, texts
         obj.bad = [i for i in asked if i not in by_id]

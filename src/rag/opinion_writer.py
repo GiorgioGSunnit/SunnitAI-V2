@@ -3317,8 +3317,10 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                 stripped = f"{stripped} {VERIFY_MARK}"
             issues = figure_issues(stripped, offences) if offences else []
             if issues and established is not None:      # 79.19.40.59 (part 3): a pena every figure of which is known
-                from .facts_established import figure_known
+                from .facts_established import figure_known, issue_given
                 issues = [] if figure_known(_unmarked(stripped), established) else issues
+                # 79.19.40.60 (repair): a figure the handed article's own text gives, by value, is not tagged
+                issues = [i for i in issues if not issue_given(i, established)]
             if counting and (missing or issues):
                 log["established_tags"]["after"] += 1
             if issues:                  # v79.19.37 (A): a pena or a prescription the article does not give
@@ -3854,6 +3856,9 @@ def fixed_budget() -> int:
     if thinking_supported() and writer_thinking():
         from .ai_chat import THINKING_EXTRA_TOKENS
         extra = THINKING_EXTRA_TOKENS
+        from . import writer_length     # 79.19.40.60 (part 7, WRITER_LENGTH): the reasoning's own budget
+        if writer_length.enabled():
+            extra = writer_length.thinking_budget()
     return section_fit.context_tokens() - max_tokens() - extra - section_fit.MARGIN_TOKENS
 
 
@@ -4159,8 +4164,9 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         est_block = facts_established.block(est_found, est_results)
         est59 = facts_established.record(est_found, est_results)
     plan_block = writer_plan.block(plan59)      # 79.19.40.59 (part 5, WRITER_PLAN): "" with no plan
-    rules59 = (facts_established.RULE if est59 is not None else "") + (writer_plan.RULE if plan59 else "") \
-        + (article_groups.RULE if given_material.get("companion") else "")
+    rules59 = (facts_established.RULE if est59 is not None else "") + writer_plan.rule(plan59) \
+        + (article_groups.RULE if given_material.get("companion") else "") \
+        + client_position.writer_rule(state)        # 79.19.40.60 (part 3): no client, each party's position
 
     def make_human(ts: Sequence[Dict[str, Any]]) -> str:      # 79.19.40.33 (part 1): rebuilt after a context cut
         out = human_message(case, ts, rendered, questions_line(state) or asked_line(state), reference,   # v79.19.16:
@@ -4302,6 +4308,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         other_job = other_pool.submit(contextvars.copy_context().run, other_side_section, state, verified,
                                       given_material, list(rows or []) + extra, case, rendered, reference, call, fetch)
     t_call = time.time()
+    length60: Optional[Dict[str, Any]] = None       # 79.19.40.60 (part 7)
     limit = max_tokens()                # 79.19.40.30 (part 1a): WRITER_MAX_TOKENS
     reply_reset()                       # 79.19.40.30 (part 1b): no earlier call's finish read as the writer's
     fell_back: Dict[str, Any] = {}
@@ -4313,7 +4320,11 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         ctx["why"] = writer_context.WHY_CLAIMS
     else:
         try:
-            raw = str((call or _default_call)(messages, limit) or "")
+            from . import writer_length     # 79.19.40.60 (part 7, WRITER_LENGTH): the reasoning budgeted apart
+            if writer_length.enabled():
+                raw, length60 = writer_length.call(call or _default_call, messages, limit, default=call is None)
+            else:
+                raw = str((call or _default_call)(messages, limit) or "")
         except Exception as exc:        # noqa: BLE001 -- no opinion: the page stands
             error = f"{type(exc).__name__}: {exc}"[:300]
             if writer_context.is_length_error(exc):     # 79.19.40.57 (Repair 1): once more, a quarter less
@@ -4344,6 +4355,9 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     article_groups.log(state, groups59, texts, cut59, ctx.get("cuts") or [])     # 79.19.40.59 (part 4)
     call_s = round(time.time() - t_call, 1)
     seen = reply_seen()                 # 79.19.40.30 (part 1): the last call's finish, cap and tokens (this thread's)
+    from . import writer_length         # 79.19.40.60 (part 7, WRITER_LENGTH): the call's limit, finish and tokens
+    if writer_length.enabled():
+        writer_length.log(state, system, seen, raw, length60, path="claims" if claims is not None else "single")
     returned = raw                      # 79.19.40.34 (part 2): the draft as the writer returned it
     raw, cut = cut_closed(raw, seen)    # 79.19.40.30 (part 1b): a reply cut at its cap closed at its last sentence
     line_check: Optional[Dict[str, Any]] = None     # 79.19.40.33 (part 2): WRITER_LINE_MATCH, the single call's draft
@@ -4381,7 +4395,9 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                        if fixed else None, drop=(claimed or {}).get("remove") or (),
                        caselaw=caselaw_on(),
                        established=facts_established.known([case, rendered] + [str(t.get("text") or "")
-                                                                                for t in texts])
+                                                                                for t in texts],
+                                                           {str(t.get("label") or ""): str(t.get("text") or "")
+                                                            for t in texts})
                        if est59 is not None else None) \
         if raw.strip() else ("", empty_log())
     if est59 is not None:               # 79.19.40.59 (part 3): the tags before and after, once

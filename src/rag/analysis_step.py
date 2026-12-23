@@ -1722,6 +1722,9 @@ def _default_call(messages: List[Any], kwargs: Dict[str, Any]) -> str:
     from . import ai_chat
     ai_chat._stage_count()
     started = time.time()
+    from . import judging_fixed         # 79.19.40.60 (part 2): at 0 and the seed, observed (switch on)
+    kwargs = judging_fixed.fixed_kwargs(kwargs)
+    judging_fixed.observe(kwargs)
     response = _invoke(ai_chat.chat_model.bind(**kwargs), messages, _PARTIAL.get(), stream_kwargs=STREAM_USAGE)
     ai_chat._stage_call("analysis_step", started, response)
     return ai_chat._reply_text(response, kwargs.get("max_tokens"))
@@ -1789,6 +1792,9 @@ def call_once(messages: List[Any], call: Optional[Callable[[List[Any], Dict[str,
     meta: Dict[str, Any] = {}
     ctx = contextvars.copy_context()
     ctx.run(_PARTIAL.set, partial)
+    from . import judging_fixed         # 79.19.40.60 (part 2): the line step's calls (kwargs given) named apart
+    if judging_fixed.enabled():
+        ctx.run(judging_fixed.HINT.set, "line_step" if kwargs is not None else "analysis_step")
 
     def run_call() -> str:          # v79.19.34: the model's own account of its reply (ai_chat.last_reply, this thread)
         out = (call or _default_call)(messages, kwargs if kwargs is not None else request_kwargs())

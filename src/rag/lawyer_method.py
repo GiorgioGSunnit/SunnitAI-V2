@@ -4536,7 +4536,8 @@ def deterministic() -> bool:
 def sampling() -> Tuple[int, float]:
     """(replies, temperature) of the thesis call: SAMPLES at SAMPLE_TEMPERATURE (v79.8: one); v79 (A3): one at 0 under
     THESIS_DETERMINISTIC, for comparing two versions on the same input."""
-    return (1, 0.0) if deterministic() else (SAMPLES, SAMPLE_TEMPERATURE)
+    from . import judging_fixed         # 79.19.40.60 (part 2, JUDGING_FIXED): a judging call, at 0
+    return (1, 0.0) if deterministic() or judging_fixed.enabled() else (SAMPLES, SAMPLE_TEMPERATURE)
 
 
 def reply_digest(parsed: Any) -> str:

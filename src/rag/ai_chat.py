@@ -355,6 +355,12 @@ def _call_chat(
         from . import deterministic_calls
         if deterministic_calls.enabled():
             temperature, seed = 0, deterministic_calls.SEED
+    from . import judging_fixed         # 79.19.40.60 (part 2, JUDGING_FIXED): a judging call at 0 and the seed, whatever
+    if judging_fixed.enabled():         # it asks; the writer's as it is -- and observed
+        kind = judging_fixed.call_type(sys._getframe(1))
+        if not judging_fixed.is_writer(kind):
+            from .deterministic_calls import SEED as _seed
+            temperature, seed = 0, _seed
     bind_kwargs = {}
     if max_tokens is not None:
         bind_kwargs["max_tokens"] = max_tokens
@@ -365,6 +371,8 @@ def _call_chat(
     if seed is not None:
         bind_kwargs["seed"] = seed
     bind_kwargs.update(thinking_bind(thinking, max_tokens))
+    if judging_fixed.enabled():
+        judging_fixed.observe(bind_kwargs, kind)
     model = chat_model.bind(**bind_kwargs) if bind_kwargs else chat_model
     name, started = _caller(), time.time()
     try:

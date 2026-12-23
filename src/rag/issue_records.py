@@ -139,15 +139,155 @@ def certain_fact(sentence: Dict[str, Any], element: str = "") -> bool:
 
 _SENTENCE_RE = re.compile(r"(?<=[.;!?])\s+(?=[A-ZÀ-Ü«\"(])")
 
+# 79.19.40.60 (part 1, SENTENCES_WHOLE, default off): nothing of the case is cut. Off, a sentence longer than
+# SENTENCE_CHARS keeps its first SENTENCE_CHARS characters and the rest is dropped (since the file's first version, no
+# reason written; the prompts list every sentence: 80 x 260 characters). On, it is split into pieces at the last clause
+# boundary before the limit -- «;», «:», a dash, then «,» before a conjunction or a relative pronoun, then any «,», then
+# the last space (a boundary of the first four kinds only past PIECE_MIN_SHARE of the limit, so no piece is a stub); no
+# space at all, at the limit. Every character (spaces normalised) belongs to exactly one piece: the pieces joined by one
+# space are the sentence. Pieces are numbered S1…Sn in order like sentences, each carrying «part_of» (its sentence's
+# ordinal, 1-based) and «part» (its place in it); SENTENCES_MAX counts sentences, not pieces. A check that needs a
+# party's name or a fact in «the sentence» reads the whole sentence (whole_text, siblings).
+WHOLE_FLAG = "SENTENCES_WHOLE"
+PIECE_MIN_SHARE = 0.25
+_CONNECTIVES = (r"e|ed|o|od|ma|però|che|cui|il\s+quale|la\s+quale|i\s+quali|le\s+quali|dove|ove|mentre|perché|poiché|"
+                r"quando|se|nonché|oppure|ovvero|sicché|tuttavia|benché|sebbene|affinché|anche|né|pertanto|quindi|"
+                r"dopo|prima|come")
+_BOUNDARIES = (re.compile(r";(?=\s)"), re.compile(r":(?=\s)"), re.compile(r"(?<=\s)[–—-](?=\s)"),
+               re.compile(rf",(?=\s+(?:{_CONNECTIVES})\b)", re.IGNORECASE), re.compile(r",(?=\s)"))
+
+
+def whole_on() -> bool:
+    from .feature_flags import enabled
+    return enabled(WHOLE_FLAG, False)
+
+
+def pieces_of(sentence: str, cap: int = 0) -> List[str]:
+    """79.19.40.60 (part 1): the sentence (spaces normalised) in pieces of at most cap (SENTENCE_CHARS) characters, cut
+    at the last clause boundary before the limit; " ".join(pieces) == the sentence."""
+    cap = cap or SENTENCE_CHARS
+    rest = " ".join(str(sentence or "").split())
+    out: List[str] = []
+    while len(rest) > cap:
+        window = rest[:cap + 1]
+        cut = -1
+        for i, rx in enumerate(_BOUNDARIES):
+            ends = [m.end() for m in rx.finditer(window) if m.end() <= cap]
+            ends = [e for e in ends if e >= int(cap * PIECE_MIN_SHARE)]
+            if ends:
+                cut = ends[-1]
+                break
+        if cut < 0:
+            space = window.rfind(" ")
+            cut = space if space > 0 else cap
+        head, rest = rest[:cut].rstrip(), rest[cut:].lstrip()
+        out.append(head)
+    if rest:
+        out.append(rest)
+    return out
+
+
+def _whole_sentences(text: str) -> List[str]:
+    """The case's sentences, whole (the splitter of _split, nothing cut)."""
+    from .sentence_split import split          # v75: «il Sig. Caio» is one sentence
+    out = []
+    for piece in [x for line in re.split(r"\n+", text or "") for x in split(line, _SENTENCE_RE)]:
+        piece = " ".join(piece.split())
+        if len(piece) >= 12 and re.search(r"[a-zà-ü]{3}", piece):
+            out.append(piece)
+    return out
+
 
 def _split(text: str) -> List[str]:
     from .sentence_split import split          # v75: «il Sig. Caio» is one sentence
+    if whole_on():                             # 79.19.40.60 (part 1): every piece, nothing cut
+        return [p for s in _whole_sentences(text) for p in pieces_of(s)]
     out = []
     for piece in [x for line in re.split(r"\n+", text or "") for x in split(line, _SENTENCE_RE)]:
         piece = " ".join(piece.split())
         if len(piece) >= 12 and re.search(r"[a-zà-ü]{3}", piece):
             out.append(piece[:SENTENCE_CHARS])
     return out
+
+
+def split_parts(text: str) -> List[Tuple[str, int, int]]:
+    """79.19.40.60 (part 1): [(piece, its sentence's ordinal 1-based, its place 1-based)] of the text (switch on; off,
+    each sentence cut as _split cuts it, one part each)."""
+    if not whole_on():
+        return [(s, i, 1) for i, s in enumerate(_split(text), 1)]
+    return [(p, i, k) for i, s in enumerate(_whole_sentences(text), 1) for k, p in enumerate(pieces_of(s), 1)]
+
+
+def siblings(sents: Sequence[Dict[str, Any]], sid: str) -> List[Dict[str, Any]]:
+    """79.19.40.60 (part 1): the pieces of the sentence the piece sid belongs to, in order (the piece alone when the
+    sentences carry no «part_of»; [] for an unknown id)."""
+    by_id = {str(s.get("id")): s for s in sents or [] if isinstance(s, dict)}
+    one = by_id.get(str(sid))
+    if one is None:
+        return []
+    if one.get("part_of") is None:
+        return [one]
+    key = (one.get("source"), one.get("part_of"))
+    return [s for s in sents if isinstance(s, dict) and (s.get("source"), s.get("part_of")) == key]
+
+
+def whole_text(sents: Sequence[Dict[str, Any]], sid: str) -> str:
+    """79.19.40.60 (part 1): the whole sentence a piece belongs to (its pieces joined), "" for an unknown id."""
+    return " ".join(str(s.get("text") or "") for s in siblings(sents, sid))
+
+
+def whole_texts(sents: Sequence[Dict[str, Any]], ids: Sequence[str]) -> List[str]:
+    """79.19.40.60 (part 1): each cited id's whole sentence, each sentence once, in the ids' order."""
+    out: List[str] = []
+    for i in ids or []:
+        t = whole_text(sents, i)
+        if t and t not in out:
+            out.append(t)
+    return out
+
+
+# the readers that read the cut text before and read the pieces now (SENTENCES_WHOLE): the report's list
+READERS_CHANGED = (
+    "issue_records.sentences (link, demote_contradicted, plan_issues, writer_block, facts_block, certainty)",
+    "interactive_flow.case_sentences / state sentences (fit, fit_feed, analysis_step, line_step, NOTE_FACTS_CHECK, "
+    "NOTE_FACTS_EACH and NOTE_BRANCHES, card_checks, established, facts_established, opinion_writer, lawyer_method, "
+    "rulings passage and case checks, readback, act_drafting, posture, record_check)",
+    "applicability fit grounding (a cited piece grounds with its whole sentence)",
+    "read_procedural.case_sentences and search_rows", "case_frame.reask_by_sentence",
+    "case_frame.numbered_sentences (by_numbers: the pieces, the same ids as the fit; Cited reads whole sentences)",
+    "defensive_generation.case_sentences (the grade-3 re-ask)", "request_blueprint.numbered",
+    "lawyer_method.certain_text (fallback)", "client_position (S and R pieces, the name check on the whole sentence)",
+    "facts_established (fallback split)",
+)
+PIECES_EVENT = "sentences"
+
+
+def log_pieces(state: Dict[str, Any], case: str, sents: Sequence[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """79.19.40.60 (part 1): «sentences» {sentences_before, pieces_after, long_sentences, chars_beyond_cap_before,
+    readers_changed}, once per case text (state «_sentences_logged»: its fingerprint)."""
+    from .fact_signals import case_only
+    key = fingerprint(list(sents))
+    if not isinstance(state, dict) or state.get("_sentences_logged") == key:
+        return None
+    state["_sentences_logged"] = key
+    stats = cut_stats(case_only(case))
+    rec = {"sentences_before": min(stats["sentences"], SENTENCES_MAX), "pieces_after": len(sents),
+           "long_sentences": stats["long_sentences"], "chars_beyond_cap_before": stats["chars_beyond_cap"],
+           "readers_changed": list(READERS_CHANGED)}
+    try:
+        from .verbose_logger import vlog
+        vlog(PIECES_EVENT, rec)
+    except Exception:           # noqa: BLE001
+        logger.debug("issue_records: sentences not logged", exc_info=True)
+    return rec
+
+
+def cut_stats(text: str) -> Dict[str, int]:
+    """79.19.40.60 (part 1): {sentences, long_sentences, chars_beyond_cap} of the text as the cut would number it."""
+    whole = _whole_sentences(text)
+    long_ = [s for s in whole if len(s) > SENTENCE_CHARS]
+    return {"sentences": len(whole), "long_sentences": len(long_),
+            "chars_beyond_cap": sum(len(s) - SENTENCE_CHARS for s in long_)}
 
 
 def _asked(text: str, asks: Sequence[str]) -> bool:
@@ -170,6 +310,8 @@ def sentences(case: str, additions: Sequence[str] = (), assumed: Sequence[str] =
     from . import text_hygiene
     out: List[Dict[str, str]] = []
     seen = set()
+    if whole_on():                      # 79.19.40.60 (part 1): pieces, nothing cut
+        return _sentences_whole(case, additions, assumed, asks)
 
     def add(text, source, how=None, origin=""):
         key = text.lower()
@@ -189,6 +331,41 @@ def sentences(case: str, additions: Sequence[str] = (), assumed: Sequence[str] =
                 add(s, "precisazione", origin=a)
     for a in assumed or []:
         add(" ".join(str(a).split())[:SENTENCE_CHARS], "sistema", ASSUNTO)
+    return out
+
+
+def _sentences_whole(case: str, additions: Sequence[str] = (), assumed: Sequence[str] = (),
+                     asks: Sequence[str] = ()) -> List[Dict[str, Any]]:
+    """79.19.40.60 (part 1): sentences() with SENTENCES_WHOLE -- each sentence whole, read for its certainty, its act, a
+    duplicate and an ask as a whole, then numbered in its pieces (part_of: the sentence's ordinal, part: the piece's
+    place); SENTENCES_MAX sentences at most. A piece's certainty and act are its sentence's."""
+    from .fact_signals import case_only, user_message
+    from . import text_hygiene
+    out: List[Dict[str, Any]] = []
+    seen = set()
+    count = [0]
+
+    def add(text, source, how=None, origin=""):
+        key = text.lower()
+        if key in seen or count[0] >= SENTENCES_MAX or source != "sistema" and _asked(text, asks):
+            return
+        seen.add(key)
+        count[0] += 1
+        how = how or certainty(text)
+        act = text_hygiene.procedural_act(text) if source != "sistema" else ""
+        for k, piece in enumerate(pieces_of(text), 1):
+            out.append({"id": f"S{len(out) + 1}", "text": piece, "source": source, "certainty": how,
+                        "verbatim": verbatim(piece, origin), "part_of": count[0], "part": k})
+            if act:
+                out[-1]["act"] = act
+    for s in _whole_sentences(case_only(case)):
+        add(s, "caso", origin=case)
+    for a in additions or []:
+        for s in _whole_sentences(a):
+            if not user_message(s):
+                add(s, "precisazione", origin=a)
+    for a in assumed or []:
+        add(" ".join(str(a).split()), "sistema", ASSUNTO)
     return out
 
 

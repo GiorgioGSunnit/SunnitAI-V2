@@ -5449,7 +5449,14 @@ def _graded_verdicts(case: str, texts: Dict[str, str], system: str = _GRADED_SYS
                     for i in range(0, len(missing), _GRADED_RETRY_BATCH):
                         pending.add(pool.submit(timed, {label: texts[label] for label in
                                                         missing[i:i + _GRADED_RETRY_BATCH]}, True))
+    from . import judging_fixed         # 79.19.40.60 (part 2, JUDGING_FIXED): merged in the labels' order, never by
+    if judging_fixed.enabled():         # arrival; the first problem the first batch's; the ungraded said apart
+        got = {label: got[label] for label in labels if label in got}
+        rank = {label: i for i, label in enumerate(labels)}
+        first.sort(key=lambda x: min((rank.get(k, len(rank)) for k in (x[0] or {})), default=len(rank)))
     ungraded = [label for label in labels if label not in got]
+    if judging_fixed.enabled() and retried:
+        judging_fixed.timeout("grading", list(dict.fromkeys(retried)), True, not ungraded, ungraded)
     problems = [problem for _, problem in first if problem]
     longest = max(calls, key=lambda c: c["s"], default=None)
     stats = {"calls": len(calls), "wall_s": round(time.time() - t0, 2), "longest_s": longest["s"] if longest else 0,
@@ -5493,6 +5500,13 @@ def case_sentences(facts: str, request: str = "") -> List[Tuple[str, str]]:
     issue_records numbers a case (SENTENCES_MAX at most, each SENTENCE_CHARS)."""
     from . import issue_records
     out: List[Tuple[str, str]] = []
+    if issue_records.whole_on():        # 79.19.40.60 (part 1, SENTENCES_WHOLE): every piece of SENTENCES_MAX sentences
+        for piece, n, _k in issue_records.split_parts(_case_text(facts, request)):
+            if n > issue_records.SENTENCES_MAX:
+                break
+            if all(piece != x for _, x in out):
+                out.append((f"S{len(out) + 1}", piece))
+        return out
     for sentence in issue_records._split(_case_text(facts, request)):
         if len(out) >= issue_records.SENTENCES_MAX:
             break

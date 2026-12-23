@@ -21,12 +21,21 @@ the whole call asked once more naming the missing outcomes (REASK); then the ans
 
 Logged «writer_plan» once per answer: {outcomes [{lead, label, facts, companions, risk}], order_by, sections_found,
 reasked, rewrites_skipped}. Every printed line and instruction a draft («bozza», docs/copy_review.md).
+
+79.19.40.60 (part 5, OUTCOMES_NEED_FACT, default off; needs WRITER_PLAN): an outcome needs something behind it -- a
+note's branch only with at least one of its «when» facts met, a subordinate of the line step only with a fit «si»
+citing a sentence id (state «applicability» judgments, cita_fatti); the first outcome (the chosen branch, the line) and
+the client's line are exempt. An outcome that fails is not written (logged dropped_outcomes [{lead, why}]); then
+OUTCOMES_MAX. The rule asks one section per outcome headed «ESITO n — label — art. …» (RULE_HEADINGS), and the single
+re-ask also fires when the body holds no «ESITO» heading though the plan holds two outcomes or more (REASK_LAYOUT);
+logged layout_found. 79.19.40.60 (part 7, WRITER_LENGTH): WRITER_OUTCOME_MIN_WORDS above 0 -- each outcome section asked
+for at least that many words (RULE_MIN_WORDS), from the facts for and against and the companions; no check enforces it.
 """
 from __future__ import annotations
 
 import logging
 import os
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -56,8 +65,9 @@ WANTS_WORDS = {"resistere": "resistere", "nuova_azione": "promuovere una nuova a
                "solo_parere": "avere soltanto un parere"}                                           # «bozza»
 KIND_WORDS = {"causa_civile": "causa civile", "ricorso_amministrativo": "ricorso amministrativo",
               "procedimento_penale": "procedimento penale", "esecuzione": "procedimento esecutivo",
-              "altro": "procedimento"}                                                               # «bozza»
-STATE_WORDS = {"pendente": "pendente", "deciso": "già deciso", "solo_annunciato": "soltanto annunciato"}  # «bozza»
+              "altro": "procedimento", "pretesa": "pretesa fuori da un procedimento"}         # .60: «pretesa»                                                               # «bozza»
+STATE_WORDS = {"pendente": "pendente", "deciso": "già deciso", "solo_annunciato": "soltanto annunciato",
+               "nessuno": "non ancora avviato"}                                                   # .60: «nessuno»  # «bozza»
 RULE = ("\n\nScrivi il parere seguendo il PIANO DEL PARERE: una sezione per ciascun esito, nell'ordine dato, "
         "intitolata con l'esito e il suo articolo; in ciascuna i fatti a favore e contro, la norma, che cosa sostiene "
         "l'assistito, che cosa rischia, che cosa ne segue. Poi rispondi a ciascuna domanda posta in un paragrafo "
@@ -65,6 +75,17 @@ RULE = ("\n\nScrivi il parere seguendo il PIANO DEL PARERE: una sezione per cias
 REASK = ("Nella stesura precedente manca la sezione per: {missing}. Scrivi di nuovo il parere intero, con una sezione "
          "per ciascun esito del piano.")                                                             # «bozza»
 REASK_ITEM = "ESITO {n} — {label} (art. {lead})"                                                    # «bozza»
+NEED_FACT_FLAG = "OUTCOMES_NEED_FACT"         # 79.19.40.60 (part 5)
+DROP_NO_FACT = "nessun fatto del ramo accertato"                                                   # «bozza» (log)
+DROP_NO_FIT = "linea subordinata senza fit «si» con frase citata"                                  # «bozza» (log)
+DROP_OVER_MAX = "oltre OUTCOMES_MAX"                                                                # «bozza» (log)
+RULE_HEADINGS = (" Intitola ogni sezione esattamente come nel piano, «ESITO n — esito — art. …», su una riga propria "
+                 "preceduta da «## ».")                                                             # «bozza»
+REASK_LAYOUT = ("Nella stesura precedente mancano le sezioni del piano. Scrivi di nuovo il parere intero, con una "
+                "sezione per ciascun esito, intitolata «ESITO n — esito — art. …» come nel piano.")  # «bozza»
+MIN_WORDS_SETTING = "WRITER_OUTCOME_MIN_WORDS"                # 79.19.40.60 (part 7, WRITER_LENGTH)
+RULE_MIN_WORDS = (" Ogni sezione di esito ha almeno {n} parole, costruite dai fatti a favore e contro e dagli articoli "
+                  "collegati, mai ripetendo.")                                                      # «bozza»
 SKIPPABLE = (("WRITER_MUST_USE", "must_use", "enabled"), ("WRITER_LINE_HOLDS", "must_use", "line_holds_on"),
              ("REMEDY_BY_STAGE", "remedy_by_stage", "enabled"), ("SECONDARY_ARGUED", "secondary_argued", "enabled"))
 
@@ -72,6 +93,37 @@ SKIPPABLE = (("WRITER_MUST_USE", "must_use", "enabled"), ("WRITER_LINE_HOLDS", "
 def enabled() -> bool:
     from .feature_flags import enabled as _enabled
     return _enabled(FLAG, False)
+
+
+def need_fact() -> bool:
+    """79.19.40.60 (part 5): OUTCOMES_NEED_FACT, with WRITER_PLAN on."""
+    from .feature_flags import enabled as _enabled
+    return enabled() and _enabled(NEED_FACT_FLAG, False)
+
+
+def outcome_min_words() -> int:
+    """79.19.40.60 (part 7): WRITER_OUTCOME_MIN_WORDS with WRITER_LENGTH on (0: no floor); 0 otherwise."""
+    from . import writer_length
+    if not writer_length.enabled():
+        return 0
+    try:
+        return max(0, int(os.getenv(MIN_WORDS_SETTING, "0") or 0))
+    except ValueError:
+        return 0
+
+
+def rule(plan: Optional[Dict[str, Any]]) -> str:
+    """The plan's rule: RULE, with OUTCOMES_NEED_FACT the headings asked, with WRITER_OUTCOME_MIN_WORDS the floor; ""
+    with no plan."""
+    if not plan:
+        return ""
+    out = RULE
+    if need_fact():
+        out += RULE_HEADINGS
+    n = outcome_min_words()
+    if n:
+        out += RULE_MIN_WORDS.format(n=n)
+    return out
 
 
 def outcomes_max() -> int:
@@ -224,6 +276,44 @@ def move(state: Dict[str, Any]) -> str:
                             state=STATE_WORDS.get(p["state"], p["state"]), wants=wants)
 
 
+def fit_grounded(state: Dict[str, Any], label: str) -> bool:
+    """79.19.40.60 (part 5): the fit said «si» for the article citing at least one sentence id (its judgments'
+    cita_fatti; else a verified verdict whose why cites them)."""
+    import re
+    fit = (state or {}).get("applicability") if isinstance((state or {}).get("applicability"), dict) else {}
+    for j in fit.get("judgments") or []:
+        if isinstance(j, dict) and _same(j.get("article"), label) and str(j.get("fit") or "").lower() in ("si", "sì") \
+                and any(re.fullmatch(r"[SR]\d+", str(x)) for x in j.get("cita_fatti") or []):
+            return True
+    for k, v in (fit.get("verdicts") or {}).items():
+        if isinstance(v, dict) and _same(k, label) and str(v.get("fit") or "").lower() in ("si", "sì") and \
+                re.search(r"cita_fatti:\s*[SR]\d+", str(v.get("why") or "")):
+            return True
+    return False
+
+
+def need_filter(outcomes: List[Dict[str, Any]], state: Dict[str, Any]) -> Tuple[List[Dict[str, Any]],
+                                                                                List[Dict[str, str]]]:
+    """79.19.40.60 (part 5): (the outcomes kept, dropped [{lead, why}]) -- the first and the client's line exempt; a
+    branch with no «when» fact met out; a subordinate line with no grounded fit «si» out."""
+    kept: List[Dict[str, Any]] = []
+    dropped: List[Dict[str, str]] = []
+    for i, o in enumerate(outcomes):
+        why = ""
+        if i == 0 or o.get("label") == LINE_LABEL["main"]:
+            pass
+        elif o.get("branch"):
+            if not any(f.get("state") == MET for f in o.get("facts") or []):
+                why = DROP_NO_FACT
+        elif o.get("label") == LINE_LABEL["sub"] and not fit_grounded(state, o["lead"]):
+            why = DROP_NO_FIT
+        if why:
+            dropped.append({"lead": o["lead"], "why": why})
+        else:
+            kept.append(o)
+    return kept, dropped
+
+
 def build(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Sequence[Dict[str, Any]]
           ) -> Optional[Dict[str, Any]]:
     """The plan {outcomes, order_by, move}; None with the switch off, the institutes form or no outcome."""
@@ -236,11 +326,17 @@ def build(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     if not found:
         return None
     got = order(found, state, verified, rows)
-    outs = got["outcomes"][:outcomes_max()]
+    ordered, dropped = (need_filter(got["outcomes"], state) if need_fact() else (got["outcomes"], None))
+    outs = ordered[:outcomes_max()]
+    if dropped is not None:             # 79.19.40.60 (part 5): over the cap, said too
+        dropped += [{"lead": o["lead"], "why": DROP_OVER_MAX} for o in ordered[outcomes_max():]]
     for o in outs:
         o["risk"] = risk(o["lead"], state, rows)
         o["companions"] = []
-    return {"outcomes": outs, "order_by": got["order_by"], "move": move(state)}
+    out = {"outcomes": outs, "order_by": got["order_by"], "move": move(state)}
+    if dropped is not None:
+        out["dropped_outcomes"] = dropped
+    return out
 
 
 def with_companions(plan: Optional[Dict[str, Any]], groups: Optional[Dict[str, Any]]) -> None:
@@ -296,6 +392,17 @@ def block(plan: Optional[Dict[str, Any]]) -> str:
     return "\n\n".join(parts)
 
 
+def layout_found(text: str) -> bool:
+    """79.19.40.60 (part 5): the body holds an «ESITO n» heading (a line of its own, «#», «*» around it allowed)."""
+    import re
+    return bool(re.search(r"(?im)^[ \t#*_]*ESITO\s+\d+\b", text or ""))
+
+
+def layout_missing(text: str, plan: Optional[Dict[str, Any]]) -> bool:
+    """79.19.40.60 (part 5): the switch on, two outcomes or more, and no «ESITO» heading in the body."""
+    return bool(plan) and need_fact() and len(plan["outcomes"]) >= 2 and not layout_found(text)
+
+
 def missing(text: str, plan: Optional[Dict[str, Any]]) -> List[int]:
     """The outcomes (1-based) no section of the text cites the lead of."""
     from . import must_use
@@ -319,10 +426,13 @@ def run_check(plan: Optional[Dict[str, Any]], raw: str, messages: List[Any], lim
         return {"raw": raw, "sections_found": [], "reasked": False}
     gaps = missing(raw, plan)
     n = len(plan["outcomes"])
-    if not gaps:
-        return {"raw": raw, "sections_found": list(range(1, n + 1)), "reasked": False}
+    layout = layout_missing(raw, plan)          # 79.19.40.60 (part 5): no «ESITO» heading, two outcomes or more
+    extra = {"layout_found": layout_found(raw)} if need_fact() else {}
+    if not gaps and not layout:
+        return {"raw": raw, "sections_found": list(range(1, n + 1)), "reasked": False, **extra}
     from langchain_core.messages import HumanMessage
-    again = list(messages[:-1]) + [HumanMessage(content=f"{messages[-1].content}\n\n{reask_text(plan, gaps)}")]
+    ask = reask_text(plan, gaps) if gaps else REASK_LAYOUT
+    again = list(messages[:-1]) + [HumanMessage(content=f"{messages[-1].content}\n\n{ask}")]
     try:
         second = str(call(again, limit) or "")
     except Exception as exc:    # noqa: BLE001 -- the first draft goes out
@@ -330,8 +440,10 @@ def run_check(plan: Optional[Dict[str, Any]], raw: str, messages: List[Any], lim
         second = ""
     out = second if second.strip() else raw
     gaps2 = missing(out, plan)
+    if need_fact():
+        extra = {"layout_found": layout_found(out), "layout_found_first": layout_found(raw)}
     return {"raw": out, "sections_found": [k for k in range(1, n + 1) if k not in gaps2], "reasked": True,
-            "missing_first": gaps, **({"missing_after": gaps2} if gaps2 else {})}
+            "missing_first": gaps, **({"missing_after": gaps2} if gaps2 else {}), **extra}
 
 
 def skipped() -> List[str]:
@@ -357,6 +469,11 @@ def log(state: Dict[str, Any], plan: Optional[Dict[str, Any]], checked: Dict[str
            "reasked": bool(checked.get("reasked")), "rewrites_skipped": list(rewrites)}
     for k in ("missing_first", "missing_after"):
         if checked.get(k):
+            rec[k] = checked[k]
+    if "dropped_outcomes" in plan:              # 79.19.40.60 (part 5)
+        rec["dropped_outcomes"] = plan["dropped_outcomes"]
+    for k in ("layout_found", "layout_found_first"):
+        if k in checked:
             rec[k] = checked[k]
     state[KEY] = rec
     _vlog(EVENT, rec)

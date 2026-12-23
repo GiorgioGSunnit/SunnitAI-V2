@@ -223,6 +223,9 @@ def _default_call(messages: List[Any]) -> str:
     ai_chat._stage_count()
     kwargs = {"temperature": 0, "max_tokens": MODEL_TOKENS, "response_format": dict(FORMAT),
               "extra_body": {"chat_template_kwargs": {"enable_thinking": False}}, **deterministic_calls.sampling(0)}
+    from . import judging_fixed         # 79.19.40.60 (part 2): at 0 and the seed, observed (switch on)
+    kwargs = judging_fixed.fixed_kwargs(kwargs, "request_blueprint")
+    judging_fixed.observe(kwargs, "request_blueprint")
     response = ai_chat.chat_model.bind(**kwargs).invoke(messages)
     return ai_chat._reply_text(response, MODEL_TOKENS)
 
@@ -627,7 +630,10 @@ def role_kwargs() -> Dict[str, Any]:
 def _role_default_call(messages: List[Any]) -> str:
     from . import ai_chat
     ai_chat._stage_count()
-    response = ai_chat.chat_model.bind(**role_kwargs()).invoke(messages)
+    from . import judging_fixed         # 79.19.40.60 (part 2): at 0 and the seed, observed (switch on)
+    kwargs = judging_fixed.fixed_kwargs(role_kwargs(), "request_blueprint")
+    judging_fixed.observe(kwargs, "request_blueprint")
+    response = ai_chat.chat_model.bind(**kwargs).invoke(messages)
     return ai_chat._reply_text(response, ROLE_TOKENS)
 
 

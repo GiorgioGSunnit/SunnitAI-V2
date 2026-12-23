@@ -53,6 +53,10 @@ def party(state: Dict[str, Any]) -> Tuple[str, str]:
     from . import followup
     cs = followup.settle_side(state)
     role = str(cs.get("role") or "")
+    from . import client_position       # 79.19.40.60 (part 3, CLIENT_POSITION_ALWAYS): the one side line, the result's
+    line60 = client_position.side_line(state)
+    if line60:
+        return role, line60
     d = data()
     name = followup.by_view(d.get("party_names_by_view"), role, cs.get("views") or []) or \
         str((d.get("party_names") or {}).get(role) or "")      # 79.19.40.12 (E): the tax rite's own names

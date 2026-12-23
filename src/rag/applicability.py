@@ -686,6 +686,9 @@ def verify(item: Any, norm: Dict[str, Any], facts: Sequence[Dict[str, Any]], cas
         return rec
     rec["facts"] = list(dict.fromkeys(cited_f + named))
     fact_texts = [str(by_id[i].get("text") or "") for i in rec["facts"]]
+    from . import issue_records         # 79.19.40.60 (part 1): a cited piece grounds with its whole sentence
+    if issue_records.whole_on() and any(f.get("part_of") is not None for f in by_id.values()):
+        fact_texts = issue_records.whole_texts(list(by_id.values()), rec["facts"])
     ground = " ".join(passage + fact_texts + [str(norm.get("rubrica") or ""), str(norm.get("note") or "")])
     ids = by_id.keys() | set(named) | set(periods)
     plain = _strip_ids(_strip_own_reference(perche, label), ids)
@@ -964,6 +967,9 @@ def _default_call(messages: List[Any], kwargs: Dict[str, Any]) -> str:
     from . import ai_chat
     ai_chat._stage_count()
     started = time.time()
+    from . import judging_fixed         # 79.19.40.60 (part 2): at 0 and the seed, observed (switch on)
+    kwargs = judging_fixed.fixed_kwargs(kwargs)
+    judging_fixed.observe(kwargs)
     response = ai_chat.chat_model.bind(**kwargs).invoke(messages)
     ai_chat._stage_call("applicability_fit", started, response)
     return ai_chat._reply_text(response, kwargs.get("max_tokens"))
@@ -1343,6 +1349,14 @@ def judge(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, Any]], role
                         counters["fit_no_check_failed"] += 1
                         rec.update(failed)
                 records[i] = rec
+        from . import judging_fixed     # 79.19.40.60 (part 2, JUDGING_FIXED): a timed-out batch, retried, said
+        if judging_fixed.enabled():
+            for j, (g, res) in enumerate(zip(groups, first)):
+                if res.get("retried"):
+                    arts = [str(norms[i].get("article") or "") for i in g]
+                    left = [str(norms[i].get("article") or "") for k, i in enumerate(g)
+                            if res["items"].get(k) is None]
+                    judging_fixed.timeout("fit", arts, True, not left, left)
         calls += retried_calls                     # v79.19.34: the retries after the calls they repeat
         numbers = by_numbers_on()                   # 79.19.40.36 (part 1): the first replies refused for their form
         form_refused = [i for i in sendable if numbers and records[i] is not None and not records[i].get("verified")
@@ -1523,7 +1537,11 @@ def norm_input(label: str, row: Optional[Dict[str, Any]], rec: Optional[Dict[str
 
 def facts_input(sentences: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """The case's sentences as the step's facts: {id, text, certainty}."""
-    return [{"id": s.get("id"), "text": s.get("text"), "certainty": s.get("certainty")}
+    from . import issue_records         # 79.19.40.60 (part 1, SENTENCES_WHOLE): a piece keeps its sentence («part_of»)
+    whole = issue_records.whole_on()
+    return [{"id": s.get("id"), "text": s.get("text"), "certainty": s.get("certainty"),
+             **({"part_of": s.get("part_of"), "source": s.get("source")} if whole and s.get("part_of") is not None
+                else {})}
             for s in sentences or [] if isinstance(s, dict) and s.get("id") and str(s.get("text") or "").strip()]
 
 

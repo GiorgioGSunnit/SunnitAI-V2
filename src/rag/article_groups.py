@@ -139,16 +139,19 @@ def _areas(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Optiona
     return vote_pool.allowed_codes(areas, [])
 
 
-def co_cited_companions(state: Dict[str, Any], verified: Optional[Dict[str, Any]], main_list: Sequence[str]
-                        ) -> List[Dict[str, Any]]:
+def co_cited_companions(state: Dict[str, Any], verified: Optional[Dict[str, Any]], main_list: Sequence[str],
+                        candidates: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
     """[{main, article, from, reason, share, n, m}] from the line logs' anchors: share at least min_share(), at most
-    max_per_main() per main article, the boilerplate and another area out."""
-    from . import vote_pool
+    max_per_main() per main article, the boilerplate and another area out. 79.19.40.60 (part 4, COMPANION_BY_LIFT): the
+    outcome leads' logs too, and a candidate kept only with its lift (companion_lift.judge) -- each candidate past the
+    boilerplate and the area appended to candidates {main, article, share, base_share, lift, kept}."""
+    from . import companion_lift, vote_pool
     from .interactive_flow import _parse_label
     allowed = _areas(state, verified)
     floor, cap = min_share(), max_per_main()
+    by_lift = companion_lift.enabled()
     out: List[Dict[str, Any]] = []
-    for log in (state or {}).get("co_cited_lines") or []:
+    for log in companion_lift.logs(state):
         if not isinstance(log, dict):
             continue
         main = next((m for m in main_list if _same(m, log.get("lead"))), None)
@@ -171,6 +174,14 @@ def co_cited_companions(state: Dict[str, Any], verified: Optional[Dict[str, Any]
                 continue
             if vote_pool.drop_reason(tuple(ref), allowed, ""):
                 continue
+            if by_lift:                 # 79.19.40.60 (part 4): the share against the article's share everywhere
+                base = companion_lift.base_of(state, label, str(log.get("lead") or ""))
+                lift, kept = companion_lift.judge(share, base)
+                if candidates is not None:
+                    candidates.append({"main": main, "article": label, "share": share, "base_share": base,
+                                       "lift": lift, "kept": kept})
+                if not kept:
+                    continue
             out.append({"main": main, "article": label, "from": FROM_CO_CITED, "share": share, "n": n, "m": m,
                         "reason": REASON_CO_CITED.format(n=n, m=m)})
             taken += 1
@@ -245,13 +256,19 @@ def groups(state: Dict[str, Any], verified: Optional[Dict[str, Any]], plan: Opti
     if not main_list:                       # logged all the same, with why
         return {"mains": [], "companions": [], "why": WHY_NO_MAIN, "seconds": round(time.time() - t0, 2)}
     picked: List[Dict[str, Any]] = []
-    for entry in (note_companions(state, main_list) + co_cited_companions(state, verified, main_list)
+    seen: List[Dict[str, Any]] = []         # 79.19.40.60 (part 4): the co-cited candidates with their lift
+    for entry in (note_companions(state, main_list) + co_cited_companions(state, verified, main_list, seen)
                   + remedy_companions(state, main_list, case)):
         if any(_same(entry["article"], x["article"]) for x in picked):
             continue
         entry["exempted_from"] = exempted(state, entry["article"])
         picked.append(entry)
-    return {"mains": main_list, "companions": picked, "seconds": round(time.time() - t0, 2)}
+    from . import companion_lift
+    out = {"mains": main_list, "companions": picked, "seconds": round(time.time() - t0, 2)}
+    if companion_lift.enabled():
+        out["candidates"] = seen
+        out["lift_seconds"] = (state or {}).get("companion_lift_seconds") or {}
+    return out
 
 
 def into_material(given: Dict[str, Any], got: Optional[Dict[str, Any]], held_keys: Sequence[str]) -> Dict[str, Any]:
@@ -347,5 +364,12 @@ def log(state: Dict[str, Any], got: Optional[Dict[str, Any]], texts: Sequence[Di
             "article": e["article"], "from": e["from"], "share": e.get("share"), "exempted_from": e["exempted_from"],
             "handed": handed, "cut_by": cut_by, **({"road": e["road"]} if e.get("road") else {})})
     state[KEY] = {"mains": got["mains"], "per_main": per}
+    extra: Dict[str, Any] = {}
+    if "candidates" in got:                 # 79.19.40.60 (part 4, COMPANION_BY_LIFT)
+        cands: Dict[str, List[Dict[str, Any]]] = {m: [] for m in got["mains"]}
+        for c in got["candidates"]:
+            cands.setdefault(c["main"], []).append({k: c[k] for k in ("article", "share", "base_share", "lift",
+                                                                       "kept")})
+        extra = {"candidates": cands, "lift_seconds": got.get("lift_seconds") or {}}
     _vlog(EVENT, {"mains": got["mains"], "per_main": per, **({"why": got["why"]} if got.get("why") else {}),
-                  "seconds": got.get("seconds", 0.0)})
+                  "seconds": got.get("seconds", 0.0), **extra})

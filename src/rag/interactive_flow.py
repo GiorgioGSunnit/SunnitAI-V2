@@ -5052,9 +5052,11 @@ def case_sentences(state: Dict[str, Any]) -> List[Dict[str, str]]:
                     assumed.append(f"{key}: {field[:-4]} = {item.get(field[:-4])} (dedotto: {how})")
     asks = [str(b.get("subject") or "") for b in (state.get("intake") or {}).get("requested_blocks") or []
             if b.get("kind") == "quesito"]                  # v75: the ask is never a fact
-    sents = issue_records.sentences(dg._case_text(state.get("text") or "", state.get("request") or ""),
-                                    state.get("additions") or [], assumed[:10], asks)
+    whole = dg._case_text(state.get("text") or "", state.get("request") or "")
+    sents = issue_records.sentences(whole, state.get("additions") or [], assumed[:10], asks)
     mark_sides(sents, state)
+    if issue_records.whole_on():        # 79.19.40.60 (part 1, SENTENCES_WHOLE): logged once per case text
+        _isolated("sentences_log", lambda: issue_records.log_pieces(state, whole, sents))
     return sents
 
 
@@ -7753,6 +7755,9 @@ def role_reading_line(state: Dict[str, Any], assumption: str = "") -> str:
     why = str(got.get("role_reading") or "")
     if not why or (assumption and "il parere è impostato per la parte" in assumption):
         return ""
+    from . import client_position       # 79.19.40.60 (part 3): the one side line is client_position.side_line
+    if client_position.always():
+        return ""
     return C.fill(C.ROLE_READING, role=str(got.get("role") or "").replace("_", " "), why=why) or ""
 
 
@@ -8332,6 +8337,10 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     _log("posture", posture)
     if not client and not assumption:   # 79.19.40.43 (part 2): no client from the frame, a role settled -- the side said
         assumption = _isolated("client_side_line", lambda: side_only_line(state, posture), "") or ""
+    from . import client_position as _cp60      # 79.19.40.60 (part 3, CLIENT_POSITION_ALWAYS): the one side line, from
+    if _cp60.always():                          # the result, in place of every client line (the opinion's own text
+        assumption = _isolated("client_position_side_line", lambda: _cp60.side_line(state), "") or ""   # takes it
+        # in opinion_answer, or OPINION_NOTE's party sentence)
     from . import case_frame as case_frame_mod      # v79.19.0 (item 2): the posture's correction pass, once
     _isolated("frame_settle_posture", lambda: case_frame_mod.settle_posture(state, posture))
     # 79.19.40.42 (part 1, FRAME_BY_NUMBERS): every article of the verified charge in the rows, the pool and the records
@@ -8671,6 +8680,9 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
         _isolated("article_pairs_log", lambda: article_pairs.log_once(state))      # 79.19.40.48
         _isolated("card_checks_log", lambda: card_checks.log_once(state))          # 79.19.40.50
         _isolated("distinction_notes_log", lambda: distinction_notes.log_once(state))      # 79.19.40.51
+        from . import judging_fixed     # 79.19.40.60 (part 2, JUDGING_FIXED): once per answer, uncut
+        if judging_fixed.enabled():
+            _isolated("judging_fixed_log", lambda: judging_fixed.log_once(state))
         return "", []
     if offers_act(state):       # 79.19.40.39 (part 2f): the opinion offers the act -- its material kept for the brief
         state["act_material"] = {"verified": verified, "rows": list(all_rows), "case": case,
@@ -8693,6 +8705,10 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
         from . import remedy_by_stage   # 79.19.40.56 (REMEDY_BY_STAGE): the stage's remedy, after the line step
         if remedy_by_stage.enabled():
             _isolated("remedy_by_stage", lambda: remedy_by_stage.prepare(state, case), None)
+        from . import co_cited as _cc60, companion_lift     # 79.19.40.60 (part 4, COMPANION_BY_LIFT): every outcome
+        if companion_lift.enabled() and _cc60.enabled():    # lead's anchors and their base shares, before the writer
+            mark("companion_lift")
+            _isolated("companion_lift", lambda: companion_lift.prepare(state, verified, all_rows), None)
         mark("opinion_writer")
         state["opinion_writer"] = _isolated("opinion_writer", lambda: opinion_writer.write(
             state, verified, all_rows, case, rendered or ""), None)
@@ -8703,6 +8719,9 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     _isolated("distinction_notes_log", lambda: distinction_notes.log_once(state))      # 79.19.40.51: once per answer
     from . import article_trace     # 79.19.40.15 (item 6, ARTICLE_TRACE): every article's path, uncut -- a diagnostic
     _isolated("article_trace", lambda: article_trace.write(state, verified))
+    from . import judging_fixed         # 79.19.40.60 (part 2, JUDGING_FIXED): once per answer, uncut
+    if judging_fixed.enabled():
+        _isolated("judging_fixed_log", lambda: judging_fixed.log_once(state))
     if opinion_flag():
         # v79.19.10 (item 4): an opinion with text is the answer -- the page's method and write stages are not run
         # (records, the analysis step, render_computed and the rulings section are); a failed call: the page as today
@@ -10893,6 +10912,11 @@ def opinion_answer(state: Dict[str, Any], page: str, rows: Sequence[Dict[str, An
     unsettled = client_position.not_established_line(state)
     if unsettled and text:
         text = f"{unsettled}\n\n{text}"
+    if client_position.always() and text:    # 79.19.40.60 (part 3): the one side line -- OPINION_NOTE's party sentence
+        from . import opinion_note as _on60  # when that prints, else here (the page's header lines are not this text)
+        line60 = "" if _on60.enabled() else client_position.side_line(state)
+        if line60:
+            text = f"{line60}\n\n{text}"
     titles: List[Dict[str, str]] = []
     text = corpus_laws.cite_titles(text, titles, op.get("articles") or [])     # 79.19.40.12 (G): the given labels
     from . import followup, opinion_note    # 79.19.40 (OPINION_NOTE): the note above, the closing line under -- by code
