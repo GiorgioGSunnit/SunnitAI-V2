@@ -792,6 +792,8 @@ EXTRA = (
     ("writer_plan", "RULE_ASSESSMENT", "Parere (PLAN_ASSESSED): il paragrafo aggiunto alla regola del piano sulla sezione VALUTAZIONE — bozza (79.19.40.63, parte 1c)"),
     ("writer_plan", "REASK_ASSESSMENT", "Parere (PLAN_ASSESSED): la nuova richiesta quando manca la sezione VALUTAZIONE — bozza (79.19.40.63, parte 1c)"),
     ("writer_plan", "REASK_ASSESSMENT_ALSO", "Parere (PLAN_ASSESSED): la frase aggiunta alla nuova richiesta quando manca anche la VALUTAZIONE — bozza (79.19.40.63, parte 1c)"),
+    ("writer_plan", "LINE_LABEL_DEFENCE", "Piano del parere (PLAN_ASSESSED, NOTE_DEFENCE_GENERAL): l'etichetta del primo esito, la linea difensiva dell'assistito imputato — bozza (79.19.40.64, parte 2)"),
+    ("line_step", "NOTE_DEFENCE_ROAD", "Log line_step (NOTE_DEFENCE_GENERAL): la strada della linea difensiva presa dalla nota — bozza (79.19.40.64, parte 2)"),
     ("../scripts/notes_replay", "WHY_NO_RECORD", "notes_replay.py: un caso senza stages.json — bozza (79.19.40.62, parte 4)"),
     ("../scripts/notes_replay", "WHY_NO_REPLIES", "notes_replay.py: un caso il cui record non ha le risposte sui fatti — bozza (79.19.40.62, parte 4)"),
     ("../scripts/notes_replay", "WHY_NOTE_MISSING", "notes_replay.py: una nota del record assente dalla cartella — bozza (79.19.40.62, parte 4)"),

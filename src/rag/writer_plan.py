@@ -104,6 +104,8 @@ STANDING_NONE = "non_sostenuto"
 FIRST_TRUE, FIRST_ADDED, FIRST_NO_LINE = True, "added", "no_line"
 BY_STEP_LINE = "linea_del_passo"                                                                    # (log)
 LINE_LABEL_ACCUSED = "tesi dell'accusa"                                                             # «bozza»
+LINE_LABEL_DEFENCE = "linea difensiva"            # 79.19.40.64 (part 2)                             # «bozza»
+BY_ACCUSATION = "tesi_dell_accusa_seconda"        # 79.19.40.64 (part 2)                             # (log)
 BLOCK_BASIS = "- base di fatto: {facts}"                                                            # «bozza»
 BLOCK_BASIS_ITEM = "{fact} ({sentence})"                                                            # «bozza»
 BLOCK_BASIS_NONE = "- base di fatto: nessun fatto enunciato"                                        # «bozza»
@@ -274,8 +276,14 @@ def plan_line(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Tupl
     (must_use.client_line); when that gives none because the step fell back to its first candidate, the lead is not
     exposed or the client is accused with no defence line, the step's own «linea_principale» (the label «tesi
     dell'accusa» for the accused); ("", "") with neither."""
-    from . import must_use
+    from . import distinction_notes, must_use
+    from .analysis_step import SIDE_DEFENCE
     line, why = must_use.client_line(verified, state)
+    if line and why == must_use.LINE_HOW_DEFENCE and distinction_notes.defence_general_on() and \
+            (accused(state) or ((verified or {}).get("analysis") or {}).get("side") == SIDE_DEFENCE):
+        # 79.19.40.64 (part 2, NOTE_DEFENCE_GENERAL): an accused's defence line first -- accused as the plan reads it,
+        # or as the line step read it (its analysis' side: the step that set the defence line)
+        return line, LINE_LABEL_DEFENCE
     if line:
         return line, ""
     if why not in (must_use.LINE_NOT_FAILED, must_use.LINE_NOT_EXPOSED, must_use.LINE_NOT_ACCUSED):
@@ -528,6 +536,17 @@ def build(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     return out
 
 
+def accusation(verified: Optional[Dict[str, Any]], line: str) -> str:
+    """79.19.40.64 (part 2): the accusation's article beside the defence line -- the relabel's «accusa», else the
+    step's «linea_principale» when it is not the defence line; "" with none."""
+    from .opinion_writer import defence_lines
+    got = defence_lines(verified)[0] if isinstance(verified, dict) else ""
+    if not got:
+        lead = ((verified or {}).get("analysis") or {}).get("linea_principale") if isinstance(verified, dict) else None
+        got = str(lead.get("articolo") or "") if isinstance(lead, dict) else ""
+    return "" if not got or _same(got, line) else str(got)
+
+
 def _build_assessed(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Sequence[Dict[str, Any]]
                     ) -> Optional[Dict[str, Any]]:
     """79.19.40.63 (part 1, PLAN_ASSESSED): the plan with the line step's article first (added when no outcome holds
@@ -547,13 +566,26 @@ def _build_assessed(state: Dict[str, Any], verified: Optional[Dict[str, Any]], r
             own = line_outcomes(state, verified, line, label)
             found = ([own[0]] if own else []) + found
             first_is_line = FIRST_ADDED
+    # 79.19.40.64 (part 2, NOTE_DEFENCE_GENERAL): an accused with a defence line -- the charge follows it, «tesi
+    # dell'accusa», never «non sostenuto»
+    charge = accusation(verified, line) if label == LINE_LABEL_DEFENCE else ""
+    charged = next((o for o in found if charge and _same(o["lead"], charge)), None)
+    if charge and charged is None:
+        own = line_outcomes(state, verified, charge, LINE_LABEL_ACCUSED)
+        charged = own[0] if own else None
+        if charged is not None:
+            found = found + [charged]
     if not found:
         return None
     got = order(found, state, verified, rows)
     ordered = got["outcomes"]
+    if charged is not None and charged in ordered and ordered.index(charged) != 1 and len(ordered) > 1 and \
+            ordered[0] is not charged:
+        ordered = [ordered[0], charged] + [o for o in ordered[1:] if o is not charged]
+        got["order_by"] = list(got["order_by"]) + [BY_ACCUSATION]
     for i, o in enumerate(ordered):
         o["basis"] = basis(o, state)
-        o["standing"] = assess(o, state, i == 0)
+        o["standing"] = assess(o, state, i == 0 or o is charged)
     kept = [o for o in ordered if o["standing"]["state"] != STANDING_NONE]
     unsupported = [{"lead": o["lead"], "label": o["label"], "need": o["standing"]["depends_on"]}
                    for o in ordered if o["standing"]["state"] == STANDING_NONE]
@@ -659,19 +691,71 @@ def missing(text: str, plan: Optional[Dict[str, Any]]) -> List[int]:
     return [n for n, o in enumerate(plan["outcomes"], 1) if not any(must_use.present(s, o["lead"]) for s in parts)]
 
 
-def assessment_section(text: str) -> Optional[str]:
-    """79.19.40.63 (part 1c): the «VALUTAZIONE» section (its heading line -- «VALUTAZIONE», or «Valutazione» as a
-    «#» or bold heading -- to the next heading), None with none."""
+def _assess_title(title: str) -> bool:
+    """79.19.40.64 (repair 1): a heading's title (no marks, no number) is the assessment's -- «VALUTAZIONE» /
+    «Valutazione» first, at most 60 characters after it, a trailing colon allowed."""
     import re
-    body = text or ""
-    for m in re.finditer(r"(?m)^[ \t]*(#{1,6}[ \t]*|\*\*|__)?(?:\d+[.)]?[ \t]*)?(VALUTAZIONE|Valutazione)\b[^\n]{0,60}$",
-                         body):
-        if m.group(2) == "Valutazione" and not m.group(1):
+    m = re.match(r"^(?:VALUTAZIONE|Valutazione)\b(?P<rest>.*)$", (title or "").strip().rstrip(":").strip())
+    return bool(m) and len(m.group("rest")) <= 60
+
+
+def assessment_heads(lines: Sequence[str]) -> List[Dict[str, Any]]:
+    """79.19.40.64 (repair 1): the «VALUTAZIONE» headings of the body -- [{at, rank, own (the body's sectioning tells
+    it from a bold label: a «#» heading or a numbered one), …}]: a heading opinion_writer.draft_headings reads («#»,
+    a bold line, a bold lead whose bold part is the title), or a plain line that is the word itself (a number before
+    it, a colon after it, «VALUTAZIONE» with up to 60 characters after it, «Valutazione» with no «.», «;» after it)."""
+    import re
+    from .opinion_writer import LEAD_RANK, SECTION_RANK, _TITLE_NUMBER_RE, _unbold, draft_headings
+    out: List[Dict[str, Any]] = []
+    marked = set()
+    for h in draft_headings(lines):
+        marked.add(h["at"])
+        if _assess_title(h["title"]):
+            out.append({"at": h["at"], "rank": h["rank"] if h["kind"] != "lead" else LEAD_RANK,
+                        "own": h["kind"] == "markdown" or bool(h.get("numbered"))})
+    for at, line in enumerate(lines):
+        if at in marked or not line.strip():
             continue
-        rest = body[m.end():]
-        nxt = re.search(r"(?m)^[ \t]*(?:#{1,6}[ \t]|\*\*[^*\n]+\*\*[ \t]*$)", rest)
-        return body[m.start(): m.end() + (nxt.start() if nxt else len(rest))]
-    return None
+        plain = _TITLE_NUMBER_RE.sub("", _unbold(line).strip()).strip()
+        if not _assess_title(plain):
+            continue
+        if plain.startswith("Valutazione") and re.search(r"[.;]", plain):
+            continue
+        out.append({"at": at, "rank": SECTION_RANK, "own": False})
+    return sorted(out, key=lambda h: h["at"])
+
+
+def _assess_end(lines: Sequence[str], head: Dict[str, Any]) -> int:
+    """79.19.40.64 (repair 1): the line past the assessment section. Its heading a «#» or numbered one: the next heading
+    of the body's own sectioning at its level or above (opinion_writer.draft_headings, as must_use.sections reads
+    them; a bold label inside a «#»-sectioned body is a sub-heading there and stays inside). Else (a bold or plain
+    heading the sectioning cannot tell from a bold label): the next «#» heading, «ESITO n», «MOSSA», «Mossa
+    consigliata», «Altri articoli considerati» or numbered section heading (a numbered «#» or bold heading, or a plain
+    numbered line in capitals); none: the end of the body."""
+    import re
+    from .opinion_writer import LEAD_RANK, draft_headings
+    heads = [h for h in draft_headings(lines) if h["kind"] != "lead" and h["at"] > head["at"]]
+    if head["own"]:
+        return next((h["at"] for h in heads if h["rank"] < LEAD_RANK and h["rank"] <= head["rank"]), len(lines))
+    numbered = {h["at"] for h in heads if h.get("numbered")}
+    stop = re.compile(r"^[ \t]*(?:#{1,6}[ \t]+\S|[*_ \t]*(?:ESITO[ \t]+\d+\b|MOSSA\b|Mossa consigliata\b|"
+                      r"Altri articoli considerati\b)|(?:\d{1,2}|[IVX]{1,4})[.)][ \t]+[A-ZÀ-Ý][A-ZÀ-Ý \t'’]{2,80}:?"
+                      r"[ \t]*$)")
+    return next((at for at in range(head["at"] + 1, len(lines)) if at in numbered or stop.match(lines[at])),
+                len(lines))
+
+
+def assessment_section(text: str) -> Optional[str]:
+    """79.19.40.63 (part 1c): the «VALUTAZIONE» section, None with none. 79.19.40.64 (repair 1): its heading as
+    assessment_heads reads it («#», bold, both, a colon after it; of several, the last at the highest level), to the
+    end _assess_end finds -- a bold label inside the section («**Esito più solido:**») no longer ends it."""
+    lines = (text or "").split("\n")
+    heads = assessment_heads(lines)
+    if not heads:
+        return None
+    top = min(h["rank"] for h in heads)
+    head = [h for h in heads if h["rank"] == top][-1]
+    return "\n".join(lines[head["at"]:_assess_end(lines, head)])
 
 
 def assessment_found(text: str, plan: Optional[Dict[str, Any]]) -> bool:

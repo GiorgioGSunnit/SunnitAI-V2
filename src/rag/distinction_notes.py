@@ -1007,7 +1007,8 @@ def facts_check(state: Dict[str, Any], found: Sequence[Dict[str, Any]],
 # matched articles, then the order they came in) and at most NOTES_JUDGE_MAX are judged (the rest logged beyond_cap and
 # not applied). The call shows the case's sentences as facts_check does (S1, S2, …: the case's own, never a «sistema»
 # one) and, per note, its facts F1-F3 and its not-facts N1-N2 -- no title, no text; for each the reply names one sentence
-# id or «no». Up to EACH_BATCH notes a call, the calls in parallel, NOTE_FACTS_TIMEOUT_S for all of an answer's calls.
+# id or «no». Up to EACH_BATCH notes a call (79.19.40.64: the setting NOTES_PER_CALL, each_batch), the calls in
+# parallel, NOTE_FACTS_TIMEOUT_S for all of an answer's calls.
 # Code decides: a note applies only when every fact has a sentence id the call showed and no not-fact has one; an id
 # the call did not show is «no». A failed or late call: no note applies for that answer (logged). The answers kept per
 # case and per note's facts (state «distinction_facts_each»), the answer's own run in state «distinction_facts_each_run»
@@ -1020,7 +1021,9 @@ JUDGE_MAX_DEFAULT = 8
 EACH_TIMEOUT_SETTING = "NOTE_FACTS_TIMEOUT_S"
 EACH_TIMEOUT_DEFAULT = 20.0
 NOTES_MAX_SETTING = "NOTES_MAX"
-EACH_BATCH = 4
+EACH_BATCH = 4                      # 79.19.40.64 (part 3): the default of NOTES_PER_CALL (each_batch)
+PER_CALL_SETTING = "NOTES_PER_CALL"
+PER_CALL_RANGE = (1, 8)
 EACH_TOKENS = (60, 50)              # the reply's budget: a base and so much a note
 EACH_KEY = "distinction_facts_each"
 EACH_RUN = "distinction_facts_each_run"
@@ -1067,6 +1070,23 @@ def _setting(name: str, default: float, integer: bool) -> float:
         logger.warning("distinction_notes: %s=%r is not a number: %s", name, raw, default)
         return default
     return max(0, v) if integer else (v if v > 0 else default)
+
+
+def each_batch() -> int:
+    """79.19.40.64 (part 3): NOTES_PER_CALL -- the notes one fact call judges, an integer from 1 to 8; unset or
+    invalid: EACH_BATCH (4, as before; scripts/notes_selftest.py --batch-as-production sets both for its process)."""
+    raw = os.getenv(PER_CALL_SETTING)
+    if raw is None or not str(raw).strip():
+        return EACH_BATCH
+    try:
+        v = int(str(raw).strip())
+    except ValueError:
+        v = 0
+    if not PER_CALL_RANGE[0] <= v <= PER_CALL_RANGE[1]:
+        logger.warning("distinction_notes: %s=%r is not an integer from %d to %d: %s", PER_CALL_SETTING, raw,
+                       PER_CALL_RANGE[0], PER_CALL_RANGE[1], EACH_BATCH)
+        return EACH_BATCH
+    return v
 
 
 def judge_max() -> int:
@@ -1325,7 +1345,8 @@ def facts_each(state: Dict[str, Any], found: Sequence[Dict[str, Any]], have: Seq
                                                 **({"state": OUT} if states_on() else {})}      # 79.19.40.62
     elif ask:
         t0 = time.time()
-        batches = [ask[i:i + EACH_BATCH] for i in range(0, len(ask), EACH_BATCH)]
+        size = each_batch()             # 79.19.40.64 (part 3): NOTES_PER_CALL
+        batches = [ask[i:i + size] for i in range(0, len(ask), size)]
         jobs = []
         for batch in batches:
             items = [(EACH_LABELS[i], n) for i, n in enumerate(batch)]
@@ -2050,6 +2071,23 @@ def lead_as_defence_on() -> bool:
     return feature_flags.enabled(DEFENCE_FLAG, False)
 
 
+# --- 79.19.40.64 (part 2, NOTE_DEFENCE_GENERAL, default false; needs NOTE_LEAD): a general-part lead is the defence's --
+# An accused (line_step.accused: the side the defence, a penal frame) and an applied note settling a lead the role rule
+# keeps from the «linea» only as a non-offence (line_step.lead_rule: LEAD_RULE_NON_OFFENCE) that is a c.p.
+# general-part article (analysis_step.in_defence_set) listed in data/defence_articles.json (line_step.defence_listed):
+# apply records it as «defence_lead» {article, note, branch} -- not a lead (never a C candidate, never the «linea»), not
+# a lead that cannot be held; the first such lead only. With NOTE_AUTHORITY on, only from a note at fix or bound. The
+# article is handed to the writer as a note's «fetch» article is (apply's «writer»), when the note's «fetch» lacks it. A
+# general-part lead not listed: as before, logged «defence_not_listed» [{article, note, branch}]. The line step makes it
+# the «linea difensiva» (line_step.note_defence). Off: .63.
+DEFENCE_GENERAL_FLAG = "NOTE_DEFENCE_GENERAL"
+
+
+def defence_general_on() -> bool:
+    from . import feature_flags
+    return feature_flags.enabled(DEFENCE_GENERAL_FLAG, False) and note_lead()
+
+
 def lead_origin(applied: Sequence[Dict[str, Any]], branched: Dict[str, Any], label: str,
                 bound_note: Optional[str] = None) -> Dict[str, Any]:
     """{note, branch} of a lead label: the applied note whose chosen branch leads with it, else whose «lead» it is,
@@ -2658,6 +2696,35 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
         return (levels.get(str(note["id"])) or {}).get("level")
     settling = [n for n in applied if level(n) in SETTLING]
     branched = branch_record(state, applied, log, holds, levels) if branches_on() else {}
+    # 79.19.40.64 (part 2, NOTE_DEFENCE_GENERAL): an accused's listed general-part lead -- the defence's
+    defence_lead: Dict[str, Any] = {}
+    defence_unlisted: List[Dict[str, Any]] = []
+    general_on = defence_general_on() and line_step.accused(inp)
+
+    def as_defence(x: str) -> bool:
+        """True: x is an accused's general-part lead of the list from a note that may lead -- not a lead."""
+        if not general_on:
+            return False
+        n = by_norm.get(identity(x)) or lead_norm(state, inp, x)
+        if n is None or line_step.lead_rule(n, inp, heavier) != line_step.LEAD_RULE_NON_OFFENCE:
+            return False
+        art = str(n["article"])
+        from .analysis_step import in_defence_set
+        if not in_defence_set(art):
+            return False
+        origin = lead_origin(applied, branched, x, (branched.get("bound") or {}).get("note"))
+        rec = {"article": art, "note": origin.get("note"), "branch": origin.get("branch")}
+        if not line_step.defence_listed(art):
+            if rec not in defence_unlisted:
+                defence_unlisted.append(rec)
+            return False
+        if authority_on() and (levels.get(str(rec["note"])) or {}).get("level") not in (FIX, BOUND):
+            return False
+        if not defence_lead:
+            defence_lead.update(rec)
+            if identity(art) not in {identity(w) for w in writer}:
+                writer.append(art if identity(art) in by_norm else fetch_form(x))
+        return True
     sub: List[str] = []
     branch_lead: List[str] = []
     bound_held: List[Dict[str, str]] = []           # 79.19.40.55 (NOTE_BRANCH_BOUND)
@@ -2680,6 +2747,8 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
         return n
     if note_lead():
         for x in lead_labels(settling) + list(branched.get("lead") or []):
+            if as_defence(x):               # 79.19.40.64 (part 2): the defence's lead, not a lead
+                continue
             n = lead_of(x)
             if n is None:
                 continue
@@ -2692,6 +2761,8 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
                 "no" if line_step.said_no(n) else str((n.get("fit_check") or {}).get("fit") or n.get("fit") or "")
         # 79.19.40.55 (NOTE_BRANCH_BOUND): the bounding note's leads the corpus holds, by fused rank
         for item in (branched.get("bound") or {}).get("leads") or []:
+            if as_defence(item["lead"]):    # 79.19.40.64 (part 2)
+                continue
             n = lead_of(item["lead"])
             if n is None:
                 continue
@@ -2770,6 +2841,8 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
            **({"guide": [k for k, v in levels.items() if v.get("level") == GUIDE]}
               if levels and not authority_on() else {}),
            **({"writer_plan": "plan_off"} if states_on() and not _plan_on() else {}),
+           **({"defence_lead": dict(defence_lead)} if defence_lead else {}),               # 79.19.40.64 (part 2)
+           **({"defence_not_listed": defence_unlisted} if defence_unlisted else {}),
            "block": block(applied, branched.get("lines") if branched else None)}
     state["distinction_notes"] = out
     inp["distinction"] = {"block": out["block"], "articles": candidates, "ids": log["applied"],
@@ -2779,7 +2852,8 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
                           **({"bound": bound, "bound_record": bound_rec} if bound else {}),     # 79.19.40.55
                           **({"recommended": recommended} if recommended else {}),              # 79.19.40.62
                           **({"fallback_record": fallback_rec} if fallback_rec is not None else {}),
-                          **({"lead_norms": list(row_norms.values())} if row_norms else {})}    # 79.19.40.55.1
+                          **({"lead_norms": list(row_norms.values())} if row_norms else {}),    # 79.19.40.55.1
+                          **({"defence_lead": dict(defence_lead)} if defence_lead else {})}     # 79.19.40.64
     from . import client_position       # 79.19.40.59 (part 1, CLIENT_POSITION): a procedure lead the other side's
     if client_position.enabled():
         state.pop(client_position.OPPONENT_KEY, None)
@@ -2798,6 +2872,8 @@ def apply(state: Dict[str, Any], inp: Optional[Dict[str, Any]]) -> Optional[Dict
     if branched:                # 79.19.40.55.1 (Repair 1): the leads that cannot take the «linea», and why
         leads = list(dict.fromkeys(lead_labels(settling) + list(branched.get("lead") or []) +
                                    [x["lead"] for x in (branched.get("bound") or {}).get("leads") or []]))
+        if defence_lead:        # 79.19.40.64 (part 2): the defence's lead is no lead that cannot be held
+            leads = [x for x in leads if identity(x) != identity(defence_lead["article"])]
         why = held_check(inp, leads, lead_out, heavier, {**by_norm, **row_norms}) if note_lead() else {}
         branched["held"] = {"lead": [x for x in branch_lead if x not in why], "subordinate": sub,
                             **({"why_not_held": why} if why else {})}

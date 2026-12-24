@@ -1516,7 +1516,8 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
                 non_offence_log: Optional[List[Dict[str, Any]]] = None, lead_only: Sequence[str] = (),
                 refuse_lead_only: bool = False, lead_only_log: Optional[List[Dict[str, Any]]] = None,
                 charged_ids: Sequence[str] = (), branch_sub: Sequence[str] = (),
-                branch_lead: Sequence[str] = (), bound: Sequence[str] = ()) -> Dict[str, Any]:
+                branch_lead: Sequence[str] = (), bound: Sequence[str] = (), note_defence: bool = False
+                ) -> Dict[str, Any]:
     """B: {"roles" [{id, article, ruolo, perche, altro, difesa}], "bad_ids", "altro", "read_ids", "ignored", "defence",
     "defence_ignored"} -- an id neither a candidate's nor a listed record's dropped (v79.19.36, row 152: unless it is
     written as one of their articles -- read_id, «read_ids» {written: id}), an id once (its first item); a listed
@@ -1692,12 +1693,15 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
             _log(BOUND_EVENT, {"id": (model or {}).get("id") or "", "article": bound_got["model_line"] or "",
                                "outcome": "lead_set", "set": pick, "set_article": known[pick][0]["article"],
                                "bound": [known[x][0]["article"] for x in bound_ids]})
-    if len(lines) != 1:
+    # 79.19.40.64 (part 2, NOTE_DEFENCE_GENERAL): no «linea» left and a note's general-part article for the defence --
+    # not malformed: «no_line», note_defence sets the lines
+    no_line = not lines and note_defence
+    if len(lines) != 1 and not no_line:
         said = ", ".join(f"{r['id']}={r['ruolo']}" for r in roles)       # row 169: what the reply did say
         raise ValueError(f"{len(lines)} linee valide (una sola richiesta)" + (f"; id sconosciuti: {bad}" if bad else "")
                          + (f"; ruoli: {said}" if said else ""))
     lead_ids = [x for x in lead_only or [] if x in known and known[x][1] == "C"]
-    if lead_ids and lines[0]["id"] not in lead_ids and not (fixed_id and lines[0]["id"] == fixed_id):
+    if lead_ids and lines and lines[0]["id"] not in lead_ids and not (fixed_id and lines[0]["id"] == fixed_id):
         # 79.19.40.29 (part 2b, NOTE_LEAD_ONLY): an applied note's lead articles offered -- the «linea» is one of them:
         # another refused once (NoteLeadLine, the retry's note names them); on the retry the model's «linea» is read
         # as «subordinata» and the lead it ranked (a «subordinata» first, then any not «esclusa», then the list's
@@ -1729,7 +1733,7 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
             "ignored": ignored, "defence": next((r["id"] for r in roles if r["difesa"]), ""),
             "defence_ignored": off, "over_fit_no": list(over), "charge_forced": forced,
             "charge_fixed": {**said, "demoted": demoted} if fixed_id else {},
-            **({"bound": bound_got} if bound else {})}
+            **({"bound": bound_got} if bound else {}), **({"no_line": True} if no_line else {})}
 
 
 # --- the analysis -----------------------------------------------------------------------------------------------------
@@ -1838,6 +1842,67 @@ def lead_as_defence(inp: Dict[str, Any], got: Dict[str, Any], cands: Sequence[Di
     return {**got, "roles": roles, "defence": pick["id"], "note_lead_as_defence": rec}
 
 
+# 79.19.40.64 (part 2, NOTE_DEFENCE_GENERAL, default false; distinction_notes.apply's «defence_lead»): an accused and an
+# applied note settling a listed general-part article -- that article is the step's «linea difensiva», set by code after
+# the reply as NOTE_LEAD_AS_DEFENCE sets a requalification, whatever «max_defences» (the model is not asked; never a C
+# candidate, never the «linea»). A reply with a valid «linea»: nothing else changes. A reply leaving no valid «linea»
+# (check_roles «no_line»): not malformed, no fallback -- status ok, the «linea» the fixed or stated charge's candidate
+# when there is one (charge_forced), none otherwise. A failed step (its fallback): the line added to the fallback's
+# analysis. A «linea difensiva» the reply or NOTE_LEAD_AS_DEFENCE gave gives way: a D id's dropped, a C id's (a
+# requalification) «subordinata» («displaced»). Logged line_note_defence {article, note, branch, charge,
+# reply_had_line, displaced?, step?}. Off: .63.
+NOTE_DEFENCE_EVENT = "line_note_defence"
+NOTE_DEFENCE_ID = "NOTA"
+NOTE_DEFENCE_ROAD = "nota di distinzione: linea difensiva"                                          # «bozza» (log)
+
+
+def note_defence_of(inp: Dict[str, Any]) -> Dict[str, Any]:
+    """{article, note, branch} of the note's general-part lead for an accused, {} with the switch off or none."""
+    from . import distinction_notes
+    if not distinction_notes.defence_general_on() or not accused(inp):
+        return {}
+    got = (inp.get("distinction") or {}).get("defence_lead")
+    return dict(got) if isinstance(got, dict) and got.get("article") else {}
+
+
+def note_defence_line(inp: Dict[str, Any], d: Dict[str, Any]) -> Dict[str, Any]:
+    return _line({"article": str(d["article"]), "id": NOTE_DEFENCE_ID, "road": NOTE_DEFENCE_ROAD}, inp, "",
+                 _A().VERIFIED)
+
+
+def note_defence(inp: Dict[str, Any], got: Dict[str, Any], cands: Sequence[Dict[str, Any]],
+                 others: Sequence[Dict[str, Any]], defences: Sequence[Dict[str, Any]], charge_id: str
+                 ) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
+    """(the analysis of a checked reply with the note's article the «linea difensiva», the log record, the reply's
+    roles as the analysis reads them) -- see above; (analysis_from_roles', {}, got) with no such article."""
+    A = _A()
+    d = note_defence_of(inp)
+    if not d:
+        return analysis_from_roles(inp, got, cands, others, defences), {}, got
+    had = not got.get("no_line")
+    roles = list(got.get("roles") or [])
+    entries = {c["id"]: c for c in cands}
+    charge = ""
+    if charge_id in entries:
+        charge = str(entries[charge_id]["article"])
+    if not had and charge:          # the fixed or stated charge is the «linea» (the accusation's thesis)
+        roles = [{"id": charge_id, "article": charge, "ruolo": LINEA, "perche": "", "altro": False,
+                  "difesa": False}] + [r for r in roles if r["id"] != charge_id]
+        got = {**got, "charge_forced": charge_id}
+    displaced = [{"id": r["id"], "article": r["article"]} for r in roles if r["ruolo"] == DIFENSIVA]
+    roles = [{**r, "ruolo": SUBORDINATA, "difesa": False} if r["ruolo"] == DIFENSIVA else r for r in roles
+             if not (r["ruolo"] == DIFENSIVA and r["id"] not in entries)]
+    got = {**got, "roles": roles, "defence": ""}
+    analysis = analysis_from_roles(inp, got, cands, others, defences)
+    line = note_defence_line(inp, d)
+    analysis[A.DEFENCE_LINE] = line
+    analysis.setdefault("elementi", {})[line["articolo"]] = record_elements(line["articolo"], inp)
+    rec = {"article": line["articolo"], "note": d.get("note"), "branch": d.get("branch"), "charge": charge,
+           "reply_had_line": had, **({"displaced": displaced} if displaced else {})}
+    _log(NOTE_DEFENCE_EVENT, rec)
+    return analysis, rec, got
+
+
 def analysis_from_roles(inp: Dict[str, Any], got: Dict[str, Any], cands: Sequence[Dict[str, Any]],
                         others: Sequence[Dict[str, Any]], defences: Sequence[Dict[str, Any]] = ()) -> Dict[str, Any]:
     """The analysis of a checked reply: the «linea», the «subordinata» within the bounds, v79.19.36.1 the «linea
@@ -1846,14 +1911,16 @@ def analysis_from_roles(inp: Dict[str, Any], got: Dict[str, Any], cands: Sequenc
     entries = {c["id"]: c for c in list(cands) + list(others) + list(defences)}
     own = next((r for r in got["roles"] if r["ruolo"] == DIFENSIVA and r["id"] in entries), None)
     defence = _line(entries[own["id"]], inp, own["perche"], A.VERIFIED) if own else None
-    first = next(r for r in got["roles"] if r["ruolo"] == LINEA)
-    why = first["perche"]
-    if not why and got.get("charge_forced") == first["id"]:     # row 168: the charge's thesis as the failed step words it
-        e = entries[first["id"]]
-        why = A.FALLBACK_TESI["penale"].format(rubrica=A._stop(e.get("rubrica") or f"art. {e['article']}"))
-    lead = _line(entries[first["id"]], inp, why, A.VERIFIED)
-    if attempt_asked(inp) and isinstance(first.get("tentato"), bool):     # 79.19.40.29 (part 3a): the lead's only
-        lead["tentato"] = first["tentato"]
+    first = next((r for r in got["roles"] if r["ruolo"] == LINEA), None)
+    lead: Optional[Dict[str, Any]] = None       # 79.19.40.64 (part 2): none only after note_defence's «no_line»
+    if first is not None:
+        why = first["perche"]
+        if not why and got.get("charge_forced") == first["id"]:     # row 168: the charge's thesis as the failed step
+            e = entries[first["id"]]                                  # words it
+            why = A.FALLBACK_TESI["penale"].format(rubrica=A._stop(e.get("rubrica") or f"art. {e['article']}"))
+        lead = _line(entries[first["id"]], inp, why, A.VERIFIED)
+        if attempt_asked(inp) and isinstance(first.get("tentato"), bool):     # 79.19.40.29 (part 3a): the lead's only
+            lead["tentato"] = first["tentato"]
     subs: List[Dict[str, Any]] = []         # v79.19.36: every «subordinata», in the reply's order, each article once
     # 3 Dec review (row 158): at most max_subordinates of them, at most max_other_subordinates a listed record (an R
     # id: the model saw its rubrica and grade, not its text) -- 0 / null: no bound, as released. On 24 answers 7 steps
@@ -1863,7 +1930,7 @@ def analysis_from_roles(inp: Dict[str, Any], got: Dict[str, Any], cands: Sequenc
     cap, cap_r = int(cfg.get("max_subordinates") or 0), cfg.get("max_other_subordinates")
     dropped: List[str] = []
     for r in got["roles"]:
-        if r["ruolo"] == SUBORDINATA and r["article"] != first["article"] and \
+        if r["ruolo"] == SUBORDINATA and (first is None or r["article"] != first["article"]) and \
                 r["article"] not in [x["articolo"] for x in subs]:
             listed = sum(1 for x in subs if str(x.get("candidato") or "").startswith("R"))
             if (cap and len(subs) >= cap) or (cap_r is not None and r.get("altro") and listed >= int(cap_r)):
@@ -2202,6 +2269,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
     fallback_by = ""                            # 79.19.40.45 (part 3)
     note_run: Dict[str, Any] = {}               # 79.19.40.55 (LINE_FALLBACK_NOTE)
     roles_missing: Dict[str, Any] = {}          # 79.19.40.45.1 (part 3)
+    note_def_rec: Dict[str, Any] = {}           # 79.19.40.64 (part 2)
     if cands:
         messages = build_messages(inp, cands, others, defences)
         kwargs = request_kwargs()
@@ -2231,6 +2299,8 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
         non_offence_led: List[Dict[str, Any]] = []  # 79.19.40.24 (item 1c): the non-offences named the «linea»
         ordered = list_order()
         penal = penal_view(inp)
+        note_def = note_defence_of(inp)             # 79.19.40.64 (part 2): {} off
+        note_charge = charge_id or (fixed["id"] if fixed.get("fixed") else "")
 
         def parse_for(refuse: bool) -> Callable[[Any], Dict[str, Any]]:
             def parse(raw: Any) -> Dict[str, Any]:
@@ -2240,7 +2310,8 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
                                       record_log=records_led, refuse_non_offence=penal,
                                       non_offence_log=non_offence_led, lead_only=lead_only,
                                       refuse_lead_only=refuse, lead_only_log=lead_led,
-                                      charged_ids=fixed.get("charged_ids") or (), **branch_kw), "truncated": cut}
+                                      charged_ids=fixed.get("charged_ids") or (), **branch_kw,
+                                      **({"note_defence": True} if note_def else {})), "truncated": cut}
             return parse
         # 79.19.40.45.1 (part 2): no candidate may be the «linea» -- logged, the step not called to fail twice
         pool_empty = pool_refusals(cands, penal, lead_only, fixed_id) if pool_empty_on() else []
@@ -2313,7 +2384,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
             counters["line_step_truncated"] = int(bool(got.get("truncated")))
             counters["line_step_ignored"] = len(got.get("ignored") or [])
             got = lead_as_defence(inp, got, cands, fixed)       # 79.19.40.57 (Repair 2): {} off -- as .56
-            analysis = analysis_from_roles(inp, got, cands, others, defences)
+            analysis, note_def_rec, got = note_defence(inp, got, cands, others, defences, note_charge)  # .64: off .63
             counters["line_step_subs_dropped"] = len(got.get("subs_dropped") or [])
             counters["line_step_defence"] = int(bool((analysis or {}).get(A.DEFENCE_LINE)))
             counters["line_step_defence_ignored"] = len(got.get("defence_ignored") or [])
@@ -2370,6 +2441,15 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
                             "line": note_c["article"] if note_c else None}
                 lead_c = note_c or lead_c
             analysis = fallback_analysis(inp, lead_c) if lead_c else None
+            if analysis is not None and note_def:       # 79.19.40.64 (part 2): the failed step's analysis too
+                line = note_defence_line(inp, note_def)
+                analysis[A.DEFENCE_LINE] = line
+                analysis.setdefault("elementi", {})[line["articolo"]] = record_elements(line["articolo"], inp)
+                note_def_rec = {"article": line["articolo"], "note": note_def.get("note"),
+                                "branch": note_def.get("branch"),
+                                "charge": next((str(c["article"]) for c in cands if c["id"] == note_charge), ""),
+                                "reply_had_line": False, "step": status}
+                _log(NOTE_DEFENCE_EVENT, note_def_rec)
         counters["line_step_over_fit_no"] = len(over)
         counters["line_step_note_lead_only"] = len(lead_led)
         counters[A.SKIPPED_REASON] = analysis["fallback_skipped_reason"] if analysis else \
@@ -2432,6 +2512,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
              **({"cards": cards_trace} if cards_trace else {}),                                # 79.19.40.50
              **({"note_bound": (got or {}).get("bound") or {}} if (got or {}).get("bound") else {}),     # .55
              **({"note_fallback": note_run} if note_run else {}),                             # 79.19.40.55
+             **({"note_defence": note_def_rec} if note_def_rec else {}),                      # 79.19.40.64
              "reserve_s": deadline, "prompt_hash": prompt_hash(), **candidate_order(inp)}     # v79.19.36.2
     from . import article_trace
     if article_trace.enabled():     # 79.19.40.20 (item 2b): what the step was given, in order, and its raw replies

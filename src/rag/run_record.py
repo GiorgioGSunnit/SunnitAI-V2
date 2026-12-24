@@ -29,6 +29,7 @@ HANDED_KEYS = ("articles", "lead", "branch_lead", "subordinate", "bound", "recom
 # (setting, module, reader): the settings recorded, each through the reader the code itself calls
 SETTING_READERS = (
     ("NOTES_JUDGE_MAX", "distinction_notes", "judge_max"),
+    ("NOTES_PER_CALL", "distinction_notes", "each_batch"),          # 79.19.40.64 (part 3)
     ("NOTE_FACTS_TIMEOUT_S", "distinction_notes", "each_timeout_s"),
     ("NOTES_MAX", "distinction_notes", "notes_max"),
     ("NOTES_MEANING_TOP", "distinction_notes", "meaning_top_n"),

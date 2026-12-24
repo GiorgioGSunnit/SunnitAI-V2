@@ -303,13 +303,31 @@ def head_chars() -> int:
     return v if v > 0 else HEAD_CHARS_DEFAULT
 
 
+def _note_defence(verified: Optional[Dict[str, Any]]) -> str:
+    """79.19.40.64 (part 2): the step's «linea difensiva» when NOTE_DEFENCE_GENERAL set it (line_step.note_defence:
+    candidate NOTE_DEFENCE_ID) and it is among the line labels; "" otherwise or with the switch off."""
+    from . import distinction_notes
+    from .analysis_step import DEFENCE_LINE
+    from .line_step import NOTE_DEFENCE_ID
+    from .opinion_writer import line_labels
+    if not distinction_notes.defence_general_on() or not isinstance(verified, dict):
+        return ""
+    own = (verified.get("analysis") or {}).get(DEFENCE_LINE) if isinstance(verified.get("analysis"), dict) else None
+    if not isinstance(own, dict) or own.get("candidato") != NOTE_DEFENCE_ID or not own.get("articolo"):
+        return ""
+    return str(own["articolo"]) if any(_same(own["articolo"], x) for x in line_labels(verified)) else ""
+
+
 def client_line(verified: Optional[Dict[str, Any]], state: Optional[Dict[str, Any]] = None) -> Tuple[str, str]:
     """(the client's main line's article, how it was read) -- ("", why none) when the check does not run."""
     from .analysis_step import SIDE_DEFENCE
     from .line_step import FALLBACK_STATO
     from .opinion_writer import defence_lines, line_labels
     if isinstance(state, dict) and state.get("no_lead_exposure"):
-        return "", LINE_NOT_EXPOSED
+        # 79.19.40.64 (part 2, NOTE_DEFENCE_GENERAL): the note's general-part «linea difensiva» (line_step.note_defence)
+        # is the accused's line all the same -- the exposure is the charge's, not the defence's
+        own = _note_defence(verified)
+        return (own, LINE_HOW_DEFENCE) if own else ("", LINE_NOT_EXPOSED)
     if not isinstance(verified, dict) or not isinstance(verified.get("analysis"), dict):
         return "", LINE_NOT_VIEW
     a = verified["analysis"]

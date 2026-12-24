@@ -658,6 +658,10 @@ def run(args: argparse.Namespace, call: Optional[Callable], retrieve: Optional[C
     batch = args.batch_as_production
     if batch:
         dn.EACH_BATCH = max(1, int(batch))       # this process only
+        if dn.PER_CALL_RANGE[0] <= int(batch) <= dn.PER_CALL_RANGE[1]:      # 79.19.40.64: the setting too
+            os.environ[dn.PER_CALL_SETTING] = str(int(batch))
+        else:                                   # beyond the setting's range: EACH_BATCH alone, as before
+            os.environ.pop(dn.PER_CALL_SETTING, None)
         os.environ[dn.JUDGE_MAX_SETTING] = "100000"    # every note of the case judged: the cap is a selection, not a check
     where = args.notes or dn.notes_dir()
     got = dn.folder_notes(where)

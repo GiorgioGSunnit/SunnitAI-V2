@@ -913,6 +913,26 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **Assessment check repair, a note's general-part article as the defence line, notes per call (79.19.40.64;
+  NOTE_DEFENCE_GENERAL, off; NOTES_PER_CALL, 4).**
+  - **The VALUTAZIONE section's end is read from the headings' form.** A «#» or numbered VALUTAZIONE heading ends at the
+    next heading of its level or above; a bold or plain one ends at a «#» heading, «ESITO n», «MOSSA», «Mossa
+    consigliata», «Altri articoli considerati», a numbered bold heading or a plain numbered line in capitals. A plain
+    numbered heading in lower case («6. Conclusioni») inside a bold-headed body does not end it. Of several VALUTAZIONE
+    headings the last at the highest level is read. The check still reads only the citation of the first outcome's
+    article.
+  - **The defence line comes only from a listed general-part lead of a note that settles.** A note's «fetch» articles,
+    a recommend or guide note (NOTE_AUTHORITY on), a general-part record the grading found and no note leads: none of
+    these becomes the «linea difensiva». One article at most (the first settled).
+  - **A reply with no valid «linea» passes only when it names none.** Two «linea» items, a «linea» refused on the retry
+    (a non-offence, a listed record) still make the step malformed and fall back (then the defence line is added to the
+    fallback's analysis). With the charge's fit a verified «no», the charge is still the «linea» in that path (the
+    accusation's thesis), against row 125.
+  - **The defence line's text reaches the writer as a line when it is a record, else as a note's «fetch» article** (its
+    row read by the writer's fetch). Its thesis («tesi») is empty: the model is not asked about it.
+  - **The plan's accused is the plan's reading or the step's.** `writer_plan.accused` reads the settled role (CLIENT_POSITION, the request blueprint); when that is empty the line step's side «difesa» puts the defence line first. The order of the rest (by pena for an accused) still follows `writer_plan.accused` alone.
+  - **NOTES_PER_CALL** changes how many notes share one call; the counts of r63 (15 of 260 pairs apply only in a group,
+    7 only alone) are not re-measured here.
 - **The plan assesses, and a note's authority follows its facts (79.19.40.63; PLAN_ASSESSED, off; NOTE_AUTHORITY's
   table changed).**
   - **The plan's line is the step's article, not only the client's line.** When `must_use.client_line` gives none
