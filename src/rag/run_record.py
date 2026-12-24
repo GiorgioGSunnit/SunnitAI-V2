@@ -8,8 +8,9 @@ the record is asked for); scripts/repeat_run.py copies that line beside the answ
 The record: version, switches {name: value} (every one read through feature_flags.enabled, and DISTINCTION_NOTES'
 mode), settings {name: value} (read through the readers SETTING_READERS names, at the record's time), model;
 sentences [{id, text}]; retrieved [{label, grade, dropped}] (the records); fit {verdicts, judgments}; notes {applied,
-judged, beyond_cap, per_note (the raw fact replies, state, fact_states), authority, branches (the branch record),
-handed {key: labels} (what the line step was handed under each key)}; line_step {status, candidates [with their
+judged, beyond_cap, per_note (the raw fact replies, state, fact_states; 79.19.40.65: «confirm» per key), authority,
+branches (the branch record), handed {key: labels} (what the line step was handed under each key); 79.19.40.65, with
+NOTE_FACTS_CONFIRM on: confirm_calls, confirm_refused, confirm_failed, confirm_seconds}; line_step {status, candidates [with their
 marks], roles, line, subordinate, fallback} (and the civil part's when it ran); writer_plan; writer_call; final_text.
 Off: nothing kept, nothing logged.
 """
@@ -31,6 +32,7 @@ SETTING_READERS = (
     ("NOTES_JUDGE_MAX", "distinction_notes", "judge_max"),
     ("NOTES_PER_CALL", "distinction_notes", "each_batch"),          # 79.19.40.64 (part 3)
     ("NOTE_FACTS_TIMEOUT_S", "distinction_notes", "each_timeout_s"),
+    ("NOTE_CONFIRM_TIMEOUT_S", "distinction_notes", "confirm_timeout_s"),   # 79.19.40.65
     ("NOTES_MAX", "distinction_notes", "notes_max"),
     ("NOTES_MEANING_TOP", "distinction_notes", "meaning_top_n"),
     ("NOTES_MEANING_MIN", "distinction_notes", "meaning_min"),
@@ -112,7 +114,8 @@ def build(state: Optional[Dict[str, Any]], answer: str) -> Dict[str, Any]:
                      "beyond_cap": each["beyond_cap"], "per_note": each["per_note"],
                      "authority": notes_rec.get("authority") or {}, "guide": list(notes_rec.get("guide") or []),
                      "branches": dn.branches_line(state) if dn.branches_on() else {},
-                     "handed": dict(state.get(HANDED_KEY) or {})},
+                     "handed": dict(state.get(HANDED_KEY) or {}),
+                     **(dn.confirm_line(state) if dn.confirm_on() else {})},       # 79.19.40.65
            "line_step": _line_step(step),
            **({"line_step_civil": _line_step(step.get("civil"))} if isinstance(step.get("civil"), dict) else {}),
            "writer_plan": state.get("writer_plan"), "writer_call": state.get("writer_call"),

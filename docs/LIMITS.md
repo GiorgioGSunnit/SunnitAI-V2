@@ -913,6 +913,21 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **A second check on the facts of a note that passed (79.19.40.65; NOTE_FACTS_CONFIRM, off; NOTE_CONFIRM_TIMEOUT_S,
+  45).**
+  - **Only a sentence id is checked again, never a «no».** A fact the first check missed stays missed; contrary facts
+    are never asked again, so a contrary fact wrongly found still rejects the note.
+  - **«Applies» is the rule in force.** With NOTE_FACT_STATES on an open note's supported facts are confirmed too, and
+    a refused fact gives the state a first-check «no» gives (the record's `confirm` keeps the sentence first named).
+  - **A failed, late or unreadable call keeps the first answer.** The note is then not kept for a later answer of the
+    same case, so the next answer asks the fact check again. A late call is not waited for and not asked again
+    (JUDGING_FIXED's retry is the fact check's only).
+  - **One call per fact, all in parallel.** An answer with many judged notes sends that many calls at once (up to
+    NOTES_JUDGE_MAX notes × their facts and branch facts); the server's queue decides how long they take. Seconds per
+    answer are not measured on the live model.
+  - **The reasoning body is sent whatever LLM_THINKING says** (`thinking_body()`, as the vLLM template reads it); an
+    endpoint that rejects `chat_template_kwargs` fails every confirm call, and the first answers stand.
+  - **The call is in Italian whatever the answer's language**: the brief gives the message only in Italian.
 - **Assessment check repair, a note's general-part article as the defence line, notes per call (79.19.40.64;
   NOTE_DEFENCE_GENERAL, off; NOTES_PER_CALL, 4).**
   - **The VALUTAZIONE section's end is read from the headings' form.** A «#» or numbered VALUTAZIONE heading ends at the

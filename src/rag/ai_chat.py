@@ -327,11 +327,15 @@ def _call_chat(
     temperature: Optional[float] = None,
     thinking: Optional[bool] = None,
     seed: Optional[int] = None,
+    reasoning: Optional[bool] = None,
 ) -> str:
     """Call the chat model and trim whitespace from the response.
 
     thinking (v70, 3): True asks this call to reason -- under LLM_THINKING=per_call only (thinking_bind), with
     THINKING_EXTRA_TOKENS more max_tokens; ignored under any other setting.
+
+    reasoning (79.19.40.65, NOTE_FACTS_CONFIRM): True asks this call to reason whatever LLM_THINKING says -- the body
+    thinking_body() gives, max_tokens as asked (no THINKING_EXTRA_TOKENS); None: nothing changes.
 
     seed (v79.19.24): the request's «seed» (deterministic_calls.sampling: the decision calls under
     DETERMINISTIC_CALLS); None sends none.
@@ -371,6 +375,8 @@ def _call_chat(
     if seed is not None:
         bind_kwargs["seed"] = seed
     bind_kwargs.update(thinking_bind(thinking, max_tokens))
+    if reasoning:
+        bind_kwargs["extra_body"] = thinking_body()
     if judging_fixed.enabled():
         judging_fixed.observe(bind_kwargs, kind)
     model = chat_model.bind(**bind_kwargs) if bind_kwargs else chat_model

@@ -1279,6 +1279,175 @@ def each_state(got: Dict[str, Any], note: Dict[str, Any]) -> Dict[str, Any]:
             "depends_on": missing if state == OPEN else []}
 
 
+# --- 79.19.40.65 (NOTE_FACTS_CONFIRM, default false; needs NOTE_FACTS_EACH): a second check on a passed note's facts ----
+# After the fact check's replies are read (facts_each), each note that applies under the rule in force (each_decide;
+# with NOTE_FACT_STATES, its state full or open) has each fact F and each branch fact B<i>.W<j> answered with a sentence
+# id asked again alone: one call a fact, reasoning on, all of an answer's calls in parallel within
+# NOTE_CONFIRM_TIMEOUT_S (the answer's whole round). Contrary facts and facts answered «no» are not asked. A fact not
+# confirmed becomes «no» and the note is decided again (each_decide, or each_state): a refused F makes it not apply
+# («fatto non confermato: …»), a refused W leaves its branch not full. A failed, late or unreadable call: the first
+# answer stands, counted and logged. Recorded per note («confirm») and per answer (confirm_calls, confirm_refused,
+# confirm_failed, confirm_seconds); logged once per answer (distinction_notes_confirm). Off: .64's, no call.
+CONFIRM_FLAG = "NOTE_FACTS_CONFIRM"
+CONFIRM_TIMEOUT_SETTING = "NOTE_CONFIRM_TIMEOUT_S"
+CONFIRM_TIMEOUT_DEFAULT = 45.0
+CONFIRM_TOKENS = 2500
+CONFIRM_EVENT = "distinction_notes_confirm"
+CONFIRM_LOGGED = "_distinction_notes_confirm_logged"
+CONFIRM_SYSTEM = (                                                                                  # «bozza»
+    "Ricevi le frasi di un caso, un fatto e la frase del caso indicata come quella che lo afferma. Controlla se il caso "
+    "afferma il fatto: la frase indicata, letta insieme alle altre frasi del caso, deve dirlo, non renderlo soltanto "
+    "probabile, simile o deducibile. Se il fatto elenca alternative (con «o», «oppure»), ne basta una. Gli esempi tra "
+    "parentesi non sono richiesti. Se il fatto contiene una qualità precisa (un luogo, un tipo di ente, di bene o di "
+    "atto, una condizione come «non superata»), anche quella deve essere detta dal caso. Rispondi SOLO con un JSON: "
+    "{\"manca\": \"<ciò che il fatto dice e il caso non dice, oppure niente>\", \"parole\": \"<le parole esatte del caso "
+    "che affermano il fatto>\", \"enunciato\": \"si\" o \"no\", \"smentito\": \"<identificativo di una frase del caso "
+    "che dice il contrario, oppure no>\"}.")
+CONFIRM_HEAD = ("Frasi del caso:", "Fatto: {fact}", "Frase indicata ({sid}): {text}")                # «bozza»
+CONFIRM_WHY = "fatto non confermato: {ids}"                                                         # «bozza» (log)
+CONFIRM_LATE = "tempo scaduto"                                                                      # «bozza» (log)
+CONFIRM_UNREAD = "risposta non leggibile"                                                           # «bozza» (log)
+
+
+def confirm_on() -> bool:
+    """NOTE_FACTS_CONFIRM on, with NOTE_FACTS_EACH on (alone it does nothing)."""
+    from . import feature_flags
+    return feature_flags.enabled(CONFIRM_FLAG, False) and each_on()
+
+
+def confirm_timeout_s() -> float:
+    """NOTE_CONFIRM_TIMEOUT_S (default 45): the seconds of an answer's whole confirm round."""
+    return float(_setting(CONFIRM_TIMEOUT_SETTING, CONFIRM_TIMEOUT_DEFAULT, False))
+
+
+def confirm_messages(sentences: Sequence[Tuple[str, str]], fact: str, sid: str) -> List[Any]:
+    """[system, human] of one fact's confirm call: the case's sentences (the fact check's), the fact, the sentence the
+    fact check named."""
+    from langchain_core.messages import HumanMessage, SystemMessage
+    text = dict(sentences).get(sid, "")
+    case = "\n".join(f"{s}: {t}" for s, t in sentences)
+    human = (f"{CONFIRM_HEAD[0]}\n{case}\n\n{CONFIRM_HEAD[1].format(fact=fact)}\n\n"
+             f"{CONFIRM_HEAD[2].format(sid=sid, text=text)}")
+    return [SystemMessage(content=CONFIRM_SYSTEM), HumanMessage(content=human)]
+
+
+def confirm_reply(raw: Any) -> Optional[Dict[str, Any]]:
+    """{confirmed, manca, smentito} from a confirm reply -- its JSON object after the reasoning; confirmed: «enunciato»
+    starts with «s» (case ignored) and «smentito» is «no», empty or absent. None: no JSON object in it."""
+    from .llm_reply import parse_json_reply
+    try:
+        got = parse_json_reply(str(raw or ""))
+    except ValueError:
+        return None
+    if not isinstance(got, dict):
+        return None
+    said = str(got.get("enunciato") if got.get("enunciato") is not None else "").strip()
+    against = got.get("smentito")
+    against = "" if against is None else str(against).strip()
+    return {"confirmed": said.lower().startswith("s") and against.lower() in ("", NO),
+            "manca": "" if got.get("manca") is None else str(got.get("manca")), "smentito": against}
+
+
+def _confirm_call(messages: List[Any], max_tokens: int) -> str:
+    from .defensive_generation import _chat
+    return _chat(messages, max_tokens=max_tokens, temperature=0, reasoning=True)
+
+
+def _redecide(entry: Dict[str, Any], got: Dict[str, Any], note: Dict[str, Any]) -> None:
+    """The entry decided again from its corrected answers, by the rule facts_each decided it with."""
+    applies, why = each_decide(got)
+    entry.update(applies=applies, why=why)
+    if states_on():
+        st = each_state(got, note)
+        entry.update(applies=st["state"] in (FULL, OPEN), why=st["why"], state=st["state"],
+                     fact_states=st["fact_states"], contradicted_soft=st["contradicted_soft"],
+                     depends_on=st["depends_on"])
+
+
+def confirm_round(state: Dict[str, Any], run: Dict[str, Any], sentences: Sequence[Tuple[str, str]],
+                  judged: Sequence[Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]],
+                  call: Optional[Callable[[List[Any], int], str]] = None) -> set:
+    """The confirm calls for the notes of «judged» ([(note, got, entry)] as facts_each just read them) that apply:
+    the entries corrected in place. Returns the ids of the notes with a failed call (not kept for a later answer)."""
+    import contextvars
+    from concurrent.futures import ThreadPoolExecutor, wait
+    for key in ("confirm_calls", "confirm_refused", "confirm_failed"):
+        run.setdefault(key, 0)
+    run.setdefault("confirm_seconds", 0.0)
+    jobs: List[Tuple[int, str, str]] = []           # (index in judged, key, sid)
+    texts: List[str] = []
+    for i, (note, got, entry) in enumerate(judged):
+        if not entry.get("applies"):
+            continue
+        facts, _ = facts_of(note)
+        for k, sid in got["facts"].items():
+            if sid != NO and 0 < int(k[1:]) <= len(facts):
+                jobs.append((i, k, sid))
+                texts.append(facts[int(k[1:]) - 1])
+        whens = dict(branch_keys(note))
+        for b, slot in (got.get("branches") or {}).items():
+            for w, sid in slot.items():
+                if sid != NO and f"{b}.{w}" in whens:
+                    jobs.append((i, f"{b}.{w}", sid))
+                    texts.append(whens[f"{b}.{w}"])
+    if not jobs:
+        return set()
+    t0 = time.time()
+    fn = call or _confirm_call
+    left = max(0.1, confirm_timeout_s() - float(run["confirm_seconds"]))
+    pool = ThreadPoolExecutor(max_workers=len(jobs), thread_name_prefix="note_confirm")
+    try:
+        futs = [pool.submit(contextvars.copy_context().run, fn, confirm_messages(sentences, text, sid), CONFIRM_TOKENS)
+                for (_, _, sid), text in zip(jobs, texts)]
+        _, late = wait(futs, timeout=left)
+    finally:
+        pool.shutdown(wait=False)
+    run["confirm_calls"] += len(jobs)
+    failed_notes: set = set()
+    refused: Dict[int, List[str]] = {}
+    for (i, key, sid), fut in zip(jobs, futs):
+        note, got, entry = judged[i]
+        rec = entry.setdefault("confirm", {})
+        if fut in late:
+            read, why = None, CONFIRM_LATE
+        else:
+            try:
+                read, why = confirm_reply(fut.result()), CONFIRM_UNREAD
+            except Exception as exc:        # noqa: BLE001 -- a failed call: the first answer stands
+                read, why = None, f"{type(exc).__name__}: {exc}"[:200]
+        if read is None:
+            rec[key] = {"sid": sid, "failed": why}
+            run["confirm_failed"] += 1
+            failed_notes.add(str(note["id"]))
+            continue
+        rec[key] = {"sid": sid, "confirmed": read["confirmed"], "manca": read["manca"], "smentito": read["smentito"]}
+        if read["confirmed"]:
+            continue
+        run["confirm_refused"] += 1
+        refused.setdefault(i, []).append(key)
+        if "." in key:
+            b, w = key.split(".", 1)
+            got["branches"][b][w] = NO
+        else:
+            got["facts"][key] = NO
+    for i, keys in refused.items():
+        note, got, entry = judged[i]
+        _redecide(entry, got, note)
+        facts_refused = [k for k in keys if "." not in k]
+        if not entry["applies"] and facts_refused:
+            entry["why"] = CONFIRM_WHY.format(ids=", ".join(facts_refused))
+    run["confirm_seconds"] = round(float(run["confirm_seconds"]) + time.time() - t0, 2)
+    return failed_notes
+
+
+def confirm_line(state: Dict[str, Any]) -> Dict[str, Any]:
+    """The answer's confirm counts: {confirm_calls, confirm_refused, confirm_failed, confirm_seconds}."""
+    run = state.get(EACH_RUN) if isinstance(state.get(EACH_RUN), dict) else {}
+    return {"confirm_calls": int(run.get("confirm_calls") or 0), "confirm_refused": int(run.get("confirm_refused") or 0),
+            "confirm_failed": int(run.get("confirm_failed") or 0),
+            "confirm_seconds": float(run.get("confirm_seconds") or 0.0)}
+
+
 def _note_sig(note: Dict[str, Any]) -> str:
     facts, not_facts = facts_of(note)
     branch = [f"{k} {f}" for k, f in branch_keys(note)]        # 79.19.40.53: a branch's facts asked too
@@ -1286,7 +1455,8 @@ def _note_sig(note: Dict[str, Any]) -> str:
     # decided by the other rule never reused); a note with neither, the switch off: .61's signature
     more = ([f"core={note['core']}"] if note.get("core") is not None else []) + \
         ([f"soft_not={note['soft_not']}"] if note.get("soft_not") is not None else []) + \
-        ([STATES_FLAG] if states_on() else [])
+        ([STATES_FLAG] if states_on() else []) + \
+        ([CONFIRM_FLAG] if confirm_on() else [])           # 79.19.40.65: an entry confirmed never reused unconfirmed
     return str(note.get("id")) + ":" + hashlib.sha1("\n".join(facts + ["--"] + not_facts + (["==="] + branch if branch
                                                                                            else [])
                                                               + (["+++"] + more if more else [])).encode(
@@ -1303,7 +1473,8 @@ def each_run(state: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def facts_each(state: Dict[str, Any], found: Sequence[Dict[str, Any]], have: Sequence[str],
-               call: Optional[Callable[[List[Any], int], str]] = None) -> Dict[str, str]:
+               call: Optional[Callable[[List[Any], int], str]] = None,
+               confirm_call: Optional[Callable[[List[Any], int], str]] = None) -> Dict[str, str]:
     """{note id: "" (applies) | why not} for the notes of «found» (they pass rito and groups): ranked, the first
     NOTES_JUDGE_MAX of the answer judged (a note judged before in this answer, or on this case with the same facts,
     not asked again), the rest «beyond the cap». A failed or late call: every note «chiamata fallita» for the answer."""
@@ -1403,6 +1574,7 @@ def facts_each(state: Dict[str, Any], found: Sequence[Dict[str, Any]], have: Seq
                 run["per_note"][str(note["id"])] = {"applies": False, "why": FACTS_FAILED,
                                                     **({"state": OUT} if states_on() else {})}      # 79.19.40.62
             return {str(n["id"]): FACTS_FAILED for n in found}
+        judged: List[Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]] = []
         for (items, _, _), raw in zip(jobs, replies):
             read = each_reply(raw, items, known)
             for lb, note in items:
@@ -1418,9 +1590,14 @@ def facts_each(state: Dict[str, Any], found: Sequence[Dict[str, Any]], have: Seq
                                  why=FACTS_UNSEEN if not got["answered"] and got["facts"] else st["why"],
                                  state=st["state"], fact_states=st["fact_states"],
                                  contradicted_soft=st["contradicted_soft"], depends_on=st["depends_on"])
-                run["per_note"][str(note["id"])] = entry
-                if got["answered"]:
-                    said[_note_sig(note)] = entry
+                judged.append((note, got, entry))
+        # 79.19.40.65 (NOTE_FACTS_CONFIRM): the facts of the notes that apply asked again, one a call -- before
+        # «yields_to» and the limit (match reads this answer); a note with a failed confirm call not kept for later
+        unconfirmed = confirm_round(state, run, sents, judged, confirm_call) if confirm_on() else set()
+        for note, got, entry in judged:
+            run["per_note"][str(note["id"])] = entry
+            if got["answered"] and str(note["id"]) not in unconfirmed:
+                said[_note_sig(note)] = entry
         state[EACH_KEY] = {"case": case, "said": said}
     out: Dict[str, str] = {}
     for note in found:
@@ -1454,6 +1631,7 @@ def begin(state: Dict[str, Any]) -> None:
                     FALLBACK_NOTE_LOGGED):          # 79.19.40.55
             state.pop(key, None)
         state.pop(LEAD_ROWS_KEY, None)              # 79.19.40.55.1
+        state.pop(CONFIRM_LOGGED, None)             # 79.19.40.65
 
 
 def log_once(state: Dict[str, Any]) -> None:
@@ -1474,6 +1652,9 @@ def log_once(state: Dict[str, Any]) -> None:
     if enabled() and fallback_note_on() and not state.get(FALLBACK_NOTE_LOGGED):
         state[FALLBACK_NOTE_LOGGED] = True
         _log(FALLBACK_NOTE_EVENT, fallback_note_line(state))
+    if enabled() and confirm_on() and not state.get(CONFIRM_LOGGED):       # 79.19.40.65
+        state[CONFIRM_LOGGED] = True
+        _log(CONFIRM_EVENT, confirm_line(state))
     if not (enabled() and each_on()) or state.get("_distinction_facts_each_logged"):
         return
     state["_distinction_facts_each_logged"] = True
