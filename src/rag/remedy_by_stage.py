@@ -143,7 +143,8 @@ def note_leads(state: Dict[str, Any]) -> List[str]:
     out += [str(x.get("lead")) for x in (br.get("bound") or {}).get("leads") or [] if isinstance(x, dict)]
     out += [str(x) for x in got.get("bound") or []]
     by_id = {str(n.get("id")): n for n in dn.notes()}
-    out += dn.lead_labels([by_id[i] for i in got.get("applied") or [] if i in by_id])
+    # 79.19.40.63 (part 2, NOTE_AUTHORITY): a note's own «lead» only at fix or bound (dn.leading_notes; off: every one)
+    out += dn.lead_labels(dn.leading_notes(state, [by_id[i] for i in got.get("applied") or [] if i in by_id]))
     out += [str(x) for x in got.get("lead") or []]
     seen: set = set()
     kept: List[str] = []

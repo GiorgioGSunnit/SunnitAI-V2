@@ -97,6 +97,27 @@ BLOCK_CONTRARY_ITEM = "{fact} ({sentence})"                                     
 RULE_CONDITIONAL = (" Per ogni esito condizionato indica il fatto da accertare, che cosa segue se è accertato e che "
                     "cosa segue se non lo è. Indica comunque la posizione oggi più solida sui fatti enunciati: è il "
                     "primo esito del piano. Non presentare un esito condizionato come conclusione accertata.")  # «bozza»
+# 79.19.40.63 (PLAN_ASSESSED, default off; needs WRITER_PLAN): the line step's article always the first outcome, each
+# outcome's factual basis and standing (an unsupported one listed, not a section), a closing assessment checked by code
+ASSESSED_FLAG = "PLAN_ASSESSED"
+STANDING_NONE = "non_sostenuto"
+FIRST_TRUE, FIRST_ADDED, FIRST_NO_LINE = True, "added", "no_line"
+BY_STEP_LINE = "linea_del_passo"                                                                    # (log)
+LINE_LABEL_ACCUSED = "tesi dell'accusa"                                                             # «bozza»
+BLOCK_BASIS = "- base di fatto: {facts}"                                                            # «bozza»
+BLOCK_BASIS_ITEM = "{fact} ({sentence})"                                                            # «bozza»
+BLOCK_BASIS_NONE = "- base di fatto: nessun fatto enunciato"                                        # «bozza»
+BLOCK_UNSUPPORTED = "ALTERNATIVE NON SOSTENUTE DAI FATTI ENUNCIATI: {items}"                        # «bozza»
+BLOCK_UNSUPPORTED_ITEM = "art. {lead} (manca: {need})"                                              # «bozza»
+NEED_ANY_FACT = "un fatto del caso che fondi l'art. {lead}"                                         # «bozza»
+RULE_ASSESSMENT = ("\n\nChiudi con una sezione intitolata VALUTAZIONE. Indica quale esito è oggi il più solido sui "
+                   "fatti enunciati (è il primo del piano) e perché; per ciascun altro esito, in una frase, quale fatto "
+                   "lo farebbe prevalere; elenca i fatti mancanti o contestati che cambierebbero la conclusione. Non "
+                   "presentare come accertato un esito condizionato e non trattare le alternative non sostenute come "
+                   "esiti.")                                                                        # «bozza»
+REASK_ASSESSMENT = ("Nella stesura precedente manca la sezione VALUTAZIONE che cita l'art. {lead} del primo esito. "
+                    "Scrivi di nuovo il parere intero, chiudendo con quella sezione.")              # «bozza»
+REASK_ASSESSMENT_ALSO = " Chiudi con la sezione VALUTAZIONE, che cita l'art. {lead} del primo esito."  # «bozza»
 SKIPPABLE = (("WRITER_MUST_USE", "must_use", "enabled"), ("WRITER_LINE_HOLDS", "must_use", "line_holds_on"),
              ("REMEDY_BY_STAGE", "remedy_by_stage", "enabled"), ("SECONDARY_ARGUED", "secondary_argued", "enabled"))
 
@@ -104,6 +125,12 @@ SKIPPABLE = (("WRITER_MUST_USE", "must_use", "enabled"), ("WRITER_LINE_HOLDS", "
 def enabled() -> bool:
     from .feature_flags import enabled as _enabled
     return _enabled(FLAG, False)
+
+
+def assessed() -> bool:
+    """79.19.40.63 (part 1): PLAN_ASSESSED, with WRITER_PLAN on."""
+    from .feature_flags import enabled as _enabled
+    return enabled() and _enabled(ASSESSED_FLAG, False)
 
 
 def need_fact() -> bool:
@@ -136,6 +163,8 @@ def rule(plan: Optional[Dict[str, Any]]) -> str:
         out += RULE_MIN_WORDS.format(n=n)
     if any((o.get("standing") or {}).get("state") == STANDING_COND for o in plan.get("outcomes") or []):
         out += RULE_CONDITIONAL         # 79.19.40.62 (part 1): only with a conditional outcome
+    if assessed():
+        out += RULE_ASSESSMENT          # 79.19.40.63 (part 1c): the closing assessment
     return out
 
 
@@ -210,11 +239,13 @@ def standing(note: Dict[str, Any], branch: Dict[str, Any], outcome: Dict[str, An
     return {"state": STANDING_COND, "depends_on": list(dict.fromkeys(depends)), "contradicted": contradicted}
 
 
-def line_outcomes(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """The client's line and the subordinate lines as outcomes, their elements as facts."""
+def line_outcomes(state: Dict[str, Any], verified: Optional[Dict[str, Any]], line: Optional[str] = None,
+                  label_: Optional[str] = None) -> List[Dict[str, Any]]:
+    """The client's line and the subordinate lines as outcomes, their elements as facts. 79.19.40.63 (PLAN_ASSESSED):
+    «line» (plan_line), when given, in place of the client's line, labelled «label_» when given."""
     from . import must_use, secondary_argued
     from .opinion_writer import _analyses, _key
-    main = must_use.client_line(verified, state)[0]
+    main = must_use.client_line(verified, state)[0] if line is None else line
     out: List[Dict[str, Any]] = []
     for label, kind in ([(main, "main")] if main else []) + [(x, "sub") for x in
                                                              secondary_argued.subordinate_labels(state, verified)]:
@@ -231,8 +262,124 @@ def line_outcomes(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> 
             met = esito != "da_provare" and bool(ids)
             facts.append({"fact": " ".join(str(e.get("elemento") or e.get("testo") or "").split())[:200],
                           "state": MET if met else NOT_STATED, "sentence": ids[0] if met else ""})
-        out.append({"lead": str(label), "label": LINE_LABEL[kind], "facts": facts, "chosen": False})
+        out.append({"lead": str(label), "label": (label_ if kind == "main" and label_ else LINE_LABEL[kind]),
+                    "facts": facts, "chosen": False})
     return out
+
+
+# --- 79.19.40.63 (part 1, PLAN_ASSESSED): the plan's line, each outcome's basis and standing -------------------------
+
+def plan_line(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Tuple[str, str]:
+    """(the line step's article the plan puts first, its label or "" for the usual one): the client's line
+    (must_use.client_line); when that gives none because the step fell back to its first candidate, the lead is not
+    exposed or the client is accused with no defence line, the step's own «linea_principale» (the label «tesi
+    dell'accusa» for the accused); ("", "") with neither."""
+    from . import must_use
+    line, why = must_use.client_line(verified, state)
+    if line:
+        return line, ""
+    if why not in (must_use.LINE_NOT_FAILED, must_use.LINE_NOT_EXPOSED, must_use.LINE_NOT_ACCUSED):
+        return "", ""
+    lead = ((verified or {}).get("analysis") or {}).get("linea_principale") if isinstance(verified, dict) else None
+    if not isinstance(lead, dict) or not lead.get("articolo"):
+        return "", ""
+    return str(lead["articolo"]), (LINE_LABEL_ACCUSED if why == must_use.LINE_NOT_ACCUSED else "")
+
+
+def _fit_cites(state: Dict[str, Any], label: str) -> Tuple[List[str], bool, str]:
+    """(the sentence ids the fit cites for the article when it said «si» or «dipende» -- its judgments' cita_fatti,
+    else a verdict's «cita_fatti: …» --, whether a verified «si» cites one, the judgment's «condizione» on a
+    «dipende»)."""
+    import re
+    fit = (state or {}).get("applicability") if isinstance((state or {}).get("applicability"), dict) else {}
+    ids: List[str] = []
+    verified_si, cond = False, ""
+    for j in fit.get("judgments") or []:
+        if not isinstance(j, dict) or not _same(j.get("article"), label):
+            continue
+        said = str(j.get("fit") or "").lower()
+        if said not in ("si", "sì", "dipende"):
+            continue
+        got = [str(x) for x in j.get("cita_fatti") or [] if re.fullmatch(r"[SR]\d+", str(x))]
+        ids += [x for x in got if x not in ids]
+        if said != "dipende" and got and j.get("state") == "verified":
+            verified_si = True
+        if said == "dipende" and str(j.get("condizione") or "").strip():
+            cond = cond or " ".join(str(j["condizione"]).split())
+    for k, v in (fit.get("verdicts") or {}).items():
+        if not isinstance(v, dict) or not _same(k, label) or str(v.get("fit") or "").lower() not in ("si", "sì",
+                                                                                                    "dipende"):
+            continue
+        m = re.search(r"cita_fatti:\s*([^|;]*)", str(v.get("why") or ""))
+        got = re.findall(r"\b[SR]\d+\b", m.group(1)) if m else []
+        ids += [x for x in got if x not in ids]
+        if got and str(v.get("fit") or "").lower() != "dipende" and v.get("state") == "verified":
+            verified_si = True
+    return ids, verified_si, cond
+
+
+def basis(o: Dict[str, Any], state: Dict[str, Any]) -> List[Dict[str, str]]:
+    """The case's facts behind an outcome [{fact, sentence}]: a note's branch -- its «when» facts met, then the note's
+    supported facts (NOTE_FACT_STATES' fact_states); a line -- the sentences the fit cites for its article."""
+    from . import distinction_notes as dn
+    out: List[Dict[str, str]] = []
+    if o.get("branch"):
+        out += [{"fact": f["fact"], "sentence": f["sentence"]} for f in o.get("facts") or [] if f.get("state") == MET]
+        run = state.get(dn.EACH_RUN) if isinstance(state.get(dn.EACH_RUN), dict) else {}
+        entry = (run.get("per_note") or {}).get(str(o.get("note") or "")) or {}
+        note = next((n for n in _notes(state) if str(n.get("id") or "") == str(o.get("note") or "")), None)
+        facts = dn.facts_of(note)[0] if note else []
+        for k, v in (entry.get("fact_states") or {}).items():
+            if k.startswith("F") and isinstance(v, dict) and v.get("state") == dn.SUPPORTED and k[1:].isdigit() \
+                    and 0 < int(k[1:]) <= len(facts):
+                out.append({"fact": str(facts[int(k[1:]) - 1]), "sentence": str(v.get("sentence") or "")})
+        return out
+    texts = dict(dn._case_sentences(state))
+    for sid in _fit_cites(state, o["lead"])[0]:
+        out.append({"fact": texts.get(sid) or sid, "sentence": sid})
+    return out
+
+
+def _notes(state: Dict[str, Any]) -> List[Dict[str, Any]]:
+    from .secondary_argued import applied_notes
+    return applied_notes(state)
+
+
+def assess(o: Dict[str, Any], state: Dict[str, Any], first: bool) -> Dict[str, Any]:
+    """The outcome's standing {state accertato | condizionato | non_sostenuto, depends_on, contradicted}, any outcome:
+    accertato -- a note's branch every «when» fact met, the note full; a line, a verified fit «si» citing a sentence;
+    condizionato -- some basis, something to establish; non_sostenuto -- no basis (never the first: condizionato, saying
+    what is missing)."""
+    from . import distinction_notes as dn
+    base = o.get("basis") or []
+    unmet = [f["fact"] for f in o.get("facts") or [] if f.get("state") != MET]
+    contradicted: List[Dict[str, str]] = []
+    depends: List[str] = []
+    if o.get("branch"):
+        run = state.get(dn.EACH_RUN) if isinstance(state.get(dn.EACH_RUN), dict) else {}
+        entry = (run.get("per_note") or {}).get(str(o.get("note") or "")) or {}
+        contradicted = [{"fact": str(x.get("fact") or ""), "sentence": str(x.get("sentence") or "")}
+                        for x in entry.get("contradicted_soft") or []]
+        note = next((n for n in _notes(state) if str(n.get("id") or "") == str(o.get("note") or "")), None)
+        facts = dn.facts_of(note)[0] if note else []
+        depends = [facts[int(k[1:]) - 1] for k in entry.get("depends_on") or []
+                   if k[1:].isdigit() and 0 < int(k[1:]) <= len(facts)]
+        full = dn._state_of(entry) == dn.FULL if entry else True     # no entry: an applied note as on .61
+        met = bool(o.get("facts")) and not unmet
+        if full and met:
+            return {"state": STANDING_MET, "depends_on": [], "contradicted": contradicted}
+    else:
+        _, verified_si, cond = _fit_cites(state, o["lead"])
+        if verified_si:
+            return {"state": STANDING_MET, "depends_on": [], "contradicted": []}
+        depends = [cond] if cond else []
+    depends = list(dict.fromkeys(depends + unmet))
+    if not base and not first:
+        return {"state": STANDING_NONE, "depends_on": depends or [NEED_ANY_FACT.format(lead=o["lead"])],
+                "contradicted": contradicted}
+    if not base and not depends:
+        depends = [NEED_ANY_FACT.format(lead=o["lead"])]
+    return {"state": STANDING_COND, "depends_on": depends, "contradicted": contradicted}
 
 
 def risk(label: str, state: Dict[str, Any], rows: Sequence[Dict[str, Any]]) -> Dict[str, str]:
@@ -271,7 +418,15 @@ def order(outcomes: List[Dict[str, Any]], state: Dict[str, Any], verified: Optio
     from .feature_flags import enabled as flag
     pinned = next((o for o in outcomes if o.get("chosen")), None)
     by: List[str] = []
-    if pinned is not None:
+    if assessed():                      # 79.19.40.63 (part 1a): the line step's article first, whatever settles
+        step = plan_line(state, verified)[0]
+        lined = next((o for o in outcomes if step and _same(o["lead"], step)), None)
+        if lined is not None:
+            pinned = lined
+            by.append(BY_STEP_LINE)
+        elif pinned is not None:
+            by.append(BY_CHOSEN)
+    elif pinned is not None:
         by.append(BY_CHOSEN)
     elif flag(line_step.LEAD_ONLY_FLAG, False) or dn.bound_on():
         line = must_use.client_line(verified, state)[0]
@@ -354,6 +509,8 @@ def build(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     from .opinion_writer import istituti_form
     if istituti_form(state):
         return None
+    if assessed():
+        return _build_assessed(state, verified, rows)
     found = note_outcomes(state) or line_outcomes(state, verified)
     if not found:
         return None
@@ -368,6 +525,46 @@ def build(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     out = {"outcomes": outs, "order_by": got["order_by"], "move": move(state)}
     if dropped is not None:
         out["dropped_outcomes"] = dropped
+    return out
+
+
+def _build_assessed(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Sequence[Dict[str, Any]]
+                    ) -> Optional[Dict[str, Any]]:
+    """79.19.40.63 (part 1, PLAN_ASSESSED): the plan with the line step's article first (added when no outcome holds
+    it; the line and the subordinate lines when no note gives an outcome), every outcome's basis and standing, the
+    unsupported ones out of the sections («unsupported»); OUTCOMES_NEED_FACT's filter not run (need_fact_replaced)."""
+    line, label = plan_line(state, verified)
+    found = note_outcomes(state)
+    first_is_line: Any = FIRST_NO_LINE
+    if not found:
+        found = line_outcomes(state, verified, line, label) if line else line_outcomes(state, verified, "")
+        if line:
+            first_is_line = FIRST_TRUE
+    elif line:
+        if any(_same(o["lead"], line) for o in found):
+            first_is_line = FIRST_TRUE
+        else:
+            own = line_outcomes(state, verified, line, label)
+            found = ([own[0]] if own else []) + found
+            first_is_line = FIRST_ADDED
+    if not found:
+        return None
+    got = order(found, state, verified, rows)
+    ordered = got["outcomes"]
+    for i, o in enumerate(ordered):
+        o["basis"] = basis(o, state)
+        o["standing"] = assess(o, state, i == 0)
+    kept = [o for o in ordered if o["standing"]["state"] != STANDING_NONE]
+    unsupported = [{"lead": o["lead"], "label": o["label"], "need": o["standing"]["depends_on"]}
+                   for o in ordered if o["standing"]["state"] == STANDING_NONE]
+    outs = kept[:outcomes_max()]
+    for o in outs:
+        o["risk"] = risk(o["lead"], state, rows)
+        o["companions"] = []
+    out = {"outcomes": outs, "order_by": got["order_by"], "move": move(state), "first_is_line": first_is_line,
+           "unsupported": unsupported, "line": line,
+           **({"over_max": [o["lead"] for o in kept[outcomes_max():]]} if kept[outcomes_max():] else {}),
+           **({"need_fact_replaced": True} if need_fact() else {})}
     return out
 
 
@@ -410,6 +607,10 @@ def block(plan: Optional[Dict[str, Any]]) -> str:
             lines.append(BLOCK_FACTS.format(facts="; ".join(
                 BLOCK_FACT_MET.format(fact=f["fact"].rstrip(".;: "), sentence=f["sentence"]) if f["state"] == MET
                 else BLOCK_FACT_NOT.format(fact=f["fact"].rstrip(".;: ")) for f in o["facts"])))
+        if "basis" in o:                # 79.19.40.63 (part 1b): the factual basis, after the facts line
+            lines.append(BLOCK_BASIS.format(facts="; ".join(BLOCK_BASIS_ITEM.format(
+                fact=" ".join(str(b["fact"]).split()).rstrip(".;: "), sentence=b["sentence"]) for b in o["basis"]))
+                if o["basis"] else BLOCK_BASIS_NONE)
         st = o.get("standing")
         if st:                          # 79.19.40.62 (part 1): after the facts line
             if st["state"] == STANDING_MET:
@@ -431,6 +632,10 @@ def block(plan: Optional[Dict[str, Any]]) -> str:
         parts.append("\n".join(lines))
     if plan.get("move"):
         parts.append(BLOCK_MOVE.format(move=plan["move"]))
+    if plan.get("unsupported"):         # 79.19.40.63 (part 1b): one closing line, no section
+        parts.append(BLOCK_UNSUPPORTED.format(items="; ".join(BLOCK_UNSUPPORTED_ITEM.format(
+            lead=corpus_laws.cited_label(u["lead"]), need=", ".join(x.rstrip(".;: ") for x in u["need"]))
+            for u in plan["unsupported"])))
     return "\n\n".join(parts)
 
 
@@ -454,6 +659,30 @@ def missing(text: str, plan: Optional[Dict[str, Any]]) -> List[int]:
     return [n for n, o in enumerate(plan["outcomes"], 1) if not any(must_use.present(s, o["lead"]) for s in parts)]
 
 
+def assessment_section(text: str) -> Optional[str]:
+    """79.19.40.63 (part 1c): the «VALUTAZIONE» section (its heading line -- «VALUTAZIONE», or «Valutazione» as a
+    «#» or bold heading -- to the next heading), None with none."""
+    import re
+    body = text or ""
+    for m in re.finditer(r"(?m)^[ \t]*(#{1,6}[ \t]*|\*\*|__)?(?:\d+[.)]?[ \t]*)?(VALUTAZIONE|Valutazione)\b[^\n]{0,60}$",
+                         body):
+        if m.group(2) == "Valutazione" and not m.group(1):
+            continue
+        rest = body[m.end():]
+        nxt = re.search(r"(?m)^[ \t]*(?:#{1,6}[ \t]|\*\*[^*\n]+\*\*[ \t]*$)", rest)
+        return body[m.start(): m.end() + (nxt.start() if nxt else len(rest))]
+    return None
+
+
+def assessment_found(text: str, plan: Optional[Dict[str, Any]]) -> bool:
+    """79.19.40.63 (part 1c): a «VALUTAZIONE» section citing the first outcome's article."""
+    from . import must_use
+    if not plan or not plan.get("outcomes"):
+        return False
+    sec = assessment_section(text)
+    return sec is not None and must_use.present(sec, plan["outcomes"][0]["lead"])
+
+
 def reask_text(plan: Dict[str, Any], gaps: Sequence[int]) -> str:
     from . import corpus_laws
     items = [REASK_ITEM.format(n=n, label=plan["outcomes"][n - 1]["label"],
@@ -470,10 +699,18 @@ def run_check(plan: Optional[Dict[str, Any]], raw: str, messages: List[Any], lim
     n = len(plan["outcomes"])
     layout = layout_missing(raw, plan)          # 79.19.40.60 (part 5): no «ESITO» heading, two outcomes or more
     extra = {"layout_found": layout_found(raw)} if need_fact() else {}
-    if not gaps and not layout:
+    judged = assessed() and n > 0               # 79.19.40.63 (part 1c): the closing assessment, in the same re-ask
+    first_ok = assessment_found(raw, plan) if judged else True
+    if judged:
+        extra.update({"assessment_found": first_ok, "assessment_found_first": first_ok})
+    if not gaps and not layout and first_ok:
         return {"raw": raw, "sections_found": list(range(1, n + 1)), "reasked": False, **extra}
     from langchain_core.messages import HumanMessage
-    ask = reask_text(plan, gaps) if gaps else REASK_LAYOUT
+    ask = reask_text(plan, gaps) if gaps else REASK_LAYOUT if layout else ""
+    if not first_ok:
+        from . import corpus_laws
+        lead = corpus_laws.cited_label(plan["outcomes"][0]["lead"])
+        ask = ask + REASK_ASSESSMENT_ALSO.format(lead=lead) if ask else REASK_ASSESSMENT.format(lead=lead)
     again = list(messages[:-1]) + [HumanMessage(content=f"{messages[-1].content}\n\n{ask}")]
     try:
         second = str(call(again, limit) or "")
@@ -484,6 +721,8 @@ def run_check(plan: Optional[Dict[str, Any]], raw: str, messages: List[Any], lim
     gaps2 = missing(out, plan)
     if need_fact():
         extra = {"layout_found": layout_found(out), "layout_found_first": layout_found(raw)}
+    if judged:
+        extra.update({"assessment_found": assessment_found(out, plan), "assessment_found_first": first_ok})
     return {"raw": out, "sections_found": [k for k in range(1, n + 1) if k not in gaps2], "reasked": True,
             "missing_first": gaps, **({"missing_after": gaps2} if gaps2 else {}), **extra}
 
@@ -506,7 +745,8 @@ def log(state: Dict[str, Any], plan: Optional[Dict[str, Any]], checked: Dict[str
     if not plan:
         return
     rec = {"outcomes": [{"lead": o["lead"], "label": o["label"], "facts": o["facts"], "companions": o["companions"],
-                         "risk": o.get("risk") or {}, **({"standing": o["standing"]} if "standing" in o else {})}
+                         "risk": o.get("risk") or {}, **({"standing": o["standing"]} if "standing" in o else {}),
+                         **({"basis": o["basis"]} if "basis" in o else {})}
                         for o in plan["outcomes"]],
            "order_by": plan["order_by"], "sections_found": checked.get("sections_found") or [],
            "reasked": bool(checked.get("reasked")), "rewrites_skipped": list(rewrites)}
@@ -516,6 +756,12 @@ def log(state: Dict[str, Any], plan: Optional[Dict[str, Any]], checked: Dict[str
     if "dropped_outcomes" in plan:              # 79.19.40.60 (part 5)
         rec["dropped_outcomes"] = plan["dropped_outcomes"]
     for k in ("layout_found", "layout_found_first"):
+        if k in checked:
+            rec[k] = checked[k]
+    for k in ("first_is_line", "unsupported", "over_max", "need_fact_replaced"):    # 79.19.40.63 (PLAN_ASSESSED)
+        if k in plan:
+            rec[k] = plan[k]
+    for k in ("assessment_found", "assessment_found_first"):
         if k in checked:
             rec[k] = checked[k]
     state[KEY] = rec

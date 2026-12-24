@@ -333,12 +333,16 @@ def test_row_approved_open_is_guide(notes62):
     assert DN.GUIDE_LINE.format(facts="«La scuola sapeva del pericolo»") in inp["distinction"]["block"]
 
 
-def test_row_draft_full_is_recommend(notes62):
+def test_row_draft_full_is_as_approved(notes62):
+    # 79.19.40.63 (part 2): a draft note's facts decide as an approved one's (on .62: «recommend»)
     state, inp = notes62([cnote(met=(0,), status="draft")], authority=True)
-    assert _level(state) == DN.RECOMMEND and inp["distinction"]["recommended"] == ["930 c.c."]
-    assert DN.RECOMMEND_BRANCH_LINE.format(label="Ramo A", lead="930 c.c.", facts=f"«{S1.rstrip('.')}»") in \
-        inp["distinction"]["block"]
-    assert "Ramo accertato" not in inp["distinction"]["block"]
+    assert _level(state) == DN.FIX and inp["distinction"]["lead"] == ["930 c.c."]
+    assert state["distinction_notes"]["authority"]["rami"]["status"] == "draft"
+    # the one-branch recommendation line, still printed by note_line when a level is recommend with one branch met
+    note = cnote(met=(0,))
+    choice = {"branches": {"r0": {"met": True, "when": {"W1": "S1"}}}}
+    assert DN.note_line(note, DN.RECOMMEND, choice, None, {"S1": S1}) == DN.RECOMMEND_BRANCH_LINE.format(
+        label="Ramo A", lead="930 c.c.", facts=f"«{S1.rstrip('.')}»")
 
 
 def test_row_draft_open_is_guide(notes62):
@@ -410,7 +414,7 @@ def test_a_recommended_lead_is_marked_and_kept_in_the_six(notes62):
 
 
 def test_a_recommended_candidate_is_never_forced_nor_a_fallback(notes62):
-    _, inp = notes62([cnote(met=(1,), status="draft")], authority=True, extra=("905 c.c.",))
+    _, inp = notes62([cnote(met=(), status="draft")], authority=True, fit=_fit_escape(), extra=("905 c.c.",))
     cands, _ = LS.line_candidates(inp)
     rec = next(c for c in cands if c.get("note_recommended"))
     other = next(c for c in cands if c["article"] == "905 c.c.")
@@ -418,7 +422,7 @@ def test_a_recommended_candidate_is_never_forced_nor_a_fallback(notes62):
     plain = [{k: v for k, v in c.items() if k != "note_recommended"} for c in cands]
     assert LS.check_roles(items, cands, []) == LS.check_roles(items, plain, [])
     assert LS.note_fallback(inp, cands, False) == (None, None)
-    assert rec["article"] == "931 c.c."
+    assert rec["article"] in ("931 c.c.", "932 c.c.")
 
 
 def test_without_the_switch_nothing_is_recommended(notes62):
@@ -431,7 +435,7 @@ def test_without_the_switch_nothing_is_recommended(notes62):
 
 def test_a_recommend_or_guide_note_s_lead_is_not_required(notes62, monkeypatch):
     note = cnote(status="draft", branches=None, lead=["931 c.c."], text="Linea principale: art. 931 c.c.")
-    state, _ = notes62([note], authority=True)
+    state, _ = notes62([note], authority=True, fit=_fit_escape())         # .63: an escape makes it recommend
     assert _level(state) == DN.RECOMMEND and DN.must_use_articles(state) == []
     state, _ = notes62([dict(note, status="approved")], authority=True)
     assert DN.must_use_articles(state) == ["931 c.c."]
@@ -442,8 +446,9 @@ def test_settled_only_by_a_fix_level(notes62):
     other = cnote("aperta", met=(), status="approved", leads=("932 c.c.", "905 c.c."))
     state, inp = notes62([fixed, other], authority=True)
     assert state[DN.BOUND_KEY]["why"].startswith(DN.BOUND_SETTLED.split(":")[0])
-    draft = dict(fixed, status="draft")
-    state, inp = notes62([draft, other], authority=True)
+    # 79.19.40.63: a draft no longer lowers the level -- an open note (guide) does not settle
+    guide = cnote("fissa", met=(0,), status="approved", leads=("930 c.c.", "931 c.c."), **OPEN_NOTE)
+    state, inp = notes62([guide, other], states=True, authority=True)
     assert state[DN.BOUND_KEY]["note"] == "aperta" and inp["distinction"]["bound"] == ["932 c.c.", "905 c.c."]
 
 
@@ -656,7 +661,7 @@ def baseline(tmp_path):
                                    "why": "fatto non enunciato: F2",
                                    "branches": {"B1": {"W1": "S1"}, "B2": {"W1": "no"}, "B3": {"W1": "no"}}}},
                        [], "905 c.c.", handed={"articles": [], "lead": []}),
-        # «bozza»: full, one branch met -- fix on .61, recommend with the authority
+        # «bozza»: full, one branch met -- fix on .61, fix with the authority (79.19.40.63: a draft as an approved)
         "c02": _stages({"bozza": {"facts": {"F1": "S1"}, "not_facts": {}, "applies": True, "why": "",
                                   "branches": {"B1": {"W1": "no"}, "B2": {"W1": "S2"}, "B3": {"W1": "no"}}}},
                        ["bozza"], "931 c.c.", handed={"lead": ["931 c.c."], "branch_lead": ["931 c.c."]}),
@@ -712,9 +717,9 @@ def test_the_replay_reads_states_levels_and_the_main_article(baseline, tmp_path)
     assert a["handed_after"]["articles"] == list(LEADS) and a["main"] == {"outcome": "same as baseline"}
     b = by[("c02", "bozza")]
     assert (b["state_before"], b["state_after"], b["level_before"], b["level_after"]) == \
-        (DN.FULL, DN.FULL, DN.FIX, DN.RECOMMEND)
+        (DN.FULL, DN.FULL, DN.FIX, DN.FIX)
     assert b["level_before_source"].startswith("computed") and b["handed_before_source"] == "recorded"
-    assert b["handed_after"]["recommended"] == ["931 c.c."] and b["main"] == {"outcome": "same as baseline"}
+    assert b["handed_after"]["lead"] == ["931 c.c."] and b["main"] == {"outcome": "determined", "article": "931 c.c."}
     assert by[("c03", None)]["no_fact_replies"] is True
 
 

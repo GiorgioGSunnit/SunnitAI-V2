@@ -236,7 +236,8 @@ def required(state: Dict[str, Any], verified: Optional[Dict[str, Any]], texts: S
     picked: List[Dict[str, str]] = []
     over: List[Dict[str, str]] = []
     cap = note_max()
-    for note in applied_notes(state):
+    # 79.19.40.63 (part 2, NOTE_AUTHORITY): only a note at fix or bound argued (dn.leading_notes; off: every one)
+    for note in dn.leading_notes(state, applied_notes(state)):
         for x in note.get("fetch") or []:
             label = next((y for y in given if _same(x, y)), None)
             if label is None or any(_same(label, y) for y in taken) or _law(label) in codes:

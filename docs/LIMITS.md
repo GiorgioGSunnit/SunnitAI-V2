@@ -913,6 +913,24 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **The plan assesses, and a note's authority follows its facts (79.19.40.63; PLAN_ASSESSED, off; NOTE_AUTHORITY's
+  table changed).**
+  - **The plan's line is the step's article, not only the client's line.** When `must_use.client_line` gives none
+    because the step fell back to its first candidate, the lead is not exposed or the client is accused with no defence
+    line, the plan takes the step's `linea_principale`; with no view or no article it has no line (`no_line`). The
+    writer's other uses of `client_line` (the line checks, the main-line section) are unchanged.
+  - **A line's basis is the fit's citations only.** Its elements met are printed in the facts line but are not its
+    basis; a fit with no cited sentence leaves a line with no basis (the first outcome then reads condizionato with
+    «un fatto del caso che fondi l'art. …»). A note's branch with no `when` fact met has a basis only when
+    NOTE_FACT_STATES records the note's supported facts.
+  - **An unsupported outcome is not handed as material by the plan.** Its article reaches the writer only by another road;
+    the closing line names it. Over OUTCOMES_MAX, a supported outcome is dropped as before (logged `over_max`).
+  - **The VALUTAZIONE check reads a heading** («VALUTAZIONE», or «Valutazione» as a «#» or bold heading) and the
+    section to the next heading; a bold line inside the section ends it. The section must cite the first outcome's
+    article; nothing checks what it says of the others.
+  - **A draft note settles the line as an approved one.** `RECOMMEND_BRANCH_LINE` (a recommended single branch) can no
+    longer be printed: one met branch is fix or bound. The act's `notes_for_act` still hands every applied note's
+    «fetch» articles and block (not leads). Not measured on a run.
 - **Note fact states, note authority, run record, replay (79.19.40.62; NOTE_FACT_STATES, NOTE_AUTHORITY, RUN_RECORD,
   off; scripts/notes_replay.py).**
   - **«core» and «soft_not» are read only as the lawyer writes them.** A note without `core` takes every fact as

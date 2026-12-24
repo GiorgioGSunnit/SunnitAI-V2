@@ -2369,27 +2369,26 @@ def block(applied: Sequence[Dict[str, Any]], lines: Optional[Dict[str, str]] = N
 # --- 79.19.40.62 (part 2, NOTE_AUTHORITY, default false; needs NOTE_FACTS_EACH and NOTE_BRANCHES): what a note may do ---
 # Validation («status») and applicability (NOTE_FACT_STATES' «state»; off: every applied note «full») are two inputs;
 # authority gives one level from both and from the branches the facts meet:
-#   approved full, exactly one branch met, no soft contrary fact found  -> fix        (lead + branch_lead, as .61)
-#   approved full, one met, a soft contrary fact found                   -> bound      (bound)
-#   approved full, none or several met, no escape                        -> bound      (bound, as .61)
-#   approved full, none or several met, an escape                        -> recommend  (recommended)
-#   approved open                                                        -> guide      (articles)
-#   draft full                                                           -> recommend  (recommended)
-#   draft open                                                           -> guide      (articles)
-#   out                                                                  -> reject     (nothing: it does not apply)
-# A note with no branches (a note-level «lead» or none): approved full -- fix; with a soft contrary fact found or an
-# escape -- recommend. The escape (escape_of, computed in apply before the line step): the fit gave a verified «sì» to
+#   full, exactly one branch met, no soft contrary fact found  -> fix        (lead + branch_lead, as .61)
+#   full, one met, a soft contrary fact found                   -> bound      (bound)
+#   full, none or several met, no escape                        -> bound      (bound, as .61)
+#   full, none or several met, an escape                        -> recommend  (recommended)
+#   open                                                        -> guide      (articles)
+#   out                                                         -> reject     (nothing: it does not apply)
+# A note with no branches (a note-level «lead» or none): full -- fix; with a soft contrary fact found or an escape --
+# recommend. 79.19.40.63 (part 2): a draft note as an approved one (on .62 a draft full note was «recommend»); the
+# status stays in the record and the log. Outside the line step (remedy_by_stage.note_leads, secondary_argued.required)
+# a note's leads are read only at fix or bound (leading_notes). The escape (escape_of, computed in apply before the line step): the fit gave a verified «sì» to
 # an article none of the note's, citing a case sentence none of the note's facts or branch facts cites.
 AUTHORITY_FLAG = "NOTE_AUTHORITY"
 FIX, BOUND, RECOMMEND, GUIDE, REJECT = "fix", "bound", "recommend", "guide", "reject"
 SETTLING = (FIX, None)                  # a level that settles the line (None: the note as on .61)
 AUTH_WHY = {                                                                                         # «bozza» (log)
-    "one": "nota approvata, fatti completi, un solo ramo accertato",
-    "lead": "nota approvata, fatti completi, senza rami",
+    "one": "fatti completi, un solo ramo accertato",                                                # .63: no status
+    "lead": "fatti completi, senza rami",
     "soft": "fatti contrari non decisivi enunciati: {facts}",
-    "none": "nota approvata, fatti completi, nessun ramo o più rami accertati",
+    "none": "fatti completi, nessun ramo o più rami accertati",
     "escape": "il fit indica un altro articolo ({article}) su una frase che la nota non cita ({sentence})",
-    "draft": "nota in bozza: solo raccomandazione",
     "open": "fatti essenziali non enunciati: {facts}",
     "out": "la nota non si applica"}
 # the note's line above its text for a recommendation or guidance (block; never «Ramo accertato dai fatti»)
@@ -2413,16 +2412,14 @@ def _state_of(entry: Optional[Dict[str, Any]]) -> str:
 
 def authority(note: Dict[str, Any], entry: Optional[Dict[str, Any]], choice: Optional[Dict[str, Any]],
               escape: Optional[Dict[str, Any]]) -> str:
-    """One level (fix | bound | recommend | guide | reject) from the note's status, its entry's state, the branches its
-    facts meet (branch_choice) and the escape (escape_of, None: none)."""
+    """One level (fix | bound | recommend | guide | reject) from its entry's state, the branches its facts meet
+    (branch_choice) and the escape (escape_of, None: none). 79.19.40.63: the note's status is not read."""
     st = _state_of(entry)
     if st == OUT:
         return REJECT
-    approved = str(note.get("status") or "") == APPROVED
     if st == OPEN:
         return GUIDE
-    if not approved:
-        return RECOMMEND
+    # 79.19.40.63 (part 2): «status» no longer lowers the level -- a draft note's facts decide as an approved one's
     soft = bool((entry or {}).get("contradicted_soft"))
     if not branches_of(note):
         return RECOMMEND if soft or escape else FIX
@@ -2439,8 +2436,6 @@ def authority_why(note: Dict[str, Any], entry: Optional[Dict[str, Any]], choice:
         return AUTH_WHY["out"]
     if st == OPEN:
         return AUTH_WHY["open"].format(facts=", ".join((entry or {}).get("depends_on") or []) or "-")
-    if str(note.get("status") or "") != APPROVED:
-        return AUTH_WHY["draft"]
     soft = (entry or {}).get("contradicted_soft") or []
     if soft:
         return AUTH_WHY["soft"].format(facts=", ".join(f"{x['key']} ({x['sentence']})" for x in soft))
@@ -2449,6 +2444,16 @@ def authority_why(note: Dict[str, Any], entry: Optional[Dict[str, Any]], choice:
     if not branches_of(note):
         return AUTH_WHY["lead"]
     return AUTH_WHY["one"] if level == FIX else AUTH_WHY["none"]
+
+
+def leading_notes(state: Dict[str, Any], notes: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """79.19.40.63 (part 2, NOTE_AUTHORITY): the notes whose leads a reader outside the line step may take -- those at
+    fix or bound in apply's «authority»; every note given with the switch off (.62)."""
+    if not authority_on():
+        return list(notes)
+    got = (state or {}).get("distinction_notes") if isinstance((state or {}).get("distinction_notes"), dict) else {}
+    levels = got.get("authority") or {}
+    return [n for n in notes if (levels.get(str(n.get("id") or "")) or {}).get("level") in (FIX, BOUND)]
 
 
 def _cited(why: Any) -> List[str]:
