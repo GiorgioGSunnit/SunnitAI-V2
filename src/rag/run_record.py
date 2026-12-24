@@ -90,7 +90,7 @@ def _line_step(part: Optional[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 def build(state: Optional[Dict[str, Any]], answer: str) -> Dict[str, Any]:
-    from . import distinction_notes as dn, feature_flags
+    from . import distinction_notes as dn, feature_flags, fit_passage
     from .. import version
     state = state if isinstance(state, dict) else {}
     switches = feature_flags.read_flags()
@@ -119,6 +119,7 @@ def build(state: Optional[Dict[str, Any]], answer: str) -> Dict[str, Any]:
            "line_step": _line_step(step),
            **({"line_step_civil": _line_step(step.get("civil"))} if isinstance(step.get("civil"), dict) else {}),
            "writer_plan": state.get("writer_plan"), "writer_call": state.get("writer_call"),
+           **({"fit_passage": fit_passage.diagnostic(state, answer)} if fit_passage.enabled() else {}),   # .66
            "final_text": str(answer or "")}
     return json.loads(json.dumps(rec, ensure_ascii=False, default=str))
 

@@ -913,6 +913,19 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **The fit check's passage reaches the writer (79.19.40.66; WRITER_FIT_PASSAGE, off).**
+  - **Only a «sì» with verified ids has a passage.** The fit fills `passage` after the cited ids pass its checks; a «sì»
+    whose ids failed keeps it empty and gets no line. A «sì» judgment whose verdict is not «sì» (judged again) gets none.
+  - **The late judgments are kept apart, not in `judgments`.** Their passages reach the writer and the plan, but not
+    `writer_plan._fit_cites`: the plan's basis and standing stay as they were (a late «sì» still finds its sentences only
+    through its verdict's «why»).
+  - **The passage goes where the writer's main message goes.** A follow-up turn, the other side's section, the
+    claims-first path and the rewrites build their own prompts and do not carry it.
+  - **The diagnostic reads durations, ranges and fractions only** (`figures_of`): amounts in euro, percentages and dates
+    in a passage are not counted. A figure counts as present when its value is in the text anywhere, not next to the
+    article.
+  - **`writer_context.pointers` still looks for the passage on the verdicts**, where it never is: the context cut is
+    unchanged. The added lines count in the prompt's measure like any other text.
 - **A second check on the facts of a note that passed (79.19.40.65; NOTE_FACTS_CONFIRM, off; NOTE_CONFIRM_TIMEOUT_S,
   45).**
   - **Only a sentence id is checked again, never a «no».** A fact the first check missed stays missed; contrary facts

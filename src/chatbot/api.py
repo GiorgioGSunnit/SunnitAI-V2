@@ -2373,6 +2373,9 @@ def _interactive_reply(session, session_id: str, message: str, result: dict, mod
     from ..rag import run_record as _run_record     # 79.19.40.62 (RUN_RECORD): the answer's record, one JSON line
     if _run_record.enabled():
         _run_record.emit(result.get("state"), result["answer"])
+    from ..rag import fit_passage as _fit_passage   # 79.19.40.66 (WRITER_FIT_PASSAGE): the passages' counts, one line
+    if _fit_passage.enabled():
+        _fit_passage.emit(result.get("state"), result["answer"])
     vlog("interactive_turn", {"session_id": session_id, "mode": mode, "kind": result.get("kind"),
                               "state": (result.get("interaction") or {}).get("state"),
                               "version": (result.get("interaction") or {}).get("version")})

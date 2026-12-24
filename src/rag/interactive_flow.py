@@ -10727,9 +10727,19 @@ def line_anchors(state: Dict[str, Any], verified: Optional[Dict[str, Any]], post
     if judged and applicability.enabled() and isinstance(fit, dict) and isinstance(fit.get("verdicts"), dict):
         skip = [x for x in judged if opinion_writer.procedure_article(x, records.get(x))]
         ask = [x for x in judged if x not in skip]
-        verdicts = (_isolated("co_cited_fit", lambda: (judge or _co_cited_judge)(state, posture, ask, have), {}) or {}
-                    ) if ask else {}
+        from . import fit_passage       # 79.19.40.66 (E, WRITER_FIT_PASSAGE): the judgments' passages kept apart
+        keep = fit_passage.enabled() and bool(ask)
+        if keep:
+            state["_fit_keep_judgments"] = True
+        try:
+            verdicts = (_isolated("co_cited_fit", lambda: (judge or _co_cited_judge)(state, posture, ask, have), {})
+                        or {}) if ask else {}
+        finally:
+            if keep:
+                state.pop("_fit_keep_judgments", None)
         fit["verdicts"].update(verdicts)
+        if keep:
+            fit_passage.keep_late(state, state.pop("fit_judgments_last", None))
         if skip:
             fit["not_judged"] = list(dict.fromkeys(list(fit.get("not_judged") or []) + skip))
         for log in logs:

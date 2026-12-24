@@ -794,12 +794,22 @@ def after_line(state: Dict[str, Any], verified: Optional[Dict[str, Any]], postur
     if labels:
         t = time.time()
         state.pop("fit_calls_last", None)
-        got = (judge or flow._co_cited_judge)(state, posture, labels, have) or {}
+        from . import fit_passage       # 79.19.40.66 (E, WRITER_FIT_PASSAGE): the judgments' passages kept apart
+        keep = fit_passage.enabled()
+        if keep:
+            state["_fit_keep_judgments"] = True
+        try:
+            got = (judge or flow._co_cited_judge)(state, posture, labels, have) or {}
+        finally:
+            if keep:
+                state.pop("_fit_keep_judgments", None)
         phases["judge"] = round(time.time() - t, 2)
         calls = [{k: c.get(k) for k in ("batch", "norms", "seconds", "status", "retried", "retry", "deadline_s")
                   if c.get(k) is not None} for c in state.pop("fit_calls_last", None) or [] if isinstance(c, dict)]
         fit = state.setdefault("applicability", {"judge": "writer", "verdicts": {}})
         fit.setdefault("verdicts", {}).update(got)
+        if keep:
+            fit_passage.keep_late(state, state.pop("fit_judgments_last", None))
     b["judged"] += len(labels)
     seconds = round(time.time() - t0, 2)
     b["seconds"] = round(float(b.get("seconds") or 0) + seconds, 2)

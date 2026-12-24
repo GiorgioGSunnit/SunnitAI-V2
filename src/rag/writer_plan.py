@@ -597,6 +597,9 @@ def _build_assessed(state: Dict[str, Any], verified: Optional[Dict[str, Any]], r
            "unsupported": unsupported, "line": line,
            **({"over_max": [o["lead"] for o in kept[outcomes_max():]]} if kept[outcomes_max():] else {}),
            **({"need_fact_replaced": True} if need_fact() else {})}
+    from . import fit_passage           # 79.19.40.66 (WRITER_FIT_PASSAGE): an outcome's lead with the fit's passage
+    if fit_passage.enabled():
+        fit_passage.on_plan(out, state)
     return out
 
 
@@ -643,6 +646,9 @@ def block(plan: Optional[Dict[str, Any]]) -> str:
             lines.append(BLOCK_BASIS.format(facts="; ".join(BLOCK_BASIS_ITEM.format(
                 fact=" ".join(str(b["fact"]).split()).rstrip(".;: "), sentence=b["sentence"]) for b in o["basis"]))
                 if o["basis"] else BLOCK_BASIS_NONE)
+            if o.get("fit_passage"):    # 79.19.40.66 (WRITER_FIT_PASSAGE): after «base di fatto»
+                from . import fit_passage
+                lines.append(fit_passage.plan_line(o["fit_passage"]))
         st = o.get("standing")
         if st:                          # 79.19.40.62 (part 1): after the facts line
             if st["state"] == STANDING_MET:

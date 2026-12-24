@@ -1547,10 +1547,14 @@ def annotate(texts: Sequence[Dict[str, Any]], given: Dict[str, Any], verified: O
     fixed = line_fixed_passages(state, verified)        # 79.19.40.33 (part 1): RULINGS_LINE_FIXED, the line's articles
     # 79.19.40.30 (part 3b): RULINGS_ON_LINES -- 79.19.40.33 (part 1): not on the line's articles with the fixed set on
     rule = on_rule_passages(state, verified) if sources and fixed is None else {}
+    from . import fit_passage           # 79.19.40.66 (WRITER_FIT_PASSAGE): the fit's passage under the status line
+    fit_passages = fit_passage.passages(state) if fit_passage.enabled() else {}
     out = []
     for t in texts:
         label = t["label"]
         extra = {"status": status_line(label, given, verified, state), "tier": tier_of(label, given)}
+        if fit_passages.get(_key(label)):
+            extra["fit_passage"] = fit_passages[_key(label)]
         if label in (given.get("lines") or []):
             extra["elements"] = element_lines(verified, label)
         if fixed and fixed.get(_key(label)) is not None:      # 79.19.40.33 (part 1): the fixed set, whatever was asked
@@ -1888,6 +1892,9 @@ def article_block(t: Dict[str, Any]) -> str:
     out = f"ARTICOLO: {corpus_laws.cited_label(t['label'])}" + (f" — {rubrica}" if rubrica else "")
     if t.get("status"):
         out += f"\n{STATUS_LEAD}: {writer_status(t['status'])}"
+    if t.get("fit_passage"):            # 79.19.40.66 (WRITER_FIT_PASSAGE): after the status line, before the text
+        from . import fit_passage
+        out += "\n" + fit_passage.block_text(t["label"], t["fit_passage"])
     if t.get("elements"):
         out += f"\n{ELEMENTS_LEAD}:\n" + "\n".join(t["elements"])
     out += f"\n{t['text']}"
@@ -4222,6 +4229,9 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     if must:                                    # 79.19.40.39 (part 1e): each «sì» argued or set aside; .39.1 (part
         system = system + (fit_feed.MUST_ADDRESS_RULE_FORM if form else fit_feed.MUST_ADDRESS_RULE)   # 5a): the form too
     system += rules59                           # 79.19.40.59 (parts 3, 4, 5): "" with the switches off
+    from . import fit_passage           # 79.19.40.66 (WRITER_FIT_PASSAGE): its rule, a passage in the prompt
+    fp_on = fit_passage.enabled()
+    system += fit_passage.rule(texts, plan59) if fp_on else ""
     # 79.19.40.57 (Repair 1, no switch): the whole prompt measured against the window, trimmed by priority when over
     from . import writer_context
     must_all = list(must)
@@ -4249,6 +4259,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         if mu:
             sy = sy + (fit_feed.MUST_ADDRESS_RULE_FORM if form else fit_feed.MUST_ADDRESS_RULE)
         sy += rules59                           # 79.19.40.59
+        sy += fit_passage.rule(ts, plan59) if fp_on else ""     # 79.19.40.66
         return {"system": sy, "human": hu, "given": g, "to_cover": tc, "cover": cv, "must": mu, "sources": src,
                 "on_rule_given": onr, "case_given": cg}
 
@@ -4319,6 +4330,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         raw, error = claims.pop("raw"), claims.pop("error")
         ctx["why"] = writer_context.WHY_CLAIMS
     else:
+        if fp_on:                       # 79.19.40.66 (WRITER_FIT_PASSAGE): what the prompt holds, for the diagnostic
+            fit_passage.given(state, texts, plan59)
         try:
             from . import writer_length     # 79.19.40.60 (part 7, WRITER_LENGTH): the reasoning budgeted apart
             if writer_length.enabled():
@@ -4333,6 +4346,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                 ctx["retried"] = True
                 ctx["retry_budget"] = writer_context.retry_budget(ctx["budget"])
                 messages = [SystemMessage(content=system), HumanMessage(content=human)]
+                if fp_on:               # 79.19.40.66: the retry's prompt
+                    fit_passage.given(state, texts, plan59)
                 if [m.content for m in messages] == [m.content for m in before_retry]:
                     ctx.update(fell_back=True, why=writer_context.WHY_NOTHING_MORE)
                 else:
