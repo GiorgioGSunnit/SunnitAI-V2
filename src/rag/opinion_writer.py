@@ -1548,7 +1548,7 @@ def annotate(texts: Sequence[Dict[str, Any]], given: Dict[str, Any], verified: O
     # 79.19.40.30 (part 3b): RULINGS_ON_LINES -- 79.19.40.33 (part 1): not on the line's articles with the fixed set on
     rule = on_rule_passages(state, verified) if sources and fixed is None else {}
     from . import fit_passage           # 79.19.40.66 (WRITER_FIT_PASSAGE): the fit's passage under the status line
-    fit_passages = fit_passage.passages(state) if fit_passage.enabled() else {}
+    fit_passages = fit_passage.block_passages(state)    # 79.19.40.67: {} off or with WRITER_FIT_PASSAGE_SCOPE «plan»
     out = []
     for t in texts:
         label = t["label"]

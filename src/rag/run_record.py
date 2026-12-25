@@ -43,6 +43,7 @@ SETTING_READERS = (
     ("WRITER_MAX_WORDS", "opinion_writer", "max_words"),
     ("WRITER_MAX_TOKENS", "opinion_writer", "max_tokens"),
     ("WRITER_THINKING_TOKENS", "writer_length", "thinking_budget"),
+    ("WRITER_FIT_PASSAGE_SCOPE", "fit_passage", "recorded_scope"),  # 79.19.40.67: None with WRITER_FIT_PASSAGE off
 )
 CANDIDATE_KEYS = ("id", "article", "road", "grade", "verdict", "fit", "fit_no", "fit_said_no", "charged", "note_lead",
                   "note_branch_lead", "note_bound", "note_sub", "note_recommended", "no_record", "fed_source")

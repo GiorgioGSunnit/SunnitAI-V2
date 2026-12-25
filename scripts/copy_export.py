@@ -805,6 +805,8 @@ EXTRA = (
     ("fit_passage", "BLOCK_PASSAGE", "Parere (WRITER_FIT_PASSAGE): il passaggio tra virgolette, sotto la riga che lo introduce — bozza (79.19.40.66, A)"),
     ("fit_passage", "PLAN_LINE", "Piano del parere (WRITER_FIT_PASSAGE, PLAN_ASSESSED): la riga del passaggio dopo la base di fatto — bozza (79.19.40.66, B)"),
     ("fit_passage", "RULE", "Parere (WRITER_FIT_PASSAGE): l'istruzione al redattore quando il messaggio contiene almeno un passaggio — bozza (79.19.40.66, C)"),
+    ("fit_passage", "PLAN_LINE_SIDS", "Piano del parere (WRITER_FIT_PASSAGE_SCOPE plan): la riga del passaggio dopo la base di fatto, con gli identificativi delle frasi del caso — bozza (79.19.40.67)"),
+    ("fit_passage", "RULE_PLAN", "Parere (WRITER_FIT_PASSAGE_SCOPE plan): l'istruzione al redattore quando il piano contiene almeno un passaggio — bozza (79.19.40.67)"),
     ("../scripts/notes_replay", "WHY_NO_RECORD", "notes_replay.py: un caso senza stages.json — bozza (79.19.40.62, parte 4)"),
     ("../scripts/notes_replay", "WHY_NO_REPLIES", "notes_replay.py: un caso il cui record non ha le risposte sui fatti — bozza (79.19.40.62, parte 4)"),
     ("../scripts/notes_replay", "WHY_NOTE_MISSING", "notes_replay.py: una nota del record assente dalla cartella — bozza (79.19.40.62, parte 4)"),

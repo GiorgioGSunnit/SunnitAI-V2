@@ -20,10 +20,17 @@ On:
 
 The passage is a case-relevant indication, not the whole rule: the article stays whole in the prompt and RULE says so.
 Off: nothing read, nothing printed, nothing kept.
+
+79.19.40.67 (WRITER_FIT_PASSAGE_SCOPE, read only with the switch on): «all» (unset, default; any other value, logged)
+is .66 exactly. «plan»: no article block gets A's lines (every block as with the switch off); B's line carries the
+judgment's case sentence ids (PLAN_LINE_SIDS; none cited: PLAN_LINE); RULE_PLAN in place of RULE, when the plan holds a
+passage; D records the plan's passages only, with «scope» at the answer level; E unchanged (a late passage reaches the
+plan when its article is an outcome's lead).
 """
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any, Dict, List, Optional, Sequence
 
 logger = logging.getLogger(__name__)
@@ -33,6 +40,10 @@ EVENT = "fit_passage"
 KEY = "fit_passage"                 # state: the passages the writer's prompt held (given)
 LATE_KEY = "late_passages"          # state["applicability"]: the late judgments' passages (E)
 SI_WORDS = ("si", "sì")
+SCOPE_SETTING = "WRITER_FIT_PASSAGE_SCOPE"     # 79.19.40.67
+SCOPE_ALL = "all"
+SCOPE_PLAN = "plan"
+SIDS_KEY = "fit_passage_sids"                   # 79.19.40.67: an outcome's case sentence ids, scope «plan» only
 LATE_FIELDS = ("article", "fit", "state", "passage", "cita_fatti")
 
 BLOCK_LEAD = "Passaggio indicato per il caso (art. {label}{sentences}):"                             # «bozza»
@@ -40,17 +51,60 @@ BLOCK_SENTENCES = "; frasi del caso: {items}"                                   
 BLOCK_SENTENCE = "{sid} «{text}»"                                                                   # «bozza»
 BLOCK_PASSAGE = "«{passage}»"                                                                       # «bozza»
 PLAN_LINE = "- passaggio dell'articolo indicato per il caso: «{passage}»"                           # «bozza»
+PLAN_LINE_SIDS = "- passaggio dell'articolo indicato per il caso (frasi del caso: {sids}): «{passage}»"   # «bozza» .67
 RULE = ("\n\nSotto alcuni articoli trovi un «passaggio indicato per il caso»: è la parte del testo che un controllo "  # «bozza»
         "precedente ha collegato ai fatti, con le frasi del caso su cui poggia. Usalo come indicazione, non come "
         "l'intera regola né come l'unica applicabile. Leggi l'articolo intero, con le sue condizioni, i suoi limiti e "
         "le sue eccezioni. Quando applichi il passaggio ai fatti, riporta la regola nei suoi termini (numeri, termini, "
         "condizioni), non in una forma più generica. Se un altro comma o un'altra norma lo limita, lo contraddice o si "
         "aggiunge, dillo. Se il passaggio non riguarda davvero i fatti, dillo e non applicarlo.")
+RULE_PLAN = ("\n\nIn alcuni esiti del piano trovi un «passaggio dell'articolo indicato per il caso»: è la parte del "  # «bozza»
+             "testo che un controllo precedente ha collegato ai fatti di quell'esito. Usalo come indicazione, non come "  # .67
+             "l'intera regola né come l'unica applicabile. Leggi l'articolo intero nel materiale, con tutti i suoi "
+             "commi, le sue condizioni, i suoi limiti e le sue eccezioni: il passaggio non lo sostituisce. Quando "
+             "applichi il passaggio ai fatti, riporta la regola nei suoi termini (numeri, termini, condizioni), non in "
+             "una forma più generica. Gli altri articoli del materiale non hanno un passaggio indicato: usali comunque "
+             "quando servono al ragionamento. Se un altro comma o un'altra norma limita, contraddice o completa il "
+             "passaggio, dillo. Se il passaggio non riguarda davvero i fatti, dillo e non applicarlo.")
+_SCOPE_LOGGED: set = set()
 
 
 def enabled() -> bool:
     from . import feature_flags
     return feature_flags.enabled(FLAG)
+
+
+def scope() -> str:
+    """79.19.40.67: WRITER_FIT_PASSAGE_SCOPE -- «plan» or «all» (unset, blank: «all»; case and spaces ignored); any other
+    value «all», logged once a value. Read only with the switch on."""
+    raw = os.getenv(SCOPE_SETTING)
+    if raw is None or not str(raw).strip():
+        return SCOPE_ALL
+    v = str(raw).strip().lower()
+    if v in (SCOPE_ALL, SCOPE_PLAN):
+        return v
+    if raw not in _SCOPE_LOGGED:
+        _SCOPE_LOGGED.add(raw)
+        logger.warning("fit_passage: %s=%r is neither %r nor %r: %r", SCOPE_SETTING, raw, SCOPE_ALL, SCOPE_PLAN,
+                       SCOPE_ALL)
+    return SCOPE_ALL
+
+
+def plan_only() -> bool:
+    """The switch on and the scope «plan»."""
+    return enabled() and scope() == SCOPE_PLAN
+
+
+def recorded_scope() -> Optional[str]:
+    """The run record's setting: the scope in force, None with the switch off (not read)."""
+    return scope() if enabled() else None
+
+
+def block_passages(state: Dict[str, Any]) -> Dict[Any, Dict[str, Any]]:
+    """A's passages for opinion_writer.annotate: {} with the switch off or the scope «plan»."""
+    if not enabled() or scope() == SCOPE_PLAN:
+        return {}
+    return passages(state)
 
 
 def _key(label: Any):
@@ -114,7 +168,10 @@ def block_text(label: str, entry: Dict[str, Any]) -> str:
         BLOCK_PASSAGE.format(passage=entry["passage"])
 
 
-def plan_line(passage: str) -> str:
+def plan_line(passage: str, sids: Optional[Sequence[str]] = None) -> str:
+    """B's line; with sentence ids (scope «plan», 79.19.40.67) PLAN_LINE_SIDS."""
+    if sids:
+        return PLAN_LINE_SIDS.format(sids=", ".join(sids), passage=passage)
     return PLAN_LINE.format(passage=passage)
 
 
@@ -123,6 +180,7 @@ def on_plan(plan: Optional[Dict[str, Any]], state: Dict[str, Any]) -> None:
     if not plan or not plan.get("outcomes"):
         return
     got = passages(state)
+    with_sids = scope() == SCOPE_PLAN           # 79.19.40.67: the ids on the plan line, the block showing none
     for o in plan["outcomes"]:
         try:
             e = got.get(_key(o.get("lead")))
@@ -130,6 +188,8 @@ def on_plan(plan: Optional[Dict[str, Any]], state: Dict[str, Any]) -> None:
             e = None
         if e:
             o["fit_passage"] = e["passage"]
+            if with_sids:
+                o[SIDS_KEY] = [s for s, _ in e.get("sids") or []]
 
 
 def in_prompt(texts: Sequence[Dict[str, Any]], plan: Optional[Dict[str, Any]]) -> bool:
@@ -138,7 +198,9 @@ def in_prompt(texts: Sequence[Dict[str, Any]], plan: Optional[Dict[str, Any]]) -
 
 
 def rule(texts: Sequence[Dict[str, Any]], plan: Optional[Dict[str, Any]]) -> str:
-    """C: RULE when the prompt holds a passage, else ""."""
+    """C: RULE when the prompt holds a passage, else ""; scope «plan» (79.19.40.67): RULE_PLAN when the plan holds one."""
+    if scope() == SCOPE_PLAN:
+        return RULE_PLAN if any(o.get("fit_passage") for o in (plan or {}).get("outcomes") or []) else ""
     return RULE if in_prompt(texts, plan) else ""
 
 
@@ -161,7 +223,7 @@ def given(state: Dict[str, Any], texts: Sequence[Dict[str, Any]], plan: Optional
         e = got.get(_key(o["lead"])) or {}
         arts[str(o["lead"])] = {"passage": o["fit_passage"], "sids": [s for s, _ in e.get("sids") or []],
                                 "in_block": False, "in_plan": True}
-    state[KEY] = {"articles": arts}
+    state[KEY] = {"articles": arts, **({"scope": SCOPE_PLAN} if scope() == SCOPE_PLAN else {})}   # .67: the scope
 
 
 def diagnostic(state: Dict[str, Any], answer: str) -> Dict[str, Any]:
@@ -183,7 +245,8 @@ def diagnostic(state: Dict[str, Any], answer: str) -> Dict[str, Any]:
                       "figures_missing": [raw for raw in figs if raw not in found],
                       "label_cited": bool(coverage(answer or "", [label])["cited"])}
     return {"articles": out, "passages_given": len(out), "with_figures": sum(1 for a in out.values() if a["figures"]),
-            "figures_missing_count": sum(len(a["figures_missing"]) for a in out.values())}
+            "figures_missing_count": sum(len(a["figures_missing"]) for a in out.values()),
+            **({"scope": SCOPE_PLAN} if rec.get("scope") == SCOPE_PLAN else {})}     # 79.19.40.67
 
 
 def _values(value: Any) -> set:
@@ -199,7 +262,7 @@ def emit(state: Dict[str, Any], answer: str) -> Optional[Dict[str, Any]]:
         return None
     try:
         d = diagnostic(state, answer)
-        line = {k: d[k] for k in ("passages_given", "with_figures", "figures_missing_count")}
+        line = {k: d[k] for k in ("passages_given", "with_figures", "figures_missing_count", "scope") if k in d}
         from .verbose_logger import vlog
         vlog(EVENT, line)
         return line

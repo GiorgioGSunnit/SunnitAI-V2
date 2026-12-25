@@ -913,6 +913,15 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **The fit check's passage in the plan only (79.19.40.67; WRITER_FIT_PASSAGE_SCOPE, all).**
+  - **«plan» needs PLAN_ASSESSED.** Without the assessed plan there is no outcome to carry the passage: with the scope
+    «plan» the prompt is then exactly the switch-off prompt, with no rule, and the record lists no passage.
+  - **Only an outcome's lead carries one.** A passage on an outcome's other articles, or on a «sì» article no outcome
+    leads, is not shown anywhere; the fit's judgments are unchanged.
+  - **The plan line names the sentence ids only**, the ones the fit's judgment cited that are case sentences; their text
+    is in «base di fatto» only when the plan's basis cites the same sentences.
+  - **A value other than «all» or «plan» is read as «all»**, logged once per value in the process's log, not in the
+    run record (which lists the scope in force).
 - **The fit check's passage reaches the writer (79.19.40.66; WRITER_FIT_PASSAGE, off).**
   - **Only a «sì» with verified ids has a passage.** The fit fills `passage` after the cited ids pass its checks; a «sì»
     whose ids failed keeps it empty and gets no line. A «sì» judgment whose verdict is not «sì» (judged again) gets none.

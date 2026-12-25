@@ -648,7 +648,7 @@ def block(plan: Optional[Dict[str, Any]]) -> str:
                 if o["basis"] else BLOCK_BASIS_NONE)
             if o.get("fit_passage"):    # 79.19.40.66 (WRITER_FIT_PASSAGE): after «base di fatto»
                 from . import fit_passage
-                lines.append(fit_passage.plan_line(o["fit_passage"]))
+                lines.append(fit_passage.plan_line(o["fit_passage"], o.get(fit_passage.SIDS_KEY)))   # .67: the ids
         st = o.get("standing")
         if st:                          # 79.19.40.62 (part 1): after the facts line
             if st["state"] == STANDING_MET:
