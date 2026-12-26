@@ -209,6 +209,108 @@ def form_refusal(reason: Any) -> bool:
     return any(r.startswith(x) for x in FORM_REASONS)
 
 
+# 79.19.40.68 (B, FIT_FORM_DEPENDS, default off): a reply rejected on its form is «dipende». A judgment that holds a
+# verdict (sì / no / dipende) and failed on its form -- the trace's failings: the re-ask's «forma», the «no» check's
+# «verifica», verdict_state's «cita_fatti» / «cita_fatti+perche»; verify's form reasons (FORM_REASONS) where the state is
+# not «verified» -- and that today is a «no» or has no
+# route (state unverified) gets fit «dipende», state STATE_FORM_REJECTED, verified false, its first fit and state kept
+# («fit_was», «state_was»): every reader of the verdict reads «dipende». Applied once, in judge's last loop, the point
+# every judged record passes after any re-ask. A reply with no verdict in it (failing «giudizio», «fit»: no JSON, the
+# norm missing, a failed or late call, a fit out of schema) and one naming another article («articolo») unchanged; a
+# verdict-kind reason (CONTRADICTS) unchanged. Off: nothing read.
+FORM_DEPENDS_FLAG = "FIT_FORM_DEPENDS"
+STATE_FORM_REJECTED = "form_rejected"
+FORM_FAILINGS = ("forma", "verifica", "cita_fatti", "cita_fatti+perche")
+UNREAD_FAILINGS = ("giudizio", "fit", "articolo")
+
+
+def form_depends_on() -> bool:
+    return _flag_enabled(FORM_DEPENDS_FLAG, False)
+
+
+def form_rejected(rec: Optional[Dict[str, Any]]) -> bool:
+    """B: the judgment holds a verdict, failed on its form, and is a «no» or has no route (unverified)."""
+    if not isinstance(rec, dict):
+        return False
+    fit = _canon_fit(rec.get("fit"))
+    if fit is None or rec.get("failing") in UNREAD_FAILINGS or rec.get("state") in (STATE_SKIPPED, None):
+        return False
+    if str(rec.get("reason") or "").startswith(CONTRADICTS):
+        return False
+    # the trace's form failings; a form reason of verify's counts only where the verdict's state is not «verified»
+    # (a «no» verdict_state verified stands, whatever verify said of its wording)
+    form = rec.get("failing") in FORM_FAILINGS or (rec.get("state") != STATE_VERIFIED and not rec.get("verified")
+                                                   and form_refusal(rec.get("reason")))
+    return form and (fit == NO or rec.get("state") == STATE_UNVERIFIED)
+
+
+def as_depends(rec: Dict[str, Any]) -> Dict[str, Any]:
+    """B: the judgment made «dipende» / STATE_FORM_REJECTED in place; its entry for the answer's record."""
+    entry = {"article": str(rec.get("article") or ""), "fit_was": _canon_fit(rec.get("fit")),
+             "state_was": rec.get("state"), "failing": rec.get("failing") or "", "why": rec.get("why") or "",
+             "reason": rec.get("reason") or ""}
+    rec.update(fit_was=entry["fit_was"], state_was=entry["state_was"], fit=DIPENDE, state=STATE_FORM_REJECTED,
+               verified=False)
+    return entry
+
+
+# 79.19.40.68 (D, FIT_REASONING, default off): the fit call with reasoning on -- its own request kwargs only
+# (request_kwargs: the body ai_chat._call_chat(reasoning=True) sends, thinking_body(), whatever LLM_THINKING says; the
+# reply budget raised by FIT_REASONING_TOKENS) and its calls' deadline FIT_REASONING_DEADLINE_S in place of
+# «deadline_s». The prompt, the batches, the concurrency, the temperature and the seed unchanged; base_kwargs (the line
+# step, the analysis step, fit_feed's same-unit call borrow it) unchanged. Off: nothing read.
+REASONING_FLAG = "FIT_REASONING"
+REASONING_TOKENS_SETTING, REASONING_TOKENS_DEFAULT = "FIT_REASONING_TOKENS", 2000
+REASONING_DEADLINE_SETTING, REASONING_DEADLINE_DEFAULT = "FIT_REASONING_DEADLINE_S", 90.0
+# 79.19.40.68: each judge run's calls, for the answer's record (RUN_RECORD on): process-wide, cleared at a request's
+# start (run_record.begin), as feature_flags' read switches are
+_RUNS: List[Dict[str, Any]] = []
+
+
+def reasoning_on() -> bool:
+    return _flag_enabled(REASONING_FLAG, False)
+
+
+def _positive(name: str, default: float, integer: bool) -> float:
+    raw = os.getenv(name)
+    if raw is None or not str(raw).strip():
+        return default
+    try:
+        v = int(str(raw).strip()) if integer else float(str(raw).strip())
+    except ValueError:
+        logger.warning("applicability: %s=%r is not a number: %s", name, raw, default)
+        return default
+    return v if v > 0 else default
+
+
+def reasoning_tokens() -> int:
+    """D: FIT_REASONING_TOKENS (default 2000) -- added to the fit call's reply budget with the switch on."""
+    return int(_positive(REASONING_TOKENS_SETTING, REASONING_TOKENS_DEFAULT, True))
+
+
+def reasoning_deadline_s() -> float:
+    """D: FIT_REASONING_DEADLINE_S (default 90) -- each fit call's deadline with the switch on."""
+    return float(_positive(REASONING_DEADLINE_SETTING, REASONING_DEADLINE_DEFAULT, False))
+
+
+def runs_reset() -> None:
+    del _RUNS[:]
+
+
+def runs() -> List[Dict[str, Any]]:
+    return [dict(r) for r in _RUNS]
+
+
+def _run_summary(calls: Sequence[Dict[str, Any]], total: float, deadline: Optional[float], norms: int
+                 ) -> Dict[str, Any]:
+    return {"calls": len(calls), "seconds": round(total, 3), "norms": norms, "deadline_s": deadline,
+            "reasoning": reasoning_on(),
+            "late": sum(1 for c in calls if c.get("status") == "timeout"),
+            "failed": sum(1 for c in calls if c.get("status") in ("failed", "malformed")),
+            "late_or_failed": [{k: c.get(k) for k in ("batch", "norms", "status", "error", "seconds")}
+                               for c in calls if c.get("status") not in ("ok", None)]}
+
+
 SI, NO, DIPENDE = "si", "no", "dipende"
 ASSUMED = "assunto"     # v79.15.0 (item 3): issue_records.ASSUNTO -- the system's assumption, never a fact cited
 
@@ -957,8 +1059,13 @@ def base_kwargs() -> Dict[str, Any]:
 def request_kwargs() -> Dict[str, Any]:
     """The fit call's own bind kwargs: base_kwargs, and under FIT_BY_NUMBERS its reply format (json_object, 79.19.40.36
     part 1) -- the fit's alone: no other step reads this."""
-    return {**base_kwargs(),
-            **({"response_format": dict(BY_NUMBERS_FORMAT)} if by_numbers_on() else {})}     # 79.19.40.36 (part 1)
+    out = {**base_kwargs(),
+           **({"response_format": dict(BY_NUMBERS_FORMAT)} if by_numbers_on() else {})}      # 79.19.40.36 (part 1)
+    if reasoning_on():                  # 79.19.40.68 (D): reasoning on, its budget added -- this call's kwargs only
+        from .ai_chat import thinking_body
+        out["extra_body"] = thinking_body()
+        out["max_tokens"] = int(out["max_tokens"]) + reasoning_tokens()
+    return out
 
 
 def _default_call(messages: List[Any], kwargs: Dict[str, Any]) -> str:
@@ -1279,6 +1386,8 @@ def judge(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, Any]], role
               "norms_cut": []}
     if groups:
         deadline = float(cfg.get("deadline_s") or 20)           # v79.19.26: each call's own
+        if reasoning_on():                                      # 79.19.40.68 (D): the reasoning call's own deadline
+            deadline = reasoning_deadline_s()
         workers = deterministic_calls.workers(max(1, min(int(cfg.get("concurrency") or 4), len(groups))))
         # v79.19.15 (release): each call's material bounded (call_caps) -- the case never skipped; what it cuts logged
         per = int(cfg.get("max_article_chars") or 6000)
@@ -1370,12 +1479,24 @@ def judge(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, Any]], role
     sent = set(sendable)
     states: List[Dict[str, Any]] = []
     by_failing: Dict[str, int] = {}
+    depends = form_depends_on()             # 79.19.40.68 (B)
+    turned: List[Dict[str, Any]] = []
     for i, rec in enumerate(records):
         if i not in sent:
             log.append({"article": rec["article"], "reason": rec["reason"]})
             continue
         if rec.get("state") is None:            # a batch never back (the pool shut): no verdict
             rec.update(verdict_state(None, norms[i], facts, case_text, missing=rec.get("reason") or "nessuna risposta"))
+        if depends and form_rejected(rec):      # 79.19.40.68 (B): rejected on its form -- «dipende» for every reader
+            turned.append(as_depends(rec))
+            counters["fit_form_rejected"] = counters.get("fit_form_rejected", 0) + 1
+            states.append({"article": rec["article"], "fit": DIPENDE, "state": rec["state"],
+                           "failing": rec["failing"], "why": rec.get("why") or "", "fit_was": rec["fit_was"]})
+            if rec["failing"]:
+                by_failing[rec["failing"]] = by_failing.get(rec["failing"], 0) + 1
+            counters["fit_unverified"] += 1
+            log.append({"article": rec["article"], "reason": rec["reason"]})
+            continue
         short = {STATE_VERIFIED: "verified", STATE_WEAK: "weak", STATE_UNVERIFIED: "unverified"}[rec["state"]]
         counters[f"fit_state_{short}"] += 1                                    # v79.19.15 (Part B)
         if rec["failing"]:
@@ -1405,7 +1526,11 @@ def judge(norms: Sequence[Dict[str, Any]], facts: Sequence[Dict[str, Any]], role
               "by_article": {str(r["article"]): r for r in records if r is not None},
               "counters": counters, "timing": {"total_s": round(total, 3), "calls": calls, "call_cap": capped},
               "log": log,
-              "by_failing": by_failing}
+              "by_failing": by_failing,
+              **({"form_depends": turned} if depends else {})}                    # 79.19.40.68 (B)
+    from .feature_flags import recording as _recording
+    if _recording():                        # 79.19.40.68: the run's calls, for the answer's record
+        _RUNS.append(_run_summary(calls, total, deadline if groups else None, len(sendable)))
     _log("applicability_fit_states", {"states": states, "by_failing": by_failing})      # v79.19.15 (Part B)
     if form_reask_on() or by_numbers_on():         # 79.19.40.35 (part 7); 79.19.40.36 (part 1)
         result["reasked"] = sum(1 for r in records if r is not None and r.get("reasked"))

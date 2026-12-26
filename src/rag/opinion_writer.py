@@ -459,8 +459,10 @@ def cover_given() -> bool:
 def cover_labels(texts: Sequence[Dict[str, Any]]) -> List[str]:
     """79.19.40.30 (part 2): the articles given (a text in the message) in the groups «Linee» and «Confermati», in the
     message's order."""
+    from .writer_shelves import SHELF_APPLY     # 79.19.40.68 (E, WRITER_SHELVES): the Apply shelf in their place
     return list(dict.fromkeys(t["label"] for t in texts if t.get("text") and t.get("tier") in (TIER_LINES,
-                                                                                                TIER_CONFIRMED)))
+                                                                                                TIER_CONFIRMED,
+                                                                                                SHELF_APPLY)))
 
 
 def coverage(text: str, labels: Sequence[str]) -> Dict[str, List[str]]:
@@ -922,6 +924,9 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
                            "grade2_withheld": []}
     gp_withheld: List[str] = []
     judge = SecondJudge(state)              # v79.19.15 (Part B): the fit's verdicts, by id
+    if judge.admitted:                      # 79.19.40.68 (A, FIT_NOT_VETO): the answer's admitted articles, kept
+        from . import fit_not_veto
+        fit_not_veto.store(state)
     given: List[str] = []
     # 79.19.40.7 (item 4): FIT_VETO_HYPOTHESES false -- the other side's section's articles, listed at the end
     hyps = {} if fit_veto() else hypothesis_articles(state)
@@ -991,6 +996,8 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
     # v79.19.35 (gates, Flav): no road -- only the NO_ROAD_TOP_N first by the reranker's place
     no_road = [label for label, road in final.items() if not road and label not in capped]
     top = set(fit_no_last(no_road_order(no_road, records), judge.no_given)[:no_road_top_n()]) if not legacy else set()
+    past_top = [x for x in no_road if x not in top and _key(x) in judge.admitted]     # 79.19.40.68 (A, FIT_NOT_VETO)
+    top |= set(past_top)
     for label, road in final.items():
         if road or label in top:
             out["grade2"].append(label)
@@ -1005,6 +1012,8 @@ def material(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) -> Dict[
                               "withheld": [x for x in ordered if x not in top],
                               "by": next((k for k in ("rerank", "fused_rank") if any(
                                   isinstance((records.get(x) or {}).get(k), (int, float)) for x in no_road)), "order")}
+    if past_top:                        # 79.19.40.68 (A): handed over past the NO_ROAD_TOP_N cut, admitted
+        out["fit_not_veto_given"] = past_top
     if gp_withheld:                     # v79.19.15 (Part A): present when it holds one
         out["general_part_withheld"] = gp_withheld
     if capped:                          # v79.19.32 (2): present when it holds one
@@ -1076,6 +1085,8 @@ class SecondJudge:
                 self.verdicts.setdefault(_key(label), v)
         self.protected = {_key(x) for x in (fit or {}).get("protected") or [] if x}
         self.withhold = fit_withhold()          # 79.19.40.16 (item 1): off -- a «no» is noted, never withheld
+        from . import fit_not_veto              # 79.19.40.68 (A, FIT_NOT_VETO): an admitted article never withheld
+        self.admitted = fit_not_veto.admitted_keys(state) if fit_not_veto.enabled() else set()
         self.no_given: List[str] = []
         self.rejected: List[str] = []
         self.confirmed: List[str] = []
@@ -1092,7 +1103,8 @@ class SecondJudge:
             if label not in self.protected_kept:
                 self.protected_kept.append(label)
             return False
-        if not self.withhold:       # 79.19.40.16 (item 1): judged «no», handed over all the same, after the others
+        if not self.withhold or key in self.admitted:       # 79.19.40.16 (item 1): judged «no», handed over all the
+            # same, after the others -- 79.19.40.68 (A): an admitted article whatever FIT_WITHHOLD says
             if label not in self.no_given:
                 self.no_given.append(label)
             return False
@@ -1308,6 +1320,8 @@ def tier_of(label: str, given: Dict[str, Any]) -> str:
         return TIER_POSSIBLE
     if label in (given.get("approved") or []):     # 79.19.40.39 (part 1e): the fit's «sì» confirmed, «dipende» possible
         return TIER_POSSIBLE if (given.get("approved_fit") or {}).get(label) == "dipende" else TIER_CONFIRMED
+    if label in (given.get("admitted") or []):     # 79.19.40.68 (A, FIT_NOT_VETO): admitted, the fit not approving
+        return TIER_POSSIBLE
     if label in (given.get("procedural") or []):   # 79.19.40.39.1 (part 1): as grade 3 / grade 2 handed them before
         return TIER_CONFIRMED if (given.get("procedural_grade") or {}).get(label) == 3 else TIER_POSSIBLE
     if label in (given.get("remedy") or []):       # 79.19.40.56 (REMEDY_BY_STAGE): the stage's remedy, code's choice
@@ -1491,6 +1505,9 @@ def status_line(label: str, given: Dict[str, Any], verified: Optional[Dict[str, 
         return companion_status(label, given)
     if label in (given.get("grade3") or []):
         return "grado 3"
+    if label in (given.get("admitted") or []):         # 79.19.40.68 (A, FIT_NOT_VETO): its record's grade
+        grade = ((state or {}).get("records") or {}).get(label, {}).get("grade")
+        return f"grado {grade}" if isinstance(grade, int) else "non graduato"
     if label in (given.get("procedural") or []):       # 79.19.40.39.1 (part 1): its record's grade, as before
         grade = (given.get("procedural_grade") or {}).get(label)
         return f"grado {grade}" if isinstance(grade, int) else "non graduato"
@@ -1549,10 +1566,14 @@ def annotate(texts: Sequence[Dict[str, Any]], given: Dict[str, Any], verified: O
     rule = on_rule_passages(state, verified) if sources and fixed is None else {}
     from . import fit_passage           # 79.19.40.66 (WRITER_FIT_PASSAGE): the fit's passage under the status line
     fit_passages = fit_passage.block_passages(state)    # 79.19.40.67: {} off or with WRITER_FIT_PASSAGE_SCOPE «plan»
+    from . import fit_not_veto          # 79.19.40.68 (A, FIT_NOT_VETO): an admitted article's status says the verdict
+    admitted68 = fit_not_veto.admitted_keys(state) if fit_not_veto.enabled() else set()
     out = []
     for t in texts:
         label = t["label"]
         extra = {"status": status_line(label, given, verified, state), "tier": tier_of(label, given)}
+        if admitted68 and _key(label) in admitted68:
+            extra["status"] = fit_not_veto.status_suffix(state, label, extra["status"])
         if fit_passages.get(_key(label)):
             extra["fit_passage"] = fit_passages[_key(label)]
         if label in (given.get("lines") or []):
@@ -1897,6 +1918,9 @@ def article_block(t: Dict[str, Any]) -> str:
         out += "\n" + fit_passage.block_text(t["label"], t["fit_passage"])
     if t.get("elements"):
         out += f"\n{ELEMENTS_LEAD}:\n" + "\n".join(t["elements"])
+    if t.get("ref_passage"):            # 79.19.40.68 (E, WRITER_REFERENCE_CHARS): the fit's passage, before the cut text
+        from .writer_shelves import REF_PASSAGE
+        out += "\n" + REF_PASSAGE.format(passage=t["ref_passage"])
     out += f"\n{t['text']}"
     if t.get("passages") and t.get("sources"):          # v79.19.33: each with its estremi, the principio capped
         from .rulings import principio
@@ -1978,7 +2002,13 @@ def human_message(case: str, texts: Sequence[Dict[str, Any]], rendered: str, que
         parts.append(note.strip())
     given = [t for t in texts if t.get("text")]
     if given:
-        if any(t.get("tier") for t in given):           # v79.19.35.1: the three labelled groups, in their order
+        from . import writer_shelves
+        if writer_shelves.active(given):                # 79.19.40.68 (E, WRITER_SHELVES): the two shelves, in order
+            groups = [(shelf, [t for t in given if t.get("tier") == shelf]) for shelf in writer_shelves.SHELVES]
+            groups.append(("", [t for t in given if t.get("tier") not in writer_shelves.SHELVES]))
+            body = "\n\n".join((f"{writer_shelves.HEADINGS[shelf]}:\n\n" if shelf else "")
+                                 + "\n\n".join(article_block(t) for t in ts) for shelf, ts in groups if ts)
+        elif any(t.get("tier") for t in given):         # v79.19.35.1: the three labelled groups, in their order
             groups = [(tier, [t for t in given if t.get("tier") == tier]) for tier in TIERS]
             groups.append(("", [t for t in given if t.get("tier") not in TIERS]))
             body = "\n\n".join((f"{tier.upper()}:\n\n" if tier else "") + "\n\n".join(article_block(t) for t in ts)
@@ -3100,12 +3130,43 @@ def self_talk(sentence: str) -> bool:
     return bool(SELF_TALK_RE.search(" ".join(str(sentence or "").split())))
 
 
+# 79.19.40.68 (C, KEEP_RETRIEVED_CITATIONS, default off): checks' «articles_removed» rule (a sentence citing an article
+# outside the writer's material is removed) spares a sentence whose every such article is in this answer's records with
+# grade 2 or 3 (state «records», dropped ones too: retrieved and graded); kept, logged «citations_kept» {articles,
+# grades, sentence} and the event of the same name. An article never retrieved, or graded below 2, as before. Only the
+# opinion's main check (write); the repair's and the other side's checks as before. Off: None, nothing read.
+KEEP_CITED_FLAG = "KEEP_RETRIEVED_CITATIONS"
+
+
+def kept_citations(state: Dict[str, Any]) -> Optional[Dict[Any, Any]]:
+    """C: {article key: grade} of the answer's records graded 2 or 3; None with the switch off."""
+    if not feature_flags.enabled(KEEP_CITED_FLAG, False):
+        return None
+    out: Dict[Any, Any] = {}
+    for label, rec in ((state or {}).get("records") or {}).items():
+        if isinstance(rec, dict) and _grade_of(rec) in (2, 3):
+            try:
+                out.setdefault(_key(label), _grade_of(rec))
+            except Exception:       # noqa: BLE001 -- an unparseable label: not kept
+                continue
+    return out
+
+
+def _vlog_kept_citations(kept: Sequence[Dict[str, Any]]) -> None:
+    try:
+        from .verbose_logger import vlog
+        vlog("citations_kept", {"kept": list(kept)})
+    except Exception:           # noqa: BLE001
+        logger.debug("opinion_writer: citations_kept not logged", exc_info=True)
+
+
 def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Dict[str, Any]], known: str = "",
            dated: str = "", rulings: Sequence[str] = (), passages: Optional[Dict[str, str]] = None,
            rites: Sequence[Dict[str, Any]] = (), offences: Optional[Dict[str, Dict[str, Any]]] = None,
            no_terms: bool = False, figures: Optional[Dict[str, Any]] = None,
            drop: Sequence[str] = (), caselaw: bool = False,
-           established: Optional[Dict[str, Any]] = None) -> Tuple[str, Dict[str, Any]]:
+           established: Optional[Dict[str, Any]] = None,
+           keep_cited: Optional[Dict[Any, Any]] = None) -> Tuple[str, Dict[str, Any]]:
     """The four code checks on the prose: (the text as printed, {"articles_removed": [...], "rulings_stripped": [...],
     "terms_flagged": [...], "terms_unmarked_by_known": [...], "facts_contested": [...]}). v79.19.10 (item 1):
     terms_unmarked_by_known {terms, sentence} -- the terms absent from the rendered section that the known text (the
@@ -3195,6 +3256,13 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                 continue
             refs = citations.article_refs(sentence)
             outside = [citations.label(r) for r in refs if _key(citations.label(r)) not in allowed]
+            if outside and keep_cited and all(_key(x) in keep_cited for x in outside):
+                # 79.19.40.68 (C, KEEP_RETRIEVED_CITATIONS): every article outside the material is one this answer
+                # retrieved and graded 2 or 3 -- the sentence stays, logged
+                log.setdefault("citations_kept", []).append({
+                    "articles": list(dict.fromkeys(outside)),
+                    "grades": [keep_cited[_key(x)] for x in dict.fromkeys(outside)], "sentence": sentence[:200]})
+                outside = []
             if outside:
                 log["articles_removed"].append({"articles": list(dict.fromkeys(outside)), "sentence": sentence[:200]})
                 dropped(sentence)
@@ -3593,7 +3661,8 @@ def limiting_material(state: Dict[str, Any], given: Dict[str, Any], rows: Sequen
     record_of = {_key(x): x for x in records}
     confirmed = {_key(x) for x in rules}
     removed = fit_removed_keys(state)
-    verdicts = SecondJudge(state).verdicts
+    second = SecondJudge(state)
+    verdicts, admitted68 = second.verdicts, second.admitted
     possible = [x for x in given["grade2"] if x not in road2] + list(given.get("general_part_possible") or [])
     added: List[Dict[str, Any]] = []
     skipped: List[Dict[str, str]] = []
@@ -3604,7 +3673,8 @@ def limiting_material(state: Dict[str, Any], given: Dict[str, Any], rows: Sequen
         label = record_of.get(k, label)
         v = verdicts.get(k) or {}
         why = "già tra le linee o i confermati" if k in confirmed else "rimosso dal giudizio" if k in removed else \
-            "giudizio «no» verificato" if v.get("fit") == NO and v.get("state") == STATE_VERIFIED else ""
+            "giudizio «no» verificato" if v.get("fit") == NO and v.get("state") == STATE_VERIFIED \
+            and k not in admitted68 else ""          # 79.19.40.68 (A, FIT_NOT_VETO): an admitted article's «no» informs
         if why:
             skipped.append({"article": label, "limits": e["rules"], "why": why})
             continue
@@ -4100,6 +4170,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
               + given_material["grade3"] + given_material.get("limiting", [])       # 79.19.37.1 (addendum)
               + given_material["grade2"]                                            # v79.19.28: the contract type's
               + given_material.get("approved", [])                          # 79.19.40.39 (parts 1a-1e)
+              + given_material.get("admitted", [])                          # 79.19.40.68 (A, WRITER_APPROVED on)
               + given_material.get("procedural", [])                        # 79.19.40.39.1 (part 1)
               + given_material.get("general_part_possible", [])             # v79.19.35.1: the «Possibili»'s
               + given_material.get("distinction_note", [])                  # 79.19.40.23
@@ -4111,7 +4182,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     # v79.19.13: a grade-2 record's too
     road_rows = given_material["grade2"] + given_material.get("contract_type", []) \
         + given_material.get("distinction_note", []) \
-        + given_material.get("approved", []) \
+        + given_material.get("approved", []) + given_material.get("admitted", []) \
         + given_material.get("procedural", []) \
         + given_material.get("remedy", []) \
         + given_material.get("opponent_action", []) + given_material.get("outcome", []) \
@@ -4145,6 +4216,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     texts = annotate(texts, given_material, verified, state)      # v79.19.20: status, elements, checked passages
     if given_material.get("companion"):         # 79.19.40.59 (part 4): each companion after its main article
         texts = article_groups.order_texts(texts, given_material)
+    from . import writer_shelves        # 79.19.40.68 (E, WRITER_SHELVES): two shelves -- off or no plan, the tiers
+    texts = writer_shelves.shelve(texts, plan59, state)
     note_log = distinction_material(given_material, texts)        # 79.19.40.23: a note's article the graph lacks
     note = distinction_notes_block(state)
     from . import remedy_by_stage       # 79.19.40.56 (REMEDY_BY_STAGE): the remedy's block ("" none or off)
@@ -4163,6 +4236,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     form = istituti_form(state)         # 79.19.40.37 (REQUEST_TYPES): the institutes form's own instruction
     # 79.19.40.39 (part 1e); 79.19.40.40 (part 3c): the form's own number (WRITER_MUST_ADDRESS_FORM, 0: none)
     must = [x for x in fit_feed.must_address(state, given_material, form=bool(form)) if x in given]
+    if writer_shelves.active(texts):    # 79.19.40.68 (E): the duty holds the Apply shelf only
+        must = [x for x in must if x in writer_shelves.apply_given(texts)]
     charged = charged_labels(state)     # 79.19.40.41 (part 2b): only these are charged
     est59: Optional[Dict[str, Any]] = None      # 79.19.40.59 (part 3, FACTS_ESTABLISHED): the case's facts, the results
     est_block = ""
@@ -4229,6 +4304,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     if must:                                    # 79.19.40.39 (part 1e): each «sì» argued or set aside; .39.1 (part
         system = system + (fit_feed.MUST_ADDRESS_RULE_FORM if form else fit_feed.MUST_ADDRESS_RULE)   # 5a): the form too
     system += rules59                           # 79.19.40.59 (parts 3, 4, 5): "" with the switches off
+    system = writer_shelves.system(system, texts)       # 79.19.40.68 (E): the shelves' rules for the tiers'
     from . import fit_passage           # 79.19.40.66 (WRITER_FIT_PASSAGE): its rule, a passage in the prompt
     fp_on = fit_passage.enabled()
     system += fit_passage.rule(texts, plan59) if fp_on else ""
@@ -4259,6 +4335,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         if mu:
             sy = sy + (fit_feed.MUST_ADDRESS_RULE_FORM if form else fit_feed.MUST_ADDRESS_RULE)
         sy += rules59                           # 79.19.40.59
+        sy = writer_shelves.system(sy, ts)      # 79.19.40.68 (E)
         sy += fit_passage.rule(ts, plan59) if fp_on else ""     # 79.19.40.66
         return {"system": sy, "human": hu, "given": g, "to_cover": tc, "cover": cv, "must": mu, "sources": src,
                 "on_rule_given": onr, "case_given": cg}
@@ -4304,6 +4381,10 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         ctx["why"] = writer_context.WHY_TRIMMED if ctx["measured_after"] <= ctx["budget"] \
             else writer_context.WHY_STILL_OVER
     messages = [SystemMessage(content=system), HumanMessage(content=human)]
+    from . import answer_messages, legal_check      # 79.19.40.68: the messages saved (RUN_RECORD); F's material kept
+    answer_messages.begin(state)
+    answer_messages.add(state, "writer", messages, "main")
+    legal_check.keep_material(state, given, list(rows or []) + extra, records, plan59)
     raw, error = "", ""
     material_chars = sum(int(t.get("chars") or 0) for t in texts)
     omitted = [t["label"] for t in texts if t.get("omitted") == "total"]
@@ -4346,6 +4427,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                 ctx["retried"] = True
                 ctx["retry_budget"] = writer_context.retry_budget(ctx["budget"])
                 messages = [SystemMessage(content=system), HumanMessage(content=human)]
+                answer_messages.add(state, "writer", messages, "length_retry")     # 79.19.40.68
                 if fp_on:               # 79.19.40.66: the retry's prompt
                     fit_passage.given(state, texts, plan59)
                 if [m.content for m in messages] == [m.content for m in before_retry]:
@@ -4413,8 +4495,11 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                                                                                 for t in texts],
                                                            {str(t.get("label") or ""): str(t.get("text") or "")
                                                             for t in texts})
-                       if est59 is not None else None) \
+                       if est59 is not None else None,
+                       keep_cited=kept_citations(state)) \
         if raw.strip() else ("", empty_log())
+    if log.get("citations_kept"):       # 79.19.40.68 (C, KEEP_RETRIEVED_CITATIONS): each sentence kept, logged
+        _vlog_kept_citations(log["citations_kept"])
     if est59 is not None:               # 79.19.40.59 (part 3): the tags before and after, once
         facts_established.log(est59, log)
     if form and text:                   # 79.19.40.37: both sections of the institutes form

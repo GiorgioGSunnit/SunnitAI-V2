@@ -11821,7 +11821,8 @@ def fit_second_judge(state: Dict[str, Any], result: Dict[str, Any], protected: S
         "removed": [], "kept_named": [], "open": [], "texts": {}, "facts": [f["id"] for f in facts],
         "facts_sig": applicability.facts_signature(facts), "timing": result.get("timing") or {},
         "not_judged": list(not_judged),
-        "judgments": [{k: r.get(k) for k in FIT_KEPT_KEYS} for r in result.get("judgments") or [] if r]}  # 79.19.37.1
+        "judgments": [{k: r.get(k) for k in FIT_KEPT_KEYS} for r in result.get("judgments") or [] if r],  # 79.19.37.1
+        **({"form_depends": list(result["form_depends"])} if "form_depends" in result else {})}   # 79.19.40.68 (B)
     counters = state.setdefault("block_counters", {})
     counters.update({k: int(v) for k, v in (result.get("counters") or {}).items()})
     counters.update(norms_removed_by_fit=0, fit_removed=0, fit_kept_named=0, fit_protected_kept=0,

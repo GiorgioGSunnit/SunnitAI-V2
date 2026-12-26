@@ -44,6 +44,12 @@ SETTING_READERS = (
     ("WRITER_MAX_TOKENS", "opinion_writer", "max_tokens"),
     ("WRITER_THINKING_TOKENS", "writer_length", "thinking_budget"),
     ("WRITER_FIT_PASSAGE_SCOPE", "fit_passage", "recorded_scope"),  # 79.19.40.67: None with WRITER_FIT_PASSAGE off
+    ("FIT_NOT_VETO_GRADE2_TOP_N", "fit_not_veto", "top_n"),         # 79.19.40.68 (A)
+    ("FIT_REASONING_TOKENS", "applicability", "reasoning_tokens"),  # 79.19.40.68 (D)
+    ("FIT_REASONING_DEADLINE_S", "applicability", "reasoning_deadline_s"),
+    ("WRITER_REFERENCE_CHARS", "writer_shelves", "reference_chars"),    # 79.19.40.68 (E)
+    ("LEGAL_CHECK_TOKENS", "legal_check", "tokens"),                # 79.19.40.68 (F)
+    ("LEGAL_CHECK_TIMEOUT_S", "legal_check", "timeout_s"),
 )
 CANDIDATE_KEYS = ("id", "article", "road", "grade", "verdict", "fit", "fit_no", "fit_said_no", "charged", "note_lead",
                   "note_branch_lead", "note_bound", "note_sub", "note_recommended", "no_record", "fed_source")
@@ -56,8 +62,9 @@ def enabled() -> bool:
 
 def begin() -> None:
     """A request's start: the switches read so far forgotten."""
-    from . import feature_flags
+    from . import applicability, feature_flags
     feature_flags.reset_read()
+    applicability.runs_reset()          # 79.19.40.68: the fit's calls, from here on
 
 
 def settings() -> Dict[str, Any]:
@@ -121,8 +128,57 @@ def build(state: Optional[Dict[str, Any]], answer: str) -> Dict[str, Any]:
            **({"line_step_civil": _line_step(step.get("civil"))} if isinstance(step.get("civil"), dict) else {}),
            "writer_plan": state.get("writer_plan"), "writer_call": state.get("writer_call"),
            **({"fit_passage": fit_passage.diagnostic(state, answer)} if fit_passage.enabled() else {}),   # .66
+           **build_68(state),                                                  # 79.19.40.68
            "final_text": str(answer or "")}
     return json.loads(json.dumps(rec, ensure_ascii=False, default=str))
+
+
+def _roles(step: Dict[str, Any]) -> Dict[str, str]:
+    trace = step.get("line_step") if isinstance(step.get("line_step"), dict) else {}
+    return {str(r.get("article")): str(r.get("ruolo") or "") for r in trace.get("roles") or [] if isinstance(r, dict)}
+
+
+def build_68(state: Dict[str, Any]) -> Dict[str, Any]:
+    """79.19.40.68: per answer -- A's admitted articles {label, grade, rank, fit, candidate, role, shelf} (FIT_NOT_VETO);
+    B's judgments turned «dipende» (FIT_FORM_DEPENDS); C's kept sentences (KEEP_RETRIEVED_CITATIONS); the fit's calls
+    and seconds, each judge run (D's switch said in each); E's shelves (WRITER_SHELVES); F's check (LEGAL_CHECK); the
+    messages saved, their sha256 and sizes (answer_messages)."""
+    from . import applicability, answer_messages, feature_flags, fit_not_veto, legal_check, writer_shelves
+    out: Dict[str, Any] = {"fit_calls": applicability.runs()}
+    op = state.get("opinion_writer") if isinstance(state.get("opinion_writer"), dict) else {}
+    tiers = {str(t.get("label")): str(t.get("tier") or "") for t in (op or {}).get("texts") or []
+             if isinstance(t, dict) and t.get("label")}
+    if fit_not_veto.enabled():
+        got = (state.get(fit_not_veto.KEY) or {}).get("admitted") if isinstance(state.get(fit_not_veto.KEY), dict) \
+            else None
+        if got is None:
+            got = fit_not_veto.admitted(state)
+        step = state.get("analysis_step") if isinstance(state.get("analysis_step"), dict) else {}
+        trace = step.get("line_step") if isinstance(step.get("line_step"), dict) else {}
+        cands = {str(c.get("article")) for c in trace.get("candidates") or [] if isinstance(c, dict)}
+        roles = _roles(step)
+        line = trace.get("fit_not_veto") if isinstance(trace.get("fit_not_veto"), dict) else {}
+        out["fit_not_veto"] = {
+            "admitted": [{"label": label, "grade": v.get("grade"), "rank": v.get("rank"),
+                          "fit": fit_not_veto.verdict_word(state, label), "candidate": label in cands,
+                          "role": roles.get(label, ""), "shelf": tiers.get(label, "")} for label, v in got.items()],
+            "line": {k: line.get(k) for k in ("lifted", "added", "beyond", "kept_out", "cap") if k in line}}
+    if applicability.form_depends_on():
+        fit = state.get("applicability") if isinstance(state.get("applicability"), dict) else {}
+        out["fit_form_depends"] = {
+            "turned": list(fit.get("form_depends") or []),
+            "verdicts": sorted(str(k) for k, v in (fit.get("verdicts") or {}).items()
+                               if isinstance(v, dict) and v.get("state") == applicability.STATE_FORM_REJECTED)}
+    if feature_flags.enabled("KEEP_RETRIEVED_CITATIONS", False):
+        out["citations_kept"] = list(((op or {}).get("checks") or {}).get("citations_kept") or [])
+    if writer_shelves.enabled():
+        out["writer_shelves"] = state.get(writer_shelves.KEY) or {}
+    if legal_check.enabled():
+        out["legal_check"] = state.get(legal_check.KEY) or {}
+    got = answer_messages.summary(state)
+    if got:
+        out["messages"] = got
+    return out
 
 
 def emit(state: Optional[Dict[str, Any]], answer: str) -> Optional[Dict[str, Any]]:

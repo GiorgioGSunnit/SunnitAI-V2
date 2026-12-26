@@ -940,6 +940,13 @@ def writer_material(state: Dict[str, Any], material: Dict[str, Any]) -> Dict[str
         out.pop("contract_type", None)
     out["approved"] = keep
     out["approved_fit"] = {x: approved(_verdict_of(state, x)) for x in keep}
+    from . import fit_not_veto      # 79.19.40.68 (A, FIT_NOT_VETO): an admitted article the fit did not approve stays
+    if fit_not_veto.enabled():
+        from .opinion_writer import _key as _wkey
+        adm = fit_not_veto.admitted_keys(state)
+        kept_adm = [x for x in not_approved if _wkey(x) in adm and _wkey(x) not in {_wkey(y) for y in keep}]
+        if kept_adm:
+            out["admitted"] = kept_adm
     if cut:
         out["approved_cut"] = cut
     # 79.19.40.39.1 (part 1): the procedural search's articles, which the fit does not judge by design, delivered as

@@ -478,6 +478,8 @@ def civil_input(inp: Dict[str, Any], matters: Sequence[Dict[str, Any]]) -> Optio
     civ = make_input(civil_view(inp.get("frame")), norms, inp.get("sentences") or [], inp.get("questions") or [],
                      inp.get("client") or "", inp.get("client_roles") or [], ())
     civ["graded"] = [g for g in inp.get("graded") or [] if civil_norm(g.get("article"))]
+    if inp.get("fit_not_veto") is not None:     # 79.19.40.68 (A, FIT_NOT_VETO): the admitted articles, as the penal's
+        civ["fit_not_veto"] = inp["fit_not_veto"]
     # v79.19.34: the civil part's settled article -- its pretesa's claim article (settled_line, when its step fails)
     civ["aliases"], civ["settled_charge"] = {}, next(iter((civ.get("institution_claim") or {}).get("articles") or []), "")
     civ["places"], civ["contract_type"] = dict(inp.get("places") or {}), dict(inp.get("contract_type") or {})   # .36
@@ -1195,6 +1197,9 @@ def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
     out["places"] = {str(label): {k: rec.get(k) for k in ("grade", "rerank", "fused_rank")}
                      for label, rec in (state.get("records") or {}).items()
                      if isinstance(rec, dict) and not rec.get("dropped")}
+    from . import fit_not_veto          # 79.19.40.68 (A, FIT_NOT_VETO): the admitted articles (line_step.analyse)
+    if fit_not_veto.enabled():
+        out[fit_not_veto.INPUT_KEY] = fit_not_veto.line_input(state)
     try:
         from . import opinion_writer
         out["contract_type"] = opinion_writer.contract_type(state) or {}

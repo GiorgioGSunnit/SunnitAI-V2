@@ -913,6 +913,39 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **The fit check stops vetoing, two shelves, a record-only legal check (79.19.40.68; FIT_NOT_VETO, FIT_FORM_DEPENDS,
+  KEEP_RETRIEVED_CITATIONS, FIT_REASONING, WRITER_SHELVES, LEGAL_CHECK; all off).**
+  - **A: the cap is not raised, and it is usually full.** The admitted articles left out today come after today's
+    candidates; with LINE_LIST_ORDER the six slots are often taken, and then the admitted «no» is logged in `left_out`
+    («ammesso (FIT_NOT_VETO), oltre i posti dei candidati») and is not listed as an R record either. The line part runs
+    in `line_step.analyse`: `distinction_notes` and the `established` probes, which call `line_candidates` directly,
+    are unchanged.
+  - **A: «admitted» reads the article trace's rank** (the place in `retrieved`, else `retrieval_top`), not the records'
+    `rerank` / `fused_rank`; a grade-2 record with neither is not admitted.
+  - **A: a no-road grade-2 admitted article is handed over whatever its verdict.** `grade2_withheld` is a road rule
+    (no road, past NO_ROAD_TOP_N by the reranker's place); the fit only orders it (a «no» last) or gives a road (a
+    verified «sì»). With the switch every admitted one past the cut is handed over (`fit_not_veto_given`), a «dipende»
+    or unjudged one too. Under WRITER_APPROVED the admitted articles not approved go as «admitted» (Possibili), past the
+    approved cap: the material grows.
+  - **B: a verified state stands.** A «no» whose state is «verified» (it cites its facts) is not turned, even when
+    verify objected to its wording; a weak «sì» or «dipende» has a route and is not turned. The turn is made once,
+    after any re-ask.
+  - **C: all or nothing per sentence, main checks only.** A sentence citing a kept article beside one never graded is
+    removed as today; the repair's checks and the other writers' checks do not keep.
+  - **D: the fit's own bind, not `_call_chat`.** The body is the one `_call_chat(reasoning=True)` sends; the reasoning
+    text is dropped from the reply, not recorded. `judging_fixed` keeps the first call of a type: fit_feed's same-unit
+    call and role_fit are typed «fit» too and stay without reasoning, so when one of them runs first the line shows
+    their `thinking: false` and the reasoning call under «also». The record's `fit_calls` is process-wide, cleared at
+    each request's start: two requests at once in one process mix their entries.
+  - **E: needs a plan.** No plan, or no outcome lead among the texts: the three tiers. COVER_RULE (WRITER_COVER_GIVEN)
+    and the WRITER_SECTIONS rule still say «Linee» e «Confermati»; under the shelves their list is the Apply shelf.
+    The must-address list exists only with WRITER_APPROVED: the shelves do not make one. A reference text with no
+    sentence end or comma within the cap is cut after its last whole word. The context trimming still runs after the
+    shelves and may shorten an Apply text.
+  - **F: the request waits for it.** It runs in `api._interactive_reply` before the run record, up to
+    LEGAL_CHECK_TIMEOUT_S. It checks `opinion_writer.text` (the writer stage's prose after its own checks and repair),
+    not what `interactive_flow.opinion_answer` does to the prose afterwards. Only the writer's main path keeps the
+    material: follow-up turns, the other side's section and the acts are not checked.
 - **The fit check's passage in the plan only (79.19.40.67; WRITER_FIT_PASSAGE_SCOPE, all).**
   - **«plan» needs PLAN_ASSESSED.** Without the assessed plan there is no outcome to carry the passage: with the scope
     «plan» the prompt is then exactly the switch-off prompt, with no rule, and the record lists no passage.

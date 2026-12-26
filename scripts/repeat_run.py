@@ -274,6 +274,11 @@ def main(argv: Optional[Sequence[str]] = None, root: str = ROOT,
                 with open(os.path.join(out_dir, "stages.json" if k == 1 else f"stages_run{k}.json"), "w",
                           encoding="utf-8") as f:
                     json.dump(got, f, ensure_ascii=False, indent=1)
+            from src.rag import answer_messages     # 79.19.40.68: the writer and legal-check messages
+            for kind, part in answer_messages.parts(sid).items():
+                name = answer_messages.FILE_NAMES.get(kind, kind)
+                with open(os.path.join(out_dir, f"{name}_run{k}.json"), "w", encoding="utf-8") as f:
+                    json.dump(part, f, ensure_ascii=False, indent=1)
         runs.append({"n": k, "sid": sid, "seconds": seconds, "trace": trace, "query": line})
         print(f"run {k}: session {sid}, {seconds} s")
         if then is not None:            # 79.19.40.38 (part 5b): the second turn of the same conversation

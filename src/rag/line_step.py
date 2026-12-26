@@ -579,6 +579,8 @@ def said_no(n: Optional[Dict[str, Any]]) -> bool:
     unverified) saying «no»."""
     if not isinstance(n, dict):
         return False
+    if n.get("fit_not_veto"):           # 79.19.40.68 (A, FIT_NOT_VETO): an admitted article -- its «no» informs only
+        return False
     check = n.get("fit_check") if isinstance(n.get("fit_check"), dict) else {}
     return bool(n.get("fit_no_verified")) or str(check.get("fit") or "") == "no"
 
@@ -1109,6 +1111,9 @@ def left_out(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others: Seque
         else:
             why = "oltre gli altri elencati (max_others)"
         out[label] = why
+    for label, why in (inp.get("_fit_not_veto_left") or {}).items():     # 79.19.40.68 (A): admitted, past the room
+        if label in out:
+            out[label] = why
     return out
 
 
@@ -2228,6 +2233,10 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
     counters = A.empty_counters()
     counters.update({k: 0 for k in COUNTERS})
     cands, others = line_candidates(inp)
+    fnv_trace: Dict[str, Any] = {}
+    if inp.get("fit_not_veto"):         # 79.19.40.68 (A, FIT_NOT_VETO): the admitted articles' «no» lifted
+        from . import fit_not_veto
+        cands, others, fnv_trace = fit_not_veto.admit_line(inp, cands, others)
     from . import article_pairs, established
     pairs_trace: Dict[str, Any] = {}
     inp.pop(PAIRS_BLOCK_KEY, None)
@@ -2513,6 +2522,7 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
              **({"note_bound": (got or {}).get("bound") or {}} if (got or {}).get("bound") else {}),     # .55
              **({"note_fallback": note_run} if note_run else {}),                             # 79.19.40.55
              **({"note_defence": note_def_rec} if note_def_rec else {}),                      # 79.19.40.64
+             **({"fit_not_veto": fnv_trace} if fnv_trace else {}),                            # 79.19.40.68 (A)
              "reserve_s": deadline, "prompt_hash": prompt_hash(), **candidate_order(inp)}     # v79.19.36.2
     from . import article_trace
     if article_trace.enabled():     # 79.19.40.20 (item 2b): what the step was given, in order, and its raw replies

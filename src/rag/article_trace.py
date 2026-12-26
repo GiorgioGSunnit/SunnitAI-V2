@@ -247,6 +247,10 @@ def fate_of(label: str, state: Dict[str, Any], verified: Optional[Dict[str, Any]
     for key in ("fit_removed",):
         if label in labels_of(state.get(key) or []):
             out.append({"stage": "cut", "what": "fit removed", "why": "il giudizio di applicabilità lo esclude"})
+    from . import fit_not_veto          # 79.19.40.68 (A): admitted despite the fit's verdict
+    admitted = fit_not_veto.fate(state, label)
+    if admitted:
+        out.append(admitted)
     if label in lines:
         out.append({"stage": "line", "what": lines[label], "why": ""})
     material = (state.get("opinion_writer") or {}).get("material") or {}
@@ -266,7 +270,10 @@ def fate_of(label: str, state: Dict[str, Any], verified: Optional[Dict[str, Any]
                         "chars": t.get("chars"), **({"cut": t.get("cut")} if t.get("cut") else {}),
                         **({"fit": verdict} if verdict else {}),
                         **({"fit_no_given": True} if label in labels_of(material.get("fit_no_given") or []) else {})})
-            if t.get("cut"):
+            if t.get("shelf_cut"):     # 79.19.40.68 (E): a reference text cut at WRITER_REFERENCE_CHARS
+                out.append({"stage": "cut", "what": "reference text", "why": "testo ridotto (WRITER_REFERENCE_CHARS)",
+                            "chars": t.get("chars"), "chars_before": t.get("shelf_chars_before")})
+            elif t.get("cut"):
                 out.append({"stage": "cut", "what": "article text", "why": "testo tagliato al limite dell'articolo",
                             "chars": t.get("chars")})
     for e in ((state.get("opinion_writer") or {}).get("checks") or {}).get("articles_removed") or []:
