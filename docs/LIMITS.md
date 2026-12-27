@@ -913,6 +913,44 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **The line chosen by the lawyer, first slice (79.19.40.69; LINE_CHOICE, LINE_WIDE, CLIENT_LINE, LINE_FIXED_AS_HINT,
+  INTERVALS_COMPUTED, PROCEDURAL_NOTE; all off).**
+  - **The offer is single-shot and first answer only.** `line_choice.after_step` pauses only in `single_shot` with no
+    answer given yet; the rounds flow, an act route and a second answer in the same session are not paused. A reply
+    while the phase is LINE_OFFERED that the intake reads as a new case is a new request (the offer is dropped).
+  - **The resume keeps the prepared answer in the process.** `_answer_prepare`'s values are held in memory for 24 h
+    (64 at most) under a token in the state, with a JSON copy in the state as the fallback (tuples and sets restored by
+    name). A restart between the offer and the reply resumes from the copy; a value the copy does not restore
+    faithfully (an object that is not plain data) is rebuilt as plain data. Not measured on a run.
+  - **Free text is kept, not parsed.** A reply with no pick, no number, no «procedi» and no article reference is kept
+    verbatim as «indicazione dell'avvocato» when it has three words or more and is not a question; the step's line
+    stays the lead and the words bind the writer. A shorter unclear reply asks once more; a second unclear one takes
+    L1 and the answer says so. A conclusion is read only after «conclusione:» (or «conclusione è / sia») or
+    «conclusione che / di / a cui»; other wordings stay inside the kept words.
+  - **Typed articles go through `citations.article_refs`.** A special-law reference the parser does not read, or an
+    article not in the corpus, is shown as not found and asked again; the special-law parser is out of scope.
+  - **Several articles: one main, up to two outcomes.** The first is the line, the next two the outcomes (OUTCOMES_MAX
+    3); a fourth article is not used. The multi-article outcome shape is out of scope.
+  - **The protection covers `opinion_writer.checks` only.** A sentence, paragraph or section citing a chosen article is
+    kept (recorded `chosen_kept`) against the sentence drops, the rito removal, the letterhead and the letter-body
+    removal. The other post-writer rewrites (the claim check, the date and figure removals, the repair call's own
+    output, the other side's section) are unchanged and may still cut such a sentence.
+  - **LINE_WIDE is an extra call, under LINE_CHOICE only.** Today's step still runs first (its records, its fit, its
+    candidates); the wide call adds one call of up to 1,500 tokens with thinking on. Its articles are the writer's
+    shelves as `opinion_writer.material` computes them: grade 3, and grade 2 within NO_ROAD_TOP_N. The brief's «top 30»
+    holds only where the env sets NO_ROAD_TOP_N=30; the code default is 2. A plan whose first label is unknown or that does
+    not parse is retried once, then the offer falls back to today's lead and up to two subordinates.
+  - **CLIENT_LINE asking needs LINE_CHOICE.** The check, the writer line and the log-only defaults run alone; asking
+    who the client is uses the pause and so needs LINE_CHOICE. With the defaults log-only, a case whose client the frame
+    does not name reaches the writer with «non accertato» and no assumed side: the side-based parts (other-side
+    section, exposure by side) get no side. Two clients, or a client named only by role, are not modelled: the name
+    must be inside the quoted sentence.
+  - **Intervals read dates sentence by sentence.** Each pattern's dates, non-overlapping, at most 12 events; a bare
+    year after a number or a slash («n. 241», «241/1990») or past the reference year is not a date. A date the case gives in
+    words («il giorno dopo», «tre mesi più tardi») is not read; a month or a year alone gives a range. Several periods
+    or several parties' timelines are one list in the text's order.
+  - **The procedural note is one sentence of code.** It is put before the procedural section's body whatever the
+    section holds; it does not say which part came from tables.
 - **The fit check stops vetoing, two shelves, a record-only legal check (79.19.40.68; FIT_NOT_VETO, FIT_FORM_DEPENDS,
   KEEP_RETRIEVED_CITATIONS, FIT_REASONING, WRITER_SHELVES, LEGAL_CHECK; all off).**
   - **A: the cap is not raised, and it is usually full.** The admitted articles left out today come after today's

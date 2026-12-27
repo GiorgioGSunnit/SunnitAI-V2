@@ -1988,13 +1988,15 @@ def charged_block(labels: Sequence[str]) -> str:
 
 def human_message(case: str, texts: Sequence[Dict[str, Any]], rendered: str, questions: str = "",
                   reference: str = "", open_questions: Sequence[str] = (), note: str = "",
-                  cover: Sequence[str] = (), figures: Sequence[str] = ()) -> str:
+                  cover: Sequence[str] = (), figures: Sequence[str] = (), client_line: str = "") -> str:
     """The writer's message: the case (v79.19.16: with questions_line's line under it, when given; v79.19.30: the
     case's reference date, REFERENCE_LEAD), the article texts (v79.19.20: each with its status line, a line's elements,
     the checked passages -- article_block), the procedural profiles. v79.19.35 (row 128): open_questions -- the
     engine's questions (engine_questions) under OPEN_POINTS_LEAD (v79.19.35.2, row 145), after the case. 79.19.40.30
     (part 2): cover -- the articles to discuss one by one (cover_labels), listed under COVER_LEAD after the texts."""
-    parts = [f"{CASE_HEADING}:\n{(case or '').strip()}" + (f"\n{questions.strip()}" if (questions or "").strip() else "")
+    parts = [f"{CASE_HEADING}:\n{(case or '').strip()}"
+             + (f"\n\n{client_line.strip()}" if (client_line or "").strip() else "")    # 79.19.40.69 (CLIENT_LINE)
+             + (f"\n{questions.strip()}" if (questions or "").strip() else "")
              + (f"\n\n{REFERENCE_LEAD}: {reference}" if reference else "")]
     if open_questions:
         parts.append(f"{OPEN_POINTS_LEAD}:\n" + "\n".join(f"- {q}" for q in open_questions))
@@ -3160,13 +3162,31 @@ def _vlog_kept_citations(kept: Sequence[Dict[str, Any]]) -> None:
         logger.debug("opinion_writer: citations_kept not logged", exc_info=True)
 
 
+def cites_protected(text: str, protect: Optional[set]) -> bool:
+    """79.19.40.69 (LINE_CHOICE): the text cites one of the lawyer's chosen articles (protect: their keys)."""
+    if not protect:
+        return False
+    from . import citations
+    return any(_key(citations.label(r)) in protect for r in citations.article_refs(text or "") if len(r) == 2)
+
+
+def _last_check(log: Dict[str, Any], sentence: str) -> Dict[str, Any]:
+    """79.19.40.69: the removal a check just logged for this sentence, taken back out of its list -- {check, entry}
+    (the sentence is kept: the removal is recorded in «chosen_kept» instead)."""
+    for key, items in log.items():
+        if isinstance(items, list) and items and isinstance(items[-1], dict) and \
+                items[-1].get("sentence") in (sentence[:200], sentence.strip()[:200]):
+            return {"check": key, "entry": items.pop()}
+    return {"check": ""}
+
+
 def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Dict[str, Any]], known: str = "",
            dated: str = "", rulings: Sequence[str] = (), passages: Optional[Dict[str, str]] = None,
            rites: Sequence[Dict[str, Any]] = (), offences: Optional[Dict[str, Dict[str, Any]]] = None,
            no_terms: bool = False, figures: Optional[Dict[str, Any]] = None,
            drop: Sequence[str] = (), caselaw: bool = False,
            established: Optional[Dict[str, Any]] = None,
-           keep_cited: Optional[Dict[Any, Any]] = None) -> Tuple[str, Dict[str, Any]]:
+           keep_cited: Optional[Dict[Any, Any]] = None, protect: Optional[set] = None) -> Tuple[str, Dict[str, Any]]:
     """The four code checks on the prose: (the text as printed, {"articles_removed": [...], "rulings_stripped": [...],
     "terms_flagged": [...], "terms_unmarked_by_known": [...], "facts_contested": [...]}). v79.19.10 (item 1):
     terms_unmarked_by_known {terms, sentence} -- the terms absent from the rendered section that the known text (the
@@ -3215,11 +3235,16 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
         if letter_cut:                  # 79.19.40.31 (part 6c): up to the next heading or lettered point
             if heading_line(paragraph) or _LETTER_RE.match(paragraph):
                 letter_cut = False
+            elif protect and cites_protected(paragraph, protect):      # 79.19.40.69 (LINE_CHOICE): kept, recorded
+                log.setdefault("chosen_kept", []).append({"sentence": paragraph.strip()[:200],
+                                                          "check": "letter_body_removed"})
             else:
                 log["letter_body_removed"].append({"sentence": paragraph.strip()[:200]})
                 removed_any = True
                 continue
-        if letterhead(paragraph) or (after_head and lone_date(paragraph)):    # 79.19.40.15 (item 5): no letterhead
+        if protect and cites_protected(paragraph, protect):   # 79.19.40.69 (LINE_CHOICE): a chosen article's paragraph
+            letter_cut = after_head = False                     # is never removed whole -- its sentences checked below
+        elif letterhead(paragraph) or (after_head and lone_date(paragraph)):    # 79.19.40.15 (item 5): no letterhead
             log["letterhead_removed"].append({"sentence": paragraph.strip()[:200]})
             removed_any = after_head = True
             continue
@@ -3232,6 +3257,11 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
 
         def dropped(sentence: str) -> None:     # the sentence removed: its list marker kept for the next one kept
             nonlocal carry, changed
+            if protect and cites_protected(sentence, protect):     # 79.19.40.69 (LINE_CHOICE): kept, recorded
+                kept.append(sentence)
+                log.setdefault("chosen_kept", []).append({"sentence": sentence[:200],
+                                                          **_last_check(log, sentence)})
+                return
             changed = True
             mark = _LIST_MARK_RE.match(sentence)
             if not kept and mark and reopen is None and not carry:
@@ -3268,6 +3298,10 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                 dropped(sentence)
                 continue
             offered = offers_precluded(sentence, rites) if rites else []
+            if offered and protect and cites_protected(sentence, protect):     # 79.19.40.69: kept, recorded
+                log.setdefault("chosen_kept", []).append({"sentence": sentence[:200], "check": "rito_removed",
+                                                          "rites": offered})
+                offered = []
             if offered:                 # v79.19.37 (A): a rito the table precludes is never proposed
                 changed = True
                 log["rito_removed"].append({"rites": offered, "sentence": sentence[:200]})
@@ -4249,13 +4283,21 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     rules59 = (facts_established.RULE if est59 is not None else "") + writer_plan.rule(plan59) \
         + (article_groups.RULE if given_material.get("companion") else "") \
         + client_position.writer_rule(state)        # 79.19.40.60 (part 3): no client, each party's position
+    from . import client_line, intervals, line_choice     # 79.19.40.69: "" each with its switch off
+    who_line = client_line.writer_line(state)               # CLIENT_LINE: after the case
+    chosen_block = line_choice.writer_block(state)          # LINE_CHOICE: the lawyer's line, binding
+    iv_block = intervals.block(state)                       # INTERVALS_COMPUTED
+    rules59 += line_choice.writer_rule(state)
 
     def make_human(ts: Sequence[Dict[str, Any]]) -> str:      # 79.19.40.33 (part 1): rebuilt after a context cut
         out = human_message(case, ts, rendered, questions_line(state) or asked_line(state), reference,   # v79.19.16:
                             asked,      # «Domande poste»; 79.19.40.14 (item 3): the questions numbered, in their order
                             note=note,  # 79.19.40.23 (DISTINCTION_NOTES): before the material, never a source
                             cover=cover,    # 79.19.40.30 (part 2, WRITER_COVER_GIVEN)
-                            figures=fixed)  # 79.19.40.31 (part 2, BODY_FIGURES_FROM_BLOCK)
+                            figures=fixed,  # 79.19.40.31 (part 2, BODY_FIGURES_FROM_BLOCK)
+                            client_line=who_line)       # 79.19.40.69 (CLIENT_LINE)
+        out += f"\n\n{chosen_block}" if chosen_block else ""     # 79.19.40.69 (LINE_CHOICE)
+        out += f"\n\n{iv_block}" if iv_block else ""             # 79.19.40.69 (INTERVALS_COMPUTED)
         out += f"\n\n{fit_feed.must_block(must)}" if must else ""       # 79.19.40.39 (part 1e, WRITER_APPROVED)
         out += f"\n\n{pairs_block}" if pairs_block else ""             # 79.19.40.48 (part 3, ARTICLE_PAIRS)
         out += f"\n\n{charged_block(charged)}" if charged else ""       # 79.19.40.41 (part 2b)
@@ -4485,10 +4527,14 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     dated = f"{case}\n{rendered}\n{reference}"           # v79.19.30: a date only from the case, the block, the reference
     if sources:                                         # v79.19.33: and a given ruling's own date and year
         dated += "\n" + "\n".join(sources)
+    if iv_block:                                        # 79.19.40.69 (INTERVALS_COMPUTED): its figures are known
+        dated += "\n" + iv_block
+    protect = line_choice.protected(state)              # 79.19.40.69 (LINE_CHOICE): None with no choice
     text, log = checks(raw, given, rendered, verified, known=known, dated=dated, rulings=sources,
                        passages=source_passages(texts), rites=state.get("rites") or (),        # v79.19.37 (A)
                        offences=state.get("offence_procedure"), no_terms=bool(no_procedure),
-                       figures=figures_context(rendered, case, "\n".join([case, rendered] + list(sources)))
+                       figures=figures_context(rendered, case + (f"\n{iv_block}" if iv_block else ""),
+                                               "\n".join([case, rendered] + list(sources) + ([iv_block] if iv_block else [])))
                        if fixed else None, drop=(claimed or {}).get("remove") or (),
                        caselaw=caselaw_on(),
                        established=facts_established.known([case, rendered] + [str(t.get("text") or "")
@@ -4496,7 +4542,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                                                            {str(t.get("label") or ""): str(t.get("text") or "")
                                                             for t in texts})
                        if est59 is not None else None,
-                       keep_cited=kept_citations(state)) \
+                       keep_cited=kept_citations(state),
+                       **({"protect": protect} if protect else {})) \
         if raw.strip() else ("", empty_log())
     if log.get("citations_kept"):       # 79.19.40.68 (C, KEEP_RETRIEVED_CITATIONS): each sentence kept, logged
         _vlog_kept_citations(log["citations_kept"])
@@ -4561,7 +4608,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
             added, rep_error = fit_feed.repair(text, asked_repair, texts, case, call)
             if added:
                 added, rep_log = checks(added, given, rendered, verified, known=known, dated=dated, rulings=sources,
-                                        caselaw=caselaw_on())
+                                        caselaw=caselaw_on(), **({"protect": protect} if protect else {}))
                 log["repair_articles_removed"] = rep_log.get("articles_removed") or []
                 added, rep_dropped = fit_feed.repair_lines(added, asked_repair, given_material.get("lines") or [],
                                                            text)
@@ -5005,8 +5052,21 @@ def final_text(opinion: str, rendered: str, unavailable: str = "") -> str:
     if body:
         number = next_section_number(out)
         title = f"{number}. {ptw.SECTION_TITLES[4]}" if number else ptw.SECTION_TITLES[4]
+        if (rendered or "").strip() and procedural_note():     # 79.19.40.69 (PROCEDURAL_NOTE): one sentence first
+            body = f"{PROCEDURAL_NOTE_TEXT}\n\n{body}"
         out += f"\n\n**{title}**\n\n{body}"
     return out
+
+
+# 79.19.40.69 (PROCEDURAL_NOTE, default off): one sentence at the head of the code-rendered procedural section -- it is
+# computed from tables and to be verified. No per-line marks, no table changed.
+PROCEDURAL_NOTE_FLAG = "PROCEDURAL_NOTE"
+PROCEDURAL_NOTE_TEXT = ("Questa sezione è calcolata automaticamente dalle tabelle del sistema e va verificata "
+                        "sul caso concreto.")                                                     # «bozza»
+
+
+def procedural_note() -> bool:
+    return feature_flags.enabled(PROCEDURAL_NOTE_FLAG, False)
 
 
 def next_section_number(text: str) -> int:

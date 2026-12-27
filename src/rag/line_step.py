@@ -215,6 +215,16 @@ LEAD_RULE_CHARGE = "regola di ruolo: addebito fissato (art. {article})"         
 LEAD_RULE_ACT = "regola di ruolo: atto impugnato fissato (art. {article})"                         # «bozza»
 # 79.19.40.55 (LINE_FALLBACK_NOTE, default false): a failed line step, or one with no lead, takes the note's line
 FALLBACK_NOTE_FLAG = "LINE_FALLBACK_NOTE"
+# 79.19.40.69 (LINE_FIXED_AS_HINT, default off): fixed_charge, fixed_act and analysis_step.frame_charge_line keep their
+# line in the message as a hint -- check_roles no longer demotes the model's «linea» nor drops the fixed id's own role,
+# view no longer replaces the lead; a lead other than the fixed one logged HINT_EVENT {fixed, lead, where}
+HINT_FLAG = "LINE_FIXED_AS_HINT"
+HINT_EVENT = "line_hint_departure"
+
+
+def fixed_as_hint() -> bool:
+    from .feature_flags import enabled as _enabled
+    return _enabled(HINT_FLAG, False)
 FALLBACK_NOTE_BRANCH, FALLBACK_NOTE_LEAD, FALLBACK_NOTE_BOUND = "ramo", "lead", "vincolo"
 
 
@@ -1521,8 +1531,8 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
                 non_offence_log: Optional[List[Dict[str, Any]]] = None, lead_only: Sequence[str] = (),
                 refuse_lead_only: bool = False, lead_only_log: Optional[List[Dict[str, Any]]] = None,
                 charged_ids: Sequence[str] = (), branch_sub: Sequence[str] = (),
-                branch_lead: Sequence[str] = (), bound: Sequence[str] = (), note_defence: bool = False
-                ) -> Dict[str, Any]:
+                branch_lead: Sequence[str] = (), bound: Sequence[str] = (), note_defence: bool = False,
+                hint: bool = False) -> Dict[str, Any]:
     """B: {"roles" [{id, article, ruolo, perche, altro, difesa}], "bad_ids", "altro", "read_ids", "ignored", "defence",
     "defence_ignored"} -- an id neither a candidate's nor a listed record's dropped (v79.19.36, row 152: unless it is
     written as one of their articles -- read_id, «read_ids» {written: id}), an id once (its first item); a listed
@@ -1567,15 +1577,16 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
         ruolo = it["ruolo"]
         if fixed_id and rid == fixed_id:            # 79.19.37.1 (row 172): the charge is the «linea» whatever it says
             said = {"said": ruolo, "said_perche": it["perche"]}
-            if ruolo != LINEA:
+            if ruolo != LINEA and not hint:         # 79.19.40.69 (LINE_FIXED_AS_HINT): its own role kept
                 continue
-        elif rid in charged_ids:        # 79.19.40.42 (part 1): another article of the verified charge -- contested,
+        elif rid in charged_ids and not (hint and ruolo == LINEA):      # .69: the model's «linea» kept under the hint
+            # 79.19.40.42 (part 1): another article of the verified charge -- contested,
             if ruolo == LINEA:          # never excluded nor the «linea»: kept as «subordinata»
                 demoted.append({"id": rid, "article": entry["article"], "perche": it["perche"]})
             roles.append({"id": rid, "article": entry["article"], "ruolo": SUBORDINATA, "perche": it["perche"],
                           "altro": False, "difesa": False, "addebito": True})
             continue
-        elif fixed_id and ruolo == LINEA and kind in ("C", "R"):
+        elif fixed_id and ruolo == LINEA and kind in ("C", "R") and not hint:      # .69: no demotion under the hint
             demoted.append({"id": rid, "article": entry["article"], "perche": it["perche"]})
             ruolo = SUBORDINATA
         if branch_sub and kind == "C" and rid in branch_sub and ruolo == LINEA and rid != fixed_id and pick is None:
@@ -1734,6 +1745,10 @@ def check_roles(items: Sequence[Dict[str, str]], cands: Sequence[Dict[str, Any]]
         if lead_only_log is not None:
             lead_only_log.append({**rec, "outcome": "lead_set", "set": pick})
         _log("line_note_lead_only", {**rec, "outcome": "lead_set", "set": pick})
+    if hint and lines and (fixed_id or charged_ids) and lines[0]["id"] != fixed_id:     # 79.19.40.69: a departure
+        _log(HINT_EVENT, {"fixed": known[fixed_id][0]["article"] if fixed_id in known else "",
+                          "charged": [known[x][0]["article"] for x in charged_ids if x in known],
+                          "lead": lines[0]["article"], "where": "check_roles"})
     return {"roles": roles, "bad_ids": bad, "altro": [r["id"] for r in roles if r["altro"]], "read_ids": read,
             "ignored": ignored, "defence": next((r["id"] for r in roles if r["difesa"]), ""),
             "defence_ignored": off, "over_fit_no": list(over), "charge_forced": forced,
@@ -2320,7 +2335,8 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
                                       non_offence_log=non_offence_led, lead_only=lead_only,
                                       refuse_lead_only=refuse, lead_only_log=lead_led,
                                       charged_ids=fixed.get("charged_ids") or (), **branch_kw,
-                                      **({"note_defence": True} if note_def else {})), "truncated": cut}
+                                      **({"note_defence": True} if note_def else {}),
+                                      **({"hint": True} if fixed_as_hint() else {})), "truncated": cut}
             return parse
         # 79.19.40.45.1 (part 2): no candidate may be the «linea» -- logged, the step not called to fail twice
         pool_empty = pool_refusals(cands, penal, lead_only, fixed_id) if pool_empty_on() else []

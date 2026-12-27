@@ -149,7 +149,8 @@ def test_the_block_unchanged_off_or_in_another_family(monkeypatch):
 
 
 def test_the_flow_re_renders_the_block_on_the_kept_offences():
-    src = inspect.getsource(flow._write_answer)
+    src = "".join(inspect.getsource(f) for f in (flow._write_answer, flow._answer_prepare,   # .69: in two halves
+                                                 flow._answer_finish))
     at = src.index("block_offences(state, verified, posture, offences)")
     assert src.index('procedure_on_lead(state, verified, posture, all_rows') < at < src.index("opinion_writer.write(")
     assert "rendered = render_procedure(state, analysis_p, who, single)" in src[at:at + 1200]

@@ -2920,6 +2920,11 @@ def undetermined_line() -> Dict[str, Any]:
             "label_sintesi": LINE_UNVERIFIED_LABEL}
 
 
+def _hint() -> bool:
+    from . import line_step
+    return line_step.fixed_as_hint()
+
+
 def view(result: Optional[Dict[str, Any]], inp: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """What the rendering reads (flag on): {"status", "analysis" (the verified one; the step not ok: the leading line
     «da determinare», nothing else), "sentences" {S-id: text}, "rubriche" {label: rubrica}, "remedies" [labels of the
@@ -2929,7 +2934,14 @@ def view(result: Optional[Dict[str, Any]], inp: Optional[Dict[str, Any]]) -> Dic
     # v79.19.36 (line_step): its analysis stands whatever its call's status -- a failed call's is candidate 1's
     analysis = result.get("analysis") if result.get("status") == OK or result.get("line_step") else None
     charged = frame_charge_line(inp)      # 79.19.40.44 (part 1): a verified charge fixes the line, read or not
-    if isinstance(analysis, dict) and charged and not any(
+    if isinstance(analysis, dict) and charged and (inp.get("lawyer_choice") or _hint()) and not any(
+            same_article((analysis.get("linea_principale") or {}).get("articolo"), x) for x in inp["frame_charge"]):
+        # 79.19.40.69 (LINE_CHOICE, LINE_FIXED_AS_HINT): the lawyer's choice, or the hint -- never replaced; logged
+        from . import line_step as _ls
+        _log(_ls.HINT_EVENT, {"fixed": charged["articolo"], "where": "frame_charge_line",
+                              "lead": str((analysis.get("linea_principale") or {}).get("articolo") or ""),
+                              "by": "lawyer_choice" if inp.get("lawyer_choice") else "hint"})
+    elif isinstance(analysis, dict) and charged and not any(
             same_article((analysis.get("linea_principale") or {}).get("articolo"), x) for x in inp["frame_charge"]):
         _log(CHARGE_LEAD_EVENT, {"article": charged["articolo"], "read": not charged.get("non_letto"),
                                  "replaced": str((analysis.get("linea_principale") or {}).get("articolo") or ""),

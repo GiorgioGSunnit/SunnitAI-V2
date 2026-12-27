@@ -2371,16 +2371,17 @@ def _interactive_reply(session, session_id: str, message: str, result: dict, mod
     session._dirty = True
     chatbot._save_sessions()
     from ..rag import legal_check as _legal_check   # 79.19.40.68 (F, LEGAL_CHECK): record-only, the answer as it is
-    if _legal_check.enabled():
+    offer = result.get("kind") == "line_offer"      # 79.19.40.69 (LINE_CHOICE): a question, no answer to record
+    if _legal_check.enabled() and not offer:
         try:
             _legal_check.run(result.get("state"))
         except Exception:                           # noqa: BLE001 -- never the answer's
             logger.warning("legal_check: not run", exc_info=True)
     from ..rag import run_record as _run_record     # 79.19.40.62 (RUN_RECORD): the answer's record, one JSON line
-    if _run_record.enabled():
+    if _run_record.enabled() and not offer:
         _run_record.emit(result.get("state"), result["answer"])
     from ..rag import fit_passage as _fit_passage   # 79.19.40.66 (WRITER_FIT_PASSAGE): the passages' counts, one line
-    if _fit_passage.enabled():
+    if _fit_passage.enabled() and not offer:
         _fit_passage.emit(result.get("state"), result["answer"])
     vlog("interactive_turn", {"session_id": session_id, "mode": mode, "kind": result.get("kind"),
                               "state": (result.get("interaction") or {}).get("state"),

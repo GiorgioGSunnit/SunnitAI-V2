@@ -380,7 +380,8 @@ def test_each_verified_line_its_anchors_graded_and_judged_at_the_answer(monkeypa
     assert state["applicability"]["verdicts"]["1137 c.c."] == {"fit": "si", "state": "verified"}      # unmoved
     assert sorted(r["_article"][0] for r in added) == ["1102", "1108", "1117"]      # 1117: its row read, no text held
     assert len(state["rows"]) == 3
-    src = __import__("inspect").getsource(flow._write_answer)
+    src = "".join(__import__("inspect").getsource(f) for f in (flow._write_answer, flow._answer_prepare,
+                                                               flow._answer_finish))   # .69: in two halves
     assert src.index("line_anchors(") < src.index("writer_rulings_after_step(state, verified, all_rows, case)")
 
 

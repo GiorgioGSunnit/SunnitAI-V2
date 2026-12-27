@@ -152,7 +152,7 @@ def test_2_the_cache_is_the_answer_s(monkeypatch):
     flow.passage_ctx(ctx_b, state)
     assert ctx_a["passage_cache"] is ctx_b["passage_cache"] is state[flow.PASSAGE_CACHE_KEY]
     src = (HERE.parent / "src" / "rag" / "interactive_flow.py").read_text(encoding="utf-8")
-    body = src[src.index("def _write_answer("):]
+    body = src[src.index("def _answer_prepare("):]      # .69: _write_answer's first half
     assert "state.pop(PASSAGE_CACHE_KEY, None)" in body[:body.index("\ndef ")]       # cleared at each answer's start
 
 

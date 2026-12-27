@@ -2126,6 +2126,9 @@ def derive_role(text: str, rito: str = "", name: str = "") -> Tuple[str, str, st
             return (defending, TASK_WHY["defending"], "") if side == "defending" else (claiming, TASK_WHY["claiming"], "")
         return UNKNOWN, UNKNOWN_DEMAND_WHY, ""
     why = READING_WHY[family]
+    from . import client_line           # 79.19.40.69 (CLIENT_LINE): the reading default logged, not applied
+    if client_line.log_only("derive_role", f"{claiming}: lettura: {why}"):
+        return UNKNOWN, "", ""
     return claiming, f"lettura: {why}", why
 
 

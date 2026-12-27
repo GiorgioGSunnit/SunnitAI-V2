@@ -76,6 +76,7 @@ NEW_CASE_CHARS = 400            # a narrative this long, in an open interaction,
 _REPLY_TOKENS = 600
 
 TOPICS_OFFERED, FRAME_RESTATED, FRAME_CONFIRMED, ANSWERED = "topics_offered", "frame_restated", "frame_confirmed", "answered"
+LINE_OFFERED = "line_offered"   # 79.19.40.69 (LINE_CHOICE): the lines offered, the lawyer's choice awaited (line_choice)
 INSTRUCTION = C.INSTRUCTION
 CONFIRM_LINE = C.CONFIRM_LINE
 ANSWER_TITLES = C.SECTION_TITLES
@@ -7798,11 +7799,16 @@ def settle_client(state: Dict[str, Any], analysis: Dict[str, Any]) -> Tuple[str,
         return "", (known_client_line(state, analysis, known) if known else "")
     facts = _facts(analysis)
     pick = _assumed_party(state, analysis)
+    from . import client_line           # 79.19.40.69 (CLIENT_LINE): the assumed party logged, not applied
+    if pick is not None and client_line.log_only("assumed_party", str(pick.get("name") or "")):
+        pick = None
     # v60d: after a reply that answered a question, never «Non mi hai indicato…» (the assumption is only logged);
     # v60k: a single-shot parere says it every time it is assumed (its first line)
     quiet = bool(state.get("answered_in_reply")) and not single_mode(state)
     if pick is None:
         derived = derived_role(state, analysis) if single_mode(state) and lawyer_method_on() else ""
+        if derived and client_line.log_only("derived_role", derived):      # 79.19.40.69 (CLIENT_LINE)
+            derived = ""
         if derived:             # v79 (C5): the method writes a parere anyway -- from the role derived, said in one line
             _log("client_settled", {"how": "derived_role", "role": derived, "line": not quiet})
             # v79.19.0 (item 4): one sentence for a side read from the facts -- the brief's banner, no question
@@ -8268,7 +8274,58 @@ def write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, Li
             state["timings"]["answer_llm"] = stages.get("total_llm")                        # v79.8 (A5)
 
 
+def resume_answer(state: Dict[str, Any], numbers: Sequence[int], ctx: Dict[str, Any]
+                  ) -> Tuple[str, List[Dict[str, Any]]]:
+    """79.19.40.69 (LINE_CHOICE): the answer's second half on the paused values (line_choice.resume) -- under a stage
+    meter and the method's scope, as write_answer; the choice applied by code first (line_choice.apply)."""
+    from . import lawyer_method, line_choice, stage_meter
+    meter = stage_meter.Meter("answer")
+    with meter.active(), lawyer_method.scope():
+        try:
+            choice = line_choice.record(state).get("choice") or {}
+            _isolated("line_choice_apply", lambda: line_choice.apply(state, ctx, choice))
+            return _answer_finish(state, numbers, ctx)
+        finally:
+            meter.stop()
+            stages = meter.as_log()
+            _log("answer_stages", stages)
+            state.setdefault("timings", {})["answer_stages"] = {k: v for k, v in stages.items() if k.endswith("_s")}
+            state["timings"]["answer_llm"] = stages.get("total_llm")
+
+
 def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, List[Dict[str, Any]]]:
+    """79.19.40.69 (LINE_CHOICE): the answer in two halves -- _answer_prepare (up to the line step, included) and
+    _answer_finish (from step_aside_if_no_line to the writer). With LINE_CHOICE on the lawyer may be offered the lines
+    between them (line_choice.after_step: the offer, ("", []) and the state paused); off: the two halves in a row,
+    as .68's one function. CLIENT_LINE with LINE_CHOICE: a client the frame does not show is asked first
+    (client_line.before_prepare), through the same pause."""
+    from . import line_choice
+    if line_choice.enabled():
+        from . import client_line
+        asked = _isolated("client_line_ask", lambda: client_line.before_prepare(state, numbers), None)
+        if asked is not None:
+            return asked
+    ctx = _answer_prepare(state, numbers)
+    if "done" in ctx:
+        return ctx["done"]
+    if line_choice.enabled():
+        paused = _isolated("line_choice", lambda: line_choice.after_step(state, numbers, ctx), None)
+        if paused is not None:
+            return paused
+    return _answer_finish(state, numbers, ctx)
+
+
+ANSWER_CARRIED = (
+    "all_rows", "alternatives_done", "analysis", "analysis_p", "articles", "asked_blocks", "assumption", "beyond",
+    "cap", "cap_dropped", "case", "client", "dead", "documents", "fit_on", "grounds", "lang", "offence_facts",
+    "offences", "plan", "plan_skipped", "planned", "posture", "records", "refs", "rendered", "rites", "rows",
+    "single", "t0", "tool_rows", "topics", "verified", "who",
+)   # 79.19.40.69: what _answer_prepare hands _answer_finish
+
+
+def _answer_prepare(state: Dict[str, Any], numbers: Sequence[int]) -> Dict[str, Any]:
+    """79.19.40.69: _write_answer up to the line step (included) -- {"done": (text, citations)} when the answer ends
+    there, else its values for _answer_finish (ANSWER_CARRIED)."""
     from .stage_meter import mark
     from . import (defensive_generation as dg, plan_then_write as ptw, render_computed, repetition_guard, rule_quote,
                    text_tidy)
@@ -8294,7 +8351,7 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     analysis = _restored_analysis(state["analysis"])
     topics = [state["topics"][n - 1] for n in numbers if 0 < n <= len(state.get("topics") or [])]
     if not topics:
-        return C.NO_TOPIC_TO_ANSWER, []
+        return {"done": (C.NO_TOPIC_TO_ANSWER, [])}
     mark("grade_chosen")
     t_grade = time.time()
     _isolated("grade_chosen", lambda: grade_chosen(state, topics))         # v60 (G): the chosen topics' rest graded
@@ -8307,6 +8364,9 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     # v79.14.1 (item 1): the client on the intake's side -- never the counterparty (a party the case reads on the other
     # side: its role word, its own threat to sue) unless the user named it (logged: which wins and why)
     moved = _isolated("client_side_check", lambda: client_on_intake_side(state, analysis, client, assumption), None)
+    from . import client_line           # 79.19.40.69 (CLIENT_LINE): the move logged, not applied
+    if moved and client_line.log_only("client_on_intake_side", list(moved)):
+        moved = None
     if moved:
         client, assumption = moved
     if client:                  # v60e: the client's lines for the writer, the chosen topics as they are
@@ -8392,7 +8452,7 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
         keys = fit_removed_keys(state)
         topics = [t for t in topics if t.get("articles") or "articles" not in t]    # one left with no article: gone
         if not topics:
-            return C.NO_TOPIC_TO_ANSWER, []
+            return {"done": (C.NO_TOPIC_TO_ANSWER, [])}
         all_rows = [r for r in all_rows if not (r.get("_article") and _key(r["_article"]) in keys)]
     if state.get("procedural_search"):      # 79.19.40.38 (part 2a): each search article's grade and fit, logged
         from . import read_procedural
@@ -8415,7 +8475,7 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     if records:                 # v60s (1): an offence issue with no offence article left goes, with all its articles
         topics = _isolated("issue_survival", lambda: surviving_issues(state, topics, all_rows, dead), topics) or []
         if not topics:
-            return C.NO_TOPIC_TO_ANSWER, []
+            return {"done": (C.NO_TOPIC_TO_ANSWER, [])}
     if records:                 # v60p: each covered topic's anchor earns its §2 block
         _isolated("anchor_blocks", lambda: anchor_blocks(state, topics))
     rites = _isolated("charge_rites", lambda: charge_rites(state, posture, all_rows), []) or []     # v79.10.3 (C1)
@@ -8462,34 +8522,9 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     articles = dg._source_block(rows, dg._ARTICLE_CHARS)
     mark("plan")
 
-    def page_plan() -> Tuple[Dict[str, Any], Dict[str, Any], bool]:
-        """(the page's plan, the analysis as the sections read it, whether the model made it): ptw.make_plan (its
-        fallback), the chosen topics fixed into it, ptw.for_the_plan, the party, the posture's act, the asks, the gated
-        objections."""
-        issues = plan_inputs(state, analysis, topics, refs)    # v60f (c, M8): the chosen topics, their records, the angle
-        plan_ = _isolated("plan", lambda: ptw.make_plan(case, "", analysis, articles, "", "", rows + tool_rows, {}),
-                          None)
-        planned_ = plan_ is not None
-        if plan_ is None:
-            plan_ = _fallback_plan(state, analysis, topics, _rule_refs(rows, refs))
-        if issues:              # v60f (c): the plan argues the chosen topics, it never selects the issues
-            from . import issue_records
-            fix_log: List[Dict[str, Any]] = []
-            plan_ = issue_records.fix_plan(plan_, issues, fix_log)
-            _log("plan_fixed", {"issues": [i["titolo"] for i in issues], "log": fix_log})
-        for key in (ptw.PLAN_ISSUES_KEY, ptw.PLAN_ANGLE_KEY):
-            analysis.pop(key, None)
-        plan_, analysis_p_ = ptw.for_the_plan(plan_, analysis)
-        plan_ = plan_party(state, plan_, client)        # v60 (D), v79.14.1 (item 1), v79.14.0 (CASE_FRAME)
-        if posture.get("entry"):    # v62: the main line's act and goal from the posture (the default cell: today's)
-            plan_ = posture_mod.apply_plan(plan_, posture, rites)     # v79.10.3 (C1): the riti the charge admits
-            _log("plan_posture", {"atto": plan_.get("atto"), "obiettivo": plan_.get("obiettivo")})
-        blocks = (state.get("intake") or {}).get("requested_blocks") or []
-        if blocks:              # v61: the explicit asks the intake read, passed through (not consumed yet)
-            plan_ = {**plan_, "requested_blocks": blocks}
-        if "obiezioni_norme" not in plan_:
-            plan_ = _isolated("move_gated", lambda: render_computed.move_gated(plan_, analysis_p_)[0], plan_)
-        return plan_, analysis_p_, planned_
+    def page_plan() -> Tuple[Dict[str, Any], Dict[str, Any], bool]:     # 79.19.40.69: _page_plan, the answer's
+        return _page_plan(state, analysis, topics, refs, case, articles, rows, tool_rows, client, posture, rites)
+
     # v79.19.29 (F): with the opinion writer, the page's plan is made only when the opinion path reads it
     # (page_plan_skip) -- else after a failed opinion, for the page (below)
     plan_skipped = _isolated("page_plan_skip", lambda: page_plan_skip(analysis, asked_blocks), "") or ""
@@ -8584,6 +8619,32 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
         mark("analysis_step")
         from . import analysis_step         # a step that raised: the leading line «da determinare», never the old one
         verified = _isolated("analysis_step", lambda: analysis_step_run(state), None) or analysis_step.view(None, None)
+    return {"all_rows": all_rows, "alternatives_done": alternatives_done, "analysis": analysis,
+            "analysis_p": analysis_p, "articles": articles, "asked_blocks": asked_blocks, "assumption": assumption,
+            "beyond": beyond, "cap": cap, "cap_dropped": cap_dropped, "case": case, "client": client, "dead": dead,
+            "documents": documents, "fit_on": fit_on, "grounds": grounds, "lang": lang,
+            "offence_facts": offence_facts, "offences": offences, "plan": plan, "plan_skipped": plan_skipped,
+            "planned": planned, "posture": posture, "records": records, "refs": refs, "rendered": rendered,
+            "rites": rites, "rows": rows, "single": single, "t0": t0, "tool_rows": tool_rows, "topics": topics,
+            "verified": verified, "who": who}
+
+
+def _answer_finish(state: Dict[str, Any], numbers: Sequence[int], ctx: Dict[str, Any]
+                   ) -> Tuple[str, List[Dict[str, Any]]]:
+    """79.19.40.69: _write_answer from step_aside_if_no_line to the writer, on _answer_prepare's values (ctx; after a
+    pause, line_choice.restored: the state's)."""
+    from .stage_meter import mark
+    from . import defensive_generation as dg, plan_then_write as ptw
+    from . import article_pairs, card_checks, distinction_notes
+    (all_rows, alternatives_done, analysis, analysis_p, articles, asked_blocks, assumption, beyond, cap,
+      cap_dropped, case, client, dead, documents, fit_on, grounds, lang, offence_facts, offences, plan,
+      plan_skipped, planned, posture, records, refs, rendered, rites, rows, single, t0, tool_rows, topics, verified,
+      who) = (ctx[k] for k in ANSWER_CARRIED)
+
+    def page_plan() -> Tuple[Dict[str, Any], Dict[str, Any], bool]:
+        return _page_plan(state, analysis, topics, refs, case, articles, rows, tool_rows, client, posture, rites)
+
+    if analysis_flag():
         _isolated("step_aside_if_no_line", lambda: step_aside_if_no_line(state, verified), False)   # v79.19.4 (rule 3)
         from . import established       # 79.19.40.46 (part 3c): the qualification, in the computed part
         qualification = established.printed_qualification(state)
@@ -9013,6 +9074,39 @@ def _write_answer(state: Dict[str, Any], numbers: Sequence[int]) -> Tuple[str, L
     state.setdefault("timings", {})["answer_s"] = round(time.time() - t0, 1)
     _log("answer_timings", {k: v for k, v in state["timings"].items() if k.startswith("answer") or k == "records_link_s"})
     return draft, citations
+
+
+def _page_plan(state: Dict[str, Any], analysis: Dict[str, Any], topics: List[Dict[str, Any]], refs: List[Any],
+               case: str, articles: str, rows: List[Dict[str, Any]], tool_rows: List[Dict[str, Any]], client: str,
+               posture: Dict[str, Any], rites: List[Dict[str, Any]]) -> Tuple[Dict[str, Any], Dict[str, Any], bool]:
+    """(the page's plan, the analysis as the sections read it, whether the model made it): ptw.make_plan (its
+    fallback), the chosen topics fixed into it, ptw.for_the_plan, the party, the posture's act, the asks, the gated
+    objections."""
+    from . import plan_then_write as ptw, posture as posture_mod, render_computed
+    issues = plan_inputs(state, analysis, topics, refs)    # v60f (c, M8): the chosen topics, their records, the angle
+    plan_ = _isolated("plan", lambda: ptw.make_plan(case, "", analysis, articles, "", "", rows + tool_rows, {}),
+                      None)
+    planned_ = plan_ is not None
+    if plan_ is None:
+        plan_ = _fallback_plan(state, analysis, topics, _rule_refs(rows, refs))
+    if issues:              # v60f (c): the plan argues the chosen topics, it never selects the issues
+        from . import issue_records
+        fix_log: List[Dict[str, Any]] = []
+        plan_ = issue_records.fix_plan(plan_, issues, fix_log)
+        _log("plan_fixed", {"issues": [i["titolo"] for i in issues], "log": fix_log})
+    for key in (ptw.PLAN_ISSUES_KEY, ptw.PLAN_ANGLE_KEY):
+        analysis.pop(key, None)
+    plan_, analysis_p_ = ptw.for_the_plan(plan_, analysis)
+    plan_ = plan_party(state, plan_, client)        # v60 (D), v79.14.1 (item 1), v79.14.0 (CASE_FRAME)
+    if posture.get("entry"):    # v62: the main line's act and goal from the posture (the default cell: today's)
+        plan_ = posture_mod.apply_plan(plan_, posture, rites)     # v79.10.3 (C1): the riti the charge admits
+        _log("plan_posture", {"atto": plan_.get("atto"), "obiettivo": plan_.get("obiettivo")})
+    blocks = (state.get("intake") or {}).get("requested_blocks") or []
+    if blocks:              # v61: the explicit asks the intake read, passed through (not consumed yet)
+        plan_ = {**plan_, "requested_blocks": blocks}
+    if "obiezioni_norme" not in plan_:
+        plan_ = _isolated("move_gated", lambda: render_computed.move_gated(plan_, analysis_p_)[0], plan_)
+    return plan_, analysis_p_, planned_
 
 
 def _row_text(row: Dict[str, Any]) -> str:
@@ -14224,6 +14318,16 @@ def single_shot(message: str, lang: str = "it", request: str = "", intake: Optio
     t1 = time.time()
     state["state"] = FRAME_CONFIRMED
     text, citations = write_answer(state, numbers)
+    from . import line_choice
+    if line_choice.enabled() and line_choice.pending(state):   # 79.19.40.69: the lines offered, the answer paused
+        return line_choice.offer_result(state, t0)
+    return single_shot_done(state, text, citations, numbers, t0, t1)
+
+
+def single_shot_done(state: Dict[str, Any], text: str, citations: List[Dict[str, Any]], numbers: Sequence[int],
+                     t0: float, t1: float) -> Dict[str, Any]:
+    """single_shot after write_answer (79.19.40.69: also after line_choice.resume) -- the act, the request line, the
+    state answered, the timings, the interaction, the article citations."""
     if state.get("request_form") == FORM_ATTO and "act_material" in state:
         from . import act_drafting       # 79.19.40.37 (REQUEST_TYPES, step 3): the brief and the act chosen, no opinion
         return act_drafting.prepared(state, time.time() - t0, act_path=True)       # 79.19.40.52: the act asked
@@ -15217,6 +15321,11 @@ def follow_up(message: str, state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     phase = state.get("state")
     if is_new_case(message):
         return None
+    if phase == LINE_OFFERED:           # 79.19.40.69 (LINE_CHOICE): the lawyer's reply to the lines offered
+        from . import line_choice
+        done = _isolated("line_choice_reply", lambda: line_choice.reply(message, state, t0), None)
+        if done is not None:
+            return done
     from . import followup, intake
     # 79.19.40 (FOLLOWUP_NARROW): after an opinion with a working set, every later message is a turn on it -- a named
     # article too (in the set: its text; not in it: retrieval for the question, followup_expand)

@@ -941,6 +941,11 @@ def present(facts: Optional[Dict[str, Any]]) -> Optional[Tuple[str, Tuple[dt.dat
     """(what, interval) of the case's present: its own present_date, else TODAY_ENV (tests, benches), else
     None -- the real today is never assumed."""
     parsed = parse_date((facts or {}).get("present_date", ""))
+    from .feature_flags import enabled as _enabled
+    if _enabled("INTERVALS_COMPUTED", False):   # 79.19.40.69: the writer's reference date (opinion_writer.reference_date)
+        if parsed and parsed[0] == parsed[1]:
+            return "data attuale del caso", (parsed[0], parsed[1])
+        return "data della richiesta", (reply_today(),) * 2
     if parsed:
         return "data attuale del caso", (parsed[0], parsed[1])
     value = (os.getenv(TODAY_ENV) or "").strip()

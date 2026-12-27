@@ -161,7 +161,7 @@ def test_the_stage_call_records_the_name_of_the_llm_call_line():
 def test_single_shot_runs_in_a_session_and_the_line_is_logged_only_with_one(monkeypatch):
     from src.rag import interactive_flow as flow
     assert getattr(flow.single_shot, "__wrapped__", None) is not None
-    assert "single_shot_timings(state, t0, t1)" in inspect.getsource(flow.single_shot)
+    assert "single_shot_timings(state, t0, t1)" in inspect.getsource(flow.single_shot_done)     # .69: the tail
     logged = []
     monkeypatch.setattr(flow, "_log", lambda event, data=None, *a, **k: logged.append((event, data, k)))
     assert flow.stage_calls_log() is None and logged == []

@@ -1646,9 +1646,10 @@ def request_kwargs() -> Dict[str, Any]:
     """The call's bind kwargs: temperature 0, the reply's budget, thinking off (applicability.request_kwargs').
     79.19.40.17 (part B2): the graders' sampling (deterministic_calls.sampling: temperature 0 and the fixed seed under
     DETERMINISTIC_CALLS)."""
-    from . import deterministic_calls
-    return {"temperature": 0, **deterministic_calls.sampling(0), "max_tokens": int(config().get("max_tokens") or 1500),
-            "extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}
+    from . import client_line, deterministic_calls
+    return client_line.frame_kwargs({"temperature": 0, **deterministic_calls.sampling(0),
+                                     "max_tokens": int(config().get("max_tokens") or 1500),
+                                     "extra_body": {"chat_template_kwargs": {"enable_thinking": False}}})  # .69
 
 
 def _default_call(messages: List[Any], kwargs: Dict[str, Any]) -> str:

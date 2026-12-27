@@ -363,7 +363,7 @@ def test_3_the_drafted_act_opens_with_the_line(states_on, monkeypatch):
 
 
 def test_3_single_shot_puts_it_first_never_the_model():
-    src = inspect.getsource(flow.single_shot)
+    src = inspect.getsource(flow.single_shot) + inspect.getsource(flow.single_shot_done)     # .69: its tail
     at = src.index("request_blueprint.request_line(")
     assert src.index("act_drafting.named_section") < at < src.index('state["last_answer"]')
     assert "states_request_on()" in src

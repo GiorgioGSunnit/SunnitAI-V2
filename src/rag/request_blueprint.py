@@ -861,6 +861,9 @@ def settle_role(state: Dict[str, Any], text: Optional[str] = None) -> Optional[D
             role, by, why = (defending if task == "defending" else claiming), BY_TASK, task
         else:
             role, by, why = claiming, BY_READING, "nessuna azione contro il cliente risulta dal testo"
+            from . import client_line   # 79.19.40.69 (CLIENT_LINE): the reading default logged, not applied
+            if client_line.log_only("settle_role", f"{role}: {why}"):
+                return None
     side = SIDE_DEFENCE if role == defending else SIDE_CLAIM
     intake_side = SIDE_DEFENCE if was in DEFENCE_WORDS else SIDE_CLAIM if was in CLAIM_WORDS else ""
     read_by = (BY_TEXT, BY_CONVICTION, BY_NUMBERS)
