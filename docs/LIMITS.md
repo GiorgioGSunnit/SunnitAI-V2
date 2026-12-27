@@ -913,6 +913,27 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **Suggestions from retrieval's ranking, client rule, term check (79.19.40.71; LINE_RANKED, CLIENT_LINE, INTERVALS_COMPUTED; all off).**
+  - **The ranked offer is only as good as the ranking.** LINE_RANKED offers what retrieval ranked and graded 3, and the
+    line step's lead and subordinates; an article ranked low or graded 2 is not offered unless the step chose it. The
+    «charged» group of L1 is read from the subordinates' road («addebito definito»); a charge the step holds otherwise
+    is not grouped. The only filter is the penal one (not an offence in a penal frame): in a civil case a procedural or
+    remedy article can be a line, as asked.
+  - **The client rule reads names, not reference.** A sentence with the marker passes when it names no other known
+    party by a capitalised name. A party the frame and the facts both miss, named in the sentence, is not seen; a
+    party the facts list only by a description («la banca mutuante») is no name; with no party known at all the rule
+    does not pass.
+  - **What the term check will not catch.** It reads only: one term written as «entro / nel termine di / termine di»
+    with a number (digits, or the words it knows: uno to dodici, quindici, diciotto, venti, ventiquattro, trenta,
+    trentasei, quaranta, quarantacinque, sessanta, novanta, centoventi, centottanta) and giorni / mesi / anni; exactly
+    two dates in the same paragraph (a list item is its own paragraph), both events of the INTERVALLI block (the
+    reference date is not an event); one claim word (rispettato, osservato, tempestivo, decorso, scaduto, spirato,
+    tardivo, «oltre il termine», with «non» read). It does not catch: a term without a number («termine annuale»,
+    «termine breve»), a term in one paragraph and the dates in another, dates the writer moved or rewrote to a day the
+    case does not give, a term counted from an event the paragraph does not date, terms in «giorni liberi» or with a
+    suspension, a paragraph with two terms or three dates, a claim with no claim word («la richiesta è valida»), a
+    conclusion drawn elsewhere in the opinion, and the procedural section itself (code's text, not checked). It counts
+    calendar days and months from the earlier date and never decides which event starts the term.
 - **Fixes to the line-choice slice (79.19.40.70; CLIENT_LINE, LINE_WIDE, LINE_CHOICE, PROCEDURAL_NOTE; all off).**
   - **The assistance marker reads words, not reference.** «Refers to the client» is decided by the frame: the client
     alone on the client's side among the frame's parties, and no other party (the frame's or the facts' extraction's)

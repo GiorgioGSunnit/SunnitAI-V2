@@ -5,7 +5,9 @@ _answer_finish, from step_aside_if_no_line to the writer). With the switch on, a
 stops between them (after_step):
 
   Offer. The lines come from the wide plan (line_wide, LINE_WIDE) or, with it off or failed, from today's step (its
-    lead and up to two subordinates: old_step_lines). The offer is text written by code (offer_text, «bozza» rows of
+    lead and up to two subordinates: old_step_lines); 79.19.40.71 (LINE_RANKED, under LINE_CHOICE): by code from
+    retrieval's ranking, no model call and no LINE_WIDE call -- the step's lead with its charged articles, the grade-3
+    records by rank (three at most), the step's subordinates; four lines at most (ranked_lines). The offer is text written by code (offer_text, «bozza» rows of
     copy_export) in a colleague's voice: each line its article(s), rubrica and one sentence of the case quoted as the
     case writes it (the sentence's id checked against the case's sentences; none found: no quote). The same lines as
     interaction.questions[{id: "linea", kind: "linea", choices: [{id, label, articles, sentence}], free_text: true}]
@@ -54,13 +56,19 @@ MAX_LINES = 3
 MIN_LINES = 2                       # 79.19.40.70 (2): fewer from the plan -- topped up from today's step
 MAX_ARTICLES = 3                    # main plus two (writer_plan.OUTCOMES_MAX)
 SOURCE_WIDE, SOURCE_OLD, SOURCE_FALLBACK = "wide", "old_step", "fallback"
+RANKED_FLAG = "LINE_RANKED"         # 79.19.40.71 (1): the offer built by code from retrieval's ranking, no model call
+SOURCE_RANKED = "ranked"
+RANKED_MAX_LINES = 4
+RANKED_GRADE3 = 3                   # the grade-3 articles taken by rank, at most
+FROM_LEAD, FROM_GRADE3, FROM_SUB = "lead", "grade 3 by rank", "subordinate"
+NOT_OFFERED_NON_OFFENCE = "non è un reato (quadro penale)"                                          # «bozza»
 HOW_CLICKED, HOW_TYPED, HOW_SKIPPED, HOW_DEFAULT = "clicked", "typed", "skipped", "default"
 STATUS_OFFERED, STATUS_ASKED_AGAIN, STATUS_CLIENT, STATUS_CHOSEN = "offered", "asked_again", "client_asked", "chosen"
 _MEMORY: Dict[str, Tuple[float, Dict[str, Any]]] = {}       # token -> (when, the paused answer's values)
 _MEMORY_MAX = 64
 
 # the offer, in a colleague's voice («bozza»: copy_export rows)
-COUNT_WORDS = {1: "una linea", 2: "due linee", 3: "tre linee"}                                    # «bozza»
+COUNT_WORDS = {1: "una linea", 2: "due linee", 3: "tre linee", 4: "quattro linee"}                                    # «bozza»
 OFFER_HEAD = "Il caso può reggersi su {count}."                                                   # «bozza»
 OFFER_ONLY = "È {line}"                                                                           # «bozza»
 OFFER_FIRST = "La prima è {line}"                                                                 # «bozza»
@@ -85,6 +93,8 @@ WRITER_RULE = (                                                                 
     "visibile accanto all'articolo. Se è indicata una conclusione, il parere argomenta verso quella conclusione.")
 
 _ORDINALS = {"prima": 1, "primo": 1, "seconda": 2, "secondo": 2, "terza": 3, "terzo": 3}
+_FOURTH_RE = re.compile(r"(?:^|\bla\s+|\bil\s+|\blinea\s+)(quarta|quarto)\b", re.IGNORECASE)    # 79.19.40.71: 4 lines
+_FOURTH_BARE_RE = re.compile(r"^\s*(?:la\s+)?(?:quarta|quarto)(?:\s+linea)?[\s.!]*$", re.IGNORECASE)
 _CLICK_RE = re.compile(r"^\s*linea\s*:\s*L([1-9])\s*$", re.IGNORECASE)
 _NUMBER_RE = re.compile(r"^\s*(?:la\s+)?(?:linea\s+)?(?:L|n\.\s*)?([1-9])\b(?!\s*(?:c\.|cod|d\.|l\.|legge|del))",
                         re.IGNORECASE)
@@ -100,6 +110,12 @@ _CONCLUSION_RE = re.compile(r"\bconclusion[ei]\b(?:\s+(?:indicata|voluta|cercata
 def enabled() -> bool:
     from . import feature_flags
     return feature_flags.enabled(FLAG, False)
+
+
+def ranked() -> bool:
+    """79.19.40.71 (1): LINE_RANKED, under LINE_CHOICE."""
+    from . import feature_flags
+    return enabled() and feature_flags.enabled(RANKED_FLAG, False)
 
 
 def _log(data: Dict[str, Any]) -> None:
@@ -208,13 +224,143 @@ def old_step_lines(state: Dict[str, Any], verified: Optional[Dict[str, Any]]) ->
     return [{"articles": [a], "sentence": fit_sentence(state, a), "why": ""} for a in arts]
 
 
+def _fit_ids(state: Dict[str, Any], article: str) -> List[str]:
+    """The case sentence ids the fit's judgment of the article cites (analysis_step.fit_checks), in its order."""
+    from . import analysis_step
+    from . import interactive_flow as flow
+    try:
+        key = flow._key(flow._parse_label(article))
+    except Exception:           # noqa: BLE001
+        return []
+    return [str(x) for x in (analysis_step.fit_checks(state).get(key) or {}).get("cita_fatti") or [] if str(x).strip()]
+
+
+def _rank_lookup(state: Dict[str, Any]):
+    """label -> the rank article_trace records (fit_not_veto.ranks: the place in «retrieved», else «retrieval_top»)."""
+    from . import fit_not_veto
+    from . import interactive_flow as flow
+    rank = fit_not_veto.ranks(state)
+    by_key: Dict[Any, Any] = {}
+    for label, r in rank.items():
+        try:
+            by_key.setdefault(flow._key(flow._parse_label(label)), r)
+        except Exception:       # noqa: BLE001 -- an unparseable label: no rank
+            continue
+
+    def of(label: str) -> Optional[int]:
+        r = rank.get(" ".join(str(label).split()))
+        if r is None:
+            try:
+                r = by_key.get(flow._key(flow._parse_label(label)))
+            except Exception:   # noqa: BLE001
+                r = None
+        return r if isinstance(r, int) else None
+    return of
+
+
+def _grade_of(state: Dict[str, Any], label: str) -> Optional[int]:
+    rec = (state.get("records") or {}).get(label)
+    try:
+        return int(rec["grade"]) if isinstance(rec, dict) and rec.get("grade") is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def ranked_lines(state: Dict[str, Any], verified: Optional[Dict[str, Any]],
+                 skipped: Optional[List[Dict[str, str]]] = None) -> List[Dict[str, Any]]:
+    """79.19.40.71 (1, LINE_RANKED): the lines by code, no model call. L1 the line step's lead with the subordinates the
+    step took by the settled charge's road («addebito definito»: tied to it as charged; at most MAX_ARTICLES); then the
+    grade-3 records (live, not dropped) in the order of the rank article_trace records, any already listed skipped, at
+    most RANKED_GRADE3; then the step's other subordinates while there is room; at most RANKED_MAX_LINES, one article
+    per line but L1's charged group. In a penal frame an article that is not an offence is not offered (skipped: each
+    {articolo, why}); no other filter. Each line one case sentence: the first of the ids the fit cited for its articles
+    that is a case sentence not used by an earlier line; none -- no sentence (article and rubrica only). Each line its
+    «from» (FROM_LEAD / FROM_GRADE3 / FROM_SUB), «rank» and «grade»."""
+    from . import analysis_step as A, case_frame, line_step as LS
+    analysis = (verified or {}).get("analysis") or {}
+    held = case_frame.held(state) if case_frame.enabled() else None
+    frame = case_frame._frame(held) if held else {}
+    penal = bool(frame) and A.penal_frame(frame)
+    skipped = skipped if skipped is not None else []
+
+    def ok(label: str) -> bool:
+        if penal and not LS.offence(label):
+            skipped.append({"articolo": label, "why": NOT_OFFERED_NON_OFFENCE})
+            return False
+        return True
+
+    rank_of = _rank_lookup(state)
+    listed: List[str] = []
+
+    def known(label: str) -> bool:
+        return any(A.same_article(label, x) for x in listed)
+
+    groups: List[Tuple[List[str], str]] = []
+    lead = str((analysis.get("linea_principale") or {}).get("articolo") or "")
+    subs = [s for s in (analysis.get(A.SUBORDINATES) or ([analysis["linea_subordinata"]]
+                                                         if analysis.get("linea_subordinata") else [])) if s]
+    settled = str((LS.config().get("roads") or {}).get("settled_charge") or "addebito definito")
+    charged = [str(s.get("articolo") or "") for s in subs if str(s.get("strada") or "") == settled]
+    if lead and lead != A.LINE_UNDETERMINED:
+        group = [a for a in [lead] + charged if a and ok(a)]
+        group = list(dict.fromkeys(group))[:MAX_ARTICLES]
+        if group:
+            groups.append((group, FROM_LEAD))
+            listed += group
+    records = state.get("records") or {}
+    grade3 = [str(label) for label, rec in records.items()
+              if isinstance(rec, dict) and not rec.get("dropped") and _grade_of(state, label) == 3]
+    grade3.sort(key=lambda x: (rank_of(x) is None, rank_of(x) or 0, x))
+    taken = 0
+    for label in grade3:
+        if taken >= RANKED_GRADE3 or len(groups) >= RANKED_MAX_LINES:
+            break
+        if known(label) or not ok(label):
+            continue
+        groups.append(([label], FROM_GRADE3))
+        listed.append(label)
+        taken += 1
+    for s in subs:
+        label = str(s.get("articolo") or "")
+        if len(groups) >= RANKED_MAX_LINES:
+            break
+        if not label or known(label) or not ok(label):
+            continue
+        groups.append(([label], FROM_SUB))
+        listed.append(label)
+    used: set = set()
+    out: List[Dict[str, Any]] = []
+    for arts, src in groups:
+        sentence = None
+        for a in arts:
+            for sid in _fit_ids(state, a):
+                got = case_sentence(state, sid) if sid not in used else None
+                if got:
+                    sentence = got
+                    break
+            if sentence:
+                break
+        if sentence:
+            used.add(sentence["id"])
+        out.append({"articles": arts, "sentence": sentence, "why": "", "from": src,
+                    "rank": rank_of(arts[0]), "grade": _grade_of(state, arts[0])})
+    return out
+
+
 def offered_lines(state: Dict[str, Any], ctx: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], str, Dict[str, Any]]:
-    """(the lines, their source, the wide plan's record) -- LINE_WIDE's plan, else (off, or failed) today's step."""
+    """(the lines, their source, the wide plan's record) -- LINE_WIDE's plan, else (off, or failed) today's step.
+    79.19.40.71 (1): with LINE_RANKED on, ranked_lines (no LINE_WIDE call), at most RANKED_MAX_LINES."""
     from . import line_wide
     meta: Dict[str, Any] = {}
     lines: List[Dict[str, Any]] = []
     source = SOURCE_OLD
-    if line_wide.enabled():
+    is_ranked = ranked()
+    if is_ranked:
+        skipped: List[Dict[str, str]] = []
+        lines = ranked_lines(state, ctx.get("verified"), skipped)
+        source = SOURCE_RANKED
+        meta = {"not_offered": skipped} if skipped else {}
+    elif line_wide.enabled():
         got = line_wide.plan(state, ctx)
         meta = {k: v for k, v in got.items() if k != "lines"}
         if got.get("lines"):
@@ -223,7 +369,7 @@ def offered_lines(state: Dict[str, Any], ctx: Dict[str, Any]) -> Tuple[List[Dict
             source = SOURCE_FALLBACK
     if not lines:
         lines = old_step_lines(state, ctx.get("verified"))
-    elif len(lines) < MIN_LINES:     # 79.19.40.70 (2): the plan's lines topped up from today's step, distinct articles
+    elif len(lines) < MIN_LINES and not is_ranked:     # 79.19.40.70 (2): the plan's lines topped up from today's step, distinct articles
         have = {a for x in lines for a in x["articles"]}
         for x in old_step_lines(state, ctx.get("verified")):
             if len(lines) >= MIN_LINES:
@@ -242,10 +388,11 @@ def offered_lines(state: Dict[str, Any], ctx: Dict[str, Any]) -> Tuple[List[Dict
     labels = [a for x in lines for a in x["articles"]]
     rub = rubriche_of(state, ctx.get("all_rows") or [], labels)
     out = []
-    for i, x in enumerate(lines[:MAX_LINES], 1):
+    for i, x in enumerate(lines[:RANKED_MAX_LINES if is_ranked else MAX_LINES], 1):
         arts = list(dict.fromkeys(x["articles"]))[:MAX_ARTICLES]
         out.append({"id": f"L{i}", "articles": arts, "rubriche": {a: rub[a] for a in arts if a in rub},
-                    "sentence": x.get("sentence"), "fact": x.get("fact") or "", "why": x.get("why") or ""})
+                    "sentence": x.get("sentence"), "fact": x.get("fact") or "", "why": x.get("why") or "",
+                    **({k: x.get(k) for k in ("from", "rank", "grade")} if "from" in x else {})})
     return out, source, meta
 
 
@@ -385,7 +532,8 @@ def after_step(state: Dict[str, Any], numbers: Sequence[int], ctx: Dict[str, Any
                   "numbers": list(numbers), "token": _remember(ctx), "carry": carry_of(ctx),
                   "prepare_s": round(time.time() - float(ctx.get("t0") or time.time()), 1),
                   **({"wide": meta} if meta else {})}
-    _log({"step": "offered", "source": source, "lines": [{k: x.get(k) for k in ("id", "articles", "sentence")}
+    _log({"step": "offered", "source": source, "lines": [{k: x.get(k) for k in ("id", "articles", "sentence")
+                                                           + (("from", "rank", "grade") if "from" in x else ())}
                                                           for x in lines], **({"wide": meta} if meta else {})})
     return "", []
 
@@ -431,6 +579,8 @@ def read_reply(message: str, lines: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
         m = _ORDINAL_RE.search(msg)
         if m and f"L{_ORDINALS[m.group(1).lower()]}" in ids:
             line = f"L{_ORDINALS[m.group(1).lower()]}"
+    if not line and "L4" in ids and _FOURTH_RE.search(msg):        # 79.19.40.71: a fourth line (LINE_RANKED)
+        line = "L4"
     if not line and _PROCEED_RE.match(msg) and ids:
         line = ids[0]
     refs = [r for r in citations.article_refs(msg) if len(r) == 2]
@@ -442,7 +592,7 @@ def read_reply(message: str, lines: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     c = _CONCLUSION_RE.search(msg)
     if c:
         out["conclusion"] = " ".join((c.group(1) or c.group(2) or "").split()).strip()
-    bare = bool(_BARE_RE.match(msg))
+    bare = bool(_BARE_RE.match(msg)) or ("L4" in ids and bool(_FOURTH_BARE_RE.match(msg)))
     # 79.19.40.70: a reply that is only article references carries no words of the lawyer's (the k1 block read
     # «art. 2041 c.c. — art. 2041 c.c.»)
     out["words"] = "" if bare or (arts and refs_only(msg)) else msg

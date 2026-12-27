@@ -86,13 +86,13 @@ def test_the_assistance_marker_shows_the_client_the_sentence_refers_to(monkeypat
     assert CL.writer_line(st) == f"ASSISTITO: Banca Gamma, parte attrice — dal caso: «{' '.join(S3.split())}»"
 
 
-@pytest.mark.parametrize("parti", [
-    [{"nome": "Banca Gamma", "lato": "cliente"}, {"nome": "Tizio Neri", "lato": "cliente"}],     # two on its side
-    [],                                                                                             # no parties
+@pytest.mark.parametrize("parti, passed", [
+    ([{"nome": "Banca Gamma", "lato": "cliente"}, {"nome": "Tizio Neri", "lato": "cliente"}], True),  # two on its side
+    ([], False),                                                                                    # no parties
 ])
-def test_the_marker_needs_the_client_alone_on_its_side(parti):
-    rec = CL.check(_bank_state(parti=parti))
-    assert not rec["passed"] and rec["why"] == CL.WHY_NOT_SHOWN
+def test_the_marker_needs_the_client_alone_on_its_side(parti, passed):
+    rec = CL.check(_bank_state(parti=parti))     # 79.19.40.71 (2): the frame's side is no longer read; no party known
+    assert rec["passed"] is passed and (rec["rule"] == CL.RULE_SIGNAL if passed else rec["why"] == CL.WHY_NOT_SHOWN)
 
 
 def test_the_marker_fails_when_the_sentence_names_another_party():

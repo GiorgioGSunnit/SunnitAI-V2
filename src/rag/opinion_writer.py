@@ -4626,6 +4626,10 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     if text:                    # 79.19.40.42 (part 3c): a heading left with nothing under it goes, as in the acts
         from . import act_drafting
         text = act_drafting.heading_tidy(text, log)
+    if iv_block and text:               # 79.19.40.71 (3, INTERVALS_COMPUTED): a term said against the computed interval
+        text, notes71 = intervals.term_notes(text, state)          # -- the paragraph kept, a visible note appended
+        if notes71:
+            log["term_notes"] = notes71
     log["removals"] = removal_entries(log)         # 79.19.40.14 (item 4a): one line per removal, with the session
     log_removals(log["removals"])
     out_cover = {**coverage(text, to_cover), "asked": bool(cover)}          # 79.19.40.30 (part 2)

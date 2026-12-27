@@ -125,23 +125,29 @@ def _signal(quote: str) -> bool:
     return any(re.search(rf"\b{re.escape(stem)}", q) for stem in stems)
 
 
+def _proper(name: str) -> bool:
+    """79.19.40.71 (2): the party is named by a name -- a word of three letters or more written with a capital
+    («Tizio», «Banca Alfa»), not a description («l'istituto di credito», «il candidato»)."""
+    return any(w[:1].isupper() for w in re.findall(r"[^\W\d_]{3,}", str(name or "")))
+
+
 def _refers_to_client(quote: str, name: str, frame: Dict[str, Any], state: Optional[Dict[str, Any]] = None) -> bool:
-    """79.19.40.70 (1): the marked sentence refers to the frame's client -- the frame lists the client among its parties
-    on the client's side and no other there, and no other party (the frame's, or the facts' extraction's) is named in
-    the sentence. A frame with no parties: not shown."""
+    """The marked sentence refers to the frame's client: it names no party other than the client by name (the frame's
+    parties and the facts' extraction's; a party named only by a description is no name: _proper). 79.19.40.71 (2):
+    the frame's own side is not read (.70 asked the client to be the only party on the client's side; k2 r0871 failed on
+    the facts' «l'istituto di credito», the client by its description). No party known at all (neither the frame nor
+    the facts list one): not shown."""
     from . import interactive_flow as flow
     same = lambda a, b: _name_in(a, b) or _name_in(b, a)       # noqa: E731
-    parties = [p for p in frame.get("parti") or [] if isinstance(p, dict) and str(p.get("nome") or "").strip()]
-    own_side = [p for p in parties if p.get("lato") == "cliente"]
-    if not own_side or not all(same(p["nome"], name) for p in own_side):
-        return False
-    names = [p["nome"] for p in parties]
+    names = [str(p.get("nome") or "") for p in frame.get("parti") or [] if isinstance(p, dict)]
     try:
         facts = flow._facts(flow._restored_analysis((state or {}).get("analysis") or {}))
         names += [str(p.get("name") or "") for p in facts.get("parties") or [] if isinstance(p, dict)]
     except Exception:           # noqa: BLE001 -- no facts: the frame's parties only
         pass
-    return not any(n.strip() and not same(n, name) and _name_in(n, quote) for n in names)
+    if not [n for n in names if n.strip()]:
+        return False            # no party known: nothing to show that the sentence names no other
+    return not any(n.strip() and _proper(n) and not same(n, name) and _name_in(n, quote) for n in names)
 
 
 def check(state: Dict[str, Any]) -> Dict[str, Any]:

@@ -569,9 +569,9 @@ def test_the_dates_of_a_sentence():
 
 def test_the_spans():
     a, b = (dt.date(2030, 3, 3),) * 2, (dt.date(2031, 6, 15),) * 2
-    assert IV.span(a, b) == "469 giorni, pari a 15 mesi interi e 1 anni interi"
+    assert IV.span(a, b) == "1 anno, 3 mesi e 12 giorni (469 giorni): più di un anno"     # 79.19.40.71 (3): the wording
     got = IV.span(a, (dt.date(2031, 6, 1), dt.date(2031, 6, 30)))
-    assert got.startswith("tra 455 e 484 giorni, tra 14 e 15 mesi interi")
+    assert got.startswith("tra 1 anno, 2 mesi e 29 giorni (455 giorni) e 1 anno, 3 mesi e 27 giorni (484 giorni)")
 
 
 def test_the_block_and_the_present_aligned(monkeypatch, logs):
@@ -582,8 +582,8 @@ def test_the_block_and_the_present_aligned(monkeypatch, logs):
     monkeypatch.setenv("INTERVALS_COMPUTED", "true")
     text = IV.block(st)
     assert text.splitlines()[0] == "INTERVALLI (calcolati):"
-    assert "- dal 3 marzo 2030 (S1) alla data di riferimento (10 gennaio 2032): 678 giorni, pari a 22 mesi interi " \
-           "e 1 anni interi" in text
+    assert "- dal 3 marzo 2030 (S1) alla data di riferimento (10 gennaio 2032): 1 anno, 10 mesi e 7 giorni " \
+           "(678 giorni): più di un anno" in text           # 79.19.40.71 (3): the wording
     assert st["intervals"]["reference"] == "2032-01-10"
     assert fs.present({"present_date": "marzo 2031"}) == ("data della richiesta", (dt.date(2032, 1, 10),) * 2)
     assert fs.present({"present_date": "5 marzo 2031"})[0] == "data attuale del caso"
