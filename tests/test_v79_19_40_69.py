@@ -482,7 +482,7 @@ def test_the_client_shown_by_the_case(monkeypatch):
 
 @pytest.mark.parametrize("cliente, why", [
     ({"nome": "Alfa Rossi", "citazione": "Assisto Alfa Rossi nel giudizio."}, CL.WHY_NOT_VERBATIM),
-    ({"nome": "Gamma Verdi", "citazione": "Assisto Alfa Rossi, che vuole essere risarcita."}, CL.WHY_NAME_OUTSIDE),
+    ({"nome": "Gamma Verdi", "citazione": "Assisto Alfa Rossi, che vuole essere risarcita."}, CL.WHY_NOT_SHOWN),
     ({"nome": "Alfa Rossi", "citazione": ""}, CL.WHY_NO_QUOTE),
     (None, CL.WHY_NO_CLIENT),
 ])
@@ -492,7 +492,8 @@ def test_the_client_check_fails(monkeypatch, cliente, why):
     rec = CL.check(st)
     assert not rec["passed"] and rec["why"] == why
     monkeypatch.setenv("CLIENT_LINE", "true")
-    assert CL.writer_line(st) == "ASSISTITO: non accertato"
+    # 79.19.40.70 (1): a frame with a client the check could not show, nobody asked -- no line, never «non accertato»
+    assert CL.writer_line(st) == ("" if cliente else "ASSISTITO: non accertato")
 
 
 def test_the_frame_call_reasons_only_with_the_switch(monkeypatch):

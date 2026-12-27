@@ -19,7 +19,7 @@ from __future__ import annotations
 import logging
 import re
 import time
-from typing import Any, Dict, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +37,14 @@ WHY_NO_CLIENT = "il quadro non indica il cliente"
 WHY_NO_QUOTE = "nessuna frase citata"
 WHY_NOT_VERBATIM = "la frase non è nel testo"
 WHY_NAME_OUTSIDE = "il nome non è nella frase"
+WHY_NOT_SHOWN = "nessuna frase porta il nome del cliente o un segno di assistenza riferito a lui"     # 79.19.40.70
+# 79.19.40.70 (1): the rule that passed the check, logged
+RULE_NAME, RULE_SIGNAL = "nome", "segno di assistenza"
+# 79.19.40.70 (1): beside data/case_frame.json «client_signals» (word beginnings), these phrases mark the assistance
+ASSIST_PHRASES = ("si rivolge", "si rivolgono", "si rivolgeva", "assunte le vesti")
+NOT_SET_SAID = ("Non avendo un'indicazione su chi assisti, il parere è scritto senza un assistito accertato: "
+                "indicamelo e lo aggiorno.")                                                          # «bozza» (79.19.40.70)
+HOW_ASKED_UNSET = "non accertato dopo la domanda"
 _QUOTES = str.maketrans({"’": "'", "‘": "'", "`": "'", "“": '"', "”": '"', "«": '"', "»": '"'})
 
 
@@ -88,12 +96,64 @@ def _name_in(name: str, quote: str) -> bool:
     return bool(words) and all(re.search(rf"\b{re.escape(w)}\b", q) for w in words)
 
 
+def _quotes(cli: Dict[str, Any]) -> List[str]:
+    """79.19.40.70 (1): the frame's client sentences -- «citazione» a list (the frame's own form) or one string; with
+    none, its «perche». Each with its enclosing quote marks and spaces taken off."""
+    raw = cli.get("citazione")
+    items = raw if isinstance(raw, (list, tuple)) else [raw] if raw else []
+    if not [x for x in items if str(x or "").strip()]:
+        items = [cli.get("perche")] if cli.get("perche") else []
+    out = [" ".join(str(x or "").split()).strip(" «»“”\"'") for x in items]
+    return list(dict.fromkeys(x for x in out if x))
+
+
+def _role_text(raw: Any) -> str:
+    """79.19.40.70 (1): the frame's «ruolo» -- its «valore» when a dict (the frame's verified form), else the text."""
+    if isinstance(raw, dict):
+        raw = raw.get("valore") or raw.get("intake") or ""
+    return " ".join(str(raw or "").replace("_", " ").split())
+
+
+def _signal(quote: str) -> bool:
+    """79.19.40.70 (1): the sentence carries an assistance marker -- a word beginning with one of case_frame's
+    «client_signals», or one of ASSIST_PHRASES."""
+    from . import case_frame
+    q = _fold(quote)
+    if any(p in q for p in ASSIST_PHRASES):
+        return True
+    stems = [str(x).lower() for x in case_frame.config().get("client_signals") or [] if str(x).strip()]
+    return any(re.search(rf"\b{re.escape(stem)}", q) for stem in stems)
+
+
+def _refers_to_client(quote: str, name: str, frame: Dict[str, Any], state: Optional[Dict[str, Any]] = None) -> bool:
+    """79.19.40.70 (1): the marked sentence refers to the frame's client -- the frame lists the client among its parties
+    on the client's side and no other there, and no other party (the frame's, or the facts' extraction's) is named in
+    the sentence. A frame with no parties: not shown."""
+    from . import interactive_flow as flow
+    same = lambda a, b: _name_in(a, b) or _name_in(b, a)       # noqa: E731
+    parties = [p for p in frame.get("parti") or [] if isinstance(p, dict) and str(p.get("nome") or "").strip()]
+    own_side = [p for p in parties if p.get("lato") == "cliente"]
+    if not own_side or not all(same(p["nome"], name) for p in own_side):
+        return False
+    names = [p["nome"] for p in parties]
+    try:
+        facts = flow._facts(flow._restored_analysis((state or {}).get("analysis") or {}))
+        names += [str(p.get("name") or "") for p in facts.get("parties") or [] if isinstance(p, dict)]
+    except Exception:           # noqa: BLE001 -- no facts: the frame's parties only
+        pass
+    return not any(n.strip() and not same(n, name) and _name_in(n, quote) for n in names)
+
+
 def check(state: Dict[str, Any]) -> Dict[str, Any]:
-    """{passed, nome, ruolo, frase, sid, why, how} -- stored in state[KEY], logged."""
+    """{passed, nome, ruolo, frase, sid, why, how, rule, frame_client} -- stored in state[KEY], logged. 79.19.40.70 (1):
+    the frame's client sentences (a list) each compared with the request and the case (whitespace, apostrophes, quote
+    marks and case folded); one found passes when the client's name is in it (RULE_NAME) or it carries an assistance
+    marker and refers to the frame's client (RULE_SIGNAL)."""
     from . import case_frame, interactive_flow as flow
-    rec: Dict[str, Any] = {"passed": False, "nome": "", "ruolo": "", "frase": "", "sid": "", "why": "", "how": ""}
+    rec: Dict[str, Any] = {"passed": False, "nome": "", "ruolo": "", "frase": "", "sid": "", "why": "", "how": "",
+                           "rule": "", "frame_client": False}
     earlier = state.get(KEY) if isinstance(state.get(KEY), dict) else {}
-    if earlier.get("how") == "avvocato":
+    if earlier.get("how") in ("avvocato", HOW_ASKED_UNSET):
         return earlier
     held = case_frame.held(state)
     frame = case_frame._frame(held) if held else {}
@@ -104,23 +164,31 @@ def check(state: Dict[str, Any]) -> Dict[str, Any]:
         rec["why"] = WHY_NO_CLIENT
     else:
         rec["nome"] = str(cli["nome"]).strip()
-        rec["ruolo"] = str(frame.get("ruolo") or "").strip()
-        quote = " ".join(str(cli.get("citazione") or "").split())
+        rec["ruolo"] = _role_text(frame.get("ruolo"))
+        rec["frame_client"] = True
+        quotes = _quotes(cli)
         texts = [flow.case_text(state), str(state.get("request") or ""), str(state.get("text") or "")]
         whole = " ".join(_fold(t) for t in texts if t)
-        if not quote:
+        found = [q for q in quotes if _fold(q) and _fold(q) in whole]
+        by_name = next((q for q in found if _name_in(rec["nome"], q)), None)
+        by_signal = None if by_name else next(
+            (q for q in found if _signal(q) and _refers_to_client(q, rec["nome"], frame, state)), None)
+        quote = by_name or by_signal
+        if not quotes:
             rec["why"] = WHY_NO_QUOTE
-        elif _fold(quote) not in whole:
+        elif not found:
             rec["why"] = WHY_NOT_VERBATIM
-        elif not _name_in(rec["nome"], quote):
-            rec["why"] = WHY_NAME_OUTSIDE
+        elif not quote:
+            rec["why"] = WHY_NOT_SHOWN
         else:
-            rec.update(passed=True, frase=quote, how="caso")
+            rec.update(passed=True, frase=quote, how="caso", rule=RULE_NAME if by_name else RULE_SIGNAL)
             sents = state.get("sentences") or flow.case_sentences(state)
             s = next((x for x in sents if isinstance(x, dict) and _fold(quote) in _fold(x.get("text"))), None)
             rec["sid"] = str((s or {}).get("id") or "")
         if not rec["passed"]:
-            rec["frase"] = quote
+            rec["frase"] = " | ".join(quotes)
+        rec["quotes"] = quotes
+        rec["found"] = found
     state[KEY] = rec
     _vlog(EVENT, rec)
     return rec
@@ -141,6 +209,12 @@ def writer_line(state: Optional[Dict[str, Any]]) -> str:
     if rec.get("passed"):
         ruolo = f", {rec['ruolo']}" if rec.get("ruolo") else ""
         return SHOWN.format(head=HEAD, nome=rec["nome"], ruolo=ruolo, frase=rec["frase"])
+    if rec.get("frame_client") and rec.get("how") != HOW_ASKED_UNSET:
+        # 79.19.40.70 (1): the frame has a client, only the quote check failed and nobody was asked -- never «non
+        # accertato» to the writer; no line (the frame's client reaches the writer as before the switch)
+        _vlog(EVENT, {"step": "writer_line_left_out", "why": "cliente del quadro, domanda non posta",
+                      "nome": rec.get("nome")})
+        return ""
     return UNKNOWN.format(head=HEAD)
 
 
@@ -150,6 +224,15 @@ def _question(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     asked = flow.client_question(flow._facts(analysis), list((state.get("answered") or {}).keys()),
                                  flow.case_text(state))
     q = next((x for x in asked if x.get("id") == "parte_assistita"), None)
+    rec = state.get(KEY) if isinstance(state.get(KEY), dict) else {}
+    if q is None and rec.get("frame_client") and "parte_assistita" not in (state.get("answered") or {}):
+        # 79.19.40.70 (1): the frame has a client the check could not show -- asked over the parties, as client_question
+        # asks when no party is tagged the client (its own text)
+        facts = flow._facts(analysis)
+        parties = [{**p, "role": ", ".join(x for x in str(p.get("role") or "").split(", ") if x != "cliente")}
+                   for p in facts.get("parties") or [] if isinstance(p, dict)]
+        asked = flow.client_question({**facts, "parties": parties, "client_ambiguous": []}, [], flow.case_text(state))
+        q = next((x for x in asked if x.get("id") == "parte_assistita"), None)
     if q is None:
         return None
     return {"id": "parte_assistita", "kind": "party", "text": q["text"], "free_text": True,
@@ -192,6 +275,10 @@ def reply(message: str, state: Dict[str, Any], t0: float) -> Dict[str, Any]:
         state.setdefault("answered", {})["parte_assistita"] = hits[0]
         state[KEY] = {"passed": True, "nome": hits[0], "ruolo": "", "frase": "", "sid": "", "why": "",
                       "how": "avvocato"}
+    else:       # 79.19.40.70 (1): asked twice, no party named -- the answer goes on, the client not established, said
+        state[KEY] = {**(state.get(KEY) if isinstance(state.get(KEY), dict) else {}), "passed": False,
+                      "how": HOW_ASKED_UNSET, "said": False}
+        _vlog(EVENT, {"step": "not_established", "message": str(message or "")[:300]})
     numbers = list(rec.get("numbers") or [1])
     state[line_choice.KEY] = {"client_done": True}
     state["state"] = flow.FRAME_CONFIRMED
@@ -199,5 +286,14 @@ def reply(message: str, state: Dict[str, Any], t0: float) -> Dict[str, Any]:
     text, citations = flow.write_answer(state, numbers)
     if line_choice.enabled() and line_choice.pending(state):
         return line_choice.offer_result(state, t0)
-    return flow.single_shot_done(state, text, citations, numbers, t0, t1)
+    return flow.single_shot_done(state, said(state, text), citations, numbers, t0, t1)
+
+
+def said(state: Dict[str, Any], text: str) -> str:
+    """79.19.40.70 (1): the answer with NOT_SET_SAID before it, once, when the client was asked and not named."""
+    rec = (state or {}).get(KEY) if isinstance((state or {}).get(KEY), dict) else {}
+    if not enabled() or rec.get("how") != HOW_ASKED_UNSET or rec.get("said") or not str(text or "").strip():
+        return text
+    rec["said"] = True
+    return f"{NOT_SET_SAID}\n\n{text}"
 

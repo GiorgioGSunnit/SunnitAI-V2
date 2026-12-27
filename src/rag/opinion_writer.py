@@ -4288,9 +4288,11 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     chosen_block = line_choice.writer_block(state)          # LINE_CHOICE: the lawyer's line, binding
     iv_block = intervals.block(state)                       # INTERVALS_COMPUTED
     rules59 += line_choice.writer_rule(state)
+    rules59 += procedural_rule(rendered)                    # 79.19.40.70 (4, PROCEDURAL_NOTE)
 
     def make_human(ts: Sequence[Dict[str, Any]]) -> str:      # 79.19.40.33 (part 1): rebuilt after a context cut
-        out = human_message(case, ts, rendered, questions_line(state) or asked_line(state), reference,   # v79.19.16:
+        out = human_message(case, ts, procedural_shown(rendered),         # 79.19.40.70 (4): «da verificare»
+                            questions_line(state) or asked_line(state), reference,   # v79.19.16:
                             asked,      # «Domande poste»; 79.19.40.14 (item 3): the questions numbered, in their order
                             note=note,  # 79.19.40.23 (DISTINCTION_NOTES): before the material, never a source
                             cover=cover,    # 79.19.40.30 (part 2, WRITER_COVER_GIVEN)
@@ -5067,6 +5069,29 @@ PROCEDURAL_NOTE_TEXT = ("Questa sezione è calcolata automaticamente dalle tabel
 
 def procedural_note() -> bool:
     return feature_flags.enabled(PROCEDURAL_NOTE_FLAG, False)
+
+
+# 79.19.40.70 (4, PROCEDURAL_NOTE): what the writer may do with the computed procedural items -- the rule in its system
+# message, and in its copy of the block each computed term status marked «da verificare». The printed section unchanged.
+PROCEDURAL_RULE = (
+    "\nLe voci in «Profili processuali (calcolati)» vengono da tabelle e vanno verificate: non presentarle come "
+    "accertate e non fondarvi consigli, né nel corpo del parere né nella mossa raccomandata; puoi elencarle tra i punti "
+    "da verificare.")                                                                             # «bozza»
+TERM_UNVERIFIED = " (da verificare)"                                                              # «bozza»
+_TERM_STATUS_RE = re.compile(r"\b((?:NON )?DECORSO)\b(?! \(da verificare\))")
+
+
+def procedural_rule(rendered: str) -> str:
+    """79.19.40.70 (4): PROCEDURAL_RULE for the writer's system message when the switch is on and a block is given."""
+    return PROCEDURAL_RULE if procedural_note() and (rendered or "").strip() else ""
+
+
+def procedural_shown(rendered: str) -> str:
+    """79.19.40.70 (4): the block as the writer's message shows it -- each DECORSO / NON DECORSO followed by «(da
+    verificare)» with the switch on; as it is otherwise."""
+    if not procedural_note() or not rendered:
+        return rendered
+    return _TERM_STATUS_RE.sub(lambda m: m.group(1) + TERM_UNVERIFIED, rendered)
 
 
 def next_section_number(text: str) -> int:

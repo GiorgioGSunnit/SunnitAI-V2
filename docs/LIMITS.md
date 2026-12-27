@@ -913,6 +913,30 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **Fixes to the line-choice slice (79.19.40.70; CLIENT_LINE, LINE_WIDE, LINE_CHOICE, PROCEDURAL_NOTE; all off).**
+  - **The assistance marker reads words, not reference.** «Refers to the client» is decided by the frame: the client
+    alone on the client's side among the frame's parties, and no other party (the frame's or the facts' extraction's)
+    named in the sentence. A sentence that names the client by a description the frame does not hold («l'istituto di
+    credito») passes on the marker; one naming nobody and the frame listing two parties on the client's side does
+    not. A frame with no parties never passes on the marker.
+  - **No line when the client could not be asked.** A frame client the check cannot show, with no question asked (not
+    single-shot, a later answer, LINE_CHOICE off, or no party to offer), sends the writer no «ASSISTITO» line: the
+    writer then has the frame's client wherever it had it before the switch.
+  - **The wide plan's filter is the line step's predicates.** A protective or precautionary measure is caught only as
+    a procedural article (c.p.p., c.p.c., c.p.a., a procedure law) or, in a penal frame, as no offence; a measure in
+    the c.c. in a civil frame (an order of protection, say) is not caught, since no table lists measures.
+  - **The top-up stops at two lines.** Fewer than two lines from the plan take today's step's lead and subordinates,
+    distinct articles, until there are two; a plan giving two lines takes none.
+  - **A typed article's fit is one more call.** With no verdict, the fit runs on it alone (the co-cited path's call),
+    after its record (no call) and its link to the case sentences (one call, bounded by LINK_SECONDS, 30 s). Not
+    measured on a run: in k1 the co-cited fit on six articles took 4.2 s; the article's own seconds are logged in
+    `line_choice` «applied» «added».
+  - **Dependencies come only from switches already built.** The provisions an article depends on (2042 c.c. for 2041
+    c.c.) are gathered by ARTICLES_IN_GROUPS with COMPANION_BY_LIFT for every outcome lead, the chosen line included;
+    the co-cited anchors run on the lead in any case but keep an anchor only through the fit (2042 c.c. in k1: grade 2,
+    fit «no», not given to the writer).
+  - **PROCEDURAL_NOTE binds by instruction only.** No check removes a sentence of the body that rests on a computed
+    item; the rule and the «(da verificare)» marks are in the writer's message only.
 - **The line chosen by the lawyer, first slice (79.19.40.69; LINE_CHOICE, LINE_WIDE, CLIENT_LINE, LINE_FIXED_AS_HINT,
   INTERVALS_COMPUTED, PROCEDURAL_NOTE; all off).**
   - **The offer is single-shot and first answer only.** `line_choice.after_step` pauses only in `single_shot` with no

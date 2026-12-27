@@ -51,6 +51,7 @@ ROAD = "scelta dell'avvocato"                                                   
 QUESTION_ID = "linea"
 KIND_OFFER = "line_offer"           # the response's «kind» while the question is open (no answer, no footer)
 MAX_LINES = 3
+MIN_LINES = 2                       # 79.19.40.70 (2): fewer from the plan -- topped up from today's step
 MAX_ARTICLES = 3                    # main plus two (writer_plan.OUTCOMES_MAX)
 SOURCE_WIDE, SOURCE_OLD, SOURCE_FALLBACK = "wide", "old_step", "fallback"
 HOW_CLICKED, HOW_TYPED, HOW_SKIPPED, HOW_DEFAULT = "clicked", "typed", "skipped", "default"
@@ -66,6 +67,7 @@ OFFER_FIRST = "La prima è {line}"                                              
 OFFER_SECOND = "In alternativa {line}"                                                            # «bozza»
 OFFER_NEXT = "Oppure {line}"                                                                      # «bozza»
 OFFER_WHY = ", perché nel caso «{quote}»"                                                         # «bozza»
+OFFER_WHY_FACT = " — {fact}"          # 79.19.40.70 (2): no sentence of its own, the plan's «fatto» as plain text  # «bozza»
 OFFER_ASK = ("Su quale imposto il parere? Puoi sceglierne una, oppure scrivere l'articolo o la linea che preferisci, "
              "anche con la conclusione a cui vuoi arrivare.")                                     # «bozza»
 REASK = "Non ho capito quale linea preferisci. Se non mi indichi nulla, imposto il parere sulla prima."   # «bozza»
@@ -221,13 +223,29 @@ def offered_lines(state: Dict[str, Any], ctx: Dict[str, Any]) -> Tuple[List[Dict
             source = SOURCE_FALLBACK
     if not lines:
         lines = old_step_lines(state, ctx.get("verified"))
+    elif len(lines) < MIN_LINES:     # 79.19.40.70 (2): the plan's lines topped up from today's step, distinct articles
+        have = {a for x in lines for a in x["articles"]}
+        for x in old_step_lines(state, ctx.get("verified")):
+            if len(lines) >= MIN_LINES:
+                break
+            if not set(x["articles"]) & have:
+                lines.append({**x, "filled": SOURCE_OLD})
+                have.update(x["articles"])
+        meta["filled"] = [x["articles"] for x in lines if x.get("filled")]
+    used: set = set()               # 79.19.40.70 (2): each line its own sentence -- a repeated one is not shown again
+    for x in lines:
+        sid = str((x.get("sentence") or {}).get("id") or "")
+        if sid and sid in used:
+            x["sentence"] = None
+        elif sid:
+            used.add(sid)
     labels = [a for x in lines for a in x["articles"]]
     rub = rubriche_of(state, ctx.get("all_rows") or [], labels)
     out = []
     for i, x in enumerate(lines[:MAX_LINES], 1):
         arts = list(dict.fromkeys(x["articles"]))[:MAX_ARTICLES]
         out.append({"id": f"L{i}", "articles": arts, "rubriche": {a: rub[a] for a in arts if a in rub},
-                    "sentence": x.get("sentence"), "why": x.get("why") or ""})
+                    "sentence": x.get("sentence"), "fact": x.get("fact") or "", "why": x.get("why") or ""})
     return out, source, meta
 
 
@@ -238,6 +256,8 @@ def offer_text(lines: Sequence[Dict[str, Any]]) -> str:
         s = head.format(line=line_text(x["articles"], x.get("rubriche") or {}))
         if (x.get("sentence") or {}).get("text"):
             s += OFFER_WHY.format(quote=x["sentence"]["text"].rstrip(" .;:"))
+        elif str(x.get("fact") or "").strip():
+            s += OFFER_WHY_FACT.format(fact=str(x["fact"]).strip().rstrip(" .;:"))
         parts.append(s + ".")
     parts.append(OFFER_ASK)
     return " ".join(parts)
@@ -247,7 +267,8 @@ def question(lines: Sequence[Dict[str, Any]], text: str) -> Dict[str, Any]:
     return {"id": QUESTION_ID, "kind": QUESTION_ID, "text": text, "free_text": True,
             "choices": [{"id": x["id"], "label": f"{CHOICE_LABEL.format(n=i)}: "
                          + short_label(x["articles"], x.get("rubriche") or {}),
-                         "articles": list(x["articles"]), "sentence": x.get("sentence")}
+                         "articles": list(x["articles"]), "sentence": x.get("sentence"),
+                         **({"fact": x["fact"]} if x.get("fact") else {})}
                         for i, x in enumerate(lines, 1)]}
 
 
@@ -422,7 +443,9 @@ def read_reply(message: str, lines: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     if c:
         out["conclusion"] = " ".join((c.group(1) or c.group(2) or "").split()).strip()
     bare = bool(_BARE_RE.match(msg))
-    out["words"] = "" if bare else msg
+    # 79.19.40.70: a reply that is only article references carries no words of the lawyer's (the k1 block read
+    # «art. 2041 c.c. — art. 2041 c.c.»)
+    out["words"] = "" if bare or (arts and refs_only(msg)) else msg
     if out["unknown"]:
         out["how"] = "unknown_article"
         return out
@@ -432,6 +455,18 @@ def read_reply(message: str, lines: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     if len(re.findall(r"\w+", msg)) >= 3 and not msg.endswith("?"):
         out["how"] = HOW_TYPED          # the lawyer's own line, in words: kept, not parsed
     return out
+
+
+_REF_WORDS = {"art", "artt", "articolo", "articoli", "e", "ed", "del", "dei", "c", "p", "cc", "cp", "cpp", "cpc", "cod",
+              "codice", "civile", "penale", "procedura", "l", "legge", "n", "comma", "co"}
+
+
+def refs_only(msg: str) -> bool:
+    """79.19.40.70: the message is article references and nothing else (opinion_writer's article pattern taken out, no
+    word left but the references' own)."""
+    from . import opinion_writer as ow
+    rest = re.sub(ow._ARTICLE_REF_FULL, " ", str(msg or ""), flags=re.IGNORECASE)
+    return not [w for w in re.findall(r"[^\W\d_]{1,}", rest.lower()) if w not in _REF_WORDS]
 
 
 def _in_corpus(state: Dict[str, Any], ctx: Dict[str, Any], label: str, fetch=None) -> Optional[Dict[str, Any]]:
@@ -498,7 +533,8 @@ def resume(state: Dict[str, Any], choice: Dict[str, Any], t0: float) -> Dict[str
         x = lines.get(choice.get("line") or "")
         if x:
             text = DEFAULT_SAID.format(line=line_text(x["articles"], x.get("rubriche") or {})) + "\n\n" + text
-    return flow.single_shot_done(state, text, citations, numbers, t0, t1)
+    from . import client_line           # 79.19.40.70 (1): the client asked and not named, said once
+    return flow.single_shot_done(state, client_line.said(state, text), citations, numbers, t0, t1)
 
 
 # --- the result built by code ------------------------------------------------------------------------------------
@@ -512,8 +548,44 @@ def chosen_articles(state: Dict[str, Any], choice: Dict[str, Any]) -> List[str]:
     return list(dict.fromkeys(arts))[:MAX_ARTICLES]
 
 
-def apply(state: Dict[str, Any], ctx: Dict[str, Any], choice: Dict[str, Any], fetch=None, build=None) -> None:
-    """The line result built by code on the choice (no model call): ctx["verified"] and state["analysis_step"]."""
+def typed_fit(state: Dict[str, Any], ctx: Dict[str, Any], art: str, judge=None) -> Dict[str, Any]:
+    """79.19.40.70 (3): the fit on a typed article with no verdict, as the candidates had it -- the co-cited path's own
+    call on the one article (interactive_flow._co_cited_judge: applicability.judge, the second judge's verdicts), merged
+    into state["applicability"]["verdicts"]; a procedure article not judged, as applicability_fit leaves them. {fit,
+    calls, seconds, why}."""
+    from . import applicability, interactive_flow as flow, opinion_writer as ow
+    out: Dict[str, Any] = {"fit": None, "calls": 0, "seconds": 0.0, "why": ""}
+    fit = state.get("applicability")
+    if not applicability.enabled() or not isinstance(fit, dict) or not isinstance(fit.get("verdicts"), dict):
+        out["why"] = "giudizio di applicabilità spento"
+        return out
+    key = flow._key(flow._parse_label(art))
+    if any(flow._key(flow._parse_label(k)) == key for k in fit["verdicts"]):
+        out["why"] = "già giudicato"
+        return out
+    if ow.procedure_article(art, (state.get("records") or {}).get(art)):
+        out["why"] = "articolo processuale: non giudicato"
+        return out
+    rows = list(flow._restored_rows(state.get("rows") or [])) + list(ctx.get("all_rows") or [])
+    have = {flow._key(r["_article"]): r for r in rows if isinstance(r, dict) and r.get("_article")}
+    t = time.time()
+    state.pop("fit_calls_last", None)       # this call's own count, never an earlier fit's
+    verdicts = flow._isolated("line_choice_fit", lambda: (judge or flow._co_cited_judge)(
+        state, ctx.get("posture") or {}, [art], have), {}) or {}
+    out.update(calls=len(state.get("fit_calls_last") or []) or 1, seconds=round(time.time() - t, 2))
+    fit["verdicts"].update(verdicts)
+    got = next((v for k, v in verdicts.items() if flow._key(flow._parse_label(k)) == key), None)
+    out["fit"] = (got or {}).get("fit") if isinstance(got, dict) else None
+    if not got:
+        out["why"] = "nessun giudizio"
+    return out
+
+
+def apply(state: Dict[str, Any], ctx: Dict[str, Any], choice: Dict[str, Any], fetch=None, build=None,
+          judge=None) -> None:
+    """The line result built by code on the choice: ctx["verified"] and state["analysis_step"]. No call for the line
+    itself; 79.19.40.70 (3): a typed article off the candidates is prepared as they were -- its record linked to the case
+    sentences (line_record: one call) and the fit (typed_fit: one call)."""
     from . import analysis_step as A, interactive_flow as flow, line_step as LS
     arts = chosen_articles(state, choice)
     state[KEY] = {**record(state), "status": STATUS_CHOSEN, "choice": choice}
@@ -545,9 +617,15 @@ def apply(state: Dict[str, Any], ctx: Dict[str, Any], choice: Dict[str, Any], fe
             if not any(r.get("_article") and flow._key(r["_article"]) == key for r in ctx.get("all_rows") or []):
                 ctx["all_rows"] = list(ctx.get("all_rows") or []) + [row]
         made = None
+        entry: Dict[str, Any] = {"article": art}
         if art not in (state.get("records") or {}):
+            t = time.time()
             made, why = (build or flow.line_record)(state, art, row, LS.reserve_s())
-            added.append({"article": art, "record": made is not None, "why": why})
+            entry.update(record=made is not None, why=why, record_seconds=round(time.time() - t, 2))
+        if row is not None:     # 79.19.40.70 (3): and the fit, as the candidates had it
+            entry["fit"] = typed_fit(state, ctx, art, judge)
+        if len(entry) > 1:
+            added.append(entry)
         inp = A.inputs(state)
         n = next((n for n in inp.get("norms") or [] if A.same_article(n.get("article"), art)), None) or {
             "article": art, "rubrica": rubriche_of(state, [row] if row else [], [art]).get(art, ""),

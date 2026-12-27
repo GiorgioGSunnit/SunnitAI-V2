@@ -36,7 +36,9 @@ FULL_EVENT_KEYS = {"line_pool": None, "line_candidates": None, "line_candidate_o
 JSON_EVENTS = {"client_position", "client_position_opponent_action", "articles_in_groups", "writer_plan",
                "found_listed", "facts_established",                                     # 79.19.40.59's lines
                "sentences", "judging_fixed", "judging_unjudged", "writer_call",         # 79.19.40.60's own
-               "run_record"}                                                            # 79.19.40.62 (RUN_RECORD)
+               "run_record",                                                            # 79.19.40.62 (RUN_RECORD)
+               # 79.19.40.70: the line-choice slice's events whole (the k1 run's plans were cut at 100 characters)
+               "line_wide", "line_choice", "client_line", "client_line_log_only", "intervals", "line_hint_departure"}
 # Printed whatever VERBOSE_LOGGING says: an exception the pipeline caught, with its traceback (v45d: a run failed with
 # only "'bool' object is not iterable" to go on).
 ALWAYS_EVENTS = {"pipeline_exception", "intake",     # v61: the request's intake, whatever VERBOSE_LOGGING says

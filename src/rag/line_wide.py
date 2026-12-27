@@ -35,7 +35,6 @@ BUDGET = 1500
 MAX_PLAN, MAX_EXCLUDED = 8, 6
 ROLES = ("principale", "subordinata", "tesi_avversaria")
 NOT_JUDGED = "non giudicato"
-FIT_WORDS = {"si": "sì", "sì": "sì", "no": "no", "dipende": "dipende"}
 COMMON = (                                                                                        # «bozza» (prompt)
     "Sei un avvocato italiano. Leggi il caso, le domande poste e gli articoli forniti (ciascuno con il suo testo). Non "
     "scrivi il parere: decidi su quali articoli il parere va costruito.\n"
@@ -52,6 +51,8 @@ SYSTEM = COMMON + (                                                             
     "\n- Il piano ha una voce per ogni domanda posta e, se i fatti lo richiedono, per ogni periodo, condotta o "
     "soggetto distinto.\n"
     "- Per ogni voce indica in «frase» l'identificativo della frase del caso (ad esempio S3) che riporta il fatto.\n"
+    "- Quando l'elenco lo consente, il piano ha almeno due voci con ruolo «principale» o «subordinata», ciascuna su un "
+    "articolo diverso.\n"
     "{\"assistito\": {\"nome\": \"...\", \"posizione\": \"...\", \"frase\": \"...\"},\n"
     " \"piano\": [{\"tema\": \"<domanda, periodo o soggetto>\", \"articolo\": \"<etichetta>\", \"ruolo\": \"principale | "
     "subordinata | tesi_avversaria\", \"fatto\": \"<una frase: il fatto del caso che la rende applicabile>\", "
@@ -60,9 +61,14 @@ SYSTEM = COMMON + (                                                             
     "Al più otto voci nel piano, la più importante per prima; al più sei esclusi.")
 RETRY_NOTE = ("La risposta precedente non è utilizzabile: {why}. Rispondi di nuovo con il solo oggetto JSON, usando le "
               "etichette scritte esattamente come nell'elenco.")                                  # «bozza» (prompt)
-CASE_HEAD = "CASO (frasi numerate)"                                                                # «bozza» (prompt)
-QUESTIONS_HEAD = "DOMANDE POSTE"                                                                  # «bozza» (prompt)
 ARTICLES_HEAD = "ARTICOLI FORNITI"                                                                # «bozza» (prompt)
+NO_TEXT = "(testo non disponibile)"                                                               # «bozza» (prompt)
+# 79.19.40.70 (2): why a plan entry is not offered as a line (it stays in the plan for the writer) -- the line step's
+# own predicates, no table of its own
+NOT_LINE_PROCEDURAL = "articolo processuale (line_step.procedural)"                               # «bozza» (log)
+NOT_LINE_RITO = "procedura del rito"                                                              # «bozza» (log)
+NOT_LINE_REMEDY = "insieme dei rimedi (data/remedy_articles.json)"                                # «bozza» (log)
+NOT_LINE_NON_OFFENCE = "non è un reato (vista penale)"                                            # «bozza» (log)
 _FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
 
 
@@ -104,34 +110,38 @@ def articles(state: Dict[str, Any], ctx: Dict[str, Any]) -> List[Dict[str, Any]]
     given = ow.material(state, ctx.get("verified"))
     labels = list(dict.fromkeys(x for k in ow.HANDED_KEYS for x in given.get(k) or []))
     texts = ow.article_texts(labels, ctx.get("all_rows") or [], state.get("records") or {})
-    verdicts = ((state.get("applicability") or {}).get("verdicts") or {})
+    from . import fit_not_veto
     out = []
     for t in texts:
         if not t.get("text"):
             continue
-        v = verdicts.get(t["label"]) if isinstance(verdicts.get(t["label"]), dict) else {}
+        # 79.19.40.70 (2): the verdict worded as the writer's status line words it (fit_not_veto.verdict_word)
         out.append({"label": t["label"], "rubrica": t.get("rubrica") or "", "text": t["text"],
-                    "fit": FIT_WORDS.get(str(v.get("fit") or "").lower(), NOT_JUDGED)})
+                    "fit": fit_not_veto.verdict_word(state, t["label"])})
     return sorted(out, key=lambda a: a["label"])
 
 
 def user_text(state: Dict[str, Any], arts: Sequence[Dict[str, Any]]) -> str:
+    """79.19.40.70 (2): the replay's message (g_build.user_text): the case as the writer's message opens (CASO, the client
+    line, «Domande poste»), then «ARTICOLI FORNITI (n):» and each article -- «ARTICOLO: label — rubrica», «giudizio:
+    …», its text -- alphabetical. The one difference: each case sentence carries its id («S3 …»), which «frase» needs."""
     from . import client_line, interactive_flow as flow, opinion_writer as ow
     sents = [s for s in state.get("sentences") or flow.case_sentences(state) if isinstance(s, dict)]
     case = "\n".join(f"{s.get('id')} {' '.join(str(s.get('text') or '').split())}" for s in sents)
-    out = [f"{CASE_HEAD}:\n{case}"]
-    asked = ow.engine_questions(state) or []
-    q = ow.questions_line(state) or ow.asked_line(state)
-    if asked or q:
-        out.append(f"{QUESTIONS_HEAD}:\n" + ("\n".join(f"- {x}" for x in asked) if asked else q))
+    head = f"{ow.CASE_HEADING}:\n{case}"
     who = client_line.writer_line(state)
     if who:
-        out.append(who)
-    out.append(f"{ARTICLES_HEAD} ({len(arts)}):")
+        head += f"\n\n{who}"
+    q = ow.questions_line(state) or ow.asked_line(state)
+    if q:
+        head += f"\n{q}"
+    out = [head, "", f"{ARTICLES_HEAD} ({len(arts)}):"]
     for a in arts:
-        out.append(f"ARTICOLO: {a['label']}" + (f" — {a['rubrica']}" if a["rubrica"] else "")
-                   + f"\ngiudizio: {a['fit']}\n{a['text']}")
-    return "\n\n".join(out)
+        out.append("")
+        out.append(f"ARTICOLO: {a['label']}" + (f" — {a['rubrica']}" if a["rubrica"] else ""))
+        out.append(f"giudizio: {a['fit'] or NOT_JUDGED}")
+        out.append(a["text"] or NO_TEXT)
+    return "\n".join(out)
 
 
 def parse(raw: Any, labels: Sequence[str]) -> Dict[str, Any]:
@@ -172,27 +182,72 @@ def parse(raw: Any, labels: Sequence[str]) -> Dict[str, Any]:
             "assistito": data.get("assistito") if isinstance(data.get("assistito"), dict) else {}}
 
 
-def lines_of(state: Dict[str, Any], plan: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def not_a_line(state: Dict[str, Any], label: str) -> str:
+    """79.19.40.70 (2): why the article is offered as no line, "" when it can be -- a procedural article
+    (line_step.procedural), one of the rito's procedure (state «rito_procedure», a record entered by the rito's road),
+    one of the remedy set (analysis_step.is_remedy, the frame contractual or not) or, in a penal view (the frame's
+    rito), not an offence (line_step.offence)."""
+    from . import analysis_step as A, case_frame, line_step as LS
+    if LS.procedural(label):
+        return NOT_LINE_PROCEDURAL
+    rito = [str(x) for x in ((state.get("rito_procedure") or {}).get("articles") or [])] \
+        if isinstance(state.get("rito_procedure"), dict) else []
+    rec = (state.get("records") or {}).get(label) or {}
+    if any(A.same_article(label, x) for x in rito) or any(
+            str(k).startswith("procedura del rito") for k in (rec.get("kept") or [] if isinstance(rec, dict) else [])):
+        return NOT_LINE_RITO
+    held = case_frame.held(state) if case_frame.enabled() else None
+    frame = case_frame._frame(held) if held else {}
+    if A.is_remedy(label, A.is_contractual(frame)):
+        return NOT_LINE_REMEDY
+    if frame and A.penal_frame(frame) and not LS.offence(label):
+        return NOT_LINE_NON_OFFENCE
+    return ""
+
+
+def lines_of(state: Dict[str, Any], plan: Sequence[Dict[str, Any]],
+             skipped: Optional[List[Dict[str, str]]] = None) -> List[Dict[str, Any]]:
+    """The lines of a plan: L1 its «principale» entries (at most MAX_ARTICLES articles), then each next entry on another
+    article, not «tesi_avversaria», up to MAX_LINES. 79.19.40.70 (2): an entry not_a_line gives no line (skipped: each
+    {articolo, why}, logged); each line its own sentence -- the first of its entries' «frase» ids that is a case sentence
+    not shown by an earlier line, else no sentence and its «fatto» as plain text («fact»)."""
     from . import line_choice
-    usable = [e for e in plan if e["ruolo"] != "tesi_avversaria"]
-    main = [e for e in plan if e["ruolo"] == "principale"] or usable[:1]
+    why_not: Dict[str, str] = {}
+    for e in plan:
+        if e["articolo"] not in why_not:
+            why_not[e["articolo"]] = not_a_line(state, e["articolo"])
+    for label, why in why_not.items():
+        if why and skipped is not None:
+            skipped.append({"articolo": label, "why": why})
+    usable = [e for e in plan if e["ruolo"] != "tesi_avversaria" and not why_not.get(e["articolo"])]
+    main = [e for e in usable if e["ruolo"] == "principale"] or usable[:1]
     if not main:
         return []
+    used: set = set()
 
     def sentence(entries: Sequence[Dict[str, Any]]) -> Optional[Dict[str, str]]:
         for e in entries:
+            if str(e.get("frase") or "") in used:
+                continue
             got = line_choice.case_sentence(state, e.get("frase"))
             if got:
+                used.add(got["id"])
                 return got
         return None
+
+    def line(entries: Sequence[Dict[str, Any]], arts: List[str]) -> Dict[str, Any]:
+        got = sentence(entries)
+        fact = "" if got else next((" ".join(str(e.get("fatto") or "").split()) for e in entries
+                                    if str(e.get("fatto") or "").strip()), "")
+        return {"articles": arts, "sentence": got, "fact": fact, "why": entries[0].get("fatto") or ""}
     l1 = list(dict.fromkeys(e["articolo"] for e in main))[:line_choice.MAX_ARTICLES]
-    out = [{"articles": l1, "sentence": sentence(main), "why": main[0].get("fatto") or ""}]
+    out = [line(main, l1)]
     seen = set(l1)
     for e in usable:
         if e in main or e["articolo"] in seen:
             continue
         seen.add(e["articolo"])
-        out.append({"articles": [e["articolo"]], "sentence": sentence([e]), "why": e.get("fatto") or ""})
+        out.append(line([e], [e["articolo"]]))
         if len(out) >= line_choice.MAX_LINES:
             break
     return out
@@ -214,10 +269,12 @@ def plan(state: Dict[str, Any], ctx: Dict[str, Any], call: Optional[Callable[[Li
     messages = [SystemMessage(content=SYSTEM), HumanMessage(content=human)]
     kwargs = request_kwargs()
     got: Optional[Dict[str, Any]] = None
+    replies: List[str] = []
     for attempt in (1, 2):
         rec["calls"] = attempt
         try:
             raw = (call or _default_call)(messages, kwargs)
+            replies.append(str(raw or ""))
             got = parse(raw, labels)
             break
         except Exception as exc:    # noqa: BLE001 -- malformed or failed: one retry, then today's step
@@ -226,11 +283,15 @@ def plan(state: Dict[str, Any], ctx: Dict[str, Any], call: Optional[Callable[[Li
                 messages = [SystemMessage(content=SYSTEM), HumanMessage(
                     content=f"{human}\n\n{RETRY_NOTE.format(why=str(exc)[:200])}")]
     if got is not None:
-        lines = lines_of(state, got["plan"])
+        skipped: List[Dict[str, str]] = []
+        lines = lines_of(state, got["plan"], skipped)
         rec.update(status="ok" if lines else "failed", plan=got["plan"], excluded=got["excluded"],
-                   dropped=got["dropped"], lines=lines, error="" if lines else "nessuna linea dal piano")
+                   dropped=got["dropped"], lines=lines, not_offered=skipped,
+                   error="" if lines else "nessuna linea dal piano")
     else:
         rec["status"] = "failed"
-    _log({**{k: v for k, v in rec.items() if k != "lines"},
-          "lines": [{"articles": x["articles"], "sentence": (x.get("sentence") or {}).get("id")} for x in rec["lines"]]})
+    _log({**{k: v for k, v in rec.items() if k != "lines"},       # 79.19.40.70: uncut (verbose_logger.JSON_EVENTS)
+          "lines": [{"articles": x["articles"], "sentence": (x.get("sentence") or {}).get("id"),
+                     "fact": x.get("fact") or ""} for x in rec["lines"]],
+          "replies": replies})
     return rec
