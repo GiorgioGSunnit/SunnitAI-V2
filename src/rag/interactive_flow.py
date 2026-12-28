@@ -15383,11 +15383,18 @@ def followup_turn(message: str, state: Dict[str, Any], t0: float) -> Dict[str, A
             "version": version.current()}
 
 
-def follow_up(message: str, state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def follow_up(message: str, state: Dict[str, Any], choice: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """A reply within the interaction: {"answer", "interaction", "state", "citations", "kind"}, or None when this
-    message is not one (a new case, or a question the interaction does not hold) -- the old path then."""
+    message is not one (a new case, or a question the interaction does not hold) -- the old path then. 79.19.40.76
+    (LINE_OPTIONS): choice, the card's selection (ChatRequest.choice), read first; None or the switch off: the text."""
     t0 = time.time()
     phase = state.get("state")
+    if choice and phase == LINE_OFFERED:
+        from . import line_options
+        if line_options.enabled():
+            done = _isolated("line_options_reply", lambda: line_options.reply(choice, message, state, t0), None)
+            if done is not None:
+                return done
     if is_new_case(message):
         return None
     if phase == LINE_OFFERED:           # 79.19.40.69 (LINE_CHOICE): the lawyer's reply to the lines offered

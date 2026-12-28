@@ -221,6 +221,12 @@ class ChatRequest(BaseModel):
         description="UUIDs of multiple user-uploaded documents. "
                     "Takes priority over document_id when both are supplied.",
     )
+    choice: Optional[Dict[str, Any]] = Field(
+        None,
+        description="79.19.40.76 (LINE_OPTIONS): the card's selection -- {question_id: [option ids], other: text or "
+                    "{question_id: text}}. The message carries the same choice in words; without it the message is "
+                    "read as today.",
+    )
 
 
 DEFAULT_LOGO_PATH = "/opt/chatbot/assets/studio_logo.jpeg"
@@ -1182,7 +1188,10 @@ def get_session(session_id: str, current_user: dict = Depends(require_user), db:
     session = chatbot.get_session(session_id, user_id=current_user["sub"], db=db)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
-    return _protected_session_view(session.to_dict())
+    view = _protected_session_view(session.to_dict())
+    from ..rag import line_options      # 79.19.40.76 (LINE_OPTIONS): the open card, answerable again
+    pending = line_options.pending_card(session.anchors) if line_options.enabled() else None
+    return {**view, "pending_interaction": pending} if pending else view
 
 
 # ── v79.19.22: the answer's progress (server-sent events) and the opinion's export ─────────────────────────────
@@ -2362,6 +2371,14 @@ def _interactive_reply(session, session_id: str, message: str, result: dict, mod
         **({"article_citations": result["article_citations"]} if result.get("article_citations") else {}),
         **({"act_pending": result["act_pending"]} if result.get("act_pending") else {}),      # 79.19.40.39 (2f)
         **({"interaction": result["interaction"]} if result.get("interaction") and _session_keys_kept() else {})})
+    if result.get("interaction") and _card_keys_kept():     # 79.19.40.76 (LINE_OPTIONS): the card kept on its message
+        session.messages[-1].metadata = {**(session.messages[-1].metadata or {}), "interaction": result["interaction"]}
+    if result.get("kind") == "line_offer" and _card_keys_kept() and session.expires_at is not None:
+        # 79.19.40.76 (LINE_OPTIONS): a paused answer kept 30 days, a document's conversation too
+        from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+        from ..rag import line_options as _line_options
+        _when = session.expires_at if session.expires_at.tzinfo else session.expires_at.replace(tzinfo=_tz.utc)
+        session.expires_at = max(_when, _dt.now(_tz.utc) + _td(days=_line_options.RETAIN_DAYS))
     confirmation = session._summarize_if_needed()
     if confirmation:
         session.add_message("assistant", confirmation, metadata={
@@ -2396,17 +2413,21 @@ def _interactive_reply(session, session_id: str, message: str, result: dict, mod
         answer_id=answer_id, answer_kind=answer_kind)                                   # v79.19.22
 
 
-async def _interactive_follow_up(session_id: str, message: str, uid: Optional[str], db: Session) -> Optional["ChatResponse"]:
+async def _interactive_follow_up(session_id: str, message: str, uid: Optional[str], db: Session,
+                                 choice: Optional[dict] = None) -> Optional["ChatResponse"]:
     """INTERACTIVE_FLOW: a reply within the session's open interaction, or None (none open, or a message it does not
     hold: the old path). Any failure is logged with its traceback and the old path answers."""
     from ..rag import interactive_flow
     session = chatbot.get_session(session_id, user_id=uid, db=db)
     state = interactive_flow.active(session.anchors) if session is not None else None
     if state is None:
+        if session is not None:         # 79.19.40.76 (LINE_OPTIONS): a reply to a card whose state is gone
+            return _card_gone_reply(session, session_id, message, choice)
         return None
     try:
         loop = asyncio.get_event_loop()
-        result = await loop.run_in_executor(None, partial(interactive_flow.follow_up, message, state))
+        result = await loop.run_in_executor(None, partial(interactive_flow.follow_up, message, state,
+                                                          **({"choice": choice} if choice else {})))
     except Exception as exc:
         logger.error("chat: interactive follow-up failed, the old path answers: %s", exc, exc_info=True)
         return None
@@ -2419,7 +2440,33 @@ async def _interactive_follow_up(session_id: str, message: str, uid: Optional[st
         _interactive_reply(session, session_id, message, result, "follow_up")
         return _interactive_document(session, session_id, message, uid, session.tenant_id, force=True,
                                      record_user=False)
-    return _interactive_reply(session, session_id, message, result, "follow_up")
+    return _interactive_reply(session, session_id, message, result, "follow_up",
+                              user_meta={"choice": choice} if choice and _card_keys_kept() else None)
+
+
+def _card_keys_kept() -> bool:
+    from ..rag import line_options
+    return line_options.enabled()
+
+
+def _card_gone_reply(session, session_id: str, message: str, choice: Optional[dict]) -> Optional["ChatResponse"]:
+    """79.19.40.76 (LINE_OPTIONS): the card answered (a choice, or a reply to the last message's open card) and the
+    conversation's state gone -- line_options.GONE_TEXT and the action «restart_case» with the case's first message.
+    None otherwise (the old path)."""
+    from ..rag import line_options
+    if not line_options.gone(choice, session.messages, message):
+        return None
+    first = next((m.content for m in session.messages if m.role == "user"), "")
+    field = line_options.gone_field(first)
+    session.add_message("user", message, metadata={"type": "interactive", **({"choice": choice} if choice else {})})
+    session.add_message("assistant", line_options.GONE_TEXT, metadata={"type": "interactive", "kind": "card_gone",
+                                                                       "interaction": field})
+    session._dirty = True
+    chatbot._save_sessions()
+    vlog("line_options", {"step": "gone", "session_id": session_id, "choice": bool(choice)})
+    return ChatResponse(session_id=session_id, answer=line_options.GONE_TEXT, original_query=message,
+                        resolved_query=message, session_language=session.session_language,
+                        status_messages=["card_gone"], title=session.title, interaction=field)
 
 
 def _interactive_on() -> bool:
@@ -2556,7 +2603,8 @@ def _session_keys_kept() -> bool:
     return feature_flags.enabled(SESSION_METADATA_FLAG, False)
 
 
-def _session_gone_reply(session_id: str, message: str, uid, tid, db) -> Optional["ChatResponse"]:
+def _session_gone_reply(session_id: str, message: str, uid, tid, db,
+                        choice: Optional[dict] = None) -> Optional["ChatResponse"]:
     """79.19.40.74 (6, SESSION_RESUME): a reply to a conversation the server no longer holds -- read back from the stored
     copy when it can be (chatbot.session); else, never a 404, a new conversation answering SESSION_GONE_TEXT (or
     SESSION_EXPIRED_TEXT past its TTL). None when the conversation is there (or the switch is off)."""
@@ -2574,8 +2622,11 @@ def _session_gone_reply(session_id: str, message: str, uid, tid, db) -> Optional
     fresh.add_message("user", message)
     fresh.add_message("assistant", text)
     vlog("session_gone", {"session_id": session_id, "why": why, "new_session_id": fresh.session_id})
+    from ..rag import line_options      # 79.19.40.76 (LINE_OPTIONS): a card's reply -- the restart offered (no message
+    field = line_options.gone_field("") if choice and line_options.enabled() else None   # kept: the client's own)
     return ChatResponse(session_id=fresh.session_id, answer=text, original_query=message, resolved_query=message,
-                        session_language=fresh.session_language, status_messages=["session_gone"])
+                        session_language=fresh.session_language, status_messages=["session_gone"],
+                        **({"interaction": field} if field else {}))
 
 
 def _act_pending(session) -> Optional[dict]:
@@ -3083,7 +3134,7 @@ async def _chat_answer(request: ChatRequest, current_user: Optional[dict], db: S
         session = chatbot.create_session(user_id=_uid, tenant_id=_tid)
         session_id = session.session_id
     else:                               # 79.19.40.74 (6, SESSION_RESUME): never a 404 for a conversation gone
-        _gone = _session_gone_reply(session_id, request.message, _uid, _tid, db)
+        _gone = _session_gone_reply(session_id, request.message, _uid, _tid, db, request.choice)
         if _gone is not None:
             return _gone
     answer_log.bind(session_id)         # v79.19.18: every log line of this answer prefixed [sid=<session>]
@@ -3122,7 +3173,7 @@ async def _chat_answer(request: ChatRequest, current_user: Optional[dict], db: S
         _interactive = _interactive_document(_int_session, session_id, request.message, _uid, _tid)
         if _interactive is not None:
             return _interactive
-        _interactive = await _interactive_follow_up(session_id, request.message, _uid, db)
+        _interactive = await _interactive_follow_up(session_id, request.message, _uid, db, request.choice)
         if _interactive is not None:
             return _interactive
         # v61: the intake decides the route (src/rag/intake.py). A parere starts the case-first flow here, ahead of

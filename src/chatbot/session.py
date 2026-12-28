@@ -86,10 +86,17 @@ MESSAGE_KEYS = ("citations", "document_id", "document_name", "documents",
 MESSAGE_KEYS_73 = ("act_pending", "request_confirm", "kind", "interaction")
 
 
+# 79.19.40.76 (LINE_OPTIONS): the card (the reply's kind and interaction) and the lawyer's selection on the user's message
+MESSAGE_KEYS_76 = ("kind", "interaction", "choice")
+
+
 def message_keys() -> tuple:
-    from ..rag import feature_flags
+    from ..rag import feature_flags, line_options
     from ..rag.interactive_flow import SESSION_METADATA_FLAG
-    return MESSAGE_KEYS + (MESSAGE_KEYS_73 if feature_flags.enabled(SESSION_METADATA_FLAG, False) else ())
+    keys = MESSAGE_KEYS + (MESSAGE_KEYS_73 if feature_flags.enabled(SESSION_METADATA_FLAG, False) else ())
+    if line_options.enabled():
+        keys += tuple(k for k in MESSAGE_KEYS_76 if k not in keys)
+    return keys
 
 
 def _past(when: Optional[datetime]) -> bool:

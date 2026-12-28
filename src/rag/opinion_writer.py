@@ -4299,6 +4299,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         else None
     from . import chosen_support, plan_questions, procedure_out      # 79.19.40.72: each "" / unchanged with its switch off
     plan_questions.attach(plan59, state)        # 79.19.40.72 (2, PLAN_QUESTIONS): the questions no outcome answers
+    from . import line_options                  # 79.19.40.76 (LINE_OPTIONS): the procedural topics the lawyer chose
+    line_options.attach_topics(plan59, state)
     groups59 = article_groups.groups(state, verified, plan59, case)
     writer_plan.with_companions(plan59, groups59)
     given_material = writer_plan.into_material(given_material, plan59, held59 + ("opponent_action",))

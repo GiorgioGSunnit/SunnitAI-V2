@@ -350,8 +350,9 @@ def _question(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 def before_prepare(state: Dict[str, Any], numbers: Sequence[int]) -> Optional[Tuple[str, list]]:
     """LINE_CHOICE on: the client not shown by the case and not answered -- asked first: ("", []) and the question in
     line_choice's state; None when nothing is asked."""
-    from . import line_choice
-    if not enabled() or state.get("mode") != "single_shot" or state.get("last_answer"):
+    from . import line_choice, line_options
+    # 79.19.40.76 (LINE_OPTIONS): the card's client group is this question, asked alone first
+    if not (enabled() or line_options.enabled()) or state.get("mode") != "single_shot" or state.get("last_answer"):
         return None
     if (state.get("answered") or {}).get("parte_assistita") or line_choice.record(state).get("client_done"):
         return None

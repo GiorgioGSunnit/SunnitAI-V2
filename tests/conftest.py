@@ -85,6 +85,17 @@ def _analysis_step_without_model(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _line_options_without_model(monkeypatch):
+    """79.19.40.76: no test reaches a model through the card's wording call (src/rag/line_options._default_call): with
+    LINE_OPTIONS on and no fake, the call fails and every option keeps the code's text. A test of the call fakes it."""
+    from src.rag import line_options
+
+    def refuse(messages, max_tokens):
+        raise RuntimeError("no model in the tests")
+    monkeypatch.setattr(line_options, "_default_call", refuse)
+
+
+@pytest.fixture(autouse=True)
 def _corpus_names_unknown(monkeypatch):
     """v79.9 (B2): no test reads the graph's document names -- unknown, so no missing-laws line, unless a test sets them
     (corpus_laws.set_names, or missing_laws(ctx, known))."""

@@ -621,6 +621,9 @@ def offer_result(state: Dict[str, Any], t0: float, lead: str = "") -> Dict[str, 
     else:
         text = str(rec.get("text") or offer_text(rec.get("lines") or []))
         field["questions"] = [question(rec.get("lines") or [], text)]
+    from . import line_options         # 79.19.40.76 (LINE_OPTIONS): the card -- its groups worded, kept 30 days
+    if line_options.enabled():
+        text = line_options.offer(state, field) or text
     field["seconds"] = round(time.time() - t0, 1)
     answer = f"{lead}\n\n{text}" if lead else text
     return {"answer": answer, "interaction": field, "state": state, "citations": [], "kind": KIND_OFFER}

@@ -913,6 +913,31 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **The pause's question as one card of selectable options (79.19.40.76; LINE_OPTIONS new, off, needs LINE_CHOICE).**
+  - **The wording is checked by rules, not read.** An option must name its article, use none of the barred words, stay
+    under 35 words, name no other article and hold no figure or capitalised word absent from the facts supplied. A
+    sentence that passes can still say something the facts do not: a common noun («il risarcimento integrale»), a
+    consequence stated as certain, a word of judgment not on the list. A capitalised word the facts do not hold sends
+    the option back to the code's label, even when harmless. The procedural topics are labelled by code, never worded.
+  - **The call's cost is estimated, not measured.** One call per card (the client card, then the lines card), thinking
+    off, at most 700 tokens out; on Qwen3 at port 8000 about 3-6 s, logged as «seconds» in the `line_options` event. No
+    server was run for this build.
+  - **The client group alone first uses the client check.** With CLIENT_LINE off, LINE_OPTIONS turns its question on;
+    the check's record then exists, but the writer's ASSISTITO line still needs CLIENT_LINE. The stance group appears
+    only with CLIENT_STANCE on and a conflict the frame recorded; a reply by text does not set the stance.
+  - **Procedural topics by words.** An article joins the first topic whose words its grading issue or rubrica holds
+    (appeal and time limits, jurisdiction and competence, interim measures, opposition); an article of none is not
+    offered. The group is offered only when no request part reads as procedural, and its articles are those
+    `plan_questions.procedural_articles` takes (five at most). A chosen topic reaches the writer only with WRITER_PLAN on.
+  - **Several lines are cut at three articles.** The articles of the chosen lines join in the order chosen; past three
+    they are logged as dropped.
+  - **Thirty days, where the state lives.** A logged-in conversation keeps its state in Postgres; an anonymous one needs
+    SESSION_RESUME to be found on another worker. A document's conversation (24 h otherwise) is extended to 30 days while
+    its card is open. A reply to a card whose state is gone gets the restart offer with the case's first message; when the
+    whole conversation is gone, the offer carries no message (the frontend's own copy is used).
+  - **The frontend card is needed.** With the switch on, the answer's text is the card's intro: an older frontend shows
+    the intro without the options. A reply by text («la seconda») is read as before.
+
 - **Three defects of .74, procedural questions, several typed articles (79.19.40.75; PLAN_NOTES_HIDDEN new, all off;
   the rest under CLIENT_STANCE, CLIENT_LINE, PLAN_QUESTIONS and LINE_CHOICE).**
   - **The stance is one per conversation.** The frame now answers about the dispute as a whole (who brought the claim,

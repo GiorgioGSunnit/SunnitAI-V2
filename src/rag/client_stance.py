@@ -205,7 +205,10 @@ def verified(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """The frame's verified stance for the established client; None otherwise (switch off too)."""
     if not enabled() or not isinstance(state, dict):
         return None
-    from . import case_frame
+    from . import case_frame, line_options
+    picked = line_options.stance_picked(state)      # 79.19.40.76 (LINE_OPTIONS): the lawyer's pick on the card
+    if picked:
+        return {"valore": picked, "verified": True, "how": "avvocato"}
     held = case_frame.held(state)
     got = (held or {}).get(KEY) if isinstance(held, dict) else None
     if not isinstance(got, dict) or not got.get("verified") or got.get("valore") not in (ADVANCES, RESISTS):
