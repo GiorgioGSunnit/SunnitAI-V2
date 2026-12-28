@@ -155,6 +155,17 @@ REASK_ASSESSMENT_FIRST = ("Nella stesura precedente la sezione VALUTAZIONE non m
 REASK_ASSESSMENT_FIRST_ALSO = (" Nella VALUTAZIONE metti per prima la linea scelta dall'avvocato, art. {lead}, con i "
                                "suoi rischi.")                                                      # «bozza»
 _SKELETON_RE = None             # compiled on first use (layout_held)
+# 79.19.40.75 (4, 5; LINE_CHOICE): n2 r1633 -- art. 645 c.p.c. typed beside art. 1755 c.c. became «ESITO 2» with nothing
+# to argue (with PLAN_QUESTIONS a typed procedural article goes to the procedural question's section instead; every
+# typed article procedural: they stay outcomes, there is no line to argue otherwise); n2 r1610 -- artt. 934 and 177 c.c.:
+# ESITO 1 the house the husband's, ESITO 2 in the community. The first chosen article is the line, the others its
+# subordinates read together with it (RULE_TOGETHER); several offences in a penal case as before (penal_case).
+CHOSEN_EVENT = "writer_plan_chosen"
+TYPED_ALL_WHY = "ogni articolo scelto è processuale: restano esiti"                                 # «bozza» (log)
+RULE_TOGETHER = (" Gli esiti dopo il primo sono subordinati alla linea scelta (art. {lead}) e si leggono insieme a essa: "  # «bozza»
+                 "dove un esito subordinato porterebbe a una conclusione incompatibile con quella della linea, dillo, "
+                 "di' quale prevale e perché, e non concludere in entrambi i sensi. Le risposte alle domande e la "
+                 "VALUTAZIONE seguono la linea.")
 
 
 def enabled() -> bool:
@@ -202,6 +213,11 @@ def rule(plan: Optional[Dict[str, Any]]) -> str:
         out += RULE_CONDITIONAL         # 79.19.40.62 (part 1): only with a conditional outcome
     from . import plan_questions        # 79.19.40.72 (2, PLAN_QUESTIONS): "" with no question entry
     out += plan_questions.rule(plan)
+    from . import plan_notes            # 79.19.40.75 (3, PLAN_NOTES_HIDDEN): "" off
+    out += plan_notes.rule()
+    if plan.get("together") and plan.get("outcomes"):  # 79.19.40.75 (5): the chosen articles do not contradict
+        from . import corpus_laws
+        out += RULE_TOGETHER.format(lead=corpus_laws.cited_label(plan["outcomes"][0]["lead"]))
     if assessed() and plan.get("chosen") and plan.get("outcomes"):     # 79.19.40.72 (6): the chosen line first
         from . import corpus_laws
         out += RULE_ASSESSMENT_CHOSEN.format(lead=corpus_laws.cited_label(plan["outcomes"][0]["lead"]))
@@ -667,7 +683,15 @@ def _build_chosen(state: Dict[str, Any], verified: Optional[Dict[str, Any]], row
     article an outcome: the step's lines the choice leaves out and the applied notes' branch leads are «shelved» (the
     writer's consultation shelf). Each outcome's facts are its line elements (CHOSEN_SUPPORT: its rebuilt record's
     requisites), with PLAN_ASSESSED its basis and standing (never «non sostenuto»: a chosen article is never cut)."""
-    from . import chosen_support, line_choice
+    from . import chosen_support, line_choice, plan_questions
+    typed: List[str] = []
+    if plan_questions.enabled():        # 79.19.40.75 (4): a procedural article the lawyer typed is no outcome
+        typed = [str(a) for a in arts if plan_questions.procedural_article(a)]
+        if typed and len(typed) == len(arts):
+            _log_chosen({"typed_procedural": typed, "kept_as_outcomes": True, "why": TYPED_ALL_WHY})
+            typed = []
+    every = list(arts)
+    arts = [a for a in arts if str(a) not in typed]
     outs: List[Dict[str, Any]] = []
     for i, art in enumerate(arts):
         got = line_outcomes(state, verified, art)
@@ -687,7 +711,7 @@ def _build_chosen(state: Dict[str, Any], verified: Optional[Dict[str, Any]], row
         o["companions"] = []
     shelved: List[str] = []
     for x in list(line_choice.left_out(state)) + [o["lead"] for o in note_outcomes(state)]:
-        if x and not any(_same(x, a) for a in arts) and not any(_same(x, y) for y in shelved):
+        if x and not any(_same(x, a) for a in every) and not any(_same(x, y) for y in shelved):
             shelved.append(str(x))
     out: Dict[str, Any] = {"outcomes": outs, "order_by": [BY_CHOSEN_LINE], "move": move(state), "chosen": list(arts),
                            "shelved": shelved, "line": str(arts[0])}
@@ -695,10 +719,32 @@ def _build_chosen(state: Dict[str, Any], verified: Optional[Dict[str, Any]], row
         out.update(first_is_line=FIRST_TRUE, unsupported=[])
     if over:
         out["over_max"] = over
+    if typed:                           # 79.19.40.75 (4): to the procedural question's section (plan_questions.attach)
+        out["typed_procedural"] = typed
+        _log_chosen({"typed_procedural": typed, "kept_as_outcomes": False})
+    if len(outs) >= 2 and not penal_case(state):        # 79.19.40.75 (5): the others read with the line
+        out["together"] = True
     from . import fit_passage           # 79.19.40.66 (WRITER_FIT_PASSAGE): as on the plan's other path
     if fit_passage.enabled():
         fit_passage.on_plan(out, state)
     return out
+
+
+def _log_chosen(data: Dict[str, Any]) -> None:
+    try:
+        from .verbose_logger import vlog
+        vlog(CHOSEN_EVENT, data)
+    except Exception:           # noqa: BLE001
+        pass
+
+
+def penal_case(state: Dict[str, Any]) -> bool:
+    """79.19.40.75 (5): the case is penal -- the posture's family or rito, else intake's rito."""
+    from .case_frame import PENAL_RITI
+    posture = (state or {}).get("posture") if isinstance((state or {}).get("posture"), dict) else {}
+    intake = (state or {}).get("intake") if isinstance((state or {}).get("intake"), dict) else {}
+    return (str(posture.get("family") or "").startswith("penale") or posture.get("rito") in PENAL_RITI
+            or intake.get("rito") in PENAL_RITI)
 
 
 def _skeleton() -> Any:
@@ -810,7 +856,10 @@ def block(plan: Optional[Dict[str, Any]]) -> str:
         if o.get("stance"):             # 79.19.40.74 (5, CLIENT_STANCE): who invokes the rule, who must prove it
             from . import client_stance
             lines.append(client_stance.plan_line(o))
-        if o["facts"]:
+        from . import plan_notes        # 79.19.40.75 (3, PLAN_NOTES_HIDDEN): the requirement list a note, not a line
+        if o["facts"] and plan_notes.enabled():
+            lines.append(plan_notes.facts_note(o["facts"], MET))
+        elif o["facts"]:
             lines.append(BLOCK_FACTS.format(facts="; ".join(
                 BLOCK_FACT_MET.format(fact=f["fact"].rstrip(".;: "), sentence=f["sentence"]) if f["state"] == MET
                 else BLOCK_FACT_NOT.format(fact=f["fact"].rstrip(".;: ")) for f in o["facts"])))
@@ -1054,7 +1103,7 @@ def log(state: Dict[str, Any], plan: Optional[Dict[str, Any]], checked: Dict[str
     for k in ("assessment_found", "assessment_found_first"):
         if k in checked:
             rec[k] = checked[k]
-    for k in ("chosen", "shelved", "questions"):        # 79.19.40.72 (1, 2): the chosen line, its shelf, the questions
+    for k in ("chosen", "shelved", "questions", "typed_procedural", "together"):     # .72 (1, 2); .75 (4, 5)
         if k in plan:
             rec[k] = plan[k]
     for k in ("layout_held", "layout_held_first", "valuation_first", "valuation_first_first", "questions_unanswered",

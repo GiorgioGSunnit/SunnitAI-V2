@@ -913,6 +913,30 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **Three defects of .74, procedural questions, several typed articles (79.19.40.75; PLAN_NOTES_HIDDEN new, all off;
+  the rest under CLIENT_STANCE, CLIENT_LINE, PLAN_QUESTIONS and LINE_CHOICE).**
+  - **The stance is one per conversation.** The frame now answers about the dispute as a whole (who brought the claim,
+    appeal or application). An answer that contradicts the frame's verified role gives no stance; with no verified role
+    the answer stands unchecked. A counterclaim, or an exception the client raises as a line, still gets the «resiste»
+    line; the client's own defence rule still gets none. A client established only by the request (not the frame's)
+    has no stance.
+  - **The request rule reads a few words.** A request sentence showing the client needs «linea difensiva», «difesa»,
+    «difese», «tutela», «posizione» or «interessi», then «di / del / della …», then a party's name or the first word of
+    one, and one party only. «Difendere il Comune», «per conto del Comune» or a role («del ricorrente») are not read. The
+    question over the parties is put only in the single-shot flow with LINE_CHOICE on; elsewhere the writer gets no
+    ASSISTITO line.
+  - **The removal reads exact labels.** Only the two stance sentences verbatim and the four labels at the start of a line
+    are taken out. A paraphrased stance, another label («Fatti accertati», «Chi fa valere la norma»), a label inside a
+    sentence or a table, and the requirement list's own wording («accertato (S1)») stay.
+  - **A procedural question is found by words.** The pattern names appeals, remedies, time limits, jurisdiction and
+    competence, oppositions, interim measures, procedural initiatives and strategy. A question asking the same in other
+    words gets no procedural entry. The articles listed are those graded in the material; a procedural rule never
+    retrieved is still missing, and the writer is told to say so.
+  - **A typed procedural article leaves the outcomes only with PLAN_QUESTIONS on.** When every typed article is
+    procedural, they stay outcomes.
+  - **Several chosen articles: the rule asks, the code does not check.** The writer is told the others are subordinate
+    to the line and must not conclude both ways; nothing after the writer checks that the conclusions agree.
+
 - **Grading, gate, the client's stance, skip rule, marker (79.19.40.74; GRADE_TEXT_WIDE, FIT_SI_ADMITS, CHARGE_GUARD,
   CLIENT_STANCE, SESSION_RESUME; all off; the skip rule's removal and the digits-and-words match under LINE_CHOICE and
   PROCEDURAL_NOTE).**

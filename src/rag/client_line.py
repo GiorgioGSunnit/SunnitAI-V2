@@ -13,6 +13,16 @@
   interactive_flow.client_on_intake_side's move, _assumed_party and derived_role in settle_client,
   intake.derive_role's reading default, request_blueprint.settle_role's reading default.
 Logged «client_line» (the check). Off: nothing read, nothing changed.
+
+79.19.40.75 (2): n2 r1441 -- the frame named the Comune (S5) but its own «parti» put it on the other side, so the client
+was refused; client_question offered no one (the facts had tagged the private party «cliente», and a public body is never
+offered), nobody was asked and the writer got «non accertato». Now:
+  - a request sentence (request_blueprint.request_sentences) asking for the defence, protection or position «di / del /
+    della {parte}» (ASK_FOR_RE) shows the client when that party is in the case (the frame's and the facts' parties, by
+    name: by_request; one party only) -- rule RULE_REQUEST;
+  - the check still failing, the question is put over every party the case names (_all_parties: the frame's and the
+    facts', public bodies too, never a court), one option too;
+  - writer_line: «non accertato» only after the question was put (HOW_ASKED_UNSET); otherwise no line, logged.
 """
 from __future__ import annotations
 
@@ -45,6 +55,14 @@ ASSIST_PHRASES = ("si rivolge", "si rivolgono", "si rivolgeva", "assunte le vest
 NOT_SET_SAID = ("Non avendo un'indicazione su chi assisti, il parere è scritto senza un assistito accertato: "
                 "indicamelo e lo aggiorno.")                                                          # «bozza» (79.19.40.70)
 HOW_ASKED_UNSET = "non accertato dopo la domanda"
+# 79.19.40.75 (2): the request asks for a party's defence -- that party is the client
+RULE_REQUEST = "richiesta della difesa di una parte"
+ASK_FOR_RE = re.compile(r"\b(?:linea\s+(?:di\s+)?difens\w*|difes[ae]|tutela|posizion[ei]|interess[ei])\s+"
+                        r"(?:(?:della|dello|delle|degli|dei|del|di)\s+|dell['’]\s*)(?=(?P<tail>[^,.;:!?\n]{1,80}))",
+                        re.IGNORECASE)                                                              # «bozza»
+COURT_RE = re.compile(r"\b(?:tribunale|corte|giudice|t\.?a\.?r\.?|consiglio di stato|cassazione|procura|pubblico "
+                      r"ministero|prefett)", re.IGNORECASE)                                         # «bozza»
+WHY_LEFT_OUT = "domanda non posta"
 _QUOTES = str.maketrans({"’": "'", "‘": "'", "`": "'", "“": '"', "”": '"', "«": '"', "»": '"'})
 
 
@@ -195,9 +213,76 @@ def check(state: Dict[str, Any]) -> Dict[str, Any]:
             rec["frase"] = " | ".join(quotes)
         rec["quotes"] = quotes
         rec["found"] = found
+    if not rec["passed"] and held:       # 79.19.40.75 (2): the request names the defended party
+        got = by_request(state, frame)
+        if got:
+            sents = state.get("sentences") or flow.case_sentences(state)
+            s = next((x for x in sents or [] if isinstance(x, dict) and _fold(got["frase"]) in _fold(x.get("text"))), None)
+            rec.update(passed=True, nome=got["nome"], frase=got["frase"], sid=str((s or {}).get("id") or ""), how="caso",
+                       rule=RULE_REQUEST, why_before=rec.get("why") or "")
+            rec["why"] = ""
+            if not rec.get("frame_client") or not same_name(rec["nome"], (cli or {}).get("nome")):
+                rec["ruolo"] = ""
     state[KEY] = rec
     _vlog(EVENT, rec)
     return rec
+
+
+def same_name(a: Any, b: Any) -> bool:
+    return bool(str(a or "").strip() and str(b or "").strip()) and (_name_in(str(a), str(b)) or _name_in(str(b), str(a)))
+
+
+def _all_parties(state: Dict[str, Any], frame: Dict[str, Any]) -> List[str]:
+    """79.19.40.75 (2): every party the case names by name -- the frame's (not «autorità»), then the facts' -- one entry a
+    party, never a court; written as the case writes them."""
+    from . import interactive_flow as flow
+    names = [str(p.get("nome") or "") for p in (frame or {}).get("parti") or []
+             if isinstance(p, dict) and str(p.get("lato") or "") != "autorità"]
+    try:
+        facts = flow._facts(flow._restored_analysis((state or {}).get("analysis") or {}))
+        names += [str(p.get("name") or "") for p in facts.get("parties") or [] if isinstance(p, dict)]
+    except Exception:           # noqa: BLE001 -- no facts: the frame's parties only
+        pass
+    out: List[str] = []
+    for n in (" ".join(x.split()) for x in names):
+        if n and _proper(n) and not COURT_RE.search(n) and not any(same_name(n, m) for m in out):
+            out.append(n)
+    return out
+
+
+def _tail_names(tail: str, names: Sequence[str]) -> List[str]:
+    """The parties the words after the preposition name: a party whose whole name opens them, else the party whose name
+    begins with their first word («del Comune» -> «Comune di Alfa»)."""
+    head = _fold(tail)
+    whole = [n for n in names if _fold(n) and re.match(re.escape(_fold(n)) + r"\b", head)]
+    if whole:
+        return whole
+    words = re.findall(r"[^\W\d_]+", tail)
+    if not words or not words[0][:1].isupper():
+        return []
+    first = _fold(words[0])
+    return [n for n in names if (re.findall(r"[^\W\d_]+", _fold(n)) or [""])[0] == first]
+
+
+def by_request(state: Dict[str, Any], frame: Dict[str, Any]) -> Optional[Dict[str, str]]:
+    """79.19.40.75 (2): {nome, frase} -- the one party a request sentence asks the defence, protection or position
+    of (ASK_FOR_RE), when that party is in the case; None with none or more than one."""
+    from . import request_blueprint as RB
+    names = _all_parties(state, frame)
+    if not names:
+        return None
+    text = str(state.get("text") or state.get("request") or "")
+    hits: List[Dict[str, str]] = []
+    for s in RB.request_sentences(RB.numbered(text)):
+        for m in ASK_FOR_RE.finditer(s["text"]):
+            for n in _tail_names(m.group("tail"), names):
+                if not any(same_name(n, h["nome"]) for h in hits):
+                    hits.append({"nome": n, "frase": " ".join(s["text"].split())})
+    if len(hits) != 1:
+        if len(hits) > 1:
+            _vlog(EVENT, {"step": "request_rule", "why": "più parti", "names": [h["nome"] for h in hits]})
+        return None
+    return hits[0]
 
 
 def writer_line(state: Optional[Dict[str, Any]]) -> str:
@@ -221,6 +306,10 @@ def writer_line(state: Optional[Dict[str, Any]]) -> str:
         _vlog(EVENT, {"step": "writer_line_left_out", "why": "cliente del quadro, domanda non posta",
                       "nome": rec.get("nome")})
         return ""
+    if rec.get("how") != HOW_ASKED_UNSET:
+        # 79.19.40.75 (2): «non accertato» reaches the writer only after the question was put
+        _vlog(EVENT, {"step": "writer_line_left_out", "why": WHY_LEFT_OUT})
+        return ""
     return UNKNOWN.format(head=HEAD)
 
 
@@ -239,6 +328,19 @@ def _question(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                    for p in facts.get("parties") or [] if isinstance(p, dict)]
         asked = flow.client_question({**facts, "parties": parties, "client_ambiguous": []}, [], flow.case_text(state))
         q = next((x for x in asked if x.get("id") == "parte_assistita"), None)
+    if q is None and not rec.get("passed") and "parte_assistita" not in (state.get("answered") or {}):
+        # 79.19.40.75 (2): the check failed -- asked over every party the case names (public bodies too, one too)
+        from . import case_frame
+        held = case_frame.held(state)
+        names = _all_parties(state, case_frame._frame(held) if held else {})
+        if names:
+            from . import party_names
+            C = flow.C
+            shown = [party_names.label(n, flow.case_text(state)) for n in names]
+            joined = shown[0] if len(shown) == 1 else C.LIST_COMMA.join(shown[:-1]) + C.CLIENT_JOIN + shown[-1]
+            text = C.fill(C.QUESTIONS.get("parte_assistita"), names=joined)
+            if text:
+                q = {"text": text, "names": names}
     if q is None:
         return None
     return {"id": "parte_assistita", "kind": "party", "text": q["text"], "free_text": True,

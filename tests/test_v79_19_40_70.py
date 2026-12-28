@@ -113,6 +113,8 @@ def test_no_non_accertato_when_the_frame_has_a_client_and_nobody_asked(monkeypat
     assert CL.writer_line(st) == ""
     assert any(e == CL.EVENT and d.get("step") == "writer_line_left_out" for e, d in logs)
     st = _bank_state(cliente={})        # the frame names no client: not established
+    assert CL.writer_line(st) == ""     # 79.19.40.75 (2): and nobody asked -- no line
+    st[CL.KEY] = {**st[CL.KEY], "how": CL.HOW_ASKED_UNSET}
     assert CL.writer_line(st) == "ASSISTITO: non accertato"
 
 

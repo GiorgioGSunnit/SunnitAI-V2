@@ -65,6 +65,43 @@ REASK_ALSO = (" Rispondi anche, ciascuna in una sezione propria che citi gli art
               "{items}.")
 REASK_ITEM = "DOMANDA {n} — {question}"                                                           # «bozza»
 QUESTION_STATUS = "articolo per la domanda {n} della richiesta"                                   # «bozza»
+# 79.19.40.75 (4): a question about procedure gets its procedural articles. n2 r1201: «tutte le modalità di presentazione
+# del gravame con attenzione ai termini per l'impugnazione» -- one part of 18 content stems, a tie needs half of them
+# shared; art. 585 c.p.p. («Termini per l'impugnazione») shared two, and the fit does not judge procedural articles:
+# no article tied, the opinion answered from memory. A procedural part (PROCEDURAL_RE: an appeal or other remedy, time
+# limits, jurisdiction or competence, an opposition, an interim measure, the strategy in pending proceedings) lists the
+# material's procedural articles (opinion_writer.procedure_article: c.p.c., c.p.p., c.p.a., the procedural special
+# laws): those tied first, then grade 3, then grade 2 with a verified «sì» (fit_not_veto.verified_si), by rank, at most
+# PROCEDURAL_MAX; never answered by the outcomes. The writer answers it from those texts only (BLOCK_PROCEDURAL,
+# RULE_PROCEDURAL). A procedural article the lawyer typed as a line (writer_plan._build_chosen «typed_procedural») is no
+# outcome: it joins the first procedural entry, else its own entry TYPED_TITLE.
+PROCEDURAL_MAX = 5
+PROCEDURAL_RE = re.compile(                                                                           # «bozza»
+    r"\b(?:impugn\w*|gravam\w*|appell[oaie]\w*|ricors[oi]\b|reclam[oi]\b|revocazion\w*|rimedi[o]?\b|"
+    r"termin[ei]\s+(?:per|di\s+impugn|del\s+ricorso|dell['’]appello|entro)|entro\s+qual\w*\s+termin\w*|"
+    r"giurisdizion\w*|competenz[ae]\s+(?:del|dei|per|territorial)\w*|opposizion\w*|opporsi|"
+    r"cautelar\w*|sospensiv[ae]|sospensione\s+(?:dell['’](?:atto|esecuzione|efficacia)|del\s+provvedimento)|"
+    r"provvedimento\s+d['’]urgenza|misur[ae]\s+(?:cautelar|interdittiv|coercitiv)\w*|"
+    r"sequestr[oi]\s+(?:preventiv|conservativ|probatori|giudiziari)\w*|iniziative\s+processual\w*|"
+    r"strategi\w*\s+processual\w*|strategi\w*\s+difensiv\w*\s+nel\s+(?:giudizio|processo|procedimento))",
+    re.IGNORECASE)
+TYPED_TITLE = "Profili processuali indicati dall'avvocato"                                       # «bozza»
+TYPED_N = "avvocato"                    # the typed entry's «n» (no place among the request's parts)
+TYPED_STATUS = "articolo processuale indicato dall'avvocato"                                     # «bozza»
+BLOCK_TYPED_ITEM = "{title}"                                                                      # «bozza»
+BLOCK_PROCEDURAL = ("- domanda processuale: rispondi dal testo di questi articoli (chi, come, davanti a quale "  # «bozza»
+                    "giudice, entro quale termine), citando l'articolo per ogni affermazione; dove il materiale non "
+                    "contiene la regola, di' che manca: non supplirla a memoria")
+BLOCK_PROCEDURAL_NONE = ("- domanda processuale: rispondi soltanto dal testo degli articoli processuali di "  # «bozza»
+                         "consultazione, citandoli; dove il materiale non contiene la regola, di' che manca: non "
+                         "supplirla a memoria")
+RULE_PROCEDURAL = (" Per una domanda processuale del piano rispondi dal testo degli articoli processuali indicati (chi, "  # «bozza»
+                   "come, davanti a quale giudice, entro quale termine), citando l'articolo per ogni affermazione; dove "
+                   "il materiale non contiene la regola, di' che manca: non supplirla a memoria.")
+RULE_TYPED = (" Gli articoli processuali indicati dall'avvocato non sono esiti: trattali nella sezione della domanda "  # «bozza»
+              "processuale, oppure, se il piano la indica, in una sezione intitolata «" + TYPED_TITLE + "», dal loro "
+              "testo e citandoli.")
+HOW_PROC_GRADE3, HOW_PROC_SI = "processuale di grado 3", "processuale di grado 2 con «sì» verificato"   # (log)
 _OBJECT_SPLIT_RE = re.compile(r"\s+(?:e|ed)\s+(?=(?:dell['’]|sull['’])|(?:del|dello|della|dei|degli|delle|sul|sullo|"
                               r"sulla|sui|sugli|sulle)\s)", re.IGNORECASE)
 _GOVERNED_RE = re.compile(r"\b(?:del|dello|della|dei|degli|delle|dell['’]|sul|sullo|sulla|sui|sugli|sulle|sull['’])",
@@ -197,6 +234,15 @@ def attach(plan: Optional[Dict[str, Any]], state: Dict[str, Any]) -> None:
         for part in q["parts"]:
             n += 1
             tied = ties(state, part, sids, len(q["parts"]) == 1)
+            if procedural_part(part):   # 79.19.40.75 (4): its procedural articles; never answered by the outcomes
+                arts = procedural_articles(state, tied)
+                picked = arts or tied
+                entries.append({"n": n, "question": part, "articles": [t["article"] for t in picked],
+                                "issues": {t["article"]: t["issue"] for t in picked if t.get("issue")},
+                                "procedural": True})
+                logged.append({"n": n, "question": part, "procedural": True,
+                               "articles": [t["article"] for t in picked], "how": {t["article"]: t["how"] for t in picked}})
+                continue
             if any(w.startswith(OUTCOME_STEMS) for w in stems(part)) and leads:
                 logged.append({"n": n, "question": part, "answered_by": ANSWERED_OUTCOMES})
                 continue
@@ -208,10 +254,53 @@ def attach(plan: Optional[Dict[str, Any]], state: Dict[str, Any]) -> None:
                             "issues": {t["article"]: t["issue"] for t in tied}})
             logged.append({"n": n, "question": part, "articles": [t["article"] for t in tied],
                            "how": {t["article"]: t["how"] for t in tied}})
+    typed = [str(a) for a in plan.get("typed_procedural") or [] if str(a)]
+    if typed:                           # 79.19.40.75 (4): the lawyer's procedural articles -- no outcome
+        home = next((e for e in entries if e.get("procedural")), None)
+        if home is None:
+            home = {"n": TYPED_N, "question": TYPED_TITLE, "articles": [], "issues": {}, "procedural": True,
+                    "typed": True}
+            entries.append(home)
+        home["articles"] = typed + [a for a in home["articles"] if not any(_same(a, t) for t in typed)]
+        logged.append({"n": home["n"], "question": home["question"], "typed": typed})
     if entries:
         plan[KEY] = entries
     if logged:
         _log({"questions": logged})
+
+
+def procedural_part(part: str) -> bool:
+    """79.19.40.75 (4): the part asks about procedure (PROCEDURAL_RE)."""
+    return bool(PROCEDURAL_RE.search(_flat(part)))
+
+
+def procedural_article(label: Any) -> bool:
+    from .opinion_writer import procedure_article
+    try:
+        return procedure_article(str(label or ""))
+    except Exception:           # noqa: BLE001 -- unreadable: not procedural
+        return False
+
+
+def procedural_articles(state: Dict[str, Any], tied: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """79.19.40.75 (4): [{article, how, issue, rank}] -- the material's procedural articles for a procedural part: the
+    tied ones, then the live grade-3 records, then the grade-2 ones with a verified «sì», each group by rank, at most
+    PROCEDURAL_MAX."""
+    from . import fit_not_veto, line_choice
+    from .writer_plan import _same
+    rank_of = line_choice._rank_lookup(state)
+    out = [dict(t) for t in tied if procedural_article(t["article"])]
+    live = [(str(k), r) for k, r in (state.get("records") or {}).items()
+            if isinstance(r, dict) and not r.get("dropped") and isinstance(r.get("grade"), int)
+            and procedural_article(k)]
+    order = lambda x: (rank_of(x[0]) is None, rank_of(x[0]) or 0, x[0])      # noqa: E731
+    for grade, how in ((3, HOW_PROC_GRADE3), (2, HOW_PROC_SI)):
+        for label, rec in sorted((x for x in live if x[1]["grade"] == grade), key=order):
+            if grade == 2 and not fit_not_veto.verified_si(state, label):
+                continue
+            if not any(_same(label, t["article"]) for t in out):
+                out.append({"article": label, "how": how, "issue": _flat(rec.get("issue")), "rank": rank_of(label)})
+    return out[:PROCEDURAL_MAX]
 
 
 def entries(plan: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -241,6 +330,8 @@ def into_material(given: Dict[str, Any], plan: Optional[Dict[str, Any]], held_ke
 
 def status(label: str, given: Dict[str, Any]) -> str:
     n = (given.get(MATERIAL_OF) or {}).get(label)
+    if n == TYPED_N:                    # 79.19.40.75 (4)
+        return TYPED_STATUS
     return QUESTION_STATUS.format(n=n) if n is not None else ""
 
 
@@ -250,7 +341,8 @@ def block_parts(plan: Optional[Dict[str, Any]]) -> List[str]:
     from . import corpus_laws
     out = [BLOCK_HEAD]
     for e in entries(plan):
-        lines = [BLOCK_ITEM.format(n=e["n"], question=e["question"])]
+        lines = [BLOCK_TYPED_ITEM.format(title=TYPED_TITLE) if e.get("typed")
+                 else BLOCK_ITEM.format(n=e["n"], question=e["question"])]
         if e.get("articles"):
             lines.append(BLOCK_ARTICLES.format(articles="; ".join(
                 BLOCK_ARTICLE_ISSUE.format(label=corpus_laws.cited_label(a), issue=e["issues"][a])
@@ -258,12 +350,22 @@ def block_parts(plan: Optional[Dict[str, Any]]) -> List[str]:
                 for a in e["articles"])))
         else:
             lines.append(BLOCK_SHELF)
+        if e.get("procedural"):         # 79.19.40.75 (4): answered from the procedural texts only
+            lines.append(BLOCK_PROCEDURAL if e.get("articles") else BLOCK_PROCEDURAL_NONE)
         out.append("\n".join(lines))
     return out
 
 
 def rule(plan: Optional[Dict[str, Any]]) -> str:
-    return RULE if entries(plan) else ""
+    got = entries(plan)
+    if not got:
+        return ""
+    out = RULE
+    if any(e.get("procedural") for e in got):       # 79.19.40.75 (4)
+        out += RULE_PROCEDURAL
+    if (plan or {}).get("typed_procedural"):
+        out += RULE_TYPED
+    return out
 
 
 # --- the check -------------------------------------------------------------------------------------------------------
@@ -273,6 +375,10 @@ def answered(text: str, entry: Dict[str, Any]) -> bool:
     from . import must_use
     from .plan_then_write import _answers
     for sec in must_use.sections(text or ""):
+        if entry.get("typed"):          # 79.19.40.75 (4): the typed articles' section -- one of them cited
+            if any(must_use.present(sec, a) for a in entry.get("articles") or []):
+                return True
+            continue
         if not _answers(entry["question"], sec):
             continue
         if not entry.get("articles") or any(must_use.present(sec, a) for a in entry["articles"]):
@@ -285,5 +391,6 @@ def unanswered(text: str, plan: Optional[Dict[str, Any]]) -> List[Dict[str, Any]
 
 
 def reask(gaps: Sequence[Dict[str, Any]], alone: bool) -> str:
-    items = "; ".join(REASK_ITEM.format(n=e["n"], question=e["question"]) for e in gaps)
+    items = "; ".join(TYPED_TITLE if e.get("typed") else REASK_ITEM.format(n=e["n"], question=e["question"])
+                      for e in gaps)
     return REASK.format(items=items) if alone else REASK_ALSO.format(items=items)

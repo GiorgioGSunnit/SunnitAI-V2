@@ -4644,6 +4644,9 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     if secondary_argued.enabled() and not plan59:      # 79.19.40.58 (SECONDARY_ARGUED): the missing secondary
         raw = secondary_argued.apply(state, verified, raw, texts, case, call, limit)    # paragraphs, one call
     writer_plan.log(state, plan59, plan_checked, rewrites59)
+    if plan59 and raw.strip():          # 79.19.40.75 (3, PLAN_NOTES_HIDDEN): the plan's notes copied, taken out ("" off)
+        from . import plan_notes
+        raw, _ = plan_notes.remove(raw)
     flagged: List[str] = []
     srcs_of_claims = claims.pop("_srcs", []) if claims is not None else []
     if claims is not None and raw.strip():      # v79.19.30: a legal statement no kept claim holds, marked

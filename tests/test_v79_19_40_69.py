@@ -383,9 +383,14 @@ def test_the_writer_gets_the_three_blocks_only_with_their_switches(material, mon
     _, on = _write(copy.deepcopy(base))
     human = on[0]["human"]
     assert "LINEA SCELTA DALL'AVVOCATO (vincolante): art. 9100 c.c." in human
-    assert human.index("ASSISTITO: non accertato") < human.index("ARTICOLI")
+    # 79.19.40.75 (2): «non accertato» reaches the writer only after the question was put
+    assert "ASSISTITO" not in human
     assert "INTERVALLI (calcolati):" in human and "- dal 3 marzo 2030 (S1) al giugno 2031 (S2):" in human
     assert on[0]["system"].endswith(LC.WRITER_RULE) or LC.WRITER_RULE in on[0]["system"]
+    asked = copy.deepcopy(base)
+    asked[CL.KEY] = {"passed": False, "how": CL.HOW_ASKED_UNSET}
+    _, after = _write(asked)
+    assert after[0]["human"].index("ASSISTITO: non accertato") < after[0]["human"].index("ARTICOLI")
 
 
 def test_human_message_unchanged_without_a_client_line():
@@ -495,8 +500,11 @@ def test_the_client_check_fails(monkeypatch, cliente, why):
     rec = CL.check(st)
     assert not rec["passed"] and rec["why"] == why
     monkeypatch.setenv("CLIENT_LINE", "true")
-    # 79.19.40.70 (1): a frame with a client the check could not show, nobody asked -- no line, never «non accertato»
-    assert CL.writer_line(st) == ("" if cliente else "ASSISTITO: non accertato")
+    # 79.19.40.70 (1): a frame with a client the check could not show, nobody asked -- no line, never «non accertato»;
+    # 79.19.40.75 (2): with no frame client either -- «non accertato» only after the question was put
+    assert CL.writer_line(st) == ""
+    st[CL.KEY] = {**st[CL.KEY], "how": CL.HOW_ASKED_UNSET}
+    assert CL.writer_line(st) == "ASSISTITO: non accertato"
 
 
 def test_the_frame_call_reasons_only_with_the_switch(monkeypatch):

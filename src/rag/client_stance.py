@@ -24,6 +24,12 @@ CLIENT_LINE; a client the lawyer named who is not the frame's: no stance). With 
 With none: no stance line, and the header names the client without a side (HEADER_NONE; no client: the note's
 «party_unknown»). CHOSEN_SUPPORT's requirement rule gains RULE (with a stance) or RULE_NO_STANCE: a requirement is
 checked on the party the rule binds, never on the client by default. Off: nothing asked, nothing read.
+
+79.19.40.75 (1): n2 r2576 -- a ricorrente who lost two grades answered «resiste» on the request sentence alone («valuti le
+difese più opportune»). The question is now about the dispute as a whole: who brought the claim, appeal or application;
+having lost a grade does not make the client the one who resists. A verified answer that contradicts the frame's verified
+role (role_conflict: attore / ricorrente / persona_offesa with «resiste», convenuto / resistente / imputato with
+«propone») is no stance: no line, no side in the header, logged «client_stance_conflict».
 """
 from __future__ import annotations
 
@@ -43,14 +49,20 @@ _RESISTS_WORDS = ("resiste", "resist", "si difende", "difende", "contesta", "con
 
 PROMPT_NUMBERS = (                                                                                      # «bozza»
     "\nAggiungi all'oggetto JSON, dopo «ruolo», la chiave \"posizione_cliente\": {\"valore\": \"propone | resiste\", "
-    "\"frasi\": [\"S…\"]} oppure null. «propone»: il cliente fa valere la pretesa o l'accusa contro un'altra parte; "
-    "«resiste»: la pretesa o l'accusa è rivolta contro il cliente, che vi si oppone. Le frasi sono quelle del caso che "
-    "lo mostrano. Se il testo non lo mostra: null.")
+    "\"frasi\": [\"S…\"]} oppure null. La domanda riguarda la controversia nel suo insieme, dal suo inizio: «propone» "
+    "se è il cliente ad avere promosso la causa, il ricorso, la domanda o l'accusa contro un'altra parte; «resiste» se "
+    "la causa, il ricorso, la domanda o l'accusa è stata promossa contro il cliente. Chi impugna una decisione conserva "
+    "la posizione che aveva quando la controversia è iniziata: avere perso un grado non fa del cliente chi resiste, e "
+    "le «difese» chieste all'avvocato non lo dicono. Le frasi sono quelle del caso che mostrano chi ha promosso la "
+    "controversia. Se il testo non lo mostra: null.")
 PROMPT_QUOTE = (                                                                                        # «bozza»
     "\nAggiungi all'oggetto JSON, dopo «ruolo», la chiave \"posizione_cliente\": {\"valore\": \"propone | resiste\", "
-    "\"frase\": \"<la frase del testo che lo mostra, tra virgolette, come il testo la scrive>\"} oppure null. "
-    "«propone»: il cliente fa valere la pretesa o l'accusa contro un'altra parte; «resiste»: la pretesa o l'accusa è "
-    "rivolta contro il cliente, che vi si oppone. Se il testo non lo mostra: null.")
+    "\"frase\": \"<la frase del testo che lo mostra, tra virgolette, come il testo la scrive>\"} oppure null. La domanda "
+    "riguarda la controversia nel suo insieme, dal suo inizio: «propone» se è il cliente ad avere promosso la causa, il "
+    "ricorso, la domanda o l'accusa contro un'altra parte; «resiste» se la causa, il ricorso, la domanda o l'accusa è "
+    "stata promossa contro il cliente. Chi impugna una decisione conserva la posizione che aveva quando la controversia "
+    "è iniziata: avere perso un grado non fa del cliente chi resiste, e le «difese» chieste all'avvocato non lo dicono. "
+    "La frase è quella del caso che mostra chi ha promosso la controversia. Se il testo non lo mostra: null.")
 ADVANCES_LINE = ("L'assistito invoca questa norma contro {controparte}: i requisiti vanno verificati sulla controparte "  # «bozza»
                  "e sui fatti; la prova spetta all'assistito, salvo che il testo dell'articolo la ponga a carico "
                  "dell'altra parte.")
@@ -63,12 +75,20 @@ HEADER_RESISTS = "Il parere è scritto per {client}, che resiste alla pretesa o 
 HEADER_NONE = "Il parere è scritto per {client}."                                                    # «bozza»
 RULE = (" Ogni requisito si verifica sulla parte che la norma vincola, come dice per ciascun esito la riga «chi invoca "  # «bozza»
         "la norma»: mai sull'assistito per il solo fatto che è l'assistito.")
+RULE_NOTE = (" Ogni requisito si verifica sulla parte che la norma vincola, come dice per ciascun esito la nota su chi "  # «bozza»
+             "invoca la norma: mai sull'assistito per il solo fatto che è l'assistito.")       # .75 (3, PLAN_NOTES_HIDDEN)
 RULE_NO_STANCE = (" Ogni requisito si verifica sulla parte che la norma vincola: mai sull'assistito per il solo fatto "  # «bozza»
                   "che è l'assistito.")
 WHY_VALUE, WHY_NO_GROUND, WHY_BAD_ID, WHY_QUOTE, WHY_NONE = (
     "valore fuori schema", "nessuna frase citata", "id non tra le frasi del caso", "citazione non nel testo",
     "campo assente o null")
 WHY_OTHER_CLIENT = "il cliente stabilito non è quello del quadro"
+# 79.19.40.75 (1): the verified answer against the frame's verified role -- the role's side (data/case_frame.json
+# «lato_del_ruolo»: victim = attore / ricorrente / persona_offesa, accused = convenuto / resistente / imputato) with
+# «resiste» / «propone»: no stance, logged
+CONFLICT_EVENT = "client_stance_conflict"
+CONFLICT_KEY = "conflict"
+_CONFLICTING = {"victim": RESISTS, "accused": ADVANCES}
 DEFENCE = "difesa propria"          # (log) an outcome with no line
 
 
@@ -140,8 +160,34 @@ def read_reply(raw: Any, text: str, sents: Optional[Sequence[Dict[str, Any]]] = 
 def on_read(result: Dict[str, Any], raw: Any, text: str, sents: Optional[Sequence[Dict[str, Any]]] = None) -> None:
     """case_frame.read: the stance on the frame's result (KEY), logged."""
     got = read_reply(raw, text, sents)
+    clash = role_conflict((result or {}).get("frame"), got) if got.get("verified") else None
+    if clash:                           # 79.19.40.75 (1): the answer contradicts the verified role -- no stance
+        got[CONFLICT_KEY] = clash
+        _log_conflict({"where": "frame", **clash})
     result[KEY] = got
     _log({"where": "frame", **got})
+
+
+def _log_conflict(data: Dict[str, Any]) -> None:
+    try:
+        from .verbose_logger import vlog
+        vlog(CONFLICT_EVENT, data)
+    except Exception:           # noqa: BLE001
+        logger.debug("client_stance: conflict not logged", exc_info=True)
+
+
+def role_conflict(frame: Any, stance: Optional[Dict[str, Any]]) -> Optional[Dict[str, str]]:
+    """79.19.40.75 (1): {valore, ruolo, lato} when the frame's verified role (its value as the text gave it, «dal_ruolo»,
+    else «valore») has the side the stance contradicts; None otherwise (no role, «sconosciuto», a role with no side)."""
+    from . import case_frame
+    role = (frame or {}).get("ruolo") if isinstance(frame, dict) else None
+    if not isinstance(role, dict) or not isinstance(stance, dict):
+        return None
+    value = str(role.get("dal_ruolo") or role.get("valore") or "")
+    side = str((case_frame.config().get("lato_del_ruolo") or {}).get(value) or "")
+    if side and _CONFLICTING.get(side) == stance.get("valore"):
+        return {"valore": str(stance.get("valore")), "ruolo": value, "lato": side}
+    return None
 
 
 def _client(state: Dict[str, Any]) -> str:
@@ -163,6 +209,8 @@ def verified(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     held = case_frame.held(state)
     got = (held or {}).get(KEY) if isinstance(held, dict) else None
     if not isinstance(got, dict) or not got.get("verified") or got.get("valore") not in (ADVANCES, RESISTS):
+        return None
+    if got.get(CONFLICT_KEY) or role_conflict(case_frame._frame(held), got):   # 79.19.40.75 (1): against the role
         return None
     framed = case_frame.bound(state, "cliente")
     client = _client(state)
@@ -219,7 +267,10 @@ def on_plan(plan: Optional[Dict[str, Any]], state: Dict[str, Any]) -> None:
 def plan_line(outcome: Dict[str, Any]) -> str:
     """writer_plan.block: the outcome's printed stance line ("" with none)."""
     line = str(outcome.get(PLAN_KEY) or "")
-    return PLAN_PREFIX.format(line=line) if line else ""
+    if not line:
+        return ""
+    from . import plan_notes            # 79.19.40.75 (3, PLAN_NOTES_HIDDEN): a note to the writer, not a labelled line
+    return plan_notes.stance_note(line) if plan_notes.enabled() else PLAN_PREFIX.format(line=line)
 
 
 def header(state: Dict[str, Any]) -> Optional[str]:
@@ -242,4 +293,7 @@ def requirement_rule(state: Dict[str, Any]) -> str:
     """CHOSEN_SUPPORT's rule's addition ("" off)."""
     if not enabled():
         return ""
-    return RULE if verified(state) is not None else RULE_NO_STANCE
+    if verified(state) is None:
+        return RULE_NO_STANCE
+    from . import plan_notes            # 79.19.40.75 (3): the stance is a note, not «la riga»
+    return RULE_NOTE if plan_notes.enabled() else RULE
