@@ -324,6 +324,9 @@ def ruling_map(session, driver, database: str, case_text: str, index: str,
                 for issue in (by_id.get(ruling) or {}).get("issues") or []:
                     issues[issue] = issues.get(issue, 0) + 1
         out["issues"] = [i for i, _ in sorted(issues.items(), key=lambda kv: (-kv[1], kv[0]))][:6]
+        from . import rulings_by_issue      # 79.19.40.77 (part 1, RULINGS_BY_ISSUE): the map's issue keywords kept
+        if isinstance(analysis, dict) and rulings_by_issue.enabled():
+            analysis[rulings_by_issue.MAP_ISSUES_KEY] = list(out["issues"])
         info.update(rulings=len(top), carded=sum(r in cards for r in head), areas=areas,
                     dropped={reason: [f"{a} {c}" for a, c in refs[:20]] for reason, refs in dropped.items()},
                     hypotheses=[f"{a} {c} {scores[(a, c)]:.2f}" for a, c in out["articles"][:MAP_HYPOTHESES_GRADED]],

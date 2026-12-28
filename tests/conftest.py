@@ -96,6 +96,19 @@ def _line_options_without_model(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _rulings_by_issue_without_graph_or_model(monkeypatch):
+    """79.19.40.77: no test reaches the graph's index or a model through the issue channel (src/rag/rulings_by_issue
+    default_search, default_call): with RULINGS_BY_ISSUE on and no fake, the search fails and no ruling is found on the
+    issue. A test of the channel fakes them."""
+    from src.rag import rulings_by_issue
+
+    def refuse(*args, **kwargs):
+        raise RuntimeError("no graph or model in the tests")
+    monkeypatch.setattr(rulings_by_issue, "default_search", refuse)
+    monkeypatch.setattr(rulings_by_issue, "default_call", refuse)
+
+
+@pytest.fixture(autouse=True)
 def _corpus_names_unknown(monkeypatch):
     """v79.9 (B2): no test reads the graph's document names -- unknown, so no missing-laws line, unless a test sets them
     (corpus_laws.set_names, or missing_laws(ctx, known))."""

@@ -913,6 +913,39 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **Rulings by issue, the passage by the model, every outcome article searched (79.19.40.77; RULINGS_BY_ISSUE,
+  RULINGS_PASSAGE_BY_MODEL, RULINGS_ALL_OUTCOMES, RULINGS_LOG_WHOLE new, off).**
+  - **The issue is only as good as its words.** The query is the content words of the central issue, the grading
+    issue, the map's issue keywords and, on the chosen path, the chosen titles and the lawyer's words (40 words at most,
+    OR-ed by the index). A case whose frame names no issue, whose record has no grading issue and whose map found no
+    carded ruling has no query, and the channel finds nothing («nessuna questione»). The words are matched by the
+    full-text index, not by meaning: a ruling on the same issue in other words is missed; a ruling that shares many
+    common words is found.
+  - **One section per ruling.** The ruling is read on its best-scoring section alone (16 numbered sentences, the window
+    around the article's name when it names it, else the first ones). A principle stated in another section of the same
+    ruling is not seen.
+  - **Inadmissibility by its words.** An order «only declaring inadmissibility» is a Sez. 7 ruling or an ordinanza whose
+    section says «inammissibil…»; it is ranked last, not removed. An ordinanza that decides and also mentions
+    inadmissibility is ranked last too.
+  - **The calls run one after another.** One search and one call per outcome article, then one check for all: with
+    three outcomes, three calls in sequence. Estimated (no server run): about 4.5k tokens in per call (4 rulings × 16
+    sentences), at most 300 out; 3-8 s each on Qwen3 at port 8000, plus the check, 2-4 s.
+  - **The writer may still leave them out.** The rule asks the writer to use a passage «sulla questione» where it
+    decides or qualifies the outcome; whether it does is logged (cited) but not enforced. A passage «sulla questione»
+    is never put through the rubrica or institution filters, so one on a neighbouring institution can reach the writer
+    if the call and the check both pass it.
+  - **The passage by the model is longer material.** With RULINGS_PASSAGE_BY_MODEL each rescued ruling adds up to 8
+    sentences to the linking call. Estimated from .76's Part A (309 shortlisted rulings with no candidate in 16 cases):
+    about 19 rescued rulings per case, about 155 sentences at most, about 32k characters (194 per sentence), about
+    10.6k tokens in per case over its linking calls (no new call; output unchanged); each call at most the context,
+    trimmed from the ruling that holds the most. A rescued passage is not re-checked by the patterns: only the call, the off-institution filter and
+    the check against the case stand between it and the writer.
+  - **An outcome with no record is read on its text alone.** RULINGS_ALL_OUTCOMES builds a record from the article's
+    text (no call): its requisites have no status from the facts, so its rulings are ranked by the abstract's overlap
+    with that text only; its row read from the graph when the answer lacks it. The record is never stored in the
+    state's records.
+  - **The whole logs are large.** With RULINGS_LOG_WHOLE every rulings event is printed whole; the build's log alone can
+    run to tens of kilobytes per answer.
 - **The pause's question as one card of selectable options (79.19.40.76; LINE_OPTIONS new, off, needs LINE_CHOICE).**
   - **The wording is checked by rules, not read.** An option must name its article, use none of the barred words, stay
     under 35 words, name no other article and hold no figure or capitalised word absent from the facts supplied. A

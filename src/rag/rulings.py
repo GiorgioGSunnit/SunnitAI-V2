@@ -254,6 +254,77 @@ def passage_budget_tokens() -> int:
     return context_budget.budget()
 
 
+# 79.19.40.77 (part 2, RULINGS_PASSAGE_BY_MODEL, default off): a shortlisted ruling the sentence filters leave with no
+# candidate sentence is not sent bare to the linking call -- its sentences numbered as PASSAGE_BY_NUMBERS numbers them
+# (only «length» and «damaged» drop one), at most RULINGS_RESCUE_SENTENCES, go to the call as its candidates, and the
+# passage the call picks is not re-filtered by the patterns (quotable); the call's material kept inside the context.
+# (part 4, RULINGS_LOG_WHOLE, default off): the rulings' events printed whole, and each article's funnel by channel.
+MODEL_FLAG = "RULINGS_PASSAGE_BY_MODEL"
+RESCUE_SETTING = "RULINGS_RESCUE_SENTENCES"
+RESCUE_DEFAULT = 8
+RESCUE_EVENT = "rulings_rescued"
+LOG_FLAG = "RULINGS_LOG_WHOLE"
+CHANNEL_ARTICLE = "article"         # a ruling found by citing the article (build); rulings_by_issue's «issue»
+
+
+def passage_by_model() -> bool:
+    """79.19.40.77 (part 2): RULINGS_PASSAGE_BY_MODEL, default false."""
+    return feature_flags.enabled(MODEL_FLAG)
+
+
+def log_whole() -> bool:
+    """79.19.40.77 (part 4): RULINGS_LOG_WHOLE, default false."""
+    return feature_flags.enabled(LOG_FLAG)
+
+
+def rescue_n() -> int:
+    """79.19.40.77 (part 2): RULINGS_RESCUE_SENTENCES (default 8); not a number, 0 or below: 8."""
+    raw = os.getenv(RESCUE_SETTING)
+    try:
+        n = int(str(raw).strip()) if raw is not None and str(raw).strip() else RESCUE_DEFAULT
+    except ValueError:
+        logger.warning("%s=%r is not a number: %d", RESCUE_SETTING, raw, RESCUE_DEFAULT)
+        return RESCUE_DEFAULT
+    return n if n > 0 else RESCUE_DEFAULT
+
+
+def rescue(short: List[Dict[str, Any]], body: Dict[str, str], case: str = "") -> Dict[str, Any]:
+    """79.19.40.77 (part 2): each shortlisted ruling with no candidate sentence given its numbered sentences
+    (numbered_sentences, at most rescue_n()) as candidates, marked «rescued»; then, while the linking call's material
+    (link_material, the system and the reply's tokens with it) passes the context (passage_budget_tokens), the last
+    sentence of the rescued ruling holding the most taken off. The log: {rulings, sentences, chars, tokens, trimmed,
+    budget, by_article}."""
+    out: Dict[str, Any] = {"rulings": 0, "sentences": 0, "chars": 0, "tokens": 0, "trimmed": 0, "by_article": {}}
+    saved = [r for r in short if not r.get("candidates")]
+    for r in saved:
+        got = numbered_sentences(" ".join(body.get(x) or "" for x in r.get("sections") or []), r["article"], None,
+                                 rescue_n())
+        if got:
+            r["candidates"], r["rescued"] = got, True
+    rescued = [r for r in saved if r.get("rescued")]
+    budget = passage_budget_tokens() - LINK_TOKENS - _tokens(len(_LINK_SYSTEM))
+    while rescued and _tokens(len(link_material(short, case))) > budget:
+        r = max(rescued, key=lambda x: len(x["candidates"]))
+        if not r["candidates"]:
+            break
+        r["candidates"].pop()
+        out["trimmed"] += 1
+    for r in rescued:
+        if not r["candidates"]:
+            r.pop("rescued", None)
+    rescued = [r for r in rescued if r.get("rescued")]
+    out["rulings"] = len(rescued)
+    out["sentences"] = sum(len(r["candidates"]) for r in rescued)
+    out["chars"] = sum(len(f"  [P00.0] {x}\n") for r in rescued for x in r["candidates"])
+    out["tokens"] = _tokens(out["chars"])
+    out["budget"] = budget
+    for r in rescued:
+        a = out["by_article"].setdefault(r["article"], {"rulings": 0, "sentences": 0})
+        a["rulings"] += 1
+        a["sentences"] += len(r["candidates"])
+    return out
+
+
 def on_lines() -> bool:
     """79.19.40.30 (part 3b): RULINGS_ON_LINES, default false."""
     return feature_flags.enabled(ON_LINES_FLAG)
@@ -1686,7 +1757,7 @@ def link(short: List[Dict[str, Any]], case: str = "", call: Optional[Callable] =
         el = str(got.get("elemento") or "").strip().strip("[]").upper()
         r["element_id"] = el if el in ids else (r["elements"][0]["id"] if r["passage"] and len(ids) == 1 else "")
         graded_on = next((e for e in r["elements"] if e["id"] == r["element_id"]), None)
-        if r["passage"] and (graded_on is None or not quotable(r["passage"], graded_on)):
+        if r["passage"] and not r.get("rescued") and (graded_on is None or not quotable(r["passage"], graded_on)):
             r["passage"], r["element_id"] = "", ""          # v78: no rule on that element -- the estremi alone
             r["_empty"] = "off_element"                      # v79.7: its nouns are not the graded element's
         try:
@@ -1701,11 +1772,13 @@ def link(short: List[Dict[str, Any]], case: str = "", call: Optional[Callable] =
 
 # --- 4b. the passage chosen by sentence number (79.19.40.46.1, part 4, PASSAGE_BY_NUMBERS) -----------------------------
 
-def numbered_sentences(text: str, label: str, counts: Optional[Dict[str, int]] = None) -> List[str]:
+def numbered_sentences(text: str, label: str, counts: Optional[Dict[str, int]] = None,
+                       cap: Optional[int] = None) -> List[str]:
     """The ruling's citing section cleaned as today (stamp, page marks, signature: strip_stamp) and split as today
     (sentences; a bracket never closed cut as candidate_sentences cuts it), each sentence kept unless it fails «length»
     or «damaged» (counted) -- the only two filters left. At most PASSAGE_SENTENCES_MAX: the window around the first
-    sentence that names the article (names_article), else the first ones. Index i is P(i+1)."""
+    sentence that names the article (names_article), else the first ones. Index i is P(i+1). 79.19.40.77: cap -- that
+    many at most in place of PASSAGE_SENTENCES_MAX (RULINGS_PASSAGE_BY_MODEL, RULINGS_BY_ISSUE)."""
     lo, hi = SENTENCE_CHARS
     kept: List[Tuple[int, str]] = []
     first = None
@@ -1721,7 +1794,7 @@ def numbered_sentences(text: str, label: str, counts: Optional[Dict[str, int]] =
                 counts[failed] = counts.get(failed, 0) + 1
             continue
         kept.append((i, cut))
-    n = passage_sentences_max()
+    n = cap if cap and cap > 0 else passage_sentences_max()
     if len(kept) <= n:
         return [s for _, s in kept]
     if first is None:
@@ -2134,6 +2207,12 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
                 art_log["rank_demoted" if demoted(r.get("parsed")) else "shortlist_cut"] += 1
     for r in short:
         r.setdefault("candidates", [])
+    if not numbers and passage_by_model():      # 79.19.40.77 (part 2): no candidate sentence -- its sentences numbered
+        unread = [x for r in short if not r["candidates"] for x in r.get("sections") or [] if x not in body]
+        if unread:                              # a ruling past the read ones: its text read now
+            body.update(texts(session, unread))
+        log[RESCUE_EVENT] = rescue(short, body, ctx.get("case") or "")
+        _log(RESCUE_EVENT, log[RESCUE_EVENT])
     if numbers:                 # 79.19.40.46.1 (part 4): one call per article, the passage by its P id
         for r in short:
             r.setdefault("numbered", [])
@@ -2161,6 +2240,7 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
     graded = {k: sorted(v, key=_order_key) for k, v in by_article.items()}         # the orientation's
     for k, v in graded.items():
         log["articles"][k]["graded"] = len(v)
+    stages: Dict[str, Dict[str, int]] = {k: {"after_pertinence": len(v)} for k, v in graded.items()}   # .77 (part 4)
     # the printed: v79.8 -- a ruling with a quoted passage before one with the estremi alone (the order key after)
     for k in list(graded):                      # v79.9 (D4): the printed passage itself names the civil institution
         if civil_label(k):
@@ -2169,6 +2249,7 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
                                                                      names_institution(r["passage"], rubrica))]
             log["articles"][k]["filters"]["penal_on_civil"] += len(off)
             graded[k] = [r for r in graded[k] if r not in off]
+        stages[k]["after_penal_on_civil"] = len(graded[k])
     # v79.14.1 (item 8): a quoted passage that never names the record's institution (passage_names_institution) is no
     # ruling on the record -- dropped with its ruling, from §5 and from the orientation; counted
     irrelevant: List[Dict[str, str]] = []
@@ -2180,6 +2261,7 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
             irrelevant += [{"article": k, "estremi": r.get("estremi") or "", "passage": str(r["passage"])[:160]}
                            for r in off]
             graded[k] = [r for r in graded[k] if r not in off]
+        stages[k]["after_off_institution"] = len(graded[k])
     log["passage_irrelevant_dropped"] = irrelevant
     # 79.19.40.7 (item 3): a ruling of the case's similarity map before any other, then a quoted passage first
     kept_order = lambda r: (not r.get("in_map"), not r.get("passage"), _order_key(r))      # noqa: E731
@@ -2201,11 +2283,14 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
     for o in orientations:
         log["orientation"]["computed" if o["status"] == "prevalente" else "da_verificare"] += 1
     log["dropped_unrelated"] = dropped
+    if log_whole():             # 79.19.40.77 (part 4): each article's funnel, stage by stage
+        log["by_article"] = article_funnel(log, short, stages, kept, records)
     def entry(r: Dict[str, Any]) -> Dict[str, Any]:
         return {k: r.get(k) for k in ("id", "article", "estremi", "su", "element_id", "passage", "verso", "pertinenza",
                                       "in_map")} | {"date": r["date"].isoformat() if r.get("date") else None,
                                                     "element": next((_plain(e.get("text")) for e in r["elements"]
-                                                                     if e["id"] == r.get("element_id")), "")}
+                                                                     if e["id"] == r.get("element_id")), "")} | \
+            ({"rescued": True} if r.get("rescued") else {})          # 79.19.40.77 (part 2)
     out = {"kept": [entry(r) for r in kept],
            "orientations": orientations, "landmarks": landmarks or {}, "log": log}
     from . import found_listed      # 79.19.40.59 (part 6, FOUND_LISTED): every ruling past the filters, rank order
@@ -2218,6 +2303,32 @@ def build(ctx: Dict[str, Any], rows: Sequence[Dict[str, Any]], session, call: Op
                                for k in records if k in graded}
     _log("rulings_for_record", log, (time.time() - t0) * 1000)
     _log("rulings_filters", filter_sums(log, short))       # 79.19.40.45 (part 4b): uncut (verbose_logger)
+    return out
+
+
+def article_funnel(log: Dict[str, Any], short: Sequence[Dict[str, Any]], stages: Dict[str, Dict[str, int]],
+                   kept: Sequence[Dict[str, Any]], records: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """79.19.40.77 (part 4, RULINGS_LOG_WHOLE): {article: found, linked, off_rubrica, with_sentences (read rulings
+    with a candidate sentence), shortlisted, shortlisted_with_sentence, rescued (part 2), after_pertinence (the linking
+    call's «0» out), after_penal_on_civil, after_off_institution, kept (build's), kept_with_passage, filters (each
+    FILTERS key's count), channel «article»} -- the build's own stages; the check's and the writer's are added later
+    (rulings_by_issue.record_funnel, log_funnel)."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for label in records:
+        a = (log.get("articles") or {}).get(label) or {}
+        mine = [r for r in short if r.get("article") == label]
+        st = stages.get(label) or {}
+        out[label] = {"channel": CHANNEL_ARTICLE, "unread": bool(a.get("unread")), "found": a.get("found", 0),
+                      "linked": a.get("linked", 0), "off_rubrica": a.get("off_rubrica", 0),
+                      "with_sentences": a.get("with_sentences", 0), "shortlisted": len(mine),
+                      "shortlisted_with_sentence": sum(1 for r in mine if r.get("candidates") or r.get("numbered")),
+                      "rescued": sum(1 for r in mine if r.get("rescued")),
+                      "after_pertinence": st.get("after_pertinence", 0),
+                      "after_penal_on_civil": st.get("after_penal_on_civil", st.get("after_pertinence", 0)),
+                      "after_off_institution": st.get("after_off_institution", 0),
+                      "kept": sum(1 for r in kept if r.get("article") == label),
+                      "kept_with_passage": sum(1 for r in kept if r.get("article") == label and r.get("passage")),
+                      "filters": dict(a.get("filters") or {})}
     return out
 
 
@@ -2648,13 +2759,31 @@ def writer_passages(record: Optional[Dict[str, Any]]) -> Dict[str, List[Dict[str
         return {}
     out: Dict[str, List[Dict[str, str]]] = {}
     for r in record.get("kept") or []:
-        if r.get("passage"):
+        if r.get("passage") and r.get("channel") != ISSUE_CHANNEL:      # 79.19.40.77: «sulla questione» apart
             out.setdefault(str(r["article"]), []).append({"text": printed(r["passage"]), "frase": r.get("frase") or "",
                                                           "estremi": reference(r)})
     for label, marks in (record.get("landmarks") or {}).items():
         for x in marks or []:
             out.setdefault(str(label), []).append({"text": _plain(x.get("principio")), "frase": x.get("frase") or "",
                                                    "estremi": reference(x)})
+    return out
+
+
+ISSUE_CHANNEL = "issue"         # 79.19.40.77 (part 1, RULINGS_BY_ISSUE): rulings_by_issue.CHANNEL
+
+
+def issue_passages(record: Optional[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
+    """79.19.40.77 (part 1, RULINGS_BY_ISSUE): {article: [{"text", "frase", "estremi", "issue": True, "questione"}]} --
+    the checked record's passages found on the issue (channel «issue»), for the writer's «sulla questione» group ({}
+    with none)."""
+    if not record or not record.get("checked"):
+        return {}
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    for r in record.get("kept") or []:
+        if r.get("passage") and r.get("channel") == ISSUE_CHANNEL:
+            out.setdefault(str(r["article"]), []).append({"text": printed(r["passage"]), "frase": r.get("frase") or "",
+                                                          "estremi": reference(r), "issue": True,
+                                                          "questione": _plain(r.get("issue"))})
     return out
 
 

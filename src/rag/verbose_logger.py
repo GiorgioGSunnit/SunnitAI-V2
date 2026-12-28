@@ -39,6 +39,23 @@ JSON_EVENTS = {"client_position", "client_position_opponent_action", "articles_i
                "run_record",                                                            # 79.19.40.62 (RUN_RECORD)
                # 79.19.40.70: the line-choice slice's events whole (the k1 run's plans were cut at 100 characters)
                "line_wide", "line_choice", "client_line", "client_line_log_only", "intervals", "line_hint_departure"}
+# 79.19.40.77 (part 4): with RULINGS_LOG_WHOLE on, the rulings' events printed as JSON_EVENTS are, whole -- per article
+# one reads found, shortlisted, with a sentence, after pertinence, after each filter, after the check, to the writer, and
+# by which channel. Off: printed as before.
+RULINGS_EVENTS = {"rulings_for_record", "rulings_filters", "rulings_check", "passage_by_numbers", "rulings_funnel",
+                  "rulings_rescued", "rulings_by_issue", "rulings_by_article", "rulings_all_outcomes"}
+
+
+def _rulings_whole(event: str) -> bool:
+    if event not in RULINGS_EVENTS:
+        return False
+    try:
+        from . import feature_flags
+        return feature_flags.enabled("RULINGS_LOG_WHOLE")
+    except Exception:       # noqa: BLE001 -- printed as before
+        return False
+
+
 # Printed whatever VERBOSE_LOGGING says: an exception the pipeline caught, with its traceback (v45d: a run failed with
 # only "'bool' object is not iterable" to go on).
 ALWAYS_EVENTS = {"pipeline_exception", "intake",     # v61: the request's intake, whatever VERBOSE_LOGGING says
@@ -73,7 +90,7 @@ def exception_data(stage: str, exc: BaseException, **detail: Any) -> dict:
 def _emit(event: str, data: dict = None, duration_ms: float = None):
     from .answer_log import prefix                  # v79.19.18: the answer's [sid=<session>], when one is bound
     parts = [f"{prefix()}[VERBOSE:{event}]"]
-    if event in JSON_EVENTS:            # 79.19.40.60: one JSON object, uncut
+    if event in JSON_EVENTS or _rulings_whole(event):       # 79.19.40.60: one JSON object, uncut (.77: part 4)
         body = dict(data or {}) if isinstance(data, dict) else {"data": data}
         if duration_ms is not None:
             body["duration_ms"] = round(duration_ms, 1)

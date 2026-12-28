@@ -8629,6 +8629,8 @@ def _answer_prepare(state: Dict[str, Any], numbers: Sequence[int]) -> Dict[str, 
     verified = None
     state.pop("rulings_check", None)        # v79.19.33: the check may run before the step (step_rulings)
     state.pop("rulings_funnel", None)       # 79.19.40.30 (part 3a): this answer's own
+    state.pop("rulings_by_issue", None)     # 79.19.40.77 (parts 1, 4): this answer's own
+    state.pop("rulings_by_article", None)
     state.pop("rulings_on_rule", None)      # 79.19.40.30 (part 3b): the writer's, this answer's own
     state.pop("fit_feed_before", None)      # 79.19.40.45 (part 1a): this answer's own
     state.pop("charge_alternatives", None)
@@ -8772,6 +8774,10 @@ def _answer_finish(state: Dict[str, Any], numbers: Sequence[int], ctx: Dict[str,
                 state, verified, posture, all_rows, dead), []) or [])
             mark("rulings_check")
             _isolated("rulings_check", lambda: writer_rulings_after_step(state, verified, all_rows, case))
+            from . import rulings_by_issue      # 79.19.40.77 (part 1, RULINGS_BY_ISSUE): the rulings on the issue
+            if rulings_by_issue.enabled():
+                mark("rulings_by_issue")
+                _isolated("rulings_by_issue", lambda: rulings_by_issue.attach(state, verified, case))
         state["act_material"] = {"verified": verified, "rows": list(all_rows), "case": case,
                                  "rendered": rendered or ""}
         _isolated("article_pairs_log", lambda: article_pairs.log_once(state))      # 79.19.40.48
@@ -8799,6 +8805,10 @@ def _answer_finish(state: Dict[str, Any], numbers: Sequence[int], ctx: Dict[str,
         mark("rulings_check")       # v79.19.20: the rulings checked against the case, before the writer and the section
         # v79.19.33: the material's articles the check before the step did not see (else, as before, all of them)
         _isolated("rulings_check", lambda: writer_rulings_after_step(state, verified, all_rows, case))
+        from . import rulings_by_issue  # 79.19.40.77 (part 1, RULINGS_BY_ISSUE): the rulings on each outcome's issue
+        if rulings_by_issue.enabled():
+            mark("rulings_by_issue")
+            _isolated("rulings_by_issue", lambda: rulings_by_issue.attach(state, verified, case))
         from . import remedy_by_stage   # 79.19.40.56 (REMEDY_BY_STAGE): the stage's remedy, after the line step
         if remedy_by_stage.enabled():
             _isolated("remedy_by_stage", lambda: remedy_by_stage.prepare(state, case), None)
@@ -10564,16 +10574,22 @@ def writer_rulings(state: Dict[str, Any], verified: Optional[Dict[str, Any]], ro
     rulings_check {kept, dropped, orientations_dropped, calls, s, error}. RULINGS_RECORD off: nothing. v79.19.33:
     labels -- these articles in place of the material's (step_rulings, writer_rulings_after_step); the log's
     «articles» the articles checked."""
-    from . import opinion_writer, rulings as rulings_mod
+    from . import opinion_writer, rulings as rulings_mod, rulings_by_issue
     if not rulings_mod.enabled():
         return None
     if labels is None:
         m = opinion_writer.material(state, verified)
         labels = list(dict.fromkeys(m["lines"] + m.get("contract_type", []) + m["general_part"] + m["grade3"]
                                     + m["grade2"]))         # v79.19.28: the contract type's defining article too
+        labels = rulings_by_issue.with_outcomes(state, verified, labels)[0]    # 79.19.40.77 (part 3): every outcome
     labels = list(labels)
     records = state.get("records") or {}
     chosen = {k: records[k] for k in labels if isinstance(records.get(k), dict)}
+    if rulings_by_issue.all_outcomes():     # 79.19.40.77 (part 3): an outcome with no record built on its text
+        synthetic, read = rulings_by_issue.records_for(state, labels, rows)
+        if synthetic:
+            chosen = {k: chosen.get(k) or synthetic[k] for k in labels if k in chosen or k in synthetic}
+            rows = list(rows) + read
     record: Dict[str, Any] = {"kept": [], "orientations": [], "landmarks": {}, "log": {}}
     if chosen:
         ctx = {"records": chosen, "circumstances": {}, "case": case, "candidates": [dict(STEP_ASIDE_NO_CANDIDATE)],
@@ -10600,6 +10616,7 @@ def writer_rulings(state: Dict[str, Any], verified: Optional[Dict[str, Any]], ro
     state["rulings_record"], state["rulings_check"] = checked, log
     _log("rulings_check", log)
     funnel_add(state, record, log)      # 79.19.40.30 (part 3a)
+    rulings_by_issue.record_funnel(state, record, log)      # 79.19.40.77 (part 4): RULINGS_LOG_WHOLE only
     return checked
 
 
@@ -10684,6 +10701,8 @@ def writer_rulings_after_step(state: Dict[str, Any], verified: Optional[Dict[str
     m = opinion_writer.material(state, verified)
     labels = list(dict.fromkeys(m["lines"] + m.get("contract_type", []) + m["general_part"] + m["grade3"]
                                 + m["grade2"]))
+    from . import rulings_by_issue          # 79.19.40.77 (part 3, RULINGS_ALL_OUTCOMES): every outcome article
+    labels = rulings_by_issue.with_outcomes(state, verified, labels)[0]
     seen = {_key(_parse_label(x)) for x in pre.get("articles") or []}
     rest = [x for x in labels if _key(_parse_label(x)) not in seen]
     before = state.get("rulings_record") or {}

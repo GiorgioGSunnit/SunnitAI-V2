@@ -347,6 +347,14 @@ RULINGS_ON_RULE_RULE = ("Le pronunce elencate come «pronunce sulla norma» enun
 # says only whose rulings they are (no wording that they are not about the case, no model label), and the writer's
 # instruction for them -- drafts («bozza» in docs/copy_review.md); no minimum of citations asked
 LINE_RULINGS_LEAD = "PRONUNCE DELLA CASSAZIONE SULL'ART. {article} (principio ed estremi)"
+# 79.19.40.77 (part 1, RULINGS_BY_ISSUE): the rulings found on the issue an outcome turns on, under their own lead
+# («sulla questione»), and the writer's rule on them -- drafts («bozza» in docs/copy_review.md)
+ISSUE_LEAD = "PRONUNCE SULLA QUESTIONE «{issue}» (principio ed estremi)"
+ISSUE_LEAD_BARE = "PRONUNCE SULLA QUESTIONE (principio ed estremi)"
+ISSUE_LEAD_CHARS = 160
+ISSUE_RULE = ("Le pronunce elencate «sulla questione» riguardano la questione su cui si decide l'esito dell'articolo "
+              "sotto cui sono riportate: usale dove decidono o qualificano quell'esito, citandole con i loro estremi; "
+              "non citare pronunce che non ti sono date.")
 LINE_RULINGS_RULE = ("Sotto gli articoli della linea sono riportate pronunce della Cassazione su ciascuno di essi: leggi "
                      "ogni passaggio alla luce dei fatti del caso; nella sezione sulla linea principale indica se questa "
                      "giurisprudenza sostiene o contrasta la linea; cita con i suoi estremi ogni pronuncia su cui ti "
@@ -424,7 +432,7 @@ def body_figures() -> bool:
 
 def system_text(rulings_given: bool, two_parts: bool = False, questions: bool = True, cover: bool = False,
                 on_rule: bool = False, case_rulings: bool = False, figures: bool = False,
-                line_rulings: bool = False) -> str:
+                line_rulings: bool = False, issue_rulings: bool = False) -> str:
     """v79.19.33: the system text -- SYSTEM; with checked rulings given as sources (RULINGS_REASONING), the rail «Non
     citare sentenze …» replaced by RULINGS_RAIL and RULINGS_REASONING_RULE. v79.19.34: two_parts -- a civil matter
     beside the penal one (civil_parts): TWO_PARTS_RULE after it. 79.19.40.6 (item 1): questions False -- the case
@@ -434,7 +442,8 @@ def system_text(rulings_given: bool, two_parts: bool = False, questions: bool = 
     sections and COVER_RULE is not sent (the sections hold it), two parts take the sections each; case_rulings (part
     4, RULINGS_MUST_CITE on and rulings «sul caso» given) -- MUST_CITE_RULE after the rulings' rule. 79.19.40.34
     (part 1): line_rulings (RULINGS_LINE_FIXED, a line article's rulings given) -- LINE_RULINGS_RULE after the rulings'
-    rule."""
+    rule. 79.19.40.77 (part 1): issue_rulings (RULINGS_BY_ISSUE, rulings «sulla questione» given) -- ISSUE_RULE after
+    the rulings' rule."""
     sections = writer_sections()
     out = SYSTEM.replace(ROW_112_PARTS, parts_text(questions), 1)          # 79.19.40.26 (3b): the rule with the switch
     out = with_words(out)                       # 79.19.40.32 (part 1): WRITER_MAX_WORDS
@@ -445,7 +454,8 @@ def system_text(rulings_given: bool, two_parts: bool = False, questions: bool = 
     out = out if not rulings_given else out.replace(NO_RULINGS_RAIL, f"{RULINGS_RAIL}\n{RULINGS_REASONING_RULE}"
                                                     + (f"\n{LINE_RULINGS_RULE}" if line_rulings else "")
                                                     + (f"\n{RULINGS_ON_RULE_RULE}" if on_rule else "")
-                                                    + (f"\n{MUST_CITE_RULE}" if case_rulings else ""), 1)
+                                                    + (f"\n{MUST_CITE_RULE}" if case_rulings else "")
+                                                    + (f"\n{ISSUE_RULE}" if issue_rulings else ""), 1)
     two = TWO_PARTS_RULE if questions else TWO_PARTS_RULE.replace(", le risposte che la riguardano", "", 1)
     two += f" {SECTIONS_TWO_PARTS}" if sections else ""
     return f"{out}\n{two}" if two_parts else out
@@ -1584,7 +1594,10 @@ def annotate(texts: Sequence[Dict[str, Any]], given: Dict[str, Any], verified: O
     from . import rulings
     passages = rulings.writer_passages(state.get("rulings_record")) if state.get("rulings_check") is not None else {}
     by_key = {_key(k): v for k, v in passages.items()}
-    said = sentence_texts(state) if by_key else {}
+    # 79.19.40.77 (part 1, RULINGS_BY_ISSUE): the passages «sulla questione», after every other group ({} off)
+    issue = {_key(k): v for k, v in rulings.issue_passages(state.get("rulings_record")).items()} \
+        if state.get("rulings_check") is not None else {}
+    said = sentence_texts(state) if by_key or issue else {}
     sources = rulings.reasoning()           # v79.19.33: the passages as sources, with their estremi
     fixed = line_fixed_passages(state, verified)        # 79.19.40.33 (part 1): RULINGS_LINE_FIXED, the line's articles
     # 79.19.40.30 (part 3b): RULINGS_ON_LINES -- 79.19.40.33 (part 1): not on the line's articles with the fixed set on
@@ -1614,6 +1627,10 @@ def annotate(texts: Sequence[Dict[str, Any]], given: Dict[str, Any], verified: O
                 extra["sources"] = True
         if rule.get(_key(label)):           # 79.19.40.30 (part 3b): «sulla norma», after the case's own
             extra["passages"] = list(extra.get("passages") or []) + rule[_key(label)]
+            extra["sources"] = True
+        if issue.get(_key(label)):          # 79.19.40.77 (part 1): «sulla questione», with their case sentence
+            extra["passages"] = list(extra.get("passages") or []) + [
+                {**p, "fatto": said.get(str(p.get("frase") or "").strip("[] "), "")} for p in issue[_key(label)]]
             extra["sources"] = True
         out.append({**t, **extra})
     return out
@@ -1731,6 +1748,11 @@ def log_line_use(sets: Dict[str, Dict[str, Any]], text: str) -> List[Dict[str, A
     return out
 
 
+def issue_given(texts: Sequence[Dict[str, Any]]) -> bool:
+    """79.19.40.77 (part 1): rulings «sulla questione» (RULINGS_BY_ISSUE) are in the writer's message."""
+    return any(p.get("issue") for t in texts if t.get("text") and t.get("sources") for p in t.get("passages") or [])
+
+
 def line_given(texts: Sequence[Dict[str, Any]]) -> bool:
     """79.19.40.34 (part 1): a line article's rulings (RULINGS_LINE_FIXED) are in the writer's message."""
     return any(p.get("line") for t in texts if t.get("text") and t.get("sources") for p in t.get("passages") or [])
@@ -1826,7 +1848,8 @@ def case_rulings(texts: Sequence[Dict[str, Any]]) -> Dict[str, List[str]]:
     for t in texts:
         if t.get("sources") and t.get("text"):
             got = list(dict.fromkeys(p["estremi"] for p in t.get("passages") or []
-                                     if p.get("estremi") and not p.get("norma") and not p.get("line")))
+                                     if p.get("estremi") and not p.get("norma") and not p.get("line")
+                                     and not p.get("issue")))
             if got:
                 out.setdefault(t["label"], []).extend(e for e in got if e not in out.get(t["label"], []))
     return out
@@ -1853,12 +1876,18 @@ def log_answer(state: Dict[str, Any], cover: Dict[str, Any], sources: Sequence[s
     if state.get("rulings_check") is None:
         return
     case = [p["estremi"] for t in texts if t.get("text") for p in t.get("passages") or []
-            if p.get("estremi") and not p.get("norma") and not p.get("line")]
+            if p.get("estremi") and not p.get("norma") and not p.get("line") and not p.get("issue")]
     line = [p["estremi"] for t in texts if t.get("text") for p in t.get("passages") or [] if p.get("line")]
     funnel = {**(state.get("rulings_funnel") or {}), "given_on_case": len(dict.fromkeys(case)),
               "given_on_rule": len(dict.fromkeys(on_rule)), "given": len(sources), "cited": len(cited)}
     if line:                            # 79.19.40.34 (part 1): RULINGS_LINE_FIXED's group
         funnel["given_on_line"] = len(dict.fromkeys(line))
+    on_issue = [p["estremi"] for t in texts if t.get("text") for p in t.get("passages") or []
+                if p.get("estremi") and p.get("issue")]
+    if on_issue:                        # 79.19.40.77 (part 1): RULINGS_BY_ISSUE's group
+        funnel["given_on_issue"] = len(dict.fromkeys(on_issue))
+    from . import rulings_by_issue      # 79.19.40.77 (part 4, RULINGS_LOG_WHOLE): each article's funnel, by channel
+    rulings_by_issue.log_funnel(state, texts)
     vlog("rulings_funnel", funnel)
     logger.info("rulings funnel: found %s, linked %s, off_rubrica %s, linking call %s, with a passage %s, kept %s, "
                 "check kept %s of %s, to the writer %s on the case + %s on the rule, cited %s",
@@ -1950,8 +1979,9 @@ def article_block(t: Dict[str, Any]) -> str:
     if t.get("passages") and t.get("sources"):          # v79.19.33: each with its estremi, the principio capped
         from .rulings import principio
         mine = [p for p in t["passages"] if p.get("line")]           # 79.19.40.34 (part 1): RULINGS_LINE_FIXED
-        case = [p for p in t["passages"] if not p.get("norma") and not p.get("line")]
+        case = [p for p in t["passages"] if not p.get("norma") and not p.get("line") and not p.get("issue")]
         rule = [p for p in t["passages"] if p.get("norma")]        # 79.19.40.30 (part 3b): under their own lead
+        on_issue = [p for p in t["passages"] if p.get("issue")]   # 79.19.40.77 (part 1): «sulla questione»
         if mine:
             out += f"\n{LINE_RULINGS_LEAD.format(article=corpus_laws.cited_label(t['label']))}:\n" + "\n".join(
                 f"- {p.get('estremi') or ''}: «{principio(p['text'])}»" for p in mine)
@@ -1961,6 +1991,11 @@ def article_block(t: Dict[str, Any]) -> str:
         if rule:
             out += f"\n{RULE_SOURCES_LEAD}:\n" + "\n".join(
                 f"- {p.get('estremi') or ''}: «{principio(p['text'])}»" for p in rule)
+        if on_issue:
+            q = next((" ".join(str(p.get("questione") or "").split()) for p in on_issue if p.get("questione")), "")
+            lead = ISSUE_LEAD.format(issue=q[:ISSUE_LEAD_CHARS].rstrip(" ;")) if q else ISSUE_LEAD_BARE
+            out += f"\n{lead}:\n" + "\n".join(
+                f"- {p.get('estremi') or ''}: «{principio(p['text'])}»" + ruling_ref(p) for p in on_issue)
     elif t.get("passages"):
         out += f"\n{PASSAGES_LEAD}:\n" + "\n".join(f"- «{p['text']}»" + ruling_ref(p) for p in t["passages"])
     return out
@@ -4445,7 +4480,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                          on_rule=bool(on_rule_given),       # 79.19.40.30 (parts 2 and 3b)
                          case_rulings=must_cite() and bool(case_given),         # 79.19.40.31 (part 4)
                          figures=bool(fixed),                                   # 79.19.40.31 (part 2)
-                         line_rulings=line_given(texts))                        # 79.19.40.34 (part 1)
+                         line_rulings=line_given(texts),                        # 79.19.40.34 (part 1)
+                         issue_rulings=issue_given(texts))                      # 79.19.40.77 (part 1)
     fixed_sets = state.get("line_fixed") if rulings_line_fixed_on(state) else None     # 79.19.40.33 (part 1)
     fixed_log: List[Dict[str, Any]] = []
     if fixed_sets:
@@ -4462,7 +4498,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
             case_given = case_rulings(texts)
             system = system_text(bool(sources), two_parts=bool(parts), questions=not unasked, cover=bool(cover),
                                  on_rule=bool(on_rule_given), case_rulings=must_cite() and bool(case_given),
-                                 figures=bool(fixed), line_rulings=line_given(texts))
+                                 figures=bool(fixed), line_rulings=line_given(texts),
+                                 issue_rulings=issue_given(texts))
         for label, x in fixed_sets.items():         # 79.19.40.34 (part 1): what reached the writer, for the print
             x["given"] = [e for e in x["handed"] if (label, e["id"]) not in set(gone)]
         fixed_log = line_fixed_entries(fixed_sets, gone, budget)
@@ -4497,7 +4534,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         onr = [q["estremi"] for t in ts if t.get("text") for q in t.get("passages") or [] if q.get("norma")]
         cg = case_rulings(ts)
         sy = system_text(bool(src), two_parts=bool(parts), questions=not unasked, cover=bool(cv), on_rule=bool(onr),
-                         case_rulings=must_cite() and bool(cg), figures=bool(fixed), line_rulings=line_given(ts))
+                         case_rulings=must_cite() and bool(cg), figures=bool(fixed), line_rulings=line_given(ts),
+                         issue_rulings=issue_given(ts))
         if form:
             sy = istituti_system(istituti_client(state)) + ISTITUTI_ITEM_RULE
         elif opening:
