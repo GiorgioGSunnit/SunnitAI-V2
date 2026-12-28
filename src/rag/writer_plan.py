@@ -30,6 +30,15 @@ OUTCOMES_MAX. The rule asks one section per outcome headed «ESITO n — label �
 re-ask also fires when the body holds no «ESITO» heading though the plan holds two outcomes or more (REASK_LAYOUT);
 logged layout_found. 79.19.40.60 (part 7, WRITER_LENGTH): WRITER_OUTCOME_MIN_WORDS above 0 -- each outcome section asked
 for at least that many words (RULE_MIN_WORDS), from the facts for and against and the companions; no check enforces it.
+
+79.19.40.72 (LINE_CHOICE, a line chosen): one outcome per chosen article, in the lawyer's order, up to OUTCOMES_MAX
+(_build_chosen); no other article is an outcome -- the old step's lines not chosen and the applied notes' leads go to
+the consultation shelf (shelved, shelf_material); a chosen article is never non_sostenuto. The rule asks the ESITO
+headings and that they replace the qualification / line sections (RULE_LAYOUT_CHOSEN) and, with PLAN_ASSESSED, a
+VALUTAZIONE ranking the chosen line first (RULE_ASSESSMENT_CHOSEN). The check (run_check): layout_held -- every outcome
+an «ESITO n» heading naming its lead, not inside a qualification / line section; valuation_first -- the first article
+the VALUTAZIONE cites is the chosen line; either failing joins the single re-ask. With PLAN_QUESTIONS, the request
+questions no outcome answers are plan entries (plan_questions).
 """
 from __future__ import annotations
 
@@ -122,6 +131,30 @@ REASK_ASSESSMENT = ("Nella stesura precedente manca la sezione VALUTAZIONE che c
 REASK_ASSESSMENT_ALSO = " Chiudi con la sezione VALUTAZIONE, che cita l'art. {lead} del primo esito."  # «bozza»
 SKIPPABLE = (("WRITER_MUST_USE", "must_use", "enabled"), ("WRITER_LINE_HOLDS", "must_use", "line_holds_on"),
              ("REMEDY_BY_STAGE", "remedy_by_stage", "enabled"), ("SECONDARY_ARGUED", "secondary_argued", "enabled"))
+# 79.19.40.72 (1, 6; LINE_CHOICE): the chosen line's plan -- each chosen article an outcome, in the lawyer's order; the
+# step's lines and the notes' branches the lawyer did not choose on the consultation shelf («shelved»); the ESITO layout
+# asked and checked; the valuation ranks the chosen line first
+BY_CHOSEN_LINE = "scelta_dell_avvocato"                                                             # (log)
+RULE_LAYOUT_CHOSEN = (" Le sezioni ESITO prendono il posto della qualificazione e della linea principale e subordinata "
+                      "indicate sopra: non scrivere sezioni intitolate «Qualificazione», «Linea principale» o «Linea "
+                      "subordinata» e non mettere una sezione ESITO dentro un'altra sezione.")           # «bozza»
+REASK_LAYOUT_CHOSEN = ("Nella stesura precedente le sezioni del piano non sono nella forma chiesta. Scrivi di nuovo il "
+                       "parere intero: ogni esito in una sezione propria, intitolata «ESITO n — esito — art. …» come nel "
+                       "piano, su una riga preceduta da «## », non dentro un'altra sezione; nessuna sezione intitolata "
+                       "«Qualificazione», «Linea principale» o «Linea subordinata».")                  # «bozza»
+REASK_LAYOUT_CHOSEN_ALSO = (" Ogni esito in una sezione propria, intitolata «ESITO n — esito — art. …» come nel piano, "
+                            "non dentro un'altra sezione.")                                         # «bozza»
+RULE_ASSESSMENT_CHOSEN = ("\n\nChiudi con una sezione intitolata VALUTAZIONE. Metti per prima la linea scelta "
+                          "dall'avvocato, art. {lead}: è la linea del parere; di' perché regge sui fatti enunciati e "
+                          "quali rischi corre. Per ciascun altro esito, in una frase, che cosa aggiunge o toglie alla "
+                          "linea scelta. Elenca i fatti mancanti o contestati che cambierebbero la conclusione. Non "
+                          "indicare come più solido un esito diverso dalla linea scelta.")              # «bozza»
+REASK_ASSESSMENT_FIRST = ("Nella stesura precedente la sezione VALUTAZIONE non mette per prima la linea scelta "
+                          "dall'avvocato, art. {lead}. Scrivi di nuovo il parere intero: nella VALUTAZIONE la linea "
+                          "scelta viene per prima, con i suoi rischi.")                               # «bozza»
+REASK_ASSESSMENT_FIRST_ALSO = (" Nella VALUTAZIONE metti per prima la linea scelta dall'avvocato, art. {lead}, con i "
+                               "suoi rischi.")                                                      # «bozza»
+_SKELETON_RE = None             # compiled on first use (layout_held)
 
 
 def enabled() -> bool:
@@ -163,9 +196,16 @@ def rule(plan: Optional[Dict[str, Any]]) -> str:
     n = outcome_min_words()
     if n:
         out += RULE_MIN_WORDS.format(n=n)
+    if plan.get("chosen"):              # 79.19.40.72 (6): the chosen line's layout, whatever OUTCOMES_NEED_FACT
+        out += ("" if need_fact() else RULE_HEADINGS) + RULE_LAYOUT_CHOSEN
     if any((o.get("standing") or {}).get("state") == STANDING_COND for o in plan.get("outcomes") or []):
         out += RULE_CONDITIONAL         # 79.19.40.62 (part 1): only with a conditional outcome
-    if assessed():
+    from . import plan_questions        # 79.19.40.72 (2, PLAN_QUESTIONS): "" with no question entry
+    out += plan_questions.rule(plan)
+    if assessed() and plan.get("chosen") and plan.get("outcomes"):     # 79.19.40.72 (6): the chosen line first
+        from . import corpus_laws
+        out += RULE_ASSESSMENT_CHOSEN.format(lead=corpus_laws.cited_label(plan["outcomes"][0]["lead"]))
+    elif assessed():
         out += RULE_ASSESSMENT          # 79.19.40.63 (part 1c): the closing assessment
     return out
 
@@ -517,6 +557,9 @@ def build(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     from .opinion_writer import istituti_form
     if istituti_form(state):
         return None
+    arts = chosen_list(state)           # 79.19.40.72 (1, LINE_CHOICE): the lawyer's articles, the only outcomes
+    if arts:
+        return _build_chosen(state, verified, rows, arts)
     if assessed():
         return _build_assessed(state, verified, rows)
     found = note_outcomes(state) or line_outcomes(state, verified)
@@ -603,6 +646,108 @@ def _build_assessed(state: Dict[str, Any], verified: Optional[Dict[str, Any]], r
     return out
 
 
+def chosen_list(state: Dict[str, Any]) -> List[str]:
+    """79.19.40.72 (1): the articles the lawyer chose, in the order written ([] with no choice or LINE_CHOICE off)."""
+    from . import line_choice
+    return [str(x) for x in line_choice.chosen(state).get("articles") or [] if str(x)]
+
+
+def _build_chosen(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Sequence[Dict[str, Any]],
+                  arts: Sequence[str]) -> Dict[str, Any]:
+    """79.19.40.72 (1): the plan on the lawyer's choice -- each chosen article an outcome in the order written (the
+    first «linea principale», the others «linea subordinata»), at most OUTCOMES_MAX («over_max» the rest); no other
+    article an outcome: the step's lines the choice leaves out and the applied notes' branch leads are «shelved» (the
+    writer's consultation shelf). Each outcome's facts are its line elements (CHOSEN_SUPPORT: its rebuilt record's
+    requisites), with PLAN_ASSESSED its basis and standing (never «non sostenuto»: a chosen article is never cut)."""
+    from . import chosen_support, line_choice
+    outs: List[Dict[str, Any]] = []
+    for i, art in enumerate(arts):
+        got = line_outcomes(state, verified, art)
+        o = dict(got[0]) if got else {"lead": str(art), "facts": [], "chosen": False}
+        o["label"] = LINE_LABEL["main"] if i == 0 else LINE_LABEL["sub"]
+        facts = chosen_support.plan_facts(state, art)
+        if facts is not None:
+            o["facts"] = facts
+        outs.append(o)
+    over = [o["lead"] for o in outs[outcomes_max():]]
+    outs = outs[:outcomes_max()]
+    for o in outs:
+        if assessed():
+            o["basis"] = basis(o, state)
+            o["standing"] = assess(o, state, True)
+        o["risk"] = risk(o["lead"], state, rows)
+        o["companions"] = []
+    shelved: List[str] = []
+    for x in list(line_choice.left_out(state)) + [o["lead"] for o in note_outcomes(state)]:
+        if x and not any(_same(x, a) for a in arts) and not any(_same(x, y) for y in shelved):
+            shelved.append(str(x))
+    out: Dict[str, Any] = {"outcomes": outs, "order_by": [BY_CHOSEN_LINE], "move": move(state), "chosen": list(arts),
+                           "shelved": shelved, "line": str(arts[0])}
+    if assessed():
+        out.update(first_is_line=FIRST_TRUE, unsupported=[])
+    if over:
+        out["over_max"] = over
+    from . import fit_passage           # 79.19.40.66 (WRITER_FIT_PASSAGE): as on the plan's other path
+    if fit_passage.enabled():
+        fit_passage.on_plan(out, state)
+    return out
+
+
+def _skeleton() -> Any:
+    global _SKELETON_RE
+    if _SKELETON_RE is None:
+        import re
+        _SKELETON_RE = re.compile(r"^(?:la\s+)?(?:qualificazione|linea\s+principale|linea\s+subordinata)\b", re.IGNORECASE)
+    return _SKELETON_RE
+
+
+def layout_held(text: str, plan: Optional[Dict[str, Any]]) -> bool:
+    """79.19.40.72 (6): the chosen line's layout -- every outcome n has a heading «ESITO n» (as
+    opinion_writer.draft_headings reads headings: «#», a bold line, a bold lead) naming its lead, and no such heading
+    sits under a heading of the writer's four-part form («Qualificazione …», «Linea principale …», «Linea subordinata
+    …»: the nearest heading above it of a higher level)."""
+    import re
+    from . import must_use
+    from .opinion_writer import _TITLE_NUMBER_RE, draft_headings
+    if not plan or not plan.get("outcomes"):
+        return True
+    lines = (text or "").split("\n")
+    heads = draft_headings(lines)
+    found: Dict[int, Dict[str, Any]] = {}
+    for h in heads:
+        m = re.match(r"^\s*ESITO\s+(\d+)\b", str(h.get("title") or ""), re.IGNORECASE)
+        if m:
+            found.setdefault(int(m.group(1)), h)
+    for n, o in enumerate(plan["outcomes"], 1):
+        h = found.get(n)
+        if h is None or not must_use.present(f"{h['title']} {h.get('rest') or ''}", o["lead"]):
+            return False
+        above = [x for x in heads if x["at"] < h["at"] and x["rank"] < h["rank"]]
+        if above and _skeleton().match(_TITLE_NUMBER_RE.sub("", str(above[-1].get("title") or "")).strip()):
+            return False
+    return True
+
+
+def valuation_first(text: str, plan: Optional[Dict[str, Any]]) -> bool:
+    """79.19.40.72 (6): the «VALUTAZIONE» section's first sentence citing an article cites the chosen line's (the first
+    outcome's) -- True with no section or no article cited there (assessment_found answers for those)."""
+    import re
+    from . import citations, must_use
+    if not plan or not plan.get("outcomes"):
+        return True
+    sec = assessment_section(text)
+    if sec is None:
+        return True
+    leads = [o["lead"] for o in plan["outcomes"]]
+    for line in sec.split("\n")[1:]:
+        for sentence in re.split(r"(?<=[.;!?])\s+", line):
+            if not sentence.strip():
+                continue
+            if citations.article_refs(sentence) or any(must_use.present(sentence, x) for x in leads):
+                return must_use.present(sentence, leads[0])
+    return True
+
+
 def with_companions(plan: Optional[Dict[str, Any]], groups: Optional[Dict[str, Any]]) -> None:
     """Part 4's companions on each outcome (by its lead)."""
     if not plan or not groups:
@@ -629,6 +774,22 @@ def into_material(given: Dict[str, Any], plan: Optional[Dict[str, Any]], held_ke
 
 def status(label: str, given: Dict[str, Any]) -> str:
     return OUTCOME_STATUS.format(label=(given.get("outcome_label") or {}).get(label) or "")
+
+
+SHELVED_KEY = "not_chosen"              # 79.19.40.72 (1): the writer's material key
+SHELVED_STATUS = "linea non scelta dall'avvocato, di consultazione"                                 # «bozza»
+
+
+def shelf_material(given: Dict[str, Any], plan: Optional[Dict[str, Any]], held_keys: Sequence[str]) -> Dict[str, Any]:
+    """79.19.40.72 (1): the plan's «shelved» articles (the step's lines and the notes' leads the lawyer did not choose)
+    no other road hands over, under «not_chosen» -- the consultation shelf; the others stay where they are."""
+    shelved = list((plan or {}).get("shelved") or [])
+    if not shelved:
+        return given
+    from . import distinction_notes as dn
+    held = {dn.identity(x) for k in held_keys for x in (given.get(k) or []) if isinstance(given.get(k), (list, tuple))}
+    new = [x for x in shelved if dn.identity(x) not in held]
+    return {**given, SHELVED_KEY: new} if new else given
 
 
 def block(plan: Optional[Dict[str, Any]]) -> str:
@@ -668,6 +829,8 @@ def block(plan: Optional[Dict[str, Any]]) -> str:
         if said:
             lines.append(BLOCK_RISK.format(risk="; ".join(said)))
         parts.append("\n".join(lines))
+    from . import plan_questions        # 79.19.40.72 (2, PLAN_QUESTIONS): the questions no outcome answers
+    parts += plan_questions.block_parts(plan)
     if plan.get("move"):
         parts.append(BLOCK_MOVE.format(move=plan["move"]))
     if plan.get("unsupported"):         # 79.19.40.63 (part 1b): one closing line, no section
@@ -789,18 +952,37 @@ def run_check(plan: Optional[Dict[str, Any]], raw: str, messages: List[Any], lim
     n = len(plan["outcomes"])
     layout = layout_missing(raw, plan)          # 79.19.40.60 (part 5): no «ESITO» heading, two outcomes or more
     extra = {"layout_found": layout_found(raw)} if need_fact() else {}
+    chosen_plan = bool(plan.get("chosen"))      # 79.19.40.72 (6): the chosen line -- its layout and valuation checked
+    held = layout_held(raw, plan) if chosen_plan else True
+    if chosen_plan:
+        extra["layout_held"] = held
     judged = assessed() and n > 0               # 79.19.40.63 (part 1c): the closing assessment, in the same re-ask
     first_ok = assessment_found(raw, plan) if judged else True
+    ranked_ok = valuation_first(raw, plan) if judged and chosen_plan else True
     if judged:
         extra.update({"assessment_found": first_ok, "assessment_found_first": first_ok})
-    if not gaps and not layout and first_ok:
+    if judged and chosen_plan:
+        extra["valuation_first"] = ranked_ok
+    from . import plan_questions                # 79.19.40.72 (2, PLAN_QUESTIONS): every request question answered
+    qgaps = plan_questions.unanswered(raw, plan)
+    if plan_questions.entries(plan):
+        extra["questions_unanswered"] = [q["n"] for q in qgaps]
+    if not gaps and not layout and held and first_ok and ranked_ok and not qgaps:
         return {"raw": raw, "sections_found": list(range(1, n + 1)), "reasked": False, **extra}
     from langchain_core.messages import HumanMessage
-    ask = reask_text(plan, gaps) if gaps else REASK_LAYOUT if layout else ""
-    if not first_ok:
+    ask = reask_text(plan, gaps) if gaps else REASK_LAYOUT if layout else REASK_LAYOUT_CHOSEN if not held else ""
+    if not held and (gaps or layout):
+        ask += REASK_LAYOUT_CHOSEN_ALSO
+    if not first_ok or not ranked_ok:
         from . import corpus_laws
         lead = corpus_laws.cited_label(plan["outcomes"][0]["lead"])
-        ask = ask + REASK_ASSESSMENT_ALSO.format(lead=lead) if ask else REASK_ASSESSMENT.format(lead=lead)
+        if not first_ok:
+            ask = ask + REASK_ASSESSMENT_ALSO.format(lead=lead) if ask else REASK_ASSESSMENT.format(lead=lead)
+        else:
+            ask = ask + REASK_ASSESSMENT_FIRST_ALSO.format(lead=lead) if ask else \
+                REASK_ASSESSMENT_FIRST.format(lead=lead)
+    if qgaps:
+        ask = ask + plan_questions.reask(qgaps, alone=not ask)
     again = list(messages[:-1]) + [HumanMessage(content=f"{messages[-1].content}\n\n{ask}")]
     try:
         second = str(call(again, limit) or "")
@@ -813,6 +995,13 @@ def run_check(plan: Optional[Dict[str, Any]], raw: str, messages: List[Any], lim
         extra = {"layout_found": layout_found(out), "layout_found_first": layout_found(raw)}
     if judged:
         extra.update({"assessment_found": assessment_found(out, plan), "assessment_found_first": first_ok})
+    if chosen_plan:                             # 79.19.40.72 (6): after the re-ask, as written
+        extra.update({"layout_held": layout_held(out, plan), "layout_held_first": held})
+        if judged:
+            extra.update({"valuation_first": valuation_first(out, plan), "valuation_first_first": ranked_ok})
+    if plan_questions.entries(plan):            # 79.19.40.72 (2)
+        extra.update({"questions_unanswered": [q["n"] for q in plan_questions.unanswered(out, plan)],
+                      "questions_unanswered_first": [q["n"] for q in qgaps]})
     return {"raw": out, "sections_found": [k for k in range(1, n + 1) if k not in gaps2], "reasked": True,
             "missing_first": gaps, **({"missing_after": gaps2} if gaps2 else {}), **extra}
 
@@ -852,6 +1041,13 @@ def log(state: Dict[str, Any], plan: Optional[Dict[str, Any]], checked: Dict[str
         if k in plan:
             rec[k] = plan[k]
     for k in ("assessment_found", "assessment_found_first"):
+        if k in checked:
+            rec[k] = checked[k]
+    for k in ("chosen", "shelved", "questions"):        # 79.19.40.72 (1, 2): the chosen line, its shelf, the questions
+        if k in plan:
+            rec[k] = plan[k]
+    for k in ("layout_held", "layout_held_first", "valuation_first", "valuation_first_first", "questions_unanswered",
+              "questions_unanswered_first"):            # 79.19.40.72 (2, 6)
         if k in checked:
             rec[k] = checked[k]
     state[KEY] = rec

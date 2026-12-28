@@ -330,7 +330,9 @@ def test_the_writer_gets_the_rule_and_the_marked_block_the_section_unchanged(mon
     import inspect
     monkeypatch.setenv("PROCEDURAL_NOTE", "true")
     src = inspect.getsource(O.write)
-    assert "human_message(case, ts, procedural_shown(rendered)" in src and "rules59 += procedural_rule(rendered)" in src
+    # 79.19.40.72 (4): the block shown is proc_shown -- .70's marked block, or procedure_out's with PROCEDURAL_NOTE on
+    assert "proc_shown = procedural_shown(rendered)" in src and "human_message(case, ts, proc_shown" in src \
+        and "rules59 += procedural_rule(rendered)" in src
     final = O.final_text("Corpo del parere.", BLOCK)
     assert "DECORSO (da verificare)" not in final and O.PROCEDURAL_NOTE_TEXT in final and "10 anni DECORSO" in final
 

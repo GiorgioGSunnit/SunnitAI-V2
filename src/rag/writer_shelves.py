@@ -79,8 +79,11 @@ def _key(label: Any):
 
 
 def apply_labels(plan: Optional[Dict[str, Any]]) -> List[str]:
-    """The plan's outcome leads, in the plan's order."""
-    return [str(o["lead"]) for o in (plan or {}).get("outcomes") or [] if isinstance(o, dict) and o.get("lead")]
+    """The plan's outcome leads, in the plan's order; 79.19.40.72 (2, PLAN_QUESTIONS): then its question entries'
+    articles."""
+    from . import plan_questions
+    out = [str(o["lead"]) for o in (plan or {}).get("outcomes") or [] if isinstance(o, dict) and o.get("lead")]
+    return out + [x for x in plan_questions.apply_labels(plan) if x not in out]
 
 
 def passage_of(state: Dict[str, Any], label: str) -> str:

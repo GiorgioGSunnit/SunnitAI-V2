@@ -913,6 +913,55 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **Six defects from the third run (79.19.40.72; LINE_CHOICE, PLAN_QUESTIONS, CHOSEN_SUPPORT, PROCEDURAL_NOTE,
+  LINE_RANKED; all off).**
+  - **What the procedure check (PROCEDURAL_NOTE, after the writer) will miss.** It reads sentence by sentence, one
+    line at a time, and acts only on the words it knows: «mediazione» with a duty word in the same sentence; a court by
+    its name (giudice di pace, tribunale and its sections, corte d'appello / d'assise, TAR, giudice del lavoro, giudice
+    tutelare) with a forum word («competente», «davanti al», «adire», «ricorso al»), an article cited, or the sentence
+    opening on it; a rite by its name (abbreviato, direttissimo, immediato, patteggiamento, messa alla prova, decreto
+    ingiuntivo, procedimento per decreto, costituzione di parte civile, azione civile nel processo penale); a civil
+    claim («risarcimento», «liquidazione del danno», «restituzioni») in a sentence naming the criminal trial or
+    «parte civile». It misses: a court or rite named otherwise («g.d.p.», «il magistrato onorario», «il giudice
+    monocratico», «il rito di cui all'art. 438», an article number alone); a duty stated across two sentences («La
+    mediazione è prevista. Va attivata prima della causa.») or with no duty word («si passa prima dalla mediazione»);
+    advice to choose a court without naming it; a statement in a heading line (headings are never marked) or in the
+    printed procedural section (code's own text). It exempts a sentence when every word of the matched phrase (each
+    word of four letters or more, cut to seven) appears in a given article text (the cited ones when the sentence cites
+    any, else all) or in the case: a word present there for another purpose exempts it all the same, and a rite the
+    case narrates (a decreto ingiuntivo already served) is not marked even when the advice on it is wrong. It never
+    judges whether the statement is correct: a statement the text does support but in other words is marked, and the
+    mark is «[da verificare]», never a deletion.
+  - **The writer still sees what the material says.** PROCEDURAL_NOTE removes the table-sourced items from the
+    writer's copy of the block only. A mediation, court or rite stated in an article text the writer is given, in a
+    ruling's passage or in the case still reaches it, and is allowed.
+  - **The chosen outcomes are the chosen articles, no more.** With a line chosen, the plan holds exactly the chosen
+    articles (at most OUTCOMES_MAX, the rest logged `over_max`); an applied note's branches and the old line become
+    consultation material. A note that would have given the right frame for the chosen article is no longer a section
+    of its own; its text still reaches the writer when NOTE_FETCH_TO_WRITER brings it.
+  - **The request questions are matched by words.** A question is cut at «;» and at a second object («e dell'…», «e
+    della …») only when each part keeps two content words; a question asking two things without that form stays one.
+    A part with «qualif…» is answered by the outcomes. Articles are tied by the grading issue's words (two shared and
+    half of the part's) or, for a one-part question, by a fit citing the question's sentence; an article whose issue
+    is worded otherwise is not tied, and the entry then points to the consultation shelf. «Answered» means a section
+    takes up the question's words (or its heading «DOMANDA n») and cites one of its articles; whether the answer is
+    right is not checked.
+  - **The rebuilt record is the splitter's.** CHOSEN_SUPPORT splits every comma by the civil splitter: a comma's
+    conditions become requirements, a comma with no condition one requirement; consequences («ne paga il valore») are
+    not requirements. A comma longer than the splitter reads, or a requirement written in a later comma by reference
+    («nei casi del primo comma»), is not resolved. An offence keeps its existing decomposition. The link call can tie
+    a requirement to a sentence wrongly, as the existing link call can.
+  - **Anchors come from the co-citation counts as stored.** The first three anchors by co-citation, procedure codes
+    (c.p.c., c.p.p., c.p.a.) skipped because they lead most lists; an article that matters but is cited with the chosen
+    one in few rulings does not reach the writer by this road.
+  - **The layout check reads headings.** `layout_held` asks an «ESITO n» heading naming each outcome's lead with no
+    qualification or line section above it; a body that keeps the ESITO sections but argues each one outside
+    its section is not caught. `valuation_first` reads the first article the VALUTAZIONE cites: a valuation that cites
+    the chosen line first and then calls another outcome the most solid is not caught. Both join the single re-ask; a
+    second draft that still fails goes out as written (logged).
+  - **The civil line in a penal frame needs the injured party.** LINE_RANKED offers a civil-code article in a penal
+    frame only with the posture's role the injured party (persona offesa, parte civile); a wrong frame with the client
+    on another side still hides it, and a civil article in a special law is still a non-offence there.
 - **Suggestions from retrieval's ranking, client rule, term check (79.19.40.71; LINE_RANKED, CLIENT_LINE, INTERVALS_COMPUTED; all off).**
   - **The ranked offer is only as good as the ranking.** LINE_RANKED offers what retrieval ranked and graded 3, and the
     line step's lead and subordinates; an article ranked low or graded 2 is not offered unless the step chose it. The

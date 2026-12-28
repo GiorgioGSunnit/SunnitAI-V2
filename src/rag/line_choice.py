@@ -35,6 +35,12 @@ stops between them (after_step):
 Rewrites of the same case (a new fact) keep the choice: applied by code again, no new question. Logged «line_choice»
 on every step: the lines offered and their source, the reply as read, clicked / typed / skipped / default, the client
 check (client_line), the intervals block (intervals). Off: nothing read, nothing changed.
+
+79.19.40.72: apply records the old step's lines the choice leaves out (not_chosen: its lead, subordinates and
+defence line not chosen), which writer_plan puts on the consultation shelf, never as outcomes (left_out); with
+CHOSEN_SUPPORT on, each chosen article's element record rebuilt over its whole text (chosen_support.rebuild_all). Under
+LINE_RANKED, in a penal frame with the client the injured party (posture.victim), an article of the civil code
+(civil_code) is offered as any other; other non-offences are still not offered.
 """
 from __future__ import annotations
 
@@ -267,7 +273,8 @@ def _grade_of(state: Dict[str, Any], label: str) -> Optional[int]:
 
 
 def ranked_lines(state: Dict[str, Any], verified: Optional[Dict[str, Any]],
-                 skipped: Optional[List[Dict[str, str]]] = None) -> List[Dict[str, Any]]:
+                 skipped: Optional[List[Dict[str, str]]] = None,
+                 posture: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     """79.19.40.71 (1, LINE_RANKED): the lines by code, no model call. L1 the line step's lead with the subordinates the
     step took by the settled charge's road («addebito definito»: tied to it as charged; at most MAX_ARTICLES); then the
     grade-3 records (live, not dropped) in the order of the rank article_trace records, any already listed skipped, at
@@ -275,16 +282,21 @@ def ranked_lines(state: Dict[str, Any], verified: Optional[Dict[str, Any]],
     per line but L1's charged group. In a penal frame an article that is not an offence is not offered (skipped: each
     {articolo, why}); no other filter. Each line one case sentence: the first of the ids the fit cited for its articles
     that is a case sentence not used by an earlier line; none -- no sentence (article and rubrica only). Each line its
-    «from» (FROM_LEAD / FROM_GRADE3 / FROM_SUB), «rank» and «grade»."""
-    from . import analysis_step as A, case_frame, line_step as LS
+    «from» (FROM_LEAD / FROM_GRADE3 / FROM_SUB), «rank» and «grade». 79.19.40.72 (5): with the client the injured party
+    (posture.victim: «persona_offesa» / «parte_civile»), a civil-code article is offered in a penal frame too (civil_code);
+    every other non-offence still is not."""
+    from . import analysis_step as A, case_frame, line_step as LS, posture as posture_mod
     analysis = (verified or {}).get("analysis") or {}
     held = case_frame.held(state) if case_frame.enabled() else None
     frame = case_frame._frame(held) if held else {}
     penal = bool(frame) and A.penal_frame(frame)
     skipped = skipped if skipped is not None else []
+    injured = penal and posture_mod.victim(posture)     # 79.19.40.72 (5): a wrong penal frame hides no civil line
 
     def ok(label: str) -> bool:
         if penal and not LS.offence(label):
+            if injured and civil_code(label):
+                return True
             skipped.append({"articolo": label, "why": NOT_OFFERED_NON_OFFENCE})
             return False
         return True
@@ -347,6 +359,11 @@ def ranked_lines(state: Dict[str, Any], verified: Optional[Dict[str, Any]],
     return out
 
 
+def civil_code(label: Any) -> bool:
+    """79.19.40.72 (5): an article of the civil code (its label ends «c.c.»)."""
+    return bool(re.search(r"\sc\.\s?c\.$", str(label or "").strip()))
+
+
 def offered_lines(state: Dict[str, Any], ctx: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], str, Dict[str, Any]]:
     """(the lines, their source, the wide plan's record) -- LINE_WIDE's plan, else (off, or failed) today's step.
     79.19.40.71 (1): with LINE_RANKED on, ranked_lines (no LINE_WIDE call), at most RANKED_MAX_LINES."""
@@ -357,7 +374,7 @@ def offered_lines(state: Dict[str, Any], ctx: Dict[str, Any]) -> Tuple[List[Dict
     is_ranked = ranked()
     if is_ranked:
         skipped: List[Dict[str, str]] = []
-        lines = ranked_lines(state, ctx.get("verified"), skipped)
+        lines = ranked_lines(state, ctx.get("verified"), skipped, ctx.get("posture"))
         source = SOURCE_RANKED
         meta = {"not_offered": skipped} if skipped else {}
     elif line_wide.enabled():
@@ -731,13 +748,35 @@ def typed_fit(state: Dict[str, Any], ctx: Dict[str, Any], art: str, judge=None) 
     return out
 
 
+def not_chosen(step: Optional[Dict[str, Any]], arts: Sequence[str]) -> List[str]:
+    """79.19.40.72 (1): the step's lines the choice leaves out -- its lead, its subordinates and its defence line, in that
+    order, none of the chosen articles."""
+    from . import analysis_step as A
+    an = (step or {}).get("analysis") or {}
+    if not isinstance(an, dict):
+        return []
+    found = [str((an.get("linea_principale") or {}).get("articolo") or "")]
+    found += [str((s or {}).get("articolo") or "") for s in an.get(A.SUBORDINATES) or
+              ([an["linea_subordinata"]] if an.get("linea_subordinata") else []) if isinstance(s, dict)]
+    found += [str((an.get(A.DEFENCE_LINE) or {}).get("articolo") or "")] if isinstance(an.get(A.DEFENCE_LINE), dict) \
+        else []
+    out: List[str] = []
+    for x in found:
+        if x and x != A.LINE_UNDETERMINED and not any(A.same_article(x, a) for a in arts) and x not in out:
+            out.append(x)
+    return out
+
+
 def apply(state: Dict[str, Any], ctx: Dict[str, Any], choice: Dict[str, Any], fetch=None, build=None,
-          judge=None) -> None:
+          judge=None, link=None) -> None:
     """The line result built by code on the choice: ctx["verified"] and state["analysis_step"]. No call for the line
     itself; 79.19.40.70 (3): a typed article off the candidates is prepared as they were -- its record linked to the case
-    sentences (line_record: one call) and the fit (typed_fit: one call)."""
+    sentences (line_record: one call) and the fit (typed_fit: one call). 79.19.40.72 (1): the step's lines the choice
+    leaves out kept in the record («not_chosen»: the writer's consultation shelf); (3, CHOSEN_SUPPORT): each chosen
+    article's record rebuilt over its whole text and linked (chosen_support.rebuild: one call each; link: tests)."""
     from . import analysis_step as A, interactive_flow as flow, line_step as LS
     arts = chosen_articles(state, choice)
+    left_out = not_chosen(state.get("analysis_step"), arts) if arts else []
     state[KEY] = {**record(state), "status": STATUS_CHOSEN, "choice": choice}
     if not arts:                # the lawyer's words only: the step's lines kept, the words bind the writer
         record(state)["applied"] = {"articles": [], "words": bool(choice.get("words"))}
@@ -782,6 +821,8 @@ def apply(state: Dict[str, Any], ctx: Dict[str, Any], choice: Dict[str, Any], fe
             "text": str(((row or {}).get("s") or {}).get("plain_text") or "")}
         cands.append(LS._candidate(n, f"A{i + 1}", ROAD, ((state.get("records") or {}).get(art) or {}).get("grade"),
                                    inp))
+    from . import chosen_support         # 79.19.40.72 (3, CHOSEN_SUPPORT): off -- nothing read, no call
+    support = chosen_support.rebuild_all(state, ctx, arts, rows, fetch, link) if chosen_support.enabled() else None
     inp = A.inputs(state)
     inp[CHOICE_INPUT] = True
     said = {r.get("id"): str(r.get("perche") or "") for r in trace.get("roles") or [] if isinstance(r, dict)}
@@ -806,9 +847,18 @@ def apply(state: Dict[str, Any], ctx: Dict[str, Any], choice: Dict[str, Any], fe
         if k in old:
             v[k] = old[k]
     ctx["verified"] = v
-    record(state)["applied"] = {"articles": arts, "added": added}
-    _log({"step": "applied", "articles": arts, "how": choice.get("how"), "added": added,
+    record(state)["applied"] = {"articles": arts, "added": added, "not_chosen": left_out,
+                                **({"support": support} if support is not None else {})}
+    _log({"step": "applied", "articles": arts, "how": choice.get("how"), "added": added, "not_chosen": left_out,
+          **({"support": support} if support is not None else {}),
           "lead": str((v.get("analysis") or {}).get("linea_principale", {}).get("articolo") or "")})
+
+
+def left_out(state: Optional[Dict[str, Any]]) -> List[str]:
+    """79.19.40.72 (1): the step's lines the lawyer did not choose ([] with no choice or the switch off)."""
+    if not chosen(state):
+        return []
+    return [str(x) for x in (record(state).get("applied") or {}).get("not_chosen") or []]
 
 
 CHOICE_INPUT = "lawyer_choice"      # the input's mark: frame_charge_line never replaces the lead (analysis_step.view)

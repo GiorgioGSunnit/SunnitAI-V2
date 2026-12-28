@@ -1333,6 +1333,10 @@ def tier_of(label: str, given: Dict[str, Any]) -> str:
     if label in (given.get("companion") or []):            # 79.19.40.59 (part 4): its main article's group
         main = (given.get("companion_of") or {}).get(label)
         return (tier_of(main, given) if main and main not in (given.get("companion") or []) else "") or TIER_POSSIBLE
+    if label in (given.get("question") or []):             # 79.19.40.72 (2): a request question's article
+        return TIER_CONFIRMED
+    if label in (given.get("depends_on") or []) or label in (given.get("not_chosen") or []):    # 79.19.40.72 (3, 1)
+        return TIER_POSSIBLE
     return ""
 
 
@@ -1470,6 +1474,17 @@ def status_line(label: str, given: Dict[str, Any], verified: Optional[Dict[str, 
     if label in (given.get("opponent_action_all") or []):     # 79.19.40.59 (part 1, CLIENT_POSITION): whatever road
         from .client_position import OPPONENT_STATUS
         return OPPONENT_STATUS
+    if given.get("depends_on_of") and label not in (given.get("lines") or []):   # 79.19.40.72 (3, CHOSEN_SUPPORT)
+        from .chosen_support import mark
+        said = mark(label, given)
+        if said:
+            return said
+    if label in (given.get("question") or []):                 # 79.19.40.72 (2, PLAN_QUESTIONS)
+        from .plan_questions import status as question_status
+        return question_status(label, given)
+    if label in (given.get("not_chosen") or []):               # 79.19.40.72 (1, LINE_CHOICE)
+        from .writer_plan import SHELVED_STATUS
+        return SHELVED_STATUS
     if label in (given.get("lines") or []):
         accusa, difesa = defence_lines(verified)
         if difesa and _key(difesa) == _key(label):
@@ -4192,10 +4207,16 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     given_material = client_position.material(state, given_material, held59)
     plan59 = writer_plan.build(state, verified, list(rows or []) + reserve_rows(state)) if writer_plan.enabled() \
         else None
+    from . import chosen_support, plan_questions, procedure_out      # 79.19.40.72: each "" / unchanged with its switch off
+    plan_questions.attach(plan59, state)        # 79.19.40.72 (2, PLAN_QUESTIONS): the questions no outcome answers
     groups59 = article_groups.groups(state, verified, plan59, case)
     writer_plan.with_companions(plan59, groups59)
     given_material = writer_plan.into_material(given_material, plan59, held59 + ("opponent_action",))
     given_material = article_groups.into_material(given_material, groups59, held59 + ("opponent_action", "outcome"))
+    held72 = held59 + ("opponent_action", "outcome", "companion", "admitted", "general_part_withheld")
+    given_material = plan_questions.into_material(given_material, plan59, held72)      # 79.19.40.72 (2)
+    given_material = chosen_support.into_material(given_material, state, held72 + ("question",))     # (3)
+    given_material = writer_plan.shelf_material(given_material, plan59, held72 + ("question", "depends_on"))  # (1)
     found_listed.store(state, verified, plan59, groups59)
     # 79.19.37.1 (addendum, «B»): the same unit's articles that limit a line or a «Confermato», under «Confermati»
     limiting_rows = limiting_material(state, given_material, list(rows or []) + reserve_rows(state), limits, fetch)
@@ -4211,7 +4232,10 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
               + given_material.get("remedy", [])                            # 79.19.40.56
               + given_material.get("opponent_action", [])                   # 79.19.40.59 (part 1)
               + given_material.get("outcome", [])                           # 79.19.40.59 (part 5)
-              + given_material.get("companion", []))                        # 79.19.40.59 (part 4)
+              + given_material.get("companion", [])                         # 79.19.40.59 (part 4)
+              + given_material.get("question", [])                          # 79.19.40.72 (2)
+              + given_material.get("depends_on", [])                        # 79.19.40.72 (3)
+              + given_material.get("not_chosen", []))                       # 79.19.40.72 (1)
     # v79.19.10 (item 2): a general-part article's row may be in the reserve only (general_part_grading reads both);
     # v79.19.13: a grade-2 record's too
     road_rows = given_material["grade2"] + given_material.get("contract_type", []) \
@@ -4220,7 +4244,9 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         + given_material.get("procedural", []) \
         + given_material.get("remedy", []) \
         + given_material.get("opponent_action", []) + given_material.get("outcome", []) \
-        + given_material.get("companion", [])  # v79.19.28: the type's; .23: a note's; .39: approved; .56; .59
+        + given_material.get("companion", []) \
+        + given_material.get("question", []) + given_material.get("depends_on", []) \
+        + given_material.get("not_chosen", [])  # v79.19.28: the type's; .23: a note's; .39: approved; .56; .59; .72
     wanted = {_key(x) for x in general_part_labels(verified)} | {_key(x) for x in road_rows}
     have = {_row_key(r) for r in rows or [] if r.get("_article")}
     extra = [r for r in reserve_rows(state) if r.get("_article") and _row_key(r) in wanted - have]
@@ -4242,6 +4268,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     keep = list(keep) + list(given_material.get("remedy", []))     # 79.19.40.56: the remedy never left out
     keep += list(given_material.get("opponent_action", [])) + list(given_material.get("outcome", [])) \
         + list(given_material.get("companion", []))                 # 79.19.40.59: never left out by the total
+    keep += list(given_material.get("question", [])) + list(given_material.get("depends_on", []))    # 79.19.40.72
     texts = article_texts(labels, list(rows or []) + extra, records, keep)
     pairs_block = ""
     from . import article_pairs         # 79.19.40.48 (ARTICLE_PAIRS, part 3): before annotate -- a ruling source the
@@ -4288,10 +4315,17 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     chosen_block = line_choice.writer_block(state)          # LINE_CHOICE: the lawyer's line, binding
     iv_block = intervals.block(state)                       # INTERVALS_COMPUTED
     rules59 += line_choice.writer_rule(state)
-    rules59 += procedural_rule(rendered)                    # 79.19.40.70 (4, PROCEDURAL_NOTE)
+    rules59 += chosen_support.rule(state)                   # 79.19.40.72 (3, CHOSEN_SUPPORT): "" off or no choice
+    proc_shown = procedural_shown(rendered)                 # 79.19.40.70 (4): «da verificare» after each status
+    proc72: Optional[Dict[str, Any]] = None                 # 79.19.40.72 (4, PROCEDURAL_NOTE): the table items out
+    if procedure_out.enabled() and (rendered or "").strip():
+        proc_shown, proc72 = procedure_out.for_writer(rendered, [t["label"] for t in texts if t.get("text")])
+        rules59 += procedure_out.rule(proc_shown)
+    else:
+        rules59 += procedural_rule(rendered)                # 79.19.40.70 (4, PROCEDURAL_NOTE)
 
     def make_human(ts: Sequence[Dict[str, Any]]) -> str:      # 79.19.40.33 (part 1): rebuilt after a context cut
-        out = human_message(case, ts, procedural_shown(rendered),         # 79.19.40.70 (4): «da verificare»
+        out = human_message(case, ts, proc_shown,         # 79.19.40.70 (4): «da verificare»; .72 (4): table items out
                             questions_line(state) or asked_line(state), reference,   # v79.19.16:
                             asked,      # «Domande poste»; 79.19.40.14 (item 3): the questions numbered, in their order
                             note=note,  # 79.19.40.23 (DISTINCTION_NOTES): before the material, never a source
@@ -4630,6 +4664,10 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         text, notes71 = intervals.term_notes(text, state)          # -- the paragraph kept, a visible note appended
         if notes71:
             log["term_notes"] = notes71
+    if procedure_out.enabled() and text:        # 79.19.40.72 (4): mediation, court, rite no given article text holds
+        text, marked72 = procedure_out.mark(text, texts, case)
+        log["procedure_marked"] = marked72
+        procedure_out._log({**(proc72 or {"kept": [], "dropped": 0}), "marked": marked72})
     log["removals"] = removal_entries(log)         # 79.19.40.14 (item 4a): one line per removal, with the session
     log_removals(log["removals"])
     out_cover = {**coverage(text, to_cover), "asked": bool(cover)}          # 79.19.40.30 (part 2)
