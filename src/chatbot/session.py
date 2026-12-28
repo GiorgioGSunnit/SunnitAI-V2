@@ -92,6 +92,22 @@ def message_keys() -> tuple:
     return MESSAGE_KEYS + (MESSAGE_KEYS_73 if feature_flags.enabled(SESSION_METADATA_FLAG, False) else ())
 
 
+def _past(when: Optional[datetime]) -> bool:
+    """79.19.40.74 (6): a stored expiry already gone (a naive one read as UTC)."""
+    if when is None:
+        return False
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return when < datetime.now(timezone.utc)
+
+
+def resume_on() -> bool:
+    """79.19.40.74 (6, SESSION_RESUME): an anonymous conversation read back from the stored copy after a cache miss."""
+    from ..rag import feature_flags
+    from ..rag.interactive_flow import SESSION_RESUME_FLAG
+    return feature_flags.enabled(SESSION_RESUME_FLAG, False)
+
+
 @dataclass
 class Message:
     role: str  # "user" or "assistant"
@@ -643,9 +659,12 @@ class ChatBot:
 
         Postgres is the primary read store: get_session() loads a conversation
         on demand the first time it is asked for. sessions.json is still
-        written by _save_sessions() but is never read back.
+        written by _save_sessions() but is never read back -- 79.19.40.74 (6, SESSION_RESUME): with the switch on, its
+        anonymous conversations are taken back here, before the first save rewrites the file with the cache alone.
         """
         self._sessions = {}
+        if resume_on():
+            self._read_back()
 
     def _save_sessions(self) -> None:
         with self._lock:
@@ -744,9 +763,51 @@ class ChatBot:
 
         # Cache miss — Postgres is the primary store. Anonymous callers
         # (user_id=None) never read it: anonymous sessions live in memory only.
+        if user_id is None and resume_on():     # 79.19.40.74 (6): the stored copy, read back once
+            return self._anonymous_from_file(session_id)
         if db is None or user_id is None:
             return None
         return self._load_session_from_postgres(session_id, user_id, db)
+
+    def _read_back(self) -> int:
+        """79.19.40.74 (6, SESSION_RESUME): every anonymous conversation of the stored copy (sessions.json) not in memory
+        taken back into the cache (the next save writes the whole cache, so they are kept); one past its TTL never
+        taken back, its id kept as expired. The number taken back (0 when the file cannot be read)."""
+        try:
+            with open(self._sessions_file, encoding="utf-8") as f:
+                stored = (json.load(f) or {}).get("sessions") or []
+        except (OSError, ValueError) as e:
+            logger.info("SESSION_RESUME: stored sessions not read (%s)", e)
+            return 0
+        back = 0
+        for d in stored:
+            if not isinstance(d, dict) or d.get("user_id") or not d.get("session_id"):
+                continue
+            try:
+                loaded = ChatSession.from_dict(d)
+            except Exception as e:      # noqa: BLE001 -- one unreadable entry skipped
+                logger.info("SESSION_RESUME: stored session %s not read (%s)", d.get("session_id"), e)
+                continue
+            with self._lock:
+                if _past(loaded.expires_at):
+                    self._expired_back = getattr(self, "_expired_back", set()) | {loaded.session_id}
+                elif loaded.session_id not in self._sessions:
+                    self._sessions[loaded.session_id] = loaded
+                    back += 1
+        logger.info("SESSION_RESUME: %d anonymous conversation(s) read back from %s", back, self._sessions_file)
+        return back
+
+    def _anonymous_from_file(self, session_id: str) -> Optional[ChatSession]:
+        """79.19.40.74 (6, SESSION_RESUME): an anonymous id not in memory -- the stored copy read again (another worker
+        may have written it since this one started, _read_back), then the conversation from the cache; one past its TTL
+        raises SessionExpiredError; None when the file does not hold it."""
+        self._read_back()
+        with self._lock:
+            session = self._sessions.get(session_id)
+            expired = session_id in getattr(self, "_expired_back", set())
+        if session is None and expired:
+            raise SessionExpiredError(f"Session {session_id} has expired")
+        return session if session is not None and session.user_id is None else None
 
     def _load_session_from_postgres(
         self, session_id: str, user_id: str, db: "Session"

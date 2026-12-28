@@ -2556,6 +2556,28 @@ def _session_keys_kept() -> bool:
     return feature_flags.enabled(SESSION_METADATA_FLAG, False)
 
 
+def _session_gone_reply(session_id: str, message: str, uid, tid, db) -> Optional["ChatResponse"]:
+    """79.19.40.74 (6, SESSION_RESUME): a reply to a conversation the server no longer holds -- read back from the stored
+    copy when it can be (chatbot.session); else, never a 404, a new conversation answering SESSION_GONE_TEXT (or
+    SESSION_EXPIRED_TEXT past its TTL). None when the conversation is there (or the switch is off)."""
+    from ..rag import feature_flags
+    from ..rag.interactive_flow import SESSION_EXPIRED_TEXT, SESSION_GONE_TEXT, SESSION_RESUME_FLAG
+    if not session_id or not feature_flags.enabled(SESSION_RESUME_FLAG, False):
+        return None
+    try:
+        if chatbot.get_session(session_id, user_id=uid, db=db) is not None:
+            return None
+        text, why = SESSION_GONE_TEXT, "not_found"
+    except SessionExpiredError:
+        text, why = SESSION_EXPIRED_TEXT, "expired"
+    fresh = chatbot.create_session(user_id=uid, tenant_id=tid)
+    fresh.add_message("user", message)
+    fresh.add_message("assistant", text)
+    vlog("session_gone", {"session_id": session_id, "why": why, "new_session_id": fresh.session_id})
+    return ChatResponse(session_id=fresh.session_id, answer=text, original_query=message, resolved_query=message,
+                        session_language=fresh.session_language, status_messages=["session_gone"])
+
+
 def _act_pending(session) -> Optional[dict]:
     """The act's variants question still open: the last assistant message's «act_pending» (the brief, the premise, the
     choice, the candidates, the grounds already written), with REQUEST_TYPES on; None otherwise."""
@@ -3060,6 +3082,10 @@ async def _chat_answer(request: ChatRequest, current_user: Optional[dict], db: S
     if not session_id:
         session = chatbot.create_session(user_id=_uid, tenant_id=_tid)
         session_id = session.session_id
+    else:                               # 79.19.40.74 (6, SESSION_RESUME): never a 404 for a conversation gone
+        _gone = _session_gone_reply(session_id, request.message, _uid, _tid, db)
+        if _gone is not None:
+            return _gone
     answer_log.bind(session_id)         # v79.19.18: every log line of this answer prefixed [sid=<session>]
     from ..rag import channel_guard as _channel_guard, reading_store as _reading_store
     _reading_store.end(answer_log.clean_sid(session_id))     # 79.19.40.18: nothing left from the session's last request

@@ -225,6 +225,106 @@ HINT_EVENT = "line_hint_departure"
 def fixed_as_hint() -> bool:
     from .feature_flags import enabled as _enabled
     return _enabled(HINT_FLAG, False)
+
+
+# 79.19.40.74 (4, CHARGE_GUARD, default off): the lead is not fixed on a charge the grader gave 1 or lower with no
+# verified fit, nor on one brought against someone other than the client -- the step chooses, the charge is a hint
+# (GUARD_HINT in the message; analysis_step.view does not put it back as the lead; row 168's forced charge not applied).
+# r2477 (e4): the frame's charge 336 c.p., grade 1, fixed as the lead; 319-ter c.p. marked «esclusa». The charge:
+# the verified frame charge's first article (an accused), else the settled charge. «Against someone other than the
+# client»: the charge's case sentences name a party of the frame other than the client and do not name the client
+# (case_frame.name_found). The input's «charge_guard» {article, why, grade, fit} (guard_input, from
+# analysis_step.inputs); logged «charge_guard». Off: nothing read.
+GUARD_FLAG = "CHARGE_GUARD"
+GUARD_KEY = "charge_guard"
+GUARD_GRADE, GUARD_NOT_CLIENT = "grado basso senza giudizio verificato", "addebito rivolto ad altri"     # (log)
+GUARD_HINT = ("{id} (art. {article}) è l'addebito indicato nel caso, ma non è fissato come «linea»: tienine conto e "  # «bozza»
+              "scegli la «linea» tra i candidati sui fatti.")
+
+
+def guard_on() -> bool:
+    from .feature_flags import enabled as _enabled
+    return _enabled(GUARD_FLAG, False)
+
+
+def guard_input(state: Dict[str, Any], inp: Dict[str, Any]) -> Dict[str, Any]:
+    """79.19.40.74 (4): the guard on the input's charge ({} when it holds): {article, why, grade, fit, against}."""
+    if not guard_on():
+        return {}
+    A = _A()
+    charge = next((str(x) for x in inp.get("frame_charge") or [] if x), "") or str(inp.get("settled_charge") or "")
+    if not charge:
+        return {}
+    records = state.get("records") or {}
+    rec = next((r for label, r in records.items() if isinstance(r, dict) and A.same_article(label, charge)), None)
+    grade = rec.get("grade") if isinstance(rec, dict) else None
+    fit = ""
+    try:
+        fits = A.fit_verdicts(state)
+        from . import interactive_flow as flow
+        fit = str(fits.get(flow._key(flow._parse_label(charge))) or "")
+    except Exception:           # noqa: BLE001 -- no verdict read: none verified
+        fit = ""
+    why, against = "", []
+    if isinstance(grade, int) and grade <= 1 and not fit:
+        why = GUARD_GRADE
+    else:
+        against = charge_against_others(state)
+        if against:
+            why = GUARD_NOT_CLIENT
+    out = {"article": charge, "why": why, "grade": grade, "fit": fit, **({"against": against} if against else {})}
+    _log(GUARD_KEY, out)
+    return out if why else {}
+
+
+NOTE_TEXTS_KEY = "note_texts"           # the input: {article: its text} for the norms that came with none
+NOTE_ROAD_PREFIX = "nota di distinzione"   # every note road («nota di distinzione», «…: linea», BOUND_ROAD)
+
+
+def empty_norm_texts(state: Dict[str, Any], norms: Sequence[Dict[str, Any]]) -> Dict[str, str]:
+    """79.19.40.74 (4): {article: the text of its rows in the answer} for each input norm with no text -- a candidate a
+    note's road brings carries its article text (r2477: 319-ter c.p. reached the step by the note's road with
+    «text_chars» 0)."""
+    from . import interactive_flow as flow
+    empty = [str(n.get("article") or "") for n in norms if isinstance(n, dict) and n.get("article")
+             and not str(n.get("text") or "").strip()]
+    if not empty:
+        return {}
+    try:
+        rows = flow._restored_rows(state.get("rows") or [])
+    except Exception:           # noqa: BLE001 -- no rows read: no text
+        return {}
+    out: Dict[str, str] = {}
+    for label in empty:
+        try:
+            key = flow._key(flow._parse_label(label))
+        except Exception:       # noqa: BLE001
+            continue
+        text = " ".join(" ".join(str((r.get("s") or {}).get("plain_text") or "").split())
+                        for r in rows if r.get("_article") and flow._key(r["_article"]) == key).strip()
+        if text:
+            out[label] = text
+    return out
+
+
+def charge_against_others(state: Dict[str, Any]) -> List[str]:
+    """79.19.40.74 (4): the frame parties (not the client) the charge's case sentences name, when they do not name the
+    client; [] otherwise (no frame, no client, no charge sentence, or the client named)."""
+    from . import case_frame
+    held = case_frame.held(state) if case_frame.enabled() else None
+    frame = case_frame._frame(held) if held else {}
+    client = case_frame.bound(state, "cliente") if frame else None
+    if not frame or not client:
+        return []
+    charges = frame.get("addebito_o_domanda")
+    items = charges if isinstance(charges, list) else [charges]
+    said = " ".join(" ".join(str(x) for x in (c.get("citazione") or [])) or str(c.get("frase") or "")
+                    for c in items if isinstance(c, dict))
+    if not said.strip() or case_frame.name_found(said, client):
+        return []
+    others = [str(p.get("nome") or "") for p in frame.get("parti") or [] if isinstance(p, dict)
+              and p.get("nome") and not case_frame.same_party(p.get("nome"), client)]
+    return [x for x in others if case_frame.name_found(said, x)]
 FALLBACK_NOTE_BRANCH, FALLBACK_NOTE_LEAD, FALLBACK_NOTE_BOUND = "ramo", "lead", "vincolo"
 
 
@@ -619,6 +719,8 @@ def _candidate(n: Dict[str, Any], cid: str, road: str, grade: Any, inp: Dict[str
     text_cap = int(cfg.get("max_text_chars") or 1200)
     note, verdict, ids = fit_note(n, inp, min(int(cfg.get("max_fit_chars") or text_cap), text_cap))
     body = " ".join(str(n.get("text") or "").split())
+    if not body and str(road or "").startswith(NOTE_ROAD_PREFIX) and inp.get(NOTE_TEXTS_KEY):
+        body = " ".join(str((inp.get(NOTE_TEXTS_KEY) or {}).get(n["article"]) or "").split())   # 79.19.40.74 (4)
     no = bool(n.get("fit_no_verified"))
     check = n.get("fit_check") if isinstance(n.get("fit_check"), dict) else {}
     return {"id": cid, "article": n["article"], "rubrica": str(n.get("rubrica") or ""),
@@ -1162,6 +1264,11 @@ def fixed_charge(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]]) -> Dict[s
     road = str((config().get("roads") or {}).get("settled_charge") or "addebito definito")
     # 79.19.40.42 (part 1): the verified charge's articles -- the first the «linea», all of them fixed, whatever the fit
     ids = [c["id"] for a in frame_charged(inp) for c in cands if c.get("article") == a and c.get("charged")]
+    guard = inp.get(GUARD_KEY) or {}
+    if guard.get("why"):                # 79.19.40.74 (4, CHARGE_GUARD): not fixed -- the step chooses, the charge a hint
+        c = next((c for c in cands if c["id"] in ids), None) or next((c for c in cands if c.get("road") == road), None)
+        return {"id": c["id"], "article": c["article"], "fixed": False, "why": "guard", "guard": guard["why"]} \
+            if c else {}
     if ids:
         first = next(c for c in cands if c["id"] == ids[0])
         return {"id": ids[0], "article": first["article"], "fixed": True, "why": "", "charged_ids": ids,
@@ -1355,6 +1462,8 @@ def human_text(inp: Dict[str, Any], cands: Sequence[Dict[str, Any]], others: Seq
             note += " " + str(labels.get("charge_fixed_defence") or
                               "Tra gli articoli D puoi indicare una «linea difensiva».")
         parts += ["", note]
+    elif fixed.get("guard"):        # 79.19.40.74 (4, CHARGE_GUARD): the charge a hint, the step chooses
+        parts += ["", str(labels.get("charge_guard") or GUARD_HINT).format(id=fixed["id"], article=fixed["article"])]
     elif penal_view(inp) and guessed(inp) and guess_open():     # 79.19.40.45 (part 2c): no charge -- the step qualifies
         parts += ["", str(labels.get("no_charge") or NO_CHARGE_NOTE)]
     elif penal_view(inp):           # 79.19.40.24 (item 1a): in a penal rito the «linea» is an offence
@@ -2300,6 +2409,8 @@ def analyse(inp: Dict[str, Any], call: Optional[Callable[[List[Any], Dict[str, A
 
         over: List[Dict[str, Any]] = []         # v79.19.36.2 (addendum): every attempt's «line_over_fit_no»
         charge_id = charge_candidate(inp, cands)        # 4 Dec review (row 168)
+        if (inp.get(GUARD_KEY) or {}).get("why"):      # 79.19.40.74 (4, CHARGE_GUARD): never forced
+            charge_id = ""
         fixed_id = fixed["id"] if fixed.get("fixed") else ""        # 79.19.37.1 (row 172)
         fixed_id = fixed_id or (act["id"] if act.get("fixed") else "")      # 79.19.40.14 (item 8): the act's rule
         fixed_id = fixed_id or str(plan.get("lead_id") or "")             # 79.19.40.46 (part 3b): by the elements

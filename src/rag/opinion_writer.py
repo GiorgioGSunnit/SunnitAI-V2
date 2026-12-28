@@ -2184,6 +2184,29 @@ def _term_present(term: str, rendered_norm: str) -> bool:
     return bool(words) and all(w in rendered_norm for w in words)
 
 
+# 79.19.40.74 (7, under PROCEDURAL_NOTE): a term written in digits and the same term in words are one term -- n1 r2578:
+# «entro 60 giorni (art. 29 c.p.a.)» marked although art. 29 c.p.a., in the writer's material, says «nel termine di
+# decadenza di sessanta giorni». Both sides read with every number word as its digits (issue_records._number_words: one
+# to centonovantanove, the durations' words), and the term's number and unit («60 giorni») looked for, not «entro …».
+_TERM_LEAD_RE = re.compile(r"^(?:entro|dal)\s+(?:(?:i|il|le|gli)\s+)?", re.IGNORECASE)
+
+
+def digits_norm(text: str) -> str:
+    """The text normalised (_norm) with each number word as its digits («sessanta giorni» -> «60 giorni»)."""
+    from .issue_records import _num_re, _number
+    pattern = re.compile(rf"(?<![\w']){_num_re()}(?!\w)", re.IGNORECASE)
+    return pattern.sub(lambda m: str(_number(m.group(1)) if _number(m.group(1)) is not None else m.group(1)),
+                       _norm(text))
+
+
+def term_known_as_number(term: str, *texts_norm: str) -> bool:
+    """79.19.40.74 (7): the term's number and unit («60 giorni», «dieci anni») in one of the texts (each digits_norm'd)."""
+    core = _TERM_LEAD_RE.sub("", digits_norm(term)).strip()
+    if not re.search(r"\d", core):
+        return False
+    return any(re.search(rf"(?<![\w]){re.escape(core)}(?![\w])", t or "") for t in texts_norm)
+
+
 def _stems(text: str) -> set:
     return {w[:5] for w in re.findall(r"[a-zà-ü]{4,}", (text or "").lower())}
 
@@ -3238,6 +3261,8 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
     allowed = {_key(x) for x in given} | {_key(citations.label(r)) for r in citations.article_refs(rendered or "")}
     rendered_norm = _norm(rendered)
     known_norm = _norm(known)
+    # 79.19.40.74 (7, PROCEDURAL_NOTE): the known texts and the rendered section with number words as digits
+    numbers74 = (digits_norm(known), digits_norm(rendered)) if procedural_note() else None
     ctx = date_context(dated or f"{known or ''}\n{rendered or ''}")
     log: Dict[str, Any] = empty_log()
     if record is not None:              # 79.19.40.73 (C, POST_CHECKS_RECORD): what was kept or marked
@@ -3473,6 +3498,12 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
             terms = [m.group(0) for m in _TERM_RE.finditer(stripped)]
             missing = [t for t in terms if not _dates(t) and not _term_present(t, rendered_norm)
                        and _norm(t) not in known_norm]
+            if missing and numbers74 is not None:       # 79.19.40.74 (7): digits and words are one number
+                as_number = [t for t in missing if term_known_as_number(t, *numbers74)]
+                if as_number:
+                    log.setdefault("terms_known_as_number", []).append({"terms": as_number,
+                                                                        "sentence": stripped[:200]})
+                missing = [t for t in missing if t not in as_number]
             # v79.19.10 (item 1): each term absent from the rendered section that the known text let through, logged
             let_through = [t for t in terms if not _term_present(t, rendered_norm) and _norm(t) in known_norm]
             if let_through:

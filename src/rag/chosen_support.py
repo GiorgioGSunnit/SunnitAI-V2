@@ -274,5 +274,7 @@ def mark(label: str, given: Dict[str, Any]) -> str:
 
 
 def rule(state: Dict[str, Any]) -> str:
-    from . import line_choice
-    return RULE if enabled() and line_choice.chosen(state) else ""
+    from . import client_stance, line_choice
+    if not (enabled() and line_choice.chosen(state)):
+        return ""
+    return RULE + client_stance.requirement_rule(state)     # 79.19.40.74 (5, CLIENT_STANCE): "" off

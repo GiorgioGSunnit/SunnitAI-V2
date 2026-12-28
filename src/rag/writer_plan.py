@@ -559,9 +559,9 @@ def build(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         return None
     arts = chosen_list(state)           # 79.19.40.72 (1, LINE_CHOICE): the lawyer's articles, the only outcomes
     if arts:
-        return _build_chosen(state, verified, rows, arts)
+        return _stance(_build_chosen(state, verified, rows, arts), state)
     if assessed():
-        return _build_assessed(state, verified, rows)
+        return _stance(_build_assessed(state, verified, rows), state)
     found = note_outcomes(state) or line_outcomes(state, verified)
     if not found:
         return None
@@ -576,7 +576,15 @@ def build(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     out = {"outcomes": outs, "order_by": got["order_by"], "move": move(state)}
     if dropped is not None:
         out["dropped_outcomes"] = dropped
-    return out
+    return _stance(out, state)
+
+
+def _stance(plan: Optional[Dict[str, Any]], state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """79.19.40.74 (5, CLIENT_STANCE): each outcome its stance line (client_stance.on_plan); the plan unchanged off."""
+    from . import client_stance
+    if plan and client_stance.enabled():
+        client_stance.on_plan(plan, state)
+    return plan
 
 
 def accusation(verified: Optional[Dict[str, Any]], line: str) -> str:
@@ -799,6 +807,9 @@ def block(plan: Optional[Dict[str, Any]]) -> str:
     parts = [BLOCK_HEAD]
     for n, o in enumerate(plan["outcomes"], 1):
         lines = [BLOCK_OUTCOME.format(n=n, label=o["label"], lead=corpus_laws.cited_label(o["lead"]))]
+        if o.get("stance"):             # 79.19.40.74 (5, CLIENT_STANCE): who invokes the rule, who must prove it
+            from . import client_stance
+            lines.append(client_stance.plan_line(o))
         if o["facts"]:
             lines.append(BLOCK_FACTS.format(facts="; ".join(
                 BLOCK_FACT_MET.format(fact=f["fact"].rstrip(".;: "), sentence=f["sentence"]) if f["state"] == MET

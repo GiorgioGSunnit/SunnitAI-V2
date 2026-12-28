@@ -1,0 +1,245 @@
+"""79.19.40.74 (5, CLIENT_STANCE, default off; read only with CLIENT_LINE on): who invokes the rule, who must prove it.
+
+k4 r0138 (the client the defendant of an enrichment claim): «Secondo deve dimostrare l'esistenza di una giusta causa … la
+posizione di Secondo appare fragile»; k4 r0681 (the client the parents of the injured girl): «L'art. 2048 c.c. non si
+applica ai genitori di Caia». The writer applied the chosen rule to the wrong side. The role and side tables do not
+decide it: on fresh cases (n1 r0778, r0815) the side read «attore» for two clients who resist the claim.
+
+The frame call (case_frame.read; with CLIENT_LINE its reasoning on) is asked one more key (PROMPT_NUMBERS, by numbers;
+PROMPT_QUOTE, by quotes): «posizione_cliente» {valore «propone» | «resiste», the case sentences that show it}. Code
+checks the grounding (read_reply): by numbers, every id among the case's numbered sentences (case_frame.Cited) and at
+least one; by quotes, the quote found in the text (case_frame.quote_check). Any other value, no grounding, an id not
+among the sentences, a quote not in the text: no stance. The result kept on the frame's result («stance»: {valore,
+verified, quote, ids, why}), logged «client_stance».
+
+verified(state): the frame's stance when verified and the frame's client is the established client (client_lock /
+CLIENT_LINE; a client the lawyer named who is not the frame's: no stance). With one:
+  - each outcome of the writer's plan (writer_plan.build: every path) carries one line (on_plan, «stance»; printed by
+    writer_plan.block after the outcome's heading): ADVANCES_LINE (the counterparty: the frame's «controparte»
+    parties, else COUNTERPARTY_DEFAULT) or RESISTS_LINE; none for an outcome that is the client's own defence (DEFENCE:
+    an outcome labelled «linea difensiva», or a c.p. general-part article of an accused -- analysis_step.in_defence_set),
+    where neither fixed line is right;
+  - the header «Il parere è scritto per …» (opinion_note.party) says the client and the stance (HEADER_ADVANCES /
+    HEADER_RESISTS).
+With none: no stance line, and the header names the client without a side (HEADER_NONE; no client: the note's
+«party_unknown»). CHOSEN_SUPPORT's requirement rule gains RULE (with a stance) or RULE_NO_STANCE: a requirement is
+checked on the party the rule binds, never on the client by default. Off: nothing asked, nothing read.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any, Dict, List, Optional, Sequence
+
+logger = logging.getLogger(__name__)
+
+FLAG = "CLIENT_STANCE"
+EVENT = "client_stance"
+KEY = "stance"                      # the frame's result: the verified answer
+PLAN_KEY = "stance"                 # a plan outcome: its stance line
+FIELD = "posizione_cliente"
+ADVANCES, RESISTS = "propone", "resiste"
+_ADVANCES_WORDS = ("propone", "propon", "avanza", "fa valere", "agisce", "accusa", "attore", "ricorrente")
+_RESISTS_WORDS = ("resiste", "resist", "si difende", "difende", "contesta", "convenuto", "resistente", "imputato")
+
+PROMPT_NUMBERS = (                                                                                      # «bozza»
+    "\nAggiungi all'oggetto JSON, dopo «ruolo», la chiave \"posizione_cliente\": {\"valore\": \"propone | resiste\", "
+    "\"frasi\": [\"S…\"]} oppure null. «propone»: il cliente fa valere la pretesa o l'accusa contro un'altra parte; "
+    "«resiste»: la pretesa o l'accusa è rivolta contro il cliente, che vi si oppone. Le frasi sono quelle del caso che "
+    "lo mostrano. Se il testo non lo mostra: null.")
+PROMPT_QUOTE = (                                                                                        # «bozza»
+    "\nAggiungi all'oggetto JSON, dopo «ruolo», la chiave \"posizione_cliente\": {\"valore\": \"propone | resiste\", "
+    "\"frase\": \"<la frase del testo che lo mostra, tra virgolette, come il testo la scrive>\"} oppure null. "
+    "«propone»: il cliente fa valere la pretesa o l'accusa contro un'altra parte; «resiste»: la pretesa o l'accusa è "
+    "rivolta contro il cliente, che vi si oppone. Se il testo non lo mostra: null.")
+ADVANCES_LINE = ("L'assistito invoca questa norma contro {controparte}: i requisiti vanno verificati sulla controparte "  # «bozza»
+                 "e sui fatti; la prova spetta all'assistito, salvo che il testo dell'articolo la ponga a carico "
+                 "dell'altra parte.")
+RESISTS_LINE = ("Questa norma è invocata contro l'assistito: la prova dei requisiti spetta a chi la invoca; "  # «bozza»
+                "l'assistito ne contesta i requisiti e oppone le eccezioni.")
+COUNTERPARTY_DEFAULT = "la controparte"                                                              # «bozza»
+PLAN_PREFIX = "- chi invoca la norma: {line}"                                                       # «bozza»
+HEADER_ADVANCES = "Il parere è scritto per {client}, che fa valere la pretesa o l'accusa."           # «bozza»
+HEADER_RESISTS = "Il parere è scritto per {client}, che resiste alla pretesa o all'accusa."           # «bozza»
+HEADER_NONE = "Il parere è scritto per {client}."                                                    # «bozza»
+RULE = (" Ogni requisito si verifica sulla parte che la norma vincola, come dice per ciascun esito la riga «chi invoca "  # «bozza»
+        "la norma»: mai sull'assistito per il solo fatto che è l'assistito.")
+RULE_NO_STANCE = (" Ogni requisito si verifica sulla parte che la norma vincola: mai sull'assistito per il solo fatto "  # «bozza»
+                  "che è l'assistito.")
+WHY_VALUE, WHY_NO_GROUND, WHY_BAD_ID, WHY_QUOTE, WHY_NONE = (
+    "valore fuori schema", "nessuna frase citata", "id non tra le frasi del caso", "citazione non nel testo",
+    "campo assente o null")
+WHY_OTHER_CLIENT = "il cliente stabilito non è quello del quadro"
+DEFENCE = "difesa propria"          # (log) an outcome with no line
+
+
+def enabled() -> bool:
+    from . import client_line, feature_flags
+    return feature_flags.enabled(FLAG, False) and client_line.enabled()
+
+
+def _log(data: Dict[str, Any]) -> None:
+    try:
+        from .verbose_logger import vlog
+        vlog(EVENT, data)
+    except Exception:           # noqa: BLE001
+        logger.debug("client_stance: not logged", exc_info=True)
+
+
+def prompt_addition(numbers: bool) -> str:
+    """The frame prompt's extra instruction ("" off)."""
+    if not enabled():
+        return ""
+    return PROMPT_NUMBERS if numbers else PROMPT_QUOTE
+
+
+def _value(raw: Any) -> str:
+    v = " ".join(str(raw or "").lower().split())
+    if not v:
+        return ""
+    if v in (ADVANCES, RESISTS):
+        return v
+    adv = any(w in v for w in _ADVANCES_WORDS)
+    res = any(w in v for w in _RESISTS_WORDS)
+    return ADVANCES if adv and not res else RESISTS if res and not adv else ""
+
+
+def read_reply(raw: Any, text: str, sents: Optional[Sequence[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """{valore, verified, quote, ids, why} from the frame's reply -- see the module's doc."""
+    from . import case_frame
+    item = raw.get(FIELD) if isinstance(raw, dict) else None
+    if item is None and isinstance(raw, dict):
+        item = raw.get("posizione")
+    out: Dict[str, Any] = {"valore": "", "verified": False, "quote": "", "ids": [], "why": ""}
+    if not isinstance(item, dict):
+        out["why"] = WHY_NONE
+        return out
+    value = _value(item.get("valore") or item.get("value"))
+    out["valore"] = value
+    if not value:
+        out["why"] = WHY_VALUE
+        return out
+    if sents is not None:
+        cited = case_frame.Cited(item.get("frasi") or item.get("frase"), sents, text)
+        if cited.bad:
+            out.update(ids=list(cited.ids), why=WHY_BAD_ID)
+            return out
+        if not cited.ids:
+            out["why"] = WHY_NO_GROUND
+            return out
+        out.update(ids=list(cited.ids), quote=" ".join(cited.texts), verified=True)
+        return out
+    said = item.get("frase") or item.get("perche") or item.get("perché")
+    ok, quoted, why = case_frame.quote_check(text, said)
+    if not ok:
+        out["why"] = WHY_QUOTE if quoted else WHY_NO_GROUND
+        return out
+    out.update(quote=" ".join(quoted), verified=True)
+    return out
+
+
+def on_read(result: Dict[str, Any], raw: Any, text: str, sents: Optional[Sequence[Dict[str, Any]]] = None) -> None:
+    """case_frame.read: the stance on the frame's result (KEY), logged."""
+    got = read_reply(raw, text, sents)
+    result[KEY] = got
+    _log({"where": "frame", **got})
+
+
+def _client(state: Dict[str, Any]) -> str:
+    from . import case_frame, client_lock
+    try:
+        est = client_lock.established(state)
+    except Exception:           # noqa: BLE001
+        est = None
+    if est and est.get("nome"):
+        return str(est["nome"])
+    return str(case_frame.bound(state, "cliente") or "")
+
+
+def verified(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The frame's verified stance for the established client; None otherwise (switch off too)."""
+    if not enabled() or not isinstance(state, dict):
+        return None
+    from . import case_frame
+    held = case_frame.held(state)
+    got = (held or {}).get(KEY) if isinstance(held, dict) else None
+    if not isinstance(got, dict) or not got.get("verified") or got.get("valore") not in (ADVANCES, RESISTS):
+        return None
+    framed = case_frame.bound(state, "cliente")
+    client = _client(state)
+    if not framed or (client and not case_frame.same_party(client, framed)
+                      and " ".join(client.lower().split()) != " ".join(str(framed).lower().split())):
+        return None
+    return got
+
+
+def counterparty(state: Dict[str, Any]) -> str:
+    from . import case_frame
+    names = case_frame.counterparty_names(case_frame.held(state)) if case_frame.held(state) else []
+    names = [str(x) for x in dict.fromkeys(names) if str(x or "").strip()]
+    if not names:
+        return COUNTERPARTY_DEFAULT
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " e " + names[-1]
+
+
+def own_defence(outcome: Dict[str, Any], state: Dict[str, Any]) -> bool:
+    """An outcome that is the client's own defence: labelled «linea difensiva», or an accused's c.p. general part."""
+    from . import writer_plan
+    if str(outcome.get("label") or "") == writer_plan.LINE_LABEL_DEFENCE:
+        return True
+    try:
+        from . import analysis_step as A
+        return bool(writer_plan.accused(state) and A.in_defence_set(str(outcome.get("lead") or "")))
+    except Exception:           # noqa: BLE001
+        return False
+
+
+def line_for(stance: Dict[str, Any], state: Dict[str, Any]) -> str:
+    if stance.get("valore") == ADVANCES:
+        return ADVANCES_LINE.format(controparte=counterparty(state))
+    return RESISTS_LINE
+
+
+def on_plan(plan: Optional[Dict[str, Any]], state: Dict[str, Any]) -> None:
+    """Each outcome its stance line (PLAN_KEY); none with no verified stance or for the client's own defence."""
+    if not plan or not enabled():
+        return
+    stance = verified(state)
+    lines: List[Dict[str, str]] = []
+    for o in plan.get("outcomes") or []:
+        if stance is None:
+            continue
+        if own_defence(o, state):
+            lines.append({"lead": str(o.get("lead") or ""), "line": "", "why": DEFENCE})
+            continue
+        o[PLAN_KEY] = line_for(stance, state)
+        lines.append({"lead": str(o.get("lead") or ""), "line": stance["valore"]})
+    _log({"where": "plan", "stance": (stance or {}).get("valore") or "", "outcomes": lines})
+
+
+def plan_line(outcome: Dict[str, Any]) -> str:
+    """writer_plan.block: the outcome's printed stance line ("" with none)."""
+    line = str(outcome.get(PLAN_KEY) or "")
+    return PLAN_PREFIX.format(line=line) if line else ""
+
+
+def header(state: Dict[str, Any]) -> Optional[str]:
+    """opinion_note.party's sentence under the switch: the client and the stance; the client alone with no verified
+    stance; None with no client (the caller's «party_unknown»)."""
+    if not enabled():
+        return None
+    client = _client(state)
+    if not client:
+        return None
+    from . import party_names
+    shown = party_names.label(client, "") or client
+    stance = verified(state)
+    if stance is None:
+        return HEADER_NONE.format(client=shown)
+    return (HEADER_ADVANCES if stance["valore"] == ADVANCES else HEADER_RESISTS).format(client=shown)
+
+
+def requirement_rule(state: Dict[str, Any]) -> str:
+    """CHOSEN_SUPPORT's rule's addition ("" off)."""
+    if not enabled():
+        return ""
+    return RULE if verified(state) is not None else RULE_NO_STANCE

@@ -913,6 +913,35 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **Grading, gate, the client's stance, skip rule, marker (79.19.40.74; GRADE_TEXT_WIDE, FIT_SI_ADMITS, CHARGE_GUARD,
+  CLIENT_STANCE, SESSION_RESUME; all off; the skip rule's removal and the digits-and-words match under LINE_CHOICE and
+  PROCEDURAL_NOTE).**
+  - **Wider grading texts cost prompt time.** Each grading call sends about 7,700 prompt tokens instead of about 3,100
+    (12 articles of up to 1,200 characters, the case up to 6,000). The calls and their number are unchanged; the
+    estimate is 1.5–3 s more per call. It was not measured on a run. With `GRADED_BATCH=window`, the batches shrink on
+    the longer texts and the calls increase.
+  - **A verified «sì» is the fit's, not the lawyer's.** A grade-2 article the fit judged «sì» with verified sentences
+    reaches the material and the lines whatever its rank. The fit can be wrong; its weak «sì» (no case sentence cited)
+    admits nothing.
+  - **The charge guard reads the charge's own sentences.** «Brought against another» means the frame's charge
+    sentences name another frame party and not the client. A charge sentence that names nobody, or names the client
+    with others, is the client's. Guarded, the step chooses only among its candidates: in a penal view, the charge
+    alone with no other offence on a road is still the lead. A failed step's fallback still leads with the frame
+    charge.
+  - **The stance is the frame's reading of the case.** It decides one stance per conversation. A counterclaim (the
+    client resists the claim and advances one of its own) is not detected: its outcome gets the «resists» line. A
+    civil exception the client raises (prescription, an exception of non-performance) chosen as a line is not detected
+    either: it gets the «resists» line, which says the client opposes the exceptions. The client's own defence rule
+    (an outcome labelled «linea difensiva», or an accused's general-part article) gets no line. A client the lawyer
+    names who is not the frame's client: no stance.
+  - **The request's articles are offered, not chosen.** They are one line, after the line holding the charge or claim
+    the case states, else first. Within the four lines the last other line gives way.
+  - **Sessions are read from one file.** The test copy keeps anonymous conversations in `sessions.json`. Two workers
+    each write their whole cache, so a conversation written by one can be overwritten by the other before it is read
+    back. Conversations of a signed-in user are read from Postgres, as before.
+  - **Digits and words.** A term counts as known when its number and unit («60 giorni») are in the material, written
+    either way. Number words beyond the duration words the issue records read (one to one hundred and ninety-nine)
+    are not converted.
 - **Remaining system defects (79.19.40.73; PROCEDURAL_TEXT_ONLY, CLIENT_LOCK, POST_CHECKS_RECORD,
   RULINGS_BY_OUTCOME, SESSION_METADATA_KEPT; all off).**
   - **The printed procedural section reads the block's own marks.** An item is printed only when its line is headed by

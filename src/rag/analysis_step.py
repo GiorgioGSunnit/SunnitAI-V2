@@ -1154,6 +1154,14 @@ def inputs(state: Dict[str, Any]) -> Dict[str, Any]:
     # 79.19.40.44 (part 1): every article of the verified charge, read or not -- the charge fixes the line even when an
     # article of it could not be fetched (frame_charge_line); never a search article in its place
     out["frame_charge"] = [str(x) for x in flow.frame_charged(state)]
+    from . import line_step as _ls74     # 79.19.40.74 (4, CHARGE_GUARD): read before the charge's verdict is cleared
+    guard74 = _ls74.guard_input(state, out)
+    if guard74:
+        out[_ls74.GUARD_KEY] = guard74
+    if _ls74.guard_on():                # 79.19.40.74 (4): the texts a note's road candidate may lack (line_step._candidate)
+        texts74 = _ls74.empty_norm_texts(state, out.get("norms") or [])
+        if texts74:
+            out[_ls74.NOTE_TEXTS_KEY] = texts74
     for n in out.get("norms") or []:
         if n.get("article") in charged:
             n["fit_no_verified"], n["fit"] = False, ""
@@ -2934,13 +2942,15 @@ def view(result: Optional[Dict[str, Any]], inp: Optional[Dict[str, Any]]) -> Dic
     # v79.19.36 (line_step): its analysis stands whatever its call's status -- a failed call's is candidate 1's
     analysis = result.get("analysis") if result.get("status") == OK or result.get("line_step") else None
     charged = frame_charge_line(inp)      # 79.19.40.44 (part 1): a verified charge fixes the line, read or not
-    if isinstance(analysis, dict) and charged and (inp.get("lawyer_choice") or _hint()) and not any(
+    guarded = bool((inp.get("charge_guard") or {}).get("why"))      # 79.19.40.74 (4, CHARGE_GUARD): a hint
+    if isinstance(analysis, dict) and charged and (inp.get("lawyer_choice") or _hint() or guarded) and not any(
             same_article((analysis.get("linea_principale") or {}).get("articolo"), x) for x in inp["frame_charge"]):
         # 79.19.40.69 (LINE_CHOICE, LINE_FIXED_AS_HINT): the lawyer's choice, or the hint -- never replaced; logged
         from . import line_step as _ls
         _log(_ls.HINT_EVENT, {"fixed": charged["articolo"], "where": "frame_charge_line",
                               "lead": str((analysis.get("linea_principale") or {}).get("articolo") or ""),
-                              "by": "lawyer_choice" if inp.get("lawyer_choice") else "hint"})
+                              "by": "lawyer_choice" if inp.get("lawyer_choice") else "hint" if _hint()
+                              else "charge_guard"})
     elif isinstance(analysis, dict) and charged and not any(
             same_article((analysis.get("linea_principale") or {}).get("articolo"), x) for x in inp["frame_charge"]):
         _log(CHARGE_LEAD_EVENT, {"article": charged["articolo"], "read": not charged.get("non_letto"),

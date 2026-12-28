@@ -5220,6 +5220,38 @@ CHECK_PRIORITY_FLAG = "CHECK_PRIORITY_ENABLED"
 # questions and issues in view; grade 0 leaves the pool before the prompt, PLAN_KEEP_CHECKED keeps 2-3.
 CHECK_GRADED_FLAG = "CHECK_GRADED_ENABLED"
 _GRADED_TEXT_CHARS = 400
+# 79.19.40.74 (1, GRADE_TEXT_WIDE, default off): the grader sees each article up to _GRADED_TEXT_CHARS_WIDE characters
+# (comma_material.trim: whole commi and list items, a single sentence cut where a clause ends -- article_text.clause_cut)
+# and the case up to _GRADED_CASE_CHARS_WIDE (_graded_case); the batches, their size (_APPLICABILITY_BATCH or
+# GRADED_BATCH) and the calls unchanged -- with GRADED_BATCH=window, graded_batch_room sizes the calls on the longer texts.
+# Logged per grading call «grade_text_sent» {first, retry, case_chars, articles [{article, chars, cut}]}, and per
+# grading «grade_case_sent» {chars, whole, cut}. Off: 400 and 2000 as before, nothing logged.
+GRADE_TEXT_WIDE_FLAG = "GRADE_TEXT_WIDE"
+_GRADED_TEXT_CHARS_WIDE = 1200
+_GRADED_CASE_CHARS = 2000
+_GRADED_CASE_CHARS_WIDE = 6000
+_CUT_MARK = "[…]"
+
+
+def grade_text_wide() -> bool:
+    return feature_flags.enabled(GRADE_TEXT_WIDE_FLAG, False)
+
+
+def graded_text_chars() -> int:
+    """79.19.40.74 (1): the article's room in the graded call."""
+    return _GRADED_TEXT_CHARS_WIDE if grade_text_wide() else _GRADED_TEXT_CHARS
+
+
+def graded_case_chars() -> int:
+    """79.19.40.74 (1): the case's room in the graded call."""
+    return _GRADED_CASE_CHARS_WIDE if grade_text_wide() else _GRADED_CASE_CHARS
+
+
+def _sent_entry(label: str, text: str) -> Dict[str, Any]:
+    """79.19.40.74 (1): what one graded entry sent of its article -- the characters after «Testo: », and whether the text
+    was cut (the trim's «[…]»)."""
+    body = str(text or "").split("Testo: ", 1)[-1]
+    return {"article": label, "chars": len(body), "cut": _CUT_MARK in body}
 # Reply max_tokens: base, per article. Run 1206 (60 + 45 per article): a compact entry in Italian runs
 # 45-60 tokens, so a batch of 12 was cut, and a cut array is no list: its 12 articles got no grade.
 _GRADED_TOKENS = (200, 100)
@@ -5280,6 +5312,9 @@ def _graded_batch(case: str, texts: Dict[str, str], retry: bool = False, system:
     article got a grade, else what went wrong (error, how many missing, whether the reply was cut).
     retry only names the call for scripts/diagnose_long.py's dumps."""
     ids = {f"A{i}": label for i, label in enumerate(texts, 1)}
+    if grade_text_wide():               # 79.19.40.74 (1): what this call sent of each article
+        vlog("grade_text_sent", {"first": next(iter(texts), ""), "retry": retry, "case_chars": len(case),
+                                 "articles": [_sent_entry(label, texts[label]) for label in texts]})
     human = (
         f"Fatti del caso:\n{case}\n\n"
         f"Articoli candidati (testo reale dalla banca dati), {len(ids)}: un oggetto per ciascuno degli "
@@ -5698,7 +5733,7 @@ def _graded_texts(texts: Dict[str, str], to_check: Dict[tuple, List[Dict[str, An
     def excerpt(label: str, text: str) -> str:
         whole = " ".join(" ".join(str((r.get("s") or {}).get("plain_text") or (r.get("s") or {}).get("abstract") or "").split())
                          for r in rows_of.get(label, [])).strip()
-        return comma_material.trim(whole or text, _GRADED_TEXT_CHARS, (focus or {}).get(label, ""))
+        return comma_material.trim(whole or text, graded_text_chars(), (focus or {}).get(label, ""))
 
     def entry(label: str, text: str) -> str:
         rows = rows_of.get(label, [])
@@ -5855,12 +5890,16 @@ def _graded_case(facts: str, request: str, analysis: Optional[Dict[str, Any]],
                  issues: Optional[List[str]] = None) -> str:
     """The case for the graded check: its text, then its questions, central issues and issues -- or, given
     the numbered issues (GRADER_EVIDENCE_ENABLED, _graded_issues), those."""
+    whole = _case_text(facts, request)
+    room = graded_case_chars()          # 79.19.40.74 (1, GRADE_TEXT_WIDE): 6000 on, 2000 off
+    if grade_text_wide():
+        vlog("grade_case_sent", {"chars": min(len(whole), room), "whole": len(whole), "cut": len(whole) > room})
     if issues:
-        return (_case_text(facts, request)[:2000] + "\n\nQuestioni del caso:\n"
+        return (whole[:room] + "\n\nQuestioni del caso:\n"
                 + "\n".join(f"Q{i}. {issue}" for i, issue in enumerate(issues, 1)))
     analysis = analysis or {}
     frame = analysis.get("frame") or {}
-    parts = [_case_text(facts, request)[:2000]]
+    parts = [whole[:room]]
     tasks = [t for t in frame.get("tasks") or [] if t]
     central = [c.get("nome") for c in frame.get("central_issue_candidates") or [] if isinstance(c, dict) and c.get("nome")]
     issues = list(dict.fromkeys(str(q.get("titolo")).strip() for q in analysis.get("questioni") or []

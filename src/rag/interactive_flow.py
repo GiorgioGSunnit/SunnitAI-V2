@@ -69,6 +69,21 @@ STATE_KEY = "interactive"
 SCHEMA = 1
 # 79.19.40.73 (E): the session keeps the open questions' message metadata (src/chatbot/session.py message_keys)
 SESSION_METADATA_FLAG = "SESSION_METADATA_KEPT"
+# 79.19.40.74 (6, SESSION_RESUME, default off): a reply to a conversation the server no longer holds -- n1: the
+# lawyer's replies nine hours after the offer all came back 404. An anonymous conversation lives in the process's memory
+# only (sessions.json is written, never read back): after a restart, or on another worker, the reply found none.
+# With the switch on, chatbot.session: the stored copy's anonymous conversations (sessions.json) taken back when the
+# bot starts, before the first save rewrites the file, and the file read again on an anonymous cache miss (another
+# worker's conversation); the conversation resumes from it --
+# its anchors["interactive"] the paused question (79.19.40.73, E); api.chat: a conversation still not found, or past
+# its TTL (a document conversation's expires_at), answered with SESSION_GONE_TEXT / SESSION_EXPIRED_TEXT in a new
+# conversation, never a 404. Off: as .73.
+SESSION_RESUME_FLAG = "SESSION_RESUME"
+SESSION_GONE_TEXT = ("Questa conversazione non è più disponibile sul server (il servizio è stato riavviato o la "  # «bozza»
+                     "conversazione non è stata trovata). Per continuare, invia di nuovo la descrizione del caso: "
+                     "ripartirò da lì.")
+SESSION_EXPIRED_TEXT = ("Questa conversazione è scaduta e i suoi dati non sono più conservati. Per continuare, invia "  # «bozza»
+                        "di nuovo la descrizione del caso: ripartirò da lì.")
 TTL_HOURS = 24
 MAX_QUESTIONS = 5
 TOPIC_ARTICLES = 8
@@ -7883,7 +7898,9 @@ def side_only_line(state: Dict[str, Any], posture: Optional[Dict[str, Any]]) -> 
     -- «Il parere è scritto per la parte …» (C.CLIENT_SIDE_ONLY, the posture's role word: posture.role_label); "" with
     no frame, a failed one (its read not «ok» or nothing verified: as the flag off), a frame client, no role, or after
     a reply in the rounds (quiet, as settle_client). Logged client_settled «side_only»."""
-    from . import case_frame, posture as posture_mod
+    from . import case_frame, client_stance, posture as posture_mod
+    if client_stance.enabled():         # 79.19.40.74 (5, CLIENT_STANCE): a side only from the verified stance
+        return ""
     got = case_frame.held(state)
     # a frame read (not failed, some field verified) that left the client empty -- a failed frame is the flag off
     if got is None or got.get("status", case_frame.OK) != case_frame.OK or not got.get("verified") or \

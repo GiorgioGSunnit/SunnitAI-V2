@@ -32,6 +32,13 @@ from typing import Any, Dict, List, Optional, Tuple
 logger = logging.getLogger(__name__)
 
 FLAG = "FIT_NOT_VETO"
+# 79.19.40.74 (2, FIT_SI_ADMITS, default off; read only with FIT_NOT_VETO on): a grade-2 record the fit gave a verified
+# «sì» is admitted whatever its rank (why WHY_SI) -- so the writer's material takes it as any admitted article, and,
+# with LINE_RANKED, line_choice.ranked_lines offers it as a line after the grade-3 ones, within the four (r0138 k3/k4:
+# art. 2041 c.c., graded 2 at rank 143, fit «sì» from both judges, offered in k3 and not in k4). A verified «sì»: the
+# second judge's verdict (state «applicability» «verdicts») «si» with state «verified», else the fit's judgment
+# («judgments») «si» and verified. Off: as .73.
+SI_FLAG = "FIT_SI_ADMITS"
 TOP_SETTING, TOP_DEFAULT = "FIT_NOT_VETO_GRADE2_TOP_N", 30
 KEY = "fit_not_veto"                    # state: the answer's admitted articles (material time); the line step's trace
 INPUT_KEY = "fit_not_veto"              # the line step's input: {label: {grade, rank, why}}
@@ -45,6 +52,7 @@ ROAD = "ammesso: il giudizio di applicabilità non lo esclude"                  
 BEYOND_WHY = "ammesso (FIT_NOT_VETO), oltre i posti dei candidati (max_candidates)"   # «bozza» (trace)
 WHY_GRADE3 = "grado 3"                                                               # «bozza» (trace)
 WHY_GRADE2 = "grado 2, rango {rank}"                                                 # «bozza» (trace)
+WHY_SI = "grado 2, giudizio di applicabilità «sì» verificato"                       # «bozza» (trace)
 FIT_LINE = "giudizio di applicabilità: {word}"                                       # «bozza»
 FIT_SI = "sì"                                                                    # «bozza»
 FIT_NO = "no"                                                                    # «bozza»
@@ -57,6 +65,37 @@ FIT_SHOWN = "giudizio di applicabilità"
 def enabled() -> bool:
     from . import feature_flags
     return feature_flags.enabled(FLAG, False)
+
+
+def si_admits() -> bool:
+    """79.19.40.74 (2): FIT_SI_ADMITS, read only with FIT_NOT_VETO on."""
+    from . import feature_flags
+    return enabled() and feature_flags.enabled(SI_FLAG, False)
+
+
+def verified_si(state: Dict[str, Any], label: Any) -> bool:
+    """79.19.40.74 (2): the fit gave the article a verified «sì» (the second judge's verdict, else the judgment)."""
+    fit = (state or {}).get("applicability") if isinstance((state or {}).get("applicability"), dict) else {}
+    try:
+        k = _key(label)
+    except Exception:           # noqa: BLE001
+        return False
+    for lab, v in ((fit or {}).get("verdicts") or {}).items():
+        try:
+            same = isinstance(v, dict) and _key(lab) == k
+        except Exception:       # noqa: BLE001
+            same = False
+        if same:
+            return str(v.get("fit") or "") in ("si", "sì") and v.get("state") == "verified"
+    for j in (fit or {}).get("judgments") or []:
+        try:
+            same = isinstance(j, dict) and _key(j.get("article")) == k
+        except Exception:       # noqa: BLE001
+            same = False
+        if same and str(j.get("fit") or "") in ("si", "sì") and (
+                j.get("state") == "verified" if j.get("state") else bool(j.get("verified"))):
+            return True             # as analysis_step.fit_no_verified: the state when it has one, a weak «sì» none
+    return False
 
 
 def top_n() -> int:
@@ -104,6 +143,7 @@ def admitted(state: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     if not enabled():
         return {}
     n = top_n()
+    si = si_admits()
     rank = ranks(state)
     by_key = {}
     for label, r in rank.items():
@@ -124,6 +164,8 @@ def admitted(state: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
             out[str(label)] = {"grade": 3, "rank": r, "why": WHY_GRADE3}
         elif g == 2 and n > 0 and isinstance(r, int) and r <= n:
             out[str(label)] = {"grade": 2, "rank": r, "why": WHY_GRADE2.format(rank=r)}
+        elif g == 2 and si and verified_si(state, label):       # 79.19.40.74 (2, FIT_SI_ADMITS): whatever its rank
+            out[str(label)] = {"grade": 2, "rank": r, "why": WHY_SI, "fit_si": True}
     return out
 
 

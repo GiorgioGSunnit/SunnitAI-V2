@@ -20,7 +20,9 @@ stops between them (after_step):
     special law's): said in one visible line (UNKNOWN_ARTICLE) and asked again. A new narrated case is a new request
     (follow_up's is_new_case, before this).
   Skip. Articles named in the request's own sentences (case_frame.request_texts, not the narrated facts): no question;
-    they are the chosen line («skipped»).
+    they are the chosen line («skipped»). 79.19.40.74 (6): no longer -- they are offered as one line (with_named),
+    after the line of the charge or claim the case states, and the lawyer chooses (n1 r0466: «valuti … il
+    proscioglimento ex art. 131 bis c.p.» made 131-bis the line, the charge 385 c.p. a subordinate, without asking).
   Resume (apply): the line result built by code, no model call -- the step's candidates kept, a chosen article not
     among them a candidate of its own (line_step._candidate, road ROAD) and a record (interactive_flow.line_record)
     when it has none, its row read from the graph when the answer has none (opinion_writer.graph_rows); a typed one
@@ -67,6 +69,8 @@ SOURCE_RANKED = "ranked"
 RANKED_MAX_LINES = 4
 RANKED_GRADE3 = 3                   # the grade-3 articles taken by rank, at most
 FROM_LEAD, FROM_GRADE3, FROM_SUB = "lead", "grade 3 by rank", "subordinate"
+FROM_FIT_SI = "grade 2, fit «sì» verified"      # 79.19.40.74 (2, FIT_SI_ADMITS): after the grade-3 ones (log)
+FROM_NAMED = "named in the request"             # 79.19.40.74 (6): an article the request names (log)
 NOT_OFFERED_NON_OFFENCE = "non è un reato (quadro penale)"                                          # «bozza»
 HOW_CLICKED, HOW_TYPED, HOW_SKIPPED, HOW_DEFAULT = "clicked", "typed", "skipped", "default"
 STATUS_OFFERED, STATUS_ASKED_AGAIN, STATUS_CLIENT, STATUS_CHOSEN = "offered", "asked_again", "client_asked", "chosen"
@@ -82,6 +86,7 @@ OFFER_SECOND = "In alternativa {line}"                                          
 OFFER_NEXT = "Oppure {line}"                                                                      # «bozza»
 OFFER_WHY = ", perché nel caso «{quote}»"                                                         # «bozza»
 OFFER_WHY_FACT = " — {fact}"          # 79.19.40.70 (2): no sentence of its own, the plan's «fatto» as plain text  # «bozza»
+NAMED_FACT = "indicata nella richiesta"   # 79.19.40.74 (6): the line of the articles the request names        # «bozza»
 OFFER_ASK = ("Su quale imposto il parere? Puoi sceglierne una, oppure scrivere l'articolo o la linea che preferisci, "
              "anche con la conclusione a cui vuoi arrivare.")                                     # «bozza»
 REASK = "Non ho capito quale linea preferisci. Se non mi indichi nulla, imposto il parere sulla prima."   # «bozza»
@@ -332,6 +337,18 @@ def ranked_lines(state: Dict[str, Any], verified: Optional[Dict[str, Any]],
         groups.append(([label], FROM_GRADE3))
         listed.append(label)
         taken += 1
+    from . import fit_not_veto          # 79.19.40.74 (2, FIT_SI_ADMITS): the verified-«sì» grade-2 ones, by rank
+    if fit_not_veto.si_admits():
+        si = [str(label) for label, v in fit_not_veto.admitted(state).items()
+              if v.get("grade") == 2 and fit_not_veto.verified_si(state, label)]
+        si.sort(key=lambda x: (rank_of(x) is None, rank_of(x) or 0, x))
+        for label in si:
+            if len(groups) >= RANKED_MAX_LINES:
+                break
+            if known(label) or not ok(label):
+                continue
+            groups.append(([label], FROM_FIT_SI))
+            listed.append(label)
     for s in subs:
         label = str(s.get("articolo") or "")
         if len(groups) >= RANKED_MAX_LINES:
@@ -395,6 +412,10 @@ def offered_lines(state: Dict[str, Any], ctx: Dict[str, Any]) -> Tuple[List[Dict
                 lines.append({**x, "filled": SOURCE_OLD})
                 have.update(x["articles"])
         meta["filled"] = [x["articles"] for x in lines if x.get("filled")]
+    cap = RANKED_MAX_LINES if is_ranked else MAX_LINES
+    named = request_articles(state)     # 79.19.40.74 (6): the request's articles, offered -- never the skip
+    if named:
+        lines, meta["named"] = with_named(state, lines, named, cap)
     used: set = set()               # 79.19.40.70 (2): each line its own sentence -- a repeated one is not shown again
     for x in lines:
         sid = str((x.get("sentence") or {}).get("id") or "")
@@ -405,12 +426,50 @@ def offered_lines(state: Dict[str, Any], ctx: Dict[str, Any]) -> Tuple[List[Dict
     labels = [a for x in lines for a in x["articles"]]
     rub = rubriche_of(state, ctx.get("all_rows") or [], labels)
     out = []
-    for i, x in enumerate(lines[:RANKED_MAX_LINES if is_ranked else MAX_LINES], 1):
+    for i, x in enumerate(lines[:cap], 1):
         arts = list(dict.fromkeys(x["articles"]))[:MAX_ARTICLES]
         out.append({"id": f"L{i}", "articles": arts, "rubriche": {a: rub[a] for a in arts if a in rub},
                     "sentence": x.get("sentence"), "fact": x.get("fact") or "", "why": x.get("why") or "",
                     **({k: x.get(k) for k in ("from", "rank", "grade")} if "from" in x else {})})
     return out, source, meta
+
+
+def stated_articles(state: Dict[str, Any]) -> List[str]:
+    """79.19.40.74 (6): the charge or claim the case states -- the frame's verified charge (interactive_flow.frame_charged),
+    else its charge's label (case_frame.bound «addebito_o_domanda»); [] with none."""
+    from . import case_frame, interactive_flow as flow
+    got = [str(x) for x in flow.frame_charged(state) if x]
+    if got:
+        return got
+    one = case_frame.bound(state, "addebito_o_domanda") if case_frame.enabled() else None
+    return [str(one)] if one else []
+
+
+def with_named(state: Dict[str, Any], lines: List[Dict[str, Any]], named: Sequence[str], cap: int
+               ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """79.19.40.74 (6): the lines with one more holding the request's articles not already offered (NAMED_FACT), placed
+    after the line of the charge or claim the case states (stated_articles), first when no line holds it; within the
+    cap, the last other line giving way. (the lines, the log {articles, at, already})."""
+    from . import analysis_step as A
+    offered = [a for x in lines for a in x.get("articles") or []]
+    new = [a for a in dict.fromkeys(named) if not any(A.same_article(a, b) for b in offered)][:MAX_ARTICLES]
+    log: Dict[str, Any] = {"articles": list(named), "already": [a for a in named if a not in new]}
+    if not new:
+        return lines, log
+    stated = stated_articles(state)
+    at = 0
+    for i, x in enumerate(lines):
+        if any(A.same_article(a, b) for a in x.get("articles") or [] for b in stated):
+            at = i + 1
+            break
+    line = {"articles": new, "sentence": None, "why": "", "fact": NAMED_FACT, "from": FROM_NAMED, "rank": None,
+            "grade": None}
+    out = list(lines[:at]) + [line] + list(lines[at:])
+    while len(out) > max(1, cap):       # the last other line gives way
+        drop = next(i for i in range(len(out) - 1, -1, -1) if out[i] is not line)
+        out.pop(drop)
+    log.update(at=out.index(line) + 1, offered=new)
+    return out, log
 
 
 def offer_text(lines: Sequence[Dict[str, Any]]) -> str:
@@ -530,13 +589,7 @@ def after_step(state: Dict[str, Any], numbers: Sequence[int], ctx: Dict[str, Any
     if isinstance(rec.get("choice"), dict) and rec.get("status") == STATUS_CHOSEN:
         apply(state, ctx, rec["choice"])
         return None
-    named = request_articles(state)
-    if named:
-        choice = {"how": HOW_SKIPPED, "line": "", "articles": named, "words": "", "conclusion": ""}
-        state[KEY] = {"status": STATUS_CHOSEN, "choice": choice, "lines": [], "source": "", "asked": 0}
-        _log({"step": "skipped", "articles": named, "why": "articoli nominati nella richiesta"})
-        apply(state, ctx, choice)
-        return None
+    # 79.19.40.74 (6): the request's articles no longer skip the question -- offered among the lines (offered_lines)
     if state.get("mode") != "single_shot" or state.get("last_answer"):
         _log({"step": "not_offered", "why": "not_first_answer"})
         return None

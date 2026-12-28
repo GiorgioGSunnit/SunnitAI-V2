@@ -172,14 +172,17 @@ def test_no_offer_off_the_opinion_path_or_after_the_first_answer(opinion_path, m
     assert LC.after_step(_state(), [1], _ctx()) is None
 
 
-def test_the_request_naming_articles_is_the_choice(opinion_path, monkeypatch, logs):
-    monkeypatch.setattr(case_frame, "request_texts", lambda st: ["Valuta l'art. 9101 c.c. per Alfa Rossi."])
+def test_the_request_naming_articles_is_offered_not_the_choice(opinion_path, monkeypatch, logs):
+    # 79.19.40.74 (6): the request's articles no longer skip the question -- one line among the others; the lawyer
+    # chooses (this case states no charge or claim: the named line first)
+    monkeypatch.setattr(case_frame, "request_texts", lambda st: ["Valuta l'art. 9102 c.c. per Alfa Rossi."])
     st = _state()
     ctx = _ctx()
-    assert LC.after_step(st, [1], ctx) is None
-    assert st[LC.KEY]["status"] == LC.STATUS_CHOSEN and st[LC.KEY]["choice"]["how"] == LC.HOW_SKIPPED
-    assert ctx["verified"]["analysis"]["linea_principale"]["articolo"] == "9101 c.c."
-    assert any(e == LC.EVENT and d.get("step") == "skipped" for e, d in logs)
+    assert LC.after_step(st, [1], ctx) is not None
+    assert st[LC.KEY]["status"] == LC.STATUS_OFFERED and "choice" not in st[LC.KEY]
+    assert [x["articles"] for x in st[LC.KEY]["lines"]] == [["9102 c.c."], ["9100 c.c."], ["9101 c.c."]]
+    assert st[LC.KEY]["lines"][0]["fact"] == LC.NAMED_FACT
+    assert not any(e == LC.EVENT and d.get("step") == "skipped" for e, d in logs)
 
 
 def test_a_choice_made_binds_the_rewrite(opinion_path):

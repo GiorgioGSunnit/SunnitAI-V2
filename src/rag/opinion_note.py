@@ -53,6 +53,12 @@ def party(state: Dict[str, Any]) -> Tuple[str, str]:
     from . import followup
     cs = followup.settle_side(state)
     role = str(cs.get("role") or "")
+    from . import client_stance         # 79.19.40.74 (5, CLIENT_STANCE): the frame's verified stance, else no side
+    if client_stance.enabled():
+        line74 = client_stance.header(state)
+        if line74 is not None:
+            return role, line74
+        return role, str(data().get("party_unknown") or "").strip()
     from . import client_position       # 79.19.40.60 (part 3, CLIENT_POSITION_ALWAYS): the one side line, the result's
     line60 = client_position.side_line(state)
     if line60:

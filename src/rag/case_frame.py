@@ -161,7 +161,9 @@ def prompt_system() -> str:
 
 
 def prompt_hash() -> str:
-    return hashlib.sha256(prompt_system().encode("utf-8")).hexdigest()[:12]
+    from . import client_stance         # 79.19.40.74 (5, CLIENT_STANCE): its instruction hashed with the prompt ("" off)
+    extra = client_stance.prompt_addition(numbers_on())
+    return hashlib.sha256((prompt_system() + extra).encode("utf-8")).hexdigest()[:12]
 
 
 def _log(event: str, data: Dict[str, Any]) -> None:
@@ -1674,7 +1676,9 @@ def build_messages(text: str) -> List[Any]:
     if len(body) > cap:
         logger.info("case_frame: the request cut at %d characters in the prompt (%d)", cap, len(body))
         body = body[:cap] + " […]"
-    return [SystemMessage(content=prompt_system()), HumanMessage(content=f"TESTO DELLA RICHIESTA:\n{body}")]
+    from . import client_stance         # 79.19.40.74 (5, CLIENT_STANCE): one more key ("" off)
+    return [SystemMessage(content=prompt_system() + client_stance.prompt_addition(False)),
+            HumanMessage(content=f"TESTO DELLA RICHIESTA:\n{body}")]
 
 
 def parse_reply(raw: Any) -> Dict[str, Any]:
@@ -2285,8 +2289,9 @@ def build_numbers_messages(sents: Sequence[Dict[str, Any]]) -> List[Any]:
     """[system, human]: the by-numbers prompt, the text as its numbered sentences."""
     from langchain_core.messages import HumanMessage, SystemMessage
     numbered = "\n".join(f"{s['id']} {s['text']}" for s in sents)
-    return [SystemMessage(content=NUMBERS_SYSTEM), HumanMessage(content=f"TESTO DELLA RICHIESTA (frasi numerate):\n"
-                                                                      f"{numbered}")]
+    from . import client_stance         # 79.19.40.74 (5, CLIENT_STANCE): one more key ("" off)
+    return [SystemMessage(content=NUMBERS_SYSTEM + client_stance.prompt_addition(True)),
+            HumanMessage(content=f"TESTO DELLA RICHIESTA (frasi numerate):\n{numbered}")]
 
 
 def _field_keys(field: str) -> Tuple[str, ...]:
@@ -2461,6 +2466,7 @@ def read(text: str, call: Optional[Callable[[List[Any], Dict[str, Any]], str]] =
     from_rules: List[str] = []
     reask_log: Optional[Dict[str, Any]] = None
     call_log: Dict[str, Any] = {"kept": [], "reasked": []}
+    first_raw = raw                     # 79.19.40.74 (5, CLIENT_STANCE): the first reply holds the stance
     if status == OK and sents is not None:
         cited = by_numbers_reply(raw, sents, cut)
         result = verify(cited, text, rito_hint, numbers=sents)
@@ -2509,6 +2515,10 @@ def read(text: str, call: Optional[Callable[[List[Any], Dict[str, Any]], str]] =
             logger.warning("case_frame: %s: %s (%s)", status, error,
                            f"from the rules: {', '.join(from_rules)}; every other field to the fallback" if from_rules
                            else "every field to the fallback")
+    from . import client_stance         # 79.19.40.74 (5, CLIENT_STANCE): the stance, verified on the text
+    if status == OK and client_stance.enabled():
+        stance_raw = raw if isinstance(raw, dict) and client_stance.FIELD in raw else first_raw
+        client_stance.on_read(result, stance_raw, cut if sents is not None else text, sents)
     seconds = round(time.time() - t0, 3)
     if sents is not None:               # 79.19.40.43 (part 1): the call's size, its budget, what a cut kept
         _log(FRAME_CALL_EVENT, {"sentences": len(sents), "deadline": deadline, "total": total,
