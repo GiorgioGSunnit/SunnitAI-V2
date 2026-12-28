@@ -926,6 +926,7 @@ EXTRA = (
     ("procedure_out", "WHAT_COURT", "Log (PROCEDURAL_NOTE): una frase marcata per il giudice — bozza (79.19.40.72, 4)"),
     ("procedure_out", "WHAT_RITE", "Log (PROCEDURAL_NOTE): una frase marcata per il rito — bozza (79.19.40.72, 4)"),
     ("procedure_out", "WHAT_CIVIL", "Log (PROCEDURAL_NOTE): una frase marcata per l'azione civile nel processo penale — bozza (79.19.40.72, 4)"),
+    ("procedural_print", "INTERVALS_TITLE", "Parere (PROCEDURAL_TEXT_ONLY): il titolo degli intervalli calcolati nella sezione processuale stampata — bozza (79.19.40.73, A)"),
     ("../scripts/notes_replay", "WHY_NO_RECORD", "notes_replay.py: un caso senza stages.json — bozza (79.19.40.62, parte 4)"),
     ("../scripts/notes_replay", "WHY_NO_REPLIES", "notes_replay.py: un caso il cui record non ha le risposte sui fatti — bozza (79.19.40.62, parte 4)"),
     ("../scripts/notes_replay", "WHY_NOTE_MISSING", "notes_replay.py: una nota del record assente dalla cartella — bozza (79.19.40.62, parte 4)"),

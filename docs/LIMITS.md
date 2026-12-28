@@ -913,6 +913,29 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **Remaining system defects (79.19.40.73; PROCEDURAL_TEXT_ONLY, CLIENT_LOCK, POST_CHECKS_RECORD,
+  RULINGS_BY_OUTCOME, SESSION_METADATA_KEPT; all off).**
+  - **The printed procedural section reads the block's own marks.** An item is printed only when its line is headed by
+    an article of the writer's material and its clause carries «(testo)», «(co. N)» or «(comma N)». A table item that
+    quotes an article without the mark, or an article outside the material, is not printed; a clause the renderer marks
+    wrongly is printed. «Reviewed» items are matched by their section title and opening words: a table entry reworded
+    after its review loses the mark. The intervals are calendar counts from the case's dates, not legal terms.
+  - **The client lock trusts what established the client.** A wrong frame client that passed CLIENT_LINE is locked
+    too. Descriptions are told from names by the capital letter («l'istituto di credito» merges; «la Banca» counts as a
+    name and only loses its «cliente» tag). The side is enforced on the posture and the blueprint's settled role; the
+    intake's role, the frame's own «ruolo» and the plan's «posizione» are not rewritten (the frame's is the source of
+    the lock). The lock acts from the answer on (`_answer_prepare`); the intake rounds before it are not changed.
+  - **Record-only keeps what the check judged wrong.** A claim the claim check judged «no», a citation of a graded
+    article outside the material, a lettered point's body and an institutes paragraph stay in the opinion, listed in
+    `post_checks`, not marked. Marked sentences keep their words with the invented citation taken out: a sentence whose
+    subject was the citation can read incomplete, with «[da verificare]». Counting the material's article texts as
+    known lets a date or figure from any given article through, also one the sentence uses for another article.
+  - **A passage is «the same» when its printed text is.** Two passages that differ by a word are printed twice; the
+    first outcome is the plan's order, else the line step's lines; with neither, every ruling of «Altre pronunce» is
+    dropped and only the rulings the prose cites are printed.
+  - **Session metadata.** Messages saved before the switch carry no `interaction`; a client older than the switch sees
+    the field as before. The resume reads `anchors["interactive"]` only: a state past its TTL (TTL_HOURS) is not
+    resumed.
 - **Six defects from the third run (79.19.40.72; LINE_CHOICE, PLAN_QUESTIONS, CHOSEN_SUPPORT, PROCEDURAL_NOTE,
   LINE_RANKED; all off).**
   - **What the procedure check (PROCEDURAL_NOTE, after the writer) will miss.** It reads sentence by sentence, one

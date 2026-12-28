@@ -71,6 +71,27 @@ MAX_CONTEXT_TURNS = 6   # Max recent turns to feed into query rewriting
 # ai_chat.py's reactive context-overflow handling), so char count approximates it.
 SUMMARIZATION_CHAR_THRESHOLD = 88000
 
+# The message metadata a session keeps through a save and a reload (Message.to_dict, ChatSession.from_dict).
+MESSAGE_KEYS = ("citations", "document_id", "document_name", "documents",
+                "document_role",
+                "generated_document_id", "generated_document_name",
+                "awaiting_clarification", "pending_sections",
+                "pending_calculation", "calculation_conversions",
+                "awaiting_summary_confirmation", "pending_summary",
+                "type", "answer_id", "answer_kind",          # v79.19.22: the export's answer
+                "answer_client")                             # 79.19.38 (C3): its title line's client
+# 79.19.40.73 (E, SESSION_METADATA_KEPT, default off): the interactive flow's open questions survive a reload from
+# Postgres too -- the act's variants (act_pending), the request confirmation (request_confirm), the reply's kind and its
+# interaction field (questions, choices)
+MESSAGE_KEYS_73 = ("act_pending", "request_confirm", "kind", "interaction")
+
+
+def message_keys() -> tuple:
+    from ..rag import feature_flags
+    from ..rag.interactive_flow import SESSION_METADATA_FLAG
+    return MESSAGE_KEYS + (MESSAGE_KEYS_73 if feature_flags.enabled(SESSION_METADATA_FLAG, False) else ())
+
+
 @dataclass
 class Message:
     role: str  # "user" or "assistant"
@@ -81,14 +102,7 @@ class Message:
     def to_dict(self) -> Dict[str, Any]:
         d = {"role": self.role, "content": self.content, "timestamp": self.timestamp}
         if self.metadata:
-            for key in ("citations", "document_id", "document_name", "documents",
-                        "document_role",
-                        "generated_document_id", "generated_document_name",
-                        "awaiting_clarification", "pending_sections",
-                        "pending_calculation", "calculation_conversions",
-                        "awaiting_summary_confirmation", "pending_summary",
-                        "type", "answer_id", "answer_kind",          # v79.19.22: the export's answer
-                        "answer_client"):                            # 79.19.38 (C3): its title line's client
+            for key in message_keys():
                 if key in self.metadata:
                     d[key] = self.metadata[key]
         return d
@@ -326,14 +340,7 @@ class ChatSession:
                 timestamp=m.get("timestamp", datetime.now(timezone.utc).isoformat()),
                 metadata={
                     k: m[k]
-                    for k in ("citations", "document_id", "document_name", "documents",
-                              "document_role",
-                              "generated_document_id", "generated_document_name",
-                              "awaiting_clarification", "pending_sections",
-                              "pending_calculation", "calculation_conversions",
-                              "awaiting_summary_confirmation", "pending_summary",
-                              "type", "answer_id", "answer_kind",    # v79.19.22
-                              "answer_client")                       # 79.19.38 (C3)
+                    for k in message_keys()                          # 79.19.40.73 (E)
                     if k in m
                 } or None,
             )

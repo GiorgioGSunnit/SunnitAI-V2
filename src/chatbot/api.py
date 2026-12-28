@@ -2360,7 +2360,8 @@ def _interactive_reply(session, session_id: str, message: str, result: dict, mod
         **({"answer_client": answer_client} if answer_client else {}),                # 79.19.38 (C3)
         **({"citations": result["citations"]} if result.get("citations") else {}),
         **({"article_citations": result["article_citations"]} if result.get("article_citations") else {}),
-        **({"act_pending": result["act_pending"]} if result.get("act_pending") else {})})     # 79.19.40.39 (2f)
+        **({"act_pending": result["act_pending"]} if result.get("act_pending") else {}),      # 79.19.40.39 (2f)
+        **({"interaction": result["interaction"]} if result.get("interaction") and _session_keys_kept() else {})})
     confirmation = session._summarize_if_needed()
     if confirmation:
         session.add_message("assistant", confirmation, metadata={
@@ -2546,6 +2547,13 @@ async def _interactive_upload_case(session, session_id: str, message: str, lang:
 # --- 79.19.40.37 (REQUEST_TYPES): an act asked on a case or a document (route «act_case»), steps 3 and 4 ------------
 
 _ACT_FAILED = "Si è verificato un errore nella redazione dell'atto. Riprova."     # 79.19.40.37: «bozza»
+
+
+def _session_keys_kept() -> bool:
+    """79.19.40.73 (E, SESSION_METADATA_KEPT): the reply's interaction field kept in its message's metadata."""
+    from ..rag import feature_flags
+    from ..rag.interactive_flow import SESSION_METADATA_FLAG
+    return feature_flags.enabled(SESSION_METADATA_FLAG, False)
 
 
 def _act_pending(session) -> Optional[dict]:

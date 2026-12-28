@@ -67,6 +67,8 @@ logger = logging.getLogger(__name__)
 FLAG = "INTERACTIVE_FLOW"
 STATE_KEY = "interactive"
 SCHEMA = 1
+# 79.19.40.73 (E): the session keeps the open questions' message metadata (src/chatbot/session.py message_keys)
+SESSION_METADATA_FLAG = "SESSION_METADATA_KEPT"
 TTL_HOURS = 24
 MAX_QUESTIONS = 5
 TOPIC_ARTICLES = 8
@@ -8348,6 +8350,9 @@ def _answer_prepare(state: Dict[str, Any], numbers: Sequence[int]) -> Dict[str, 
     from . import distinction_notes             # 79.19.40.51 (NOTE_FACTS_EACH): likewise
     distinction_notes.begin(state)
     lang = state.get("lang") or "it"
+    from . import client_lock           # 79.19.40.73 (B, CLIENT_LOCK): the established client before any step reads it
+    if client_lock.enabled():
+        _isolated("client_lock", lambda: client_lock.enforce(state, "prepare"))
     analysis = _restored_analysis(state["analysis"])
     topics = [state["topics"][n - 1] for n in numbers if 0 < n <= len(state.get("topics") or [])]
     if not topics:
@@ -8369,6 +8374,9 @@ def _answer_prepare(state: Dict[str, Any], numbers: Sequence[int]) -> Dict[str, 
         moved = None
     if moved:
         client, assumption = moved
+    if client_lock.enabled():           # 79.19.40.73 (B): the locked client, whatever the step settled (logged)
+        client = _isolated("client_lock_settle", lambda: client_lock.client(state, client, "settle_client"),
+                           client) or client
     if client:                  # v60e: the client's lines for the writer, the chosen topics as they are
         _isolated("reside", lambda: reside(state, client, reorder=False))
         persist_client(state, client, assumption)                           # v60f (B8)
@@ -8403,6 +8411,10 @@ def _answer_prepare(state: Dict[str, Any], numbers: Sequence[int]) -> Dict[str, 
         # in opinion_answer, or OPINION_NOTE's party sentence)
     from . import case_frame as case_frame_mod      # v79.19.0 (item 2): the posture's correction pass, once
     _isolated("frame_settle_posture", lambda: case_frame_mod.settle_posture(state, posture))
+    if client_lock.enabled():           # 79.19.40.73 (B): the locked side over the settled posture
+        _isolated("client_lock_posture", lambda: client_lock.enforce(state, "posture", (analysis,)))
+        if client_lock.side(state) and isinstance(state.get("posture"), dict):
+            posture["role"] = state["posture"].get("role", posture.get("role"))
     # 79.19.40.42 (part 1, FRAME_BY_NUMBERS): every article of the verified charge in the rows, the pool and the records
     _isolated("charge_fetch", lambda: charge_fetch(state, posture))
     # 79.19.40.43 (part 1): no charge read where the act states one -- said, never a search line as the charge
@@ -8640,6 +8652,13 @@ def _answer_finish(state: Dict[str, Any], numbers: Sequence[int], ctx: Dict[str,
       cap_dropped, case, client, dead, documents, fit_on, grounds, lang, offence_facts, offences, plan,
       plan_skipped, planned, posture, records, refs, rendered, rites, rows, single, t0, tool_rows, topics, verified,
       who) = (ctx[k] for k in ANSWER_CARRIED)
+
+    from . import client_lock           # 79.19.40.73 (B, CLIENT_LOCK): no step since the line may have moved the client
+    if client_lock.enabled():
+        _isolated("client_lock_finish", lambda: client_lock.enforce(state, "finish", (analysis,)))
+        if client_lock.side(state) and isinstance(posture, dict) and isinstance(state.get("posture"), dict):
+            posture["role"] = state["posture"].get("role", posture.get("role"))
+        client = client_lock.client(state, client, "finish") if client else client
 
     def page_plan() -> Tuple[Dict[str, Any], Dict[str, Any], bool]:
         return _page_plan(state, analysis, topics, refs, case, articles, rows, tool_rows, client, posture, rites)
@@ -11010,8 +11029,11 @@ def opinion_answer(state: Dict[str, Any], page: str, rows: Sequence[Dict[str, An
     unavailable = str((op.get("procedure_unavailable") or {}).get("line") or "")     # 79.19.40.12 (F)
     from . import found_listed          # 79.19.40.59 (part 6): the rulings past the filters, before the record is cut
     after59 = (state.get("rulings_record") or {}).get(found_listed.AFTER_FILTERS) if found_listed.enabled() else None
-    text = step_aside_answer(state, opinion_writer.final_text(op.get("text") or "", rendered, unavailable), rows, case,
-                             rendered)
+    from . import procedural_print      # 79.19.40.73 (A, PROCEDURAL_TEXT_ONLY): the article-text items only
+    shown73 = _isolated("procedural_print", lambda: procedural_print.apply(state, rendered), None)
+    final = opinion_writer.final_text(op.get("text") or "", rendered, unavailable) if shown73 is None else \
+        opinion_writer.final_text(op.get("text") or "", shown73, "", note=False)
+    text = step_aside_answer(state, final, rows, case, rendered)
     from . import client_position       # 79.19.40.59 (part 1, CLIENT_POSITION): no verified position, said in one line
     unsettled = client_position.not_established_line(state)
     if unsettled and text:
@@ -11155,6 +11177,9 @@ def step_aside_answer(state: Dict[str, Any], draft: str, rows: Sequence[Dict[str
     rules_log: List[Dict[str, str]] = []
     before = answer_ledger.sections_of(draft)
     own = step_aside_own(state, case)
+    from . import post_checks           # 79.19.40.73 (C, POST_CHECKS_RECORD): the articles handed to the writer are own
+    if post_checks.enabled():
+        own = list(dict.fromkeys(own + [str(x) for x in (state.get("opinion_writer") or {}).get("articles") or []]))
     after = [(t, x if t in skip else _same_spacing(x, rule_statements.check_declared(x, src, own, rules_log)))
              for t, x in before]
     if rules_log:
@@ -11165,8 +11190,16 @@ def step_aside_answer(state: Dict[str, Any], draft: str, rows: Sequence[Dict[str
         ledger.record("step_aside:rules", before, after)
         merge_removals(state, [e for e in ledger.entries if e["kind"] in ("removed", "rewritten")])
         draft = answer_ledger.rejoin(draft, after)
-    if record is not None:
+        if post_checks.enabled():       # 79.19.40.73 (C): a heading the removal left empty goes, with its label
+            from . import act_drafting
+            tidy73: Dict[str, Any] = {}
+            draft = answer_ledger.rejoin(draft, [(t, x if t in skip else _same_spacing(x, act_drafting.heading_tidy(
+                x, tidy73))) for t, x in answer_ledger.sections_of(draft)])
+    if record is not None and rulings_mod.by_outcome_on():      # 79.19.40.73 (D): once, under an outcome article
+        section = rulings_mod.section_text(record, used=used, outcomes=outcome_articles(state), same=_same_article73)
+    elif record is not None:
         section = rulings_mod.section_text(record, used=used)        # v79.19.33: used None -- as before
+    if record is not None:
         parts = answer_ledger.sections_of(draft)
         norms = ptw.SECTION_TITLES[2]
         if any(t == norms for t, _ in parts):
@@ -11183,6 +11216,25 @@ def step_aside_answer(state: Dict[str, Any], draft: str, rows: Sequence[Dict[str
                                "rule_statements_removed": rules_log,
                                **({"rulings_used": used} if used is not None else {})})      # v79.19.33
     return draft
+
+
+def _same_article73(a: str, b: str) -> bool:
+    from . import opinion_writer
+    try:
+        return opinion_writer._key(a) == opinion_writer._key(b)
+    except Exception:           # noqa: BLE001 -- an unparseable label: compared as written
+        return str(a) == str(b)
+
+
+def outcome_articles(state: Optional[Dict[str, Any]]) -> List[str]:
+    """79.19.40.73 (D, RULINGS_BY_OUTCOME): the opinion's outcome articles, in order -- the plan's outcomes' leads
+    (writer_plan's record), else the line step's lines the writer was given (state «opinion_writer» «lines»)."""
+    from . import writer_plan
+    plan = (state or {}).get(writer_plan.KEY) if isinstance((state or {}).get(writer_plan.KEY), dict) else {}
+    leads = [str(o.get("lead") or "") for o in plan.get("outcomes") or [] if str(o.get("lead") or "").strip()]
+    if leads:
+        return list(dict.fromkeys(leads))
+    return [str(x) for x in ((state or {}).get("opinion_writer") or {}).get("lines") or [] if str(x).strip()]
 
 
 def rulings_writer_block(state: Optional[Dict[str, Any]]) -> str:

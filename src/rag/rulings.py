@@ -2284,15 +2284,81 @@ def printed_estremi(record: Dict[str, Any]) -> List[str]:
     return [x for x in out if x]
 
 
+# 79.19.40.73 (D, RULINGS_BY_OUTCOME, default off): a passage printed once -- under the first outcome article it is
+# attached to (the plan's outcomes in order, else the line step's lines), else where it first stands; «Altre pronunce»
+# only the rulings of outcome articles. A passage is the same when its printed text is (folded), whatever the ruling's
+# number (twin rulings with one motivazione) or the article it was found under. Logged «rulings_by_outcome».
+BY_OUTCOME_FLAG = "RULINGS_BY_OUTCOME"
+
+
+def by_outcome_on() -> bool:
+    return feature_flags.enabled(BY_OUTCOME_FLAG, False)
+
+
+def _passage_key(r: Dict[str, Any]) -> str:
+    text = " ".join(_plain(printed(str(r.get("passage") or ""))).lower().split())
+    return text or f"estremi:{r.get('estremi')}"
+
+
+def once_by_outcome(mine: Sequence[Dict[str, Any]], rest: Sequence[Dict[str, Any]], outcomes: Sequence[str],
+                    same: Callable[[str, str], bool]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]],
+                                                               Dict[str, Any]]:
+    """(the rulings used, the others, the log) -- each passage once, under the first outcome article it is attached to;
+    the others only on an outcome article."""
+    def rank(label: str) -> int:
+        return next((i for i, o in enumerate(outcomes) if same(label, o)), len(outcomes))
+
+    def placed(items: Sequence[Dict[str, Any]], taken: set, only_outcomes: bool) -> List[Dict[str, Any]]:
+        out: List[Dict[str, Any]] = []
+        groups: Dict[str, List[Dict[str, Any]]] = {}
+        for r in items:
+            groups.setdefault(_passage_key(r), []).append(r)
+        for key, group in groups.items():
+            if key in taken:
+                log["repeated"].append({"estremi": [r.get("estremi") for r in group], "articles":
+                                        [r.get("article") for r in group]})
+                continue
+            best = min(group, key=lambda r: rank(str(r.get("article") or "")))
+            if only_outcomes and rank(str(best.get("article") or "")) >= len(outcomes):
+                log["not_outcome"].append({"estremi": best.get("estremi"), "article": best.get("article")})
+                continue
+            taken.add(key)
+            out.append(best)
+            if len(group) > 1:
+                log["repeated"].append({"estremi": [r.get("estremi") for r in group if r is not best],
+                                        "articles": [r.get("article") for r in group if r is not best],
+                                        "printed_under": best.get("article")})
+        return out
+
+    log: Dict[str, Any] = {"outcomes": list(outcomes), "repeated": [], "not_outcome": []}
+    taken: set = set()
+    used = placed(mine, taken, False)
+    others = placed(rest, taken, True)
+    return used, others, log
+
+
 def section_text(record: Dict[str, Any], points: Optional[List[str]] = None,
-                 used: Optional[Sequence[str]] = None) -> str:
+                 used: Optional[Sequence[str]] = None, outcomes: Optional[Sequence[str]] = None,
+                 same: Optional[Callable[[str, str], bool]] = None) -> str:
     """§5, rendered by the code: the rulings by article, the orientations, the lawyer's pronunce di riferimento, the
     corpus line (v79.19.35: corpus_line, from the years of the rulings it prints). points: «Orientamento sul punto: …» for each point to verify (for §10). v79.19.33: used (the
     estremi of the rulings the prose cites, rulings_used) -- «Pronunce sulle norme applicate» holds those only, the
-    other kept rulings under «Altre pronunce»; None: every kept ruling under the first title, as before."""
+    other kept rulings under «Altre pronunce»; None: every kept ruling under the first title, as before.
+    79.19.40.73 (D): outcomes (RULINGS_BY_OUTCOME on: the outcome articles, in order) -- once_by_outcome."""
     parts = []
     kept = record.get("kept") or []
-    if kept and used is not None:
+    if kept and outcomes is not None:
+        mine = [r for r in kept if used is None or r.get("estremi") in set(used)]
+        rest = [r for r in kept if used is not None and r.get("estremi") not in set(used)]
+        mine, rest, once_log = once_by_outcome(mine, rest, outcomes, same or (lambda a, b: a == b))
+        _vlog_by_outcome(once_log)
+        if mine:
+            parts.append(_by_article(SECTION_TITLES["rulings"], mine))
+        if rest:
+            parts.append(_by_article(SECTION_TITLES["others"], rest))
+        if not mine and not rest:
+            parts.append(NO_RULINGS_LINE)
+    elif kept and used is not None:
         mine = [r for r in kept if r.get("estremi") in set(used)]
         rest = [r for r in kept if r.get("estremi") not in set(used)]
         if mine:
@@ -2316,6 +2382,14 @@ def section_text(record: Dict[str, Any], points: Optional[List[str]] = None,
         parts.append(SECTION_TITLES["landmarks"] + "\n\n" + "\n".join(marks))
     parts.append(corpus_line(printed_estremi(record)))      # v79.19.35
     return "\n\n".join(parts)
+
+
+def _vlog_by_outcome(data: Dict[str, Any]) -> None:
+    try:
+        from .verbose_logger import vlog
+        vlog("rulings_by_outcome", data)
+    except Exception:           # noqa: BLE001
+        logger.debug("rulings: by_outcome not logged", exc_info=True)
 
 
 def citable(record: Optional[Dict[str, Any]]) -> List[Dict[str, str]]:

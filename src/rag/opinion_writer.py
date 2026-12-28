@@ -548,16 +548,26 @@ _QUESTIONS_ANSWERS = re.compile(r"\brispost[ae]\s+(?:a[il]?|alle|sui)\s+(?:singo
                                 re.IGNORECASE)
 
 
-def points_answers_out(text: str, asked: bool = True) -> Tuple[str, List[str]]:
+def points_answers_out(text: str, asked: bool = True, keep: Optional[set] = None,
+                       kept: Optional[List[str]] = None) -> Tuple[str, List[str]]:
     """79.19.40.12 (H): (the text without a section answering the points to verify -- or the request's questions when
-    asked is False --, the headings removed)."""
+    asked is False --, the headings removed). 79.19.40.73 (C, POST_CHECKS_RECORD): keep -- the chosen articles' keys:
+    a section citing one stays (its heading listed in kept)."""
     lines = (text or "").split("\n")
     out: List[str] = []
     removed: List[str] = []
     skipping = False
-    for line in lines:
+    for i, line in enumerate(lines):
         heading = bool(_HEADING_LINE.match(line)) or (len(line.strip()) <= 90 and line.strip().endswith(":"))
         hit = heading and (_POINTS_ANSWERS.search(line) or (not asked and _QUESTIONS_ANSWERS.search(line)))
+        if hit and keep:
+            end = next((j for j in range(i + 1, len(lines)) if _HEADING_LINE.match(lines[j])), len(lines))
+            if cites_protected("\n".join(lines[i:end]), keep):
+                if kept is not None:
+                    kept.append(" ".join(line.split())[:120])
+                skipping = False
+                out.append(line)
+                continue
         if hit:
             skipping = True
             removed.append(" ".join(line.split())[:120])
@@ -3201,7 +3211,8 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
            no_terms: bool = False, figures: Optional[Dict[str, Any]] = None,
            drop: Sequence[str] = (), caselaw: bool = False,
            established: Optional[Dict[str, Any]] = None,
-           keep_cited: Optional[Dict[Any, Any]] = None, protect: Optional[set] = None) -> Tuple[str, Dict[str, Any]]:
+           keep_cited: Optional[Dict[Any, Any]] = None, protect: Optional[set] = None,
+           record: Optional[Dict[str, Any]] = None) -> Tuple[str, Dict[str, Any]]:
     """The four code checks on the prose: (the text as printed, {"articles_removed": [...], "rulings_stripped": [...],
     "terms_flagged": [...], "terms_unmarked_by_known": [...], "facts_contested": [...]}). v79.19.10 (item 1):
     terms_unmarked_by_known {terms, sentence} -- the terms absent from the rendered section that the known text (the
@@ -3216,8 +3227,11 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
     "rulings_ungrounded" {estremi, sentence}. v79.19.37 (A): rites (the charge's table) -- a sentence proposing a rito it
     marks precluded removed («rito_removed»); offences (state["offence_procedure"]) -- a pena or a prescription its
     offence's text does not give marked («pena_flagged»). 79.19.40.12 (F): no_terms -- the matter has no procedural
-    table: a sentence stating a term the rendered section does not hold is removed («terms_removed»), not marked."""
+    table: a sentence stating a term the rendered section does not hold is removed («terms_removed»), not marked.
+    79.19.40.73 (C, POST_CHECKS_RECORD): record -- {"cited": the keys an outside citation may have and stay}: the
+    decisions of post_checks' table (record-only, mark, remove), each kept or marked sentence in log «post_checks»."""
     from . import citations
+    from . import post_checks
     from .rulings import cites_ruling, content_stems, grounded
     # 28 Nov review (row 115): the articles the rendered procedural section names are citable too; a term the case
     # text or a given article states word for word (known) is not marked
@@ -3226,6 +3240,8 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
     known_norm = _norm(known)
     ctx = date_context(dated or f"{known or ''}\n{rendered or ''}")
     log: Dict[str, Any] = empty_log()
+    if record is not None:              # 79.19.40.73 (C, POST_CHECKS_RECORD): what was kept or marked
+        log[post_checks.LOG_KEY] = []
     if established is not None:         # 79.19.40.59 (part 3, FACTS_ESTABLISHED): the marks the old test would add
         log["established_tags"] = {"before": 0, "after": 0}
     if rulings:
@@ -3253,6 +3269,8 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
             elif protect and cites_protected(paragraph, protect):      # 79.19.40.69 (LINE_CHOICE): kept, recorded
                 log.setdefault("chosen_kept", []).append({"sentence": paragraph.strip()[:200],
                                                           "check": "letter_body_removed"})
+            elif record is not None:    # 79.19.40.73 (C): record-only
+                post_checks.note(log, "letter_body_removed", post_checks.RECORDED, paragraph.strip())
             else:
                 log["letter_body_removed"].append({"sentence": paragraph.strip()[:200]})
                 removed_any = True
@@ -3283,6 +3301,7 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                 carry = mark.group(0)
         sents = _sentences(paragraph)
         for at, sentence in enumerate(sents):
+            mark_it: List[str] = []     # 79.19.40.73 (C, POST_CHECKS_RECORD): the checks that mark this sentence
             # v79.19.35.1 (row 138): a citation standing alone on its line («- Cass. …;», «(Cass. …).») belongs to the
             # sentence before it -- grounded on that sentence's content
             alone = not content_stems(_RULING_RE.sub(" ", sentence))
@@ -3295,7 +3314,9 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                 log["self_talk_removed"].append({"sentence": sentence[:200]})
                 dropped(sentence)
                 continue
-            if judged_no and _one_line(sentence) in judged_no:     # 79.19.40.31 (part 3b): its text does not hold it
+            if judged_no and _one_line(sentence) in judged_no and record is not None:     # 79.19.40.73 (C): recorded
+                post_checks.note(log, "claim_removed", post_checks.RECORDED, sentence)
+            elif judged_no and _one_line(sentence) in judged_no:     # 79.19.40.31 (part 3b): its text does not hold it
                 log["claim_removed"].append({"sentence": sentence[:200]})
                 dropped(sentence)
                 continue
@@ -3308,6 +3329,11 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                     "articles": list(dict.fromkeys(outside)),
                     "grades": [keep_cited[_key(x)] for x in dict.fromkeys(outside)], "sentence": sentence[:200]})
                 outside = []
+            if outside and record is not None and all(_key(x) in record["cited"] for x in outside):
+                # 79.19.40.73 (C): every article outside the material graded, retrieved or chosen -- recorded
+                post_checks.note(log, "articles_removed", post_checks.RECORDED, sentence,
+                                 articles=list(dict.fromkeys(outside)))
+                outside = []
             if outside:
                 log["articles_removed"].append({"articles": list(dict.fromkeys(outside)), "sentence": sentence[:200]})
                 dropped(sentence)
@@ -3316,6 +3342,10 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
             if offered and protect and cites_protected(sentence, protect):     # 79.19.40.69: kept, recorded
                 log.setdefault("chosen_kept", []).append({"sentence": sentence[:200], "check": "rito_removed",
                                                           "rites": offered})
+                offered = []
+            if offered and record is not None:      # 79.19.40.73 (C): marked, not removed
+                post_checks.note(log, "rito_removed", post_checks.MARKED, sentence, rites=offered)
+                mark_it.append("rito_removed")
                 offered = []
             if offered:                 # v79.19.37 (A): a rito the table precludes is never proposed
                 changed = True
@@ -3363,6 +3393,14 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                 mark = _LIST_MARK_RE.match(stripped)
                 body = stripped[mark.end():] if mark else stripped
                 clean = ruling_clause_out(body)
+                if record is not None:  # 79.19.40.73 (C): the clause or sentence leaning on it stays, marked
+                    would = "ruling_sentence_removed" if not clean else "ruling_clause_removed" if clean != body else ""
+                    if not would and (unbounded(sentence, stripped, rulings) or subject_gone(sentence, stripped)):
+                        would = "unbounded_removed"
+                    if would:
+                        post_checks.note(log, would, post_checks.MARKED, sentence, now=stripped[:200])
+                        mark_it.append(would)
+                    clean = body
                 if not clean:
                     log["ruling_sentence_removed"].append({"sentence": sentence[:200], "now": body[:200]})
                     dropped(sentence)
@@ -3371,8 +3409,8 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                     log["ruling_clause_removed"].append({"clause": _clause_diff(body, clean), "sentence": sentence[:200],
                                                          "now": clean[:200]})
                 stripped = (mark.group(0) if mark else "") + clean
-                why = unbounded(sentence, stripped, rulings) or (SUBJECT_GONE if subject_gone(sentence, stripped)
-                                                                 else "")     # 79.19.40.36 (3e): nor one with no subject
+                why = "" if record is not None else unbounded(sentence, stripped, rulings) or (
+                    SUBJECT_GONE if subject_gone(sentence, stripped) else "")   # 79.19.40.36 (3e): nor one with no subject
                 if why:                     # 79.19.40.35 (part 8b): never a half sentence, never words joined
                     log["unbounded_removed"].append({"sentence": sentence[:200], "now": stripped[:200], "why": why})
                     dropped(sentence)
@@ -3387,6 +3425,12 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                     and any(cites_ruling(after, e) for e in rulings or ()))
                 if named:
                     log["caselaw_kept"].append({"sentence": stripped[:200]})
+                elif record is not None:    # 79.19.40.73 (C): marked, not removed
+                    would = "ruling_sentence_removed" if len(log["rulings_stripped"]) + \
+                        len(log["rulings_ungrounded"]) > n_stripped else "caselaw_removed"
+                    if would not in mark_it:
+                        post_checks.note(log, would, post_checks.MARKED, sentence, caselaw=True)
+                        mark_it.append(would)
                 elif len(log["rulings_stripped"]) + len(log["rulings_ungrounded"]) > n_stripped:
                     # a ruling not handed over named in it: the existing check's removal, logged once, there
                     log["ruling_sentence_removed"].append({"sentence": sentence[:200], "now": stripped[:200],
@@ -3400,6 +3444,10 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
             # v79.19.31: a date neither the case nor the block nor the reference date has is removed -- the sentence
             # rewritten without it, or dropped (without_dates) -- and counted; the writer's instruction stays
             invented = invented_dates(stripped, ctx)
+            if invented and record is not None:     # 79.19.40.73 (C): what is still unknown marked, never cut
+                post_checks.note(log, "date_removed", post_checks.MARKED, stripped, dates=list(dict.fromkeys(invented)))
+                mark_it.append("date_removed")
+                invented = []
             if invented:
                 now = without_dates(stripped, list(dict.fromkeys(invented)))
                 log["date_removed"].append({"dates": list(dict.fromkeys(invented)), "sentence": stripped[:200],
@@ -3410,6 +3458,10 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                     continue
                 stripped, inner = now, True
             gone = foreign_figures(stripped, figures) if figures is not None else []
+            if gone and record is not None:         # 79.19.40.73 (C): marked, never cut
+                post_checks.note(log, "figure_removed", post_checks.MARKED, stripped, figures=gone)
+                mark_it.append("figure_removed")
+                gone = []
             if gone:                    # 79.19.40.31 (part 2, BODY_FIGURES_FROM_BLOCK): a figure the block lacks
                 now = without_figures(stripped, gone)
                 log["figure_removed"].append({"figures": gone, "sentence": stripped[:200], "now": now[:200]})
@@ -3426,6 +3478,11 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
             if let_through:
                 log["terms_unmarked_by_known"].append({"terms": list(dict.fromkeys(let_through)),
                                                        "sentence": stripped[:200]})
+            if missing and no_terms and record is not None:     # 79.19.40.73 (C): marked, not removed
+                post_checks.note(log, "terms_removed", post_checks.MARKED, stripped,
+                                 terms=list(dict.fromkeys(missing)))
+                mark_it.append("terms_removed")
+                missing = []
             if missing and no_terms:   # 79.19.40.12 (F): no table to take a term from -- the sentence goes
                 log["terms_removed"].append({"terms": list(dict.fromkeys(missing)), "sentence": stripped[:200]})
                 dropped(stripped)
@@ -3473,6 +3530,8 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                 continue
             if inner:                   # 79.19.40.34 (part 4): the sentence a removal touched, and it only
                 stripped = after_removal(stripped)
+            if mark_it and not stripped.endswith(VERIFY_MARK):     # 79.19.40.73 (C): the marked sentence, kept
+                stripped = f"{stripped} {VERIFY_MARK}"
             if carry and not kept:      # 79.19.40.14 (item 4b): the point keeps its marker, never a half line
                 stripped = carry + (stripped[_LIST_MARK_RE.match(stripped).end():] if _LIST_MARK_RE.match(stripped)
                                     else stripped.lstrip())
@@ -4566,11 +4625,18 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     if iv_block:                                        # 79.19.40.69 (INTERVALS_COMPUTED): its figures are known
         dated += "\n" + iv_block
     protect = line_choice.protected(state)              # 79.19.40.69 (LINE_CHOICE): None with no choice
+    from . import post_checks           # 79.19.40.73 (C, POST_CHECKS_RECORD): table E's decisions
+    record73 = post_checks.context(state, line_labels(verified))
+    texts73 = "\n".join(str(t.get("text") or "") for t in texts) if record73 is not None else ""
+    if texts73:                         # the material's article texts count as known for the dates and the figures
+        dated += "\n" + texts73
     text, log = checks(raw, given, rendered, verified, known=known, dated=dated, rulings=sources,
                        passages=source_passages(texts), rites=state.get("rites") or (),        # v79.19.37 (A)
                        offences=state.get("offence_procedure"), no_terms=bool(no_procedure),
-                       figures=figures_context(rendered, case + (f"\n{iv_block}" if iv_block else ""),
-                                               "\n".join([case, rendered] + list(sources) + ([iv_block] if iv_block else [])))
+                       figures=figures_context(rendered, case + (f"\n{iv_block}" if iv_block else "")
+                                               + (f"\n{texts73}" if texts73 else ""),
+                                               "\n".join([case, rendered] + list(sources) + ([iv_block] if iv_block else [])
+                                                         + ([texts73] if texts73 else [])))
                        if fixed else None, drop=(claimed or {}).get("remove") or (),
                        caselaw=caselaw_on(),
                        established=facts_established.known([case, rendered] + [str(t.get("text") or "")
@@ -4579,7 +4645,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                                                             for t in texts})
                        if est59 is not None else None,
                        keep_cited=kept_citations(state),
-                       **({"protect": protect} if protect else {})) \
+                       **({"protect": protect} if protect else {}),
+                       **({"record": record73} if record73 is not None else {})) \
         if raw.strip() else ("", empty_log())
     if log.get("citations_kept"):       # 79.19.40.68 (C, KEEP_RETRIEVED_CITATIONS): each sentence kept, logged
         _vlog_kept_citations(log["citations_kept"])
@@ -4587,7 +4654,13 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         facts_established.log(est59, log)
     if form and text:                   # 79.19.40.37: both sections of the institutes form
         text = istituti_sections(text)
-        text, log["istituti_items_removed"] = istituti_items(text, given)      # 79.19.40.38 (part 6c)
+        if record73 is not None:        # 79.19.40.73 (C): record-only -- what it would remove, logged
+            _, would73 = istituti_items(text, given)
+            log["istituti_items_removed"] = []
+            for x in would73:
+                post_checks.note(log, "istituti_items_removed", post_checks.RECORDED, x)
+        else:
+            text, log["istituti_items_removed"] = istituti_items(text, given)      # 79.19.40.38 (part 6c)
     if opening and text:                # 79.19.40.38 (part 4a): the opening naming the institutes
         text, log["istituti_opening"] = istituti_opening(text, state, given)
         from . import request_blueprint     # 79.19.40.52 (part 3, REQUEST_ALL_PARTS): the opinion asked first
@@ -4616,7 +4689,12 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         from .verbose_logger import vlog
         vlog("assisted_question_removed", {"removed": log["assisted_question_removed"]})
     # 79.19.40.12 (H): no section answering the points to verify (nor the request's questions when it poses none)
-    text, log["points_answers_removed"] = points_answers_out(text, asked=not unasked)
+    kept73: List[str] = []              # 79.19.40.73 (C): never a section citing a chosen article
+    text, log["points_answers_removed"] = points_answers_out(
+        text, asked=not unasked, keep=post_checks.protected(state, verified) if record73 is not None else None,
+        kept=kept73)
+    for x in kept73:
+        post_checks.note(log, "points_answers_removed", post_checks.RECORDED, x)
     if log["points_answers_removed"]:
         from .verbose_logger import vlog
         vlog("points_answers_removed", {"headings": log["points_answers_removed"], "no_questions": unasked})
@@ -4644,7 +4722,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
             added, rep_error = fit_feed.repair(text, asked_repair, texts, case, call)
             if added:
                 added, rep_log = checks(added, given, rendered, verified, known=known, dated=dated, rulings=sources,
-                                        caselaw=caselaw_on(), **({"protect": protect} if protect else {}))
+                                        caselaw=caselaw_on(), **({"protect": protect} if protect else {}),
+                                        **({"record": record73} if record73 is not None else {}))
                 log["repair_articles_removed"] = rep_log.get("articles_removed") or []
                 added, rep_dropped = fit_feed.repair_lines(added, asked_repair, given_material.get("lines") or [],
                                                            text)
@@ -4670,6 +4749,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         procedure_out._log({**(proc72 or {"kept": [], "dropped": 0}), "marked": marked72})
     log["removals"] = removal_entries(log)         # 79.19.40.14 (item 4a): one line per removal, with the session
     log_removals(log["removals"])
+    post_checks.emit(log, "writer")                # 79.19.40.73 (C): what was kept or marked
     out_cover = {**coverage(text, to_cover), "asked": bool(cover)}          # 79.19.40.30 (part 2)
     if duty is not None:                # 79.19.40.39 (part 1e): writer_coverage gains the duty
         out_cover.update({k: v for k, v in duty.items()})
@@ -4818,9 +4898,16 @@ def other_side_section(state: Dict[str, Any], verified: Optional[Dict[str, Any]]
             logger.warning("opinion_writer: the other side's call failed: %s", out["error"])
         if out["raw"].strip():
             known = case + "\n" + "\n".join(str(t.get("text") or "") for t in texts)
-            text, out["checks"] = checks(out["raw"], articles, rendered, verified, known=known,
+            from . import post_checks   # 79.19.40.73 (C, POST_CHECKS_RECORD): the main material counts as given
+            record73 = post_checks.context(state, line_labels(verified))
+            allowed73 = articles + [x for x in post_checks.material_labels(given) if x not in articles] if record73 is not None \
+                else articles
+            text, out["checks"] = checks(out["raw"], allowed73, rendered, verified, known=known,
                                          dated=f"{case}\n{rendered}\n{reference}", rites=state.get("rites") or (),
-                                         offences=state.get("offence_procedure"))
+                                         offences=state.get("offence_procedure"),
+                                         **({"record": record73} if record73 is not None else {}))
+            if record73 is not None:
+                post_checks.emit(out["checks"], "other_side")
             if text.strip():
                 out["section"] = f"**{d['title']}**\n\n{text.strip()}"
                 out["chars"] = len(text.strip())
@@ -5086,17 +5173,18 @@ def _log_claims(claims: Dict[str, Any]) -> None:
                             "verdicts": claims.get("verdicts") or []})       # v79.19.31: each claim's (a), (b), (c)
 
 
-def final_text(opinion: str, rendered: str, unavailable: str = "") -> str:
+def final_text(opinion: str, rendered: str, unavailable: str = "", note: bool = True) -> str:
     """The opinion as printed: the prose, then the code-rendered procedural section as its own titled section (the
     page's title, plan_then_write.SECTION_TITLES[4], which step_aside_answer leaves unchecked). 79.19.40.12 (F): with
-    no rendered section, unavailable (procedure_unavailable_line) stands as the section."""
+    no rendered section, unavailable (procedure_unavailable_line) stands as the section. 79.19.40.73 (A): note False
+    -- no PROCEDURAL_NOTE_TEXT (the section printed by procedural_print holds no table item)."""
     from . import plan_then_write as ptw
     out = (opinion or "").strip()
     body = (rendered or "").strip() or (unavailable or "").strip()
     if body:
         number = next_section_number(out)
         title = f"{number}. {ptw.SECTION_TITLES[4]}" if number else ptw.SECTION_TITLES[4]
-        if (rendered or "").strip() and procedural_note():     # 79.19.40.69 (PROCEDURAL_NOTE): one sentence first
+        if (rendered or "").strip() and procedural_note() and note:     # 79.19.40.69 (PROCEDURAL_NOTE)
             body = f"{PROCEDURAL_NOTE_TEXT}\n\n{body}"
         out += f"\n\n**{title}**\n\n{body}"
     return out
