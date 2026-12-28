@@ -54,6 +54,31 @@ _LUCENE_RE = re.compile(r'[+\-&|!(){}\[\]^"~*?:\\/]')
 _INADMISSIBLE_RE = re.compile(r"\binammissibil", re.I)
 _PID_RE = re.compile(r"^\[?\s*([DP])\s*(\d+)\s*\]?$", re.I)
 
+# 79.19.40.78 (part 1): candidates by meaning -- the similarity map's search run on the issue (vector and full-text,
+# MEANING_K rulings each), the words' full-text hits (QUERY) and the map's own similar rulings (MAP_SIMS_KEY, their
+# similarity as the map scored it), collapsed per ruling; POOL_READ of them read on their sections
+MAP_SIMS_KEY = "similar_rulings_sims"   # the analysis's: {ruling: its similarity to the case}, the map's
+MEANING_K = 20
+POOL_READ = 10
+# 79.19.40.78 (part 2): each candidate read on its two best sections, the reasoning in law first when marked
+SECTIONS_PER_RULING = 2
+LAW, FACT = "diritto", "fatto"
+HEAD_AT = 120                   # a facts heading is read in the section's first characters only
+LAW_HEAD_RE = re.compile(r"\b(?:CONSIDERATO\s+IN\s+DIRITTO|MOTIVI\s+DELLA\s+DECISIONE|RAGIONI\s+DELLA\s+DECISIONE|"
+                         r"IN\s+DIRITTO|Considerato\s+in\s+diritto|Motivi\s+della\s+decisione|"
+                         r"Ragioni\s+della\s+decisione)\b")
+FACT_HEAD_RE = re.compile(r"\b(?:RITENUTO\s+IN\s+FATTO|SVOLGIMENTO\s+DEL\s+PROCESSO|FATTI\s+DI\s+CAUSA|IN\s+FATTO|"
+                          r"Ritenuto\s+in\s+fatto|Svolgimento\s+del\s+processo|Fatti\s+di\s+causa)\b")
+# 79.19.40.78 (part 5): the appeal declared inadmissible; a principle of law named as such
+_DECLARES_RE = re.compile(r"\bdichiar\w*\s+(?:l['’]\s*)?inammissibil|\binammissibil\w*\s+(?:il|del|i|dei)\s+ricors|"
+                          r"\bricors\w*\s+(?:è|e'|sono|va|vanno)\s+(?:\w+\s+){0,2}inammissibil", re.I)
+_PRINCIPLE_NAMED_RE = re.compile(r"\bprincipi[oi]\s+di\s+diritto\b", re.I)
+SECTIONS_QUERY = ("UNWIND $ids AS id MATCH (d:Document {id: id})-[:CONTAINS]->(s:Section) "
+                  "WHERE d.document_type = 'interpretation' "
+                  "RETURN d.id AS ruling, d.file_name AS file_name, d.name AS name, "
+                  "toString(d.date_enacted) AS date_enacted, s.id AS section, s.name AS section_name, "
+                  "s.titolo_articolo AS heading, s.plain_text AS plain_text ORDER BY ruling, section")
+
 QUERY = ("CALL db.index.fulltext.queryNodes('section_fulltext', $q, {limit: $fetch}) YIELD node, score "
          "MATCH (d:Document)-[:CONTAINS]->(node) WHERE d.document_type = 'interpretation' "
          "RETURN d.id AS ruling, d.file_name AS file_name, d.name AS name, toString(d.date_enacted) AS date_enacted, "
@@ -301,65 +326,175 @@ def query_text(parts: Dict[str, Any]) -> str:
 
 
 def default_search(query: str, fetch: int) -> List[Dict[str, Any]]:
-    """The index read (read-only session)."""
+    """The words' index read (read-only session): rows {ruling, …, score}."""
     import neo4j
     from .main import NEO4J_DATABASE, driver
     with driver.session(database=NEO4J_DATABASE, default_access_mode=neo4j.READ_ACCESS) as session:
         return session.run(QUERY, q=query, fetch=fetch).data()
 
 
-def inadmissible_only(p: Optional[Dict[str, Any]], text: str) -> bool:
-    """An order that only declares inadmissibility: a demoted ruling (Sez. 7, an ordinanza: rulings.demoted) whose
-    text declares the appeal inadmissible."""
-    from .rulings import demoted
-    return demoted(p) and bool(_INADMISSIBLE_RE.search(text or ""))
+def default_meaning(text: str, k: int) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """79.19.40.78 (part 1): the similarity map's own search (vote_pool._similar_rulings: the vector index of ruling
+    sections on the text's embedding, and the full-text index on the text), run on the issue, no article named --
+    (vector rows, full-text rows), each {doc_id, score}, k rulings each."""
+    import neo4j
+    from . import vote_pool
+    from .defensive_generation import _CASE_POOL_VECTOR_INDEX
+    from .main import NEO4J_DATABASE, driver
+    with driver.session(database=NEO4J_DATABASE, default_access_mode=neo4j.READ_ACCESS) as session:
+        vector, fulltext = vote_pool._similar_rulings(session, text, _CASE_POOL_VECTOR_INDEX, k)
+    return list(vector), list(fulltext)
 
 
-def candidates(rows: Sequence[Dict[str, Any]], exclude: Sequence[str], label: str, n: int
-               ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
-    """The index's rows collapsed to their ruling (its best section, by score), the excluded rulings and those whose
-    estremi do not parse left out, ranked: an inadmissibility-only order last, then by score; the first n, each with its
-    sentences numbered. (candidates, counts {sections, rulings, excluded, unparsed, inadmissible_last, no_sentence})."""
-    from . import rulings
-    counts = {"sections": len(rows or []), "rulings": 0, "excluded": 0, "unparsed": 0, "inadmissible_last": 0,
-              "no_sentence": 0}
-    by: Dict[str, Dict[str, Any]] = {}
+def default_sections(ids: Sequence[str]) -> List[Dict[str, Any]]:
+    """79.19.40.78 (part 2): every section of the rulings named, with the ruling's metadata."""
+    import neo4j
+    from .main import NEO4J_DATABASE, driver
+    with driver.session(database=NEO4J_DATABASE, default_access_mode=neo4j.READ_ACCESS) as session:
+        return session.run(SECTIONS_QUERY, ids=list(ids)).data()
+
+
+def _normalised(rows: Sequence[Dict[str, Any]], id_key: str) -> Dict[str, float]:
+    """{ruling: its best score / the channel's best} -- each channel 0..1, as vote_pool.ruling_sims scales them."""
+    best: Dict[str, float] = {}
     for r in rows or []:
-        rid = str(r.get("ruling") or "")
-        if rid and rid not in by:
-            by[rid] = r
-    counts["rulings"] = len(by)
+        rid = str(r.get(id_key) or "")
+        try:
+            s = float(r.get("score") or 0)
+        except (TypeError, ValueError):
+            s = 0.0
+        if rid and s > best.get(rid, 0.0):
+            best[rid] = s
+    top = max(best.values(), default=0.0)
+    return {k: v / top for k, v in best.items()} if top > 0 else {}
+
+
+def merge_channels(channels: Dict[str, Dict[str, float]], exclude: Sequence[str]) -> Tuple[List[Dict[str, Any]],
+                                                                                             Dict[str, Any]]:
+    """79.19.40.78 (part 1): the channels' rulings collapsed per ruling -- its score the best of its channels', its
+    channels named --, the excluded ones out, best first (ties by id). (merged, counts {per channel, merged,
+    excluded})."""
     skip = {str(x) for x in exclude}
+    by: Dict[str, Dict[str, Any]] = {}
+    for name, scores in channels.items():
+        for rid, s in scores.items():
+            e = by.setdefault(rid, {"id": rid, "score": 0.0, "channels": []})
+            e["score"] = max(e["score"], s)
+            e["channels"].append(name)
+    counts: Dict[str, Any] = {name: len(v) for name, v in channels.items()}
+    counts["excluded"] = sum(1 for rid in by if rid in skip)
+    merged = sorted((e for rid, e in by.items() if rid not in skip), key=lambda e: (-e["score"], e["id"]))
+    counts["merged"] = len(merged)
+    return merged, counts
+
+
+def _stems(text: str) -> set:
+    from .rulings import _STOP
+    return {w.lower()[:6] for w in _WORD_RE.findall(text or "") if w.lower() not in _STOP}
+
+
+def section_part(section: Dict[str, Any]) -> Tuple[str, str]:
+    """79.19.40.78 (part 2): (the part of a section to read, its mark): «diritto» -- its name or heading names the
+    reasoning in law, or its text holds the law heading (then only what follows the heading); «fatto» -- it names the
+    facts and not the law; «» -- neither. The marks are the headings' own words (LAW_HEAD_RE, FACT_HEAD_RE)."""
+    text = str(section.get("plain_text") or "")
+    head = f"{section.get('section_name') or ''} {section.get('heading') or ''}"
+    if LAW_HEAD_RE.search(head):
+        return text, LAW
+    m = LAW_HEAD_RE.search(text)
+    if m:
+        return text[m.end():].lstrip(" .:-–—\n"), LAW
+    if FACT_HEAD_RE.search(head) or FACT_HEAD_RE.search(text[:HEAD_AT]):
+        return text, FACT
+    return text, ""
+
+
+def states_principle(text: str) -> bool:
+    """79.19.40.78 (part 5): a sentence of the text states a rule of law -- the rulings' rule patterns with no
+    procedural marker (rulings.quotable, no element), or «principio di diritto» named."""
+    from . import rulings
+    if _PRINCIPLE_NAMED_RE.search(text or ""):
+        return True
+    return any(rulings.quotable(s) and not _INADMISSIBLE_RE.search(s) for s in rulings.sentences(text or ""))
+
+
+def inadmissible_only(parts: Sequence[Tuple[str, str]]) -> bool:
+    """79.19.40.78 (part 5): ranked last as «only declares inadmissibility» -- the ruling declares the appeal
+    inadmissible (_DECLARES_RE) and none of its sections states a principle in law (states_principle; a section marked
+    «fatto» never counts). (.77: any Sez. 7 or ordinanza that says «inammissibil…».)"""
+    if not any(_DECLARES_RE.search(t) for t, _ in parts):
+        return False
+    return not any(states_principle(t) for t, mark in parts if mark != FACT)
+
+
+def best_sections(parts: Sequence[Tuple[str, str]], words: set) -> List[Tuple[str, str]]:
+    """79.19.40.78 (part 2): the two sections that best match the issue's words (shared stems), a section marked
+    «diritto» before an unmarked one, a «fatto» one last."""
+    order = {LAW: 0, "": 1, FACT: 2}
+    scored = sorted(((order[mark], -len(_stems(t) & words), i, t, mark) for i, (t, mark) in enumerate(parts)
+                     if t.strip()))
+    return [(t, mark) for *_, t, mark in scored[:SECTIONS_PER_RULING]]
+
+
+def shared_sentences(chosen: Sequence[Tuple[str, str]], label: str, cap: int) -> List[str]:
+    """79.19.40.78 (part 2): the sentences of the two sections, the cap shared -- each section half, the half one
+    leaves unused taken by the other; the first section's sentences first."""
+    from . import rulings
+    lists = [rulings.numbered_sentences(t, label, None, cap) for t, _ in chosen]
+    if len(lists) < 2:
+        return (lists[0] if lists else [])[:cap]
+    half = cap // 2
+    a = min(len(lists[0]), max(half, cap - len(lists[1])))
+    b = min(len(lists[1]), cap - a)
+    return lists[0][:a] + lists[1][:b]
+
+
+def candidates(merged: Sequence[Dict[str, Any]], section_rows: Sequence[Dict[str, Any]], label: str, n: int,
+               words: set) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """79.19.40.78 (parts 2, 5): the merged rulings read on their sections -- the unparsed and those with no section
+    out --, ranked: an inadmissibility-only ruling last (inadmissible_only), then by the merged score; the first n,
+    each with its two best sections' sentences (best_sections, shared_sentences). (candidates, counts)."""
+    from . import rulings
+    counts = {"read": 0, "unparsed": 0, "no_section": 0, "inadmissible_last": 0, "no_sentence": 0,
+              "law_marked": 0}
+    sections: Dict[str, List[Dict[str, Any]]] = {}
+    meta: Dict[str, Dict[str, Any]] = {}
+    for r in section_rows or []:
+        rid = str(r.get("ruling") or "")
+        if rid:
+            sections.setdefault(rid, []).append(r)
+            meta.setdefault(rid, r)
     ranked = []
-    for rid, r in by.items():
-        if rid in skip:
-            counts["excluded"] += 1
+    for e in merged:
+        rid = e["id"]
+        if rid not in sections:
+            counts["no_section"] += 1
             continue
-        p = rulings.parse_estremi(str(r.get("file_name") or ""))
+        counts["read"] += 1
+        p = rulings.parse_estremi(str(meta[rid].get("file_name") or ""))
         if p is None:
             counts["unparsed"] += 1
             continue
-        text = str(r.get("plain_text") or "")
-        last = inadmissible_only(p, text)
+        parts = [section_part(s) for s in sorted(sections[rid], key=lambda s: str(s.get("section") or ""))]
+        last = inadmissible_only(parts)
         counts["inadmissible_last"] += last
-        try:
-            score = float(r.get("score") or 0)
-        except (TypeError, ValueError):
-            score = 0.0
-        ranked.append((last, -score, rid, r, p, text))
+        counts["law_marked"] += any(mark == LAW for _, mark in parts)
+        ranked.append((last, -e["score"], rid, e, p, parts))
     ranked.sort(key=lambda x: x[:3])
     out = []
-    for last, neg, rid, r, p, text in ranked:
+    for last, neg, rid, e, p, parts in ranked:
         if len(out) >= n:
             break
-        numbered = rulings.numbered_sentences(text, label, None, sentences_n())
+        chosen = best_sections(parts, words)
+        numbered = shared_sentences(chosen, label, sentences_n())
         if not numbered:
             counts["no_sentence"] += 1
             continue
-        when = rulings.dated(r, p, text)
-        out.append({"id": rid, "article": label, "estremi": rulings.render_estremi(p, when), "su": rulings.sezioni_unite(p),
-                    "date": when, "section": str(r.get("section") or ""), "score": -neg, "inadmissible_only": last,
-                    "numbered": numbered})
+        whole = " ".join(t for t, _ in parts)
+        when = rulings.dated(meta[rid], p, whole)
+        out.append({"id": rid, "article": label, "estremi": rulings.render_estremi(p, when),
+                    "su": rulings.sezioni_unite(p), "date": when, "score": -neg, "channels": e["channels"],
+                    "inadmissible_only": last, "marks": [mark for _, mark in chosen], "numbered": numbered})
     return out, counts
 
 
@@ -426,63 +561,133 @@ def entry(pick: Dict[str, Any], label: str, issue: str) -> Dict[str, Any]:
             "issue": issue, "frasi_pronuncia": pick["frasi"]}
 
 
+def workers(n: int) -> int:
+    """79.19.40.78 (part 3): the outcomes' jobs at once -- the fit check's limit (applicability's «concurrency», 4;
+    one under SEQUENTIAL_JUDGES: deterministic_calls.workers), never more than the jobs."""
+    from . import applicability, deterministic_calls
+    try:
+        limit = int(applicability.config().get("concurrency") or 4)
+    except Exception:           # noqa: BLE001
+        limit = 4
+    return deterministic_calls.workers(max(1, min(limit, n)))
+
+
+def outcome_job(state: Dict[str, Any], label: str, case: str, search: Callable, meaning: Callable,
+                read_sections: Callable, call: Callable) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    """79.19.40.78 (parts 1-3): one outcome article's search and pick call -- (its log entry, its picks as entries).
+    Its candidates: the map's search on the issue (meaning: vector and full-text; with no issue, on the case text),
+    the words' full-text hits (search) and the map's own similar rulings, merged per ruling; the POOL_READ best read
+    on their sections (read_sections); then candidates, the call (message, picks)."""
+    from langchain_core.messages import HumanMessage, SystemMessage
+    from . import rulings
+    records = state.get("records") or {}
+    parts = issue_parts(state, label)
+    issue, query = issue_text(parts), query_text(parts)
+    one: Dict[str, Any] = {"article": label, "issue": issue, "query": query, "parts": parts}
+    meaning_text = issue or _plain(case)[:ISSUE_CHARS * 4]
+    if not meaning_text and not query:
+        one["why"] = "nessuna questione"
+        return one, []
+    t1 = time.time()
+    channels: Dict[str, Dict[str, float]] = {}
+    errors = []
+    if meaning_text:
+        one["meaning_on"] = "questione" if issue else "caso"
+        try:
+            vector, fulltext = meaning(meaning_text, MEANING_K)
+            channels["vector"] = _normalised(vector, "doc_id")
+            channels["map_fulltext"] = _normalised(fulltext, "doc_id")
+        except Exception as exc:        # noqa: BLE001 -- the other channels stand
+            errors.append(f"meaning: {type(exc).__name__}: {exc}"[:200])
+    if query:
+        try:
+            channels["words"] = _normalised(search(query, FETCH_SECTIONS), "ruling")
+        except Exception as exc:        # noqa: BLE001
+            errors.append(f"words: {type(exc).__name__}: {exc}"[:200])
+    sims = ((state.get("analysis") or {}).get(MAP_SIMS_KEY) or {})
+    if isinstance(sims, dict) and sims:
+        channels["map"] = {str(k): float(v) for k, v in sims.items() if isinstance(v, (int, float)) and v > 0}
+    if errors:
+        one["error"] = "; ".join(errors)
+    merged, mcounts = merge_channels(channels, kept_ids(state, label))
+    one["merged"] = mcounts
+    pool = merged[:POOL_READ]
+    if not pool:
+        one.update(why="ricerca fallita" if errors and not any(channels.values()) else "nessuna pronuncia",
+                   search_s=round(time.time() - t1, 2))
+        return one, []
+    try:
+        rows = read_sections([e["id"] for e in pool])
+    except Exception as exc:            # noqa: BLE001
+        one.update(why="lettura fallita", error=f"{type(exc).__name__}: {exc}"[:200],
+                   search_s=round(time.time() - t1, 2))
+        return one, []
+    one["search_s"] = round(time.time() - t1, 2)
+    cands, counts = candidates(pool, rows, label, candidates_n(), _stems(" ".join([issue, query])))
+    one["found"] = {**mcounts, **counts}
+    one["sent"] = [{"estremi": c["estremi"], "id": c["id"], "sentences": len(c["numbered"]), "channels": c["channels"],
+                    "marks": c["marks"], "inadmissible_only": c["inadmissible_only"]} for c in cands]
+    if not cands:
+        one["why"] = "nessuna pronuncia"
+        return one, []
+    rubrica = _plain((records.get(label) or {}).get("rubrica"))
+    human = message(label, rubrica, issue or meaning_text[:ISSUE_CHARS], cands)
+    one["tokens_in"] = rulings._tokens(len(SYSTEM) + len(human))
+    t1 = time.time()
+    one["calls"] = 1
+    try:
+        raw = call([SystemMessage(content=SYSTEM), HumanMessage(content=human)], CALL_TOKENS)
+    except Exception as exc:            # noqa: BLE001 -- no call: no rulings on the issue
+        one.update(why="chiamata fallita", error=f"{type(exc).__name__}: {exc}"[:200], call_s=round(time.time() - t1, 2))
+        return one, []
+    one["call_s"] = round(time.time() - t1, 2)
+    got, invalid = picks(raw, cands)
+    one["picked"] = [{"estremi": p["candidate"]["estremi"], "frasi": p["frasi"]} for p in got]
+    if invalid:
+        one["invalid_ids"] = invalid
+    if not got:
+        one["why"] = "nessun principio"
+    return one, [entry(p, label, issue) for p in got]
+
+
 def attach(state: Dict[str, Any], verified: Optional[Dict[str, Any]], case: str = "",
            search: Optional[Callable] = None, call: Optional[Callable] = None,
-           check_call: Optional[Callable] = None) -> Optional[Dict[str, Any]]:
-    """Part 1: per outcome article, the index searched on its issue, one call picking at most PER_OUTCOME passages,
-    then one check against the case for them all; the kept ones joined to state «rulings_record» with channel
-    «issue». Logged «rulings_by_issue» {outcomes [...], check {...}, calls, s}; kept in state STATE_KEY. Nothing with
-    the switch off, RULINGS_RECORD off or no rulings check run."""
+           check_call: Optional[Callable] = None, meaning: Optional[Callable] = None,
+           read_sections: Optional[Callable] = None) -> Optional[Dict[str, Any]]:
+    """Part 1: per outcome article its job (outcome_job: the search by meaning and by words, the sections read, one
+    call picking at most PER_OUTCOME passages), the jobs run `workers` at once (79.19.40.78, part 3); then one check
+    against the case for them all; the kept ones joined to state «rulings_record» with channel «issue». Logged
+    «rulings_by_issue» {outcomes [...], check {...}, calls, searches, workers, s}; kept in state STATE_KEY. Nothing
+    with the switch off, RULINGS_RECORD off or no rulings check run."""
+    from concurrent.futures import ThreadPoolExecutor
     from . import rulings
     if not enabled() or not rulings.enabled() or state.get("rulings_check") is None:
         return None
-    from langchain_core.messages import HumanMessage, SystemMessage
     t0 = time.time()
-    log: Dict[str, Any] = {"outcomes": [], "calls": 0, "searches": 0, "s": 0.0, "chosen_path": bool(chosen_parts(state))}
+    labels = outcome_labels(state, verified)
+    n = workers(len(labels)) if labels else 1
+    log: Dict[str, Any] = {"outcomes": [], "calls": 0, "searches": 0, "s": 0.0, "workers": n,
+                           "chosen_path": bool(chosen_parts(state))}
+    jobs = [lambda label=label: outcome_job(state, label, case, search or default_search, meaning or default_meaning,
+                                            read_sections or default_sections, call or default_call)
+            for label in labels]
+    results: List[Tuple[Dict[str, Any], List[Dict[str, Any]]]] = []
+    if jobs:
+        with ThreadPoolExecutor(max_workers=n, thread_name_prefix="rulings_by_issue") as pool:
+            futures = [pool.submit(j) for j in jobs]
+            for label, f in zip(labels, futures):
+                try:
+                    results.append(f.result())
+                except Exception as exc:        # noqa: BLE001 -- one outcome's failure is its own
+                    results.append(({"article": label, "why": "errore",
+                                     "error": f"{type(exc).__name__}: {exc}"[:200]}, []))
     pending: List[Dict[str, Any]] = []
-    records = state.get("records") or {}
-    for label in outcome_labels(state, verified):
-        parts = issue_parts(state, label)
-        issue, query = issue_text(parts), query_text(parts)
-        one: Dict[str, Any] = {"article": label, "issue": issue, "query": query, "parts": parts}
+    for one, got in results:
         log["outcomes"].append(one)
-        if not query:
-            one["why"] = "nessuna questione"
-            continue
-        t1 = time.time()
-        try:
-            rows = (search or default_search)(query, FETCH_SECTIONS)
-            log["searches"] += 1
-        except Exception as exc:        # noqa: BLE001 -- no index: no rulings on the issue
-            one.update(why="ricerca fallita", error=f"{type(exc).__name__}: {exc}"[:200])
-            continue
-        one["search_s"] = round(time.time() - t1, 2)
-        cands, counts = candidates(rows, kept_ids(state, label), label, candidates_n())
-        one["found"] = counts
-        one["sent"] = [{"estremi": c["estremi"], "id": c["id"], "sentences": len(c["numbered"]),
-                        "inadmissible_only": c["inadmissible_only"]} for c in cands]
-        if not cands:
-            one["why"] = "nessuna pronuncia"
-            continue
-        rubrica = _plain((records.get(label) or {}).get("rubrica"))
-        human = message(label, rubrica, issue, cands)
-        one["tokens_in"] = rulings._tokens(len(SYSTEM) + len(human))
-        t1 = time.time()
-        log["calls"] += 1
-        try:
-            raw = (call or default_call)([SystemMessage(content=SYSTEM), HumanMessage(content=human)], CALL_TOKENS)
-        except Exception as exc:        # noqa: BLE001 -- no call: no rulings on the issue
-            one.update(why="chiamata fallita", error=f"{type(exc).__name__}: {exc}"[:200],
-                       call_s=round(time.time() - t1, 2))
-            continue
-        one["call_s"] = round(time.time() - t1, 2)
-        got, invalid = picks(raw, cands)
-        one["picked"] = [{"estremi": p["candidate"]["estremi"], "frasi": p["frasi"]} for p in got]
-        if invalid:
-            one["invalid_ids"] = invalid
-        if not got:
-            one["why"] = "nessun principio"
-        pending += [entry(p, label, issue) for p in got]
+        log["calls"] += int(one.get("calls") or 0)
+        log["searches"] += int("search_s" in one)
+        pending += got
+    log["jobs_s"] = round(time.time() - t0, 2)
     sentences = [(str(x["id"]), str(x.get("text") or "")) for x in state.get("sentences") or []
                  if isinstance(x, dict) and x.get("id") and x.get("source") != "sistema"]
     checked, clog = rulings.check_against_case({"kept": pending, "landmarks": {}}, sentences, check_call)
@@ -532,8 +737,10 @@ def issue_funnel(state: Dict[str, Any], log: Dict[str, Any]) -> None:
         label = one["article"]
         found = one.get("found") or {}
         f.setdefault(str(label), {})[CHANNEL] = {
-            "query": one.get("query"), "sections": found.get("sections", 0), "rulings": found.get("rulings", 0),
-            "excluded_kept": found.get("excluded", 0), "inadmissible_last": found.get("inadmissible_last", 0),
+            "query": one.get("query"), "by_channel": {k: found.get(k, 0) for k in ("vector", "map_fulltext", "words",
+                                                                                  "map") if k in found},
+            "merged": found.get("merged", 0), "read": found.get("read", 0), "excluded_kept": found.get("excluded", 0),
+            "inadmissible_last": found.get("inadmissible_last", 0), "law_marked": found.get("law_marked", 0),
             "sent": len(one.get("sent") or []), "picked": len(one.get("picked") or []),
             "after_check": sum(1 for x in kept if x.get("article") == label), "why": one.get("why", "")}
 
@@ -556,3 +763,35 @@ def log_funnel(state: Dict[str, Any], texts: Sequence[Dict[str, Any]]) -> None:
         if any(to.values()) or str(t.get("label")) in f:
             f.setdefault(str(t.get("label")), {})["to_writer"] = to
     _log(FUNNEL_EVENT, {"articles": f})
+
+
+# --- part 4 of 79.19.40.78: a passage «sulla questione» supplied and not used ---------------------------------------
+
+UNUSED_EVENT = "rulings_issue_unused"
+
+
+def supplied(texts: Sequence[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
+    """{article: [{estremi, text}]} of the passages «sulla questione» in the writer's message ({} with none)."""
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    for t in texts or []:
+        if not t.get("text"):
+            continue
+        for p in t.get("passages") or []:
+            if p.get("issue") and p.get("estremi"):
+                out.setdefault(str(t.get("label")), []).append({"estremi": p["estremi"], "text": p.get("text") or ""})
+    return out
+
+
+def log_unused(state: Dict[str, Any], checked: Dict[str, Any], given: Dict[str, List[Dict[str, Any]]]) -> None:
+    """After the writer's single re-ask: the passages «sulla questione» supplied, those its first draft left out, those
+    still left out (the text as it is) -- logged «rulings_issue_unused» and kept in state STATE_KEY. Nothing with
+    none supplied."""
+    if not given:
+        return
+    rec = {"supplied": sum(len(v) for v in given.values()), "unused_first": list(checked.get("issue_unused_first")
+                                                                                 or checked.get("issue_unused") or []),
+           "unused": list(checked.get("issue_unused") or []), "reasked": bool(checked.get("reasked"))}
+    if isinstance(state.get(STATE_KEY), dict):
+        state[STATE_KEY]["unused"] = rec
+    _log(UNUSED_EVENT, rec)
+

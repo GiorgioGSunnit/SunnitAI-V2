@@ -84,6 +84,15 @@ RULE = ("\n\nScrivi il parere seguendo il PIANO DEL PARERE: una sezione per cias
 REASK = ("Nella stesura precedente manca la sezione per: {missing}. Scrivi di nuovo il parere intero, con una sezione "
          "per ciascun esito del piano.")                                                             # «bozza»
 REASK_ITEM = "ESITO {n} — {label} (art. {lead})"                                                    # «bozza»
+# 79.19.40.78 (part 4, RULINGS_BY_ISSUE): a passage «sulla questione» given for an outcome its section does not cite --
+# named in the same single re-ask (drafts, «bozza»)
+REASK_ISSUE_ITEM = "per l'ESITO {n} (art. {lead}), {estremi}: «{passage}»"                         # «bozza»
+REASK_ISSUE = ("Nella stesura precedente la sezione dell'esito non cita la pronuncia sulla questione che ti è stata "
+               "data: {items}. Scrivi di nuovo il parere intero, con le stesse sezioni, usando ciascuna di queste "
+               "pronunce nella sezione del suo esito dove decide o qualifica l'esito, con i suoi estremi.")  # «bozza»
+REASK_ISSUE_ALSO = (" Usa inoltre, nella sezione del suo esito, dove decide o qualifica l'esito e con i suoi estremi, "
+                    "la pronuncia sulla questione che ti è stata data: {items}.")                    # «bozza»
+REASK_ISSUE_CHARS = 300
 NEED_FACT_FLAG = "OUTCOMES_NEED_FACT"         # 79.19.40.60 (part 5)
 DROP_NO_FACT = "nessun fatto del ramo accertato"                                                   # «bozza» (log)
 DROP_NO_FIT = "linea subordinata senza fit «si» con frase citata"                                  # «bozza» (log)
@@ -1003,9 +1012,44 @@ def reask_text(plan: Dict[str, Any], gaps: Sequence[int]) -> str:
     return REASK.format(missing="; ".join(items))
 
 
+def issue_unused(text: str, plan: Optional[Dict[str, Any]], issue: Optional[Dict[str, List[Dict[str, Any]]]]
+                 ) -> List[Dict[str, Any]]:
+    """79.19.40.78 (part 4): each passage «sulla questione» given for an outcome (issue: {article: [{estremi, text}]})
+    that no section citing the outcome's lead cites (rulings.cites_ruling) -- [{n, lead, estremi, text}], in the
+    plan's order."""
+    from . import must_use, rulings
+    from .opinion_writer import _key
+    if not plan or not issue:
+        return []
+    parts = must_use.sections(text)
+    out: List[Dict[str, Any]] = []
+    for n, o in enumerate(plan["outcomes"], 1):
+        mine = [s for s in parts if must_use.present(s, o["lead"])]
+        for label, ps in issue.items():
+            if _key(label) != _key(o["lead"]):
+                continue
+            for p in ps:
+                if not any(rulings.cites_ruling(sec, p["estremi"]) for sec in mine):
+                    out.append({"n": n, "lead": o["lead"], "estremi": p["estremi"], "text": p.get("text") or ""})
+    return out
+
+
+def issue_reask(unused: Sequence[Dict[str, Any]], alone: bool) -> str:
+    """79.19.40.78 (part 4): the re-ask's words for the unused passages, each named with its outcome and principle."""
+    from . import corpus_laws
+    items = "; ".join(REASK_ISSUE_ITEM.format(n=u["n"], lead=corpus_laws.cited_label(u["lead"]), estremi=u["estremi"],
+                                              passage=" ".join(str(u["text"]).split())[:REASK_ISSUE_CHARS])
+                      for u in unused)
+    return REASK_ISSUE.format(items=items) if alone else REASK_ISSUE_ALSO.format(items=items)
+
+
 def run_check(plan: Optional[Dict[str, Any]], raw: str, messages: List[Any], limit: int,
-              call: Callable[[List[Any], int], str]) -> Dict[str, Any]:
-    """{raw, sections_found, reasked}: a section missing -- the whole call once more, naming it; then as written."""
+              call: Callable[[List[Any], int], str],
+              issue: Optional[Dict[str, List[Dict[str, Any]]]] = None) -> Dict[str, Any]:
+    """{raw, sections_found, reasked}: a section missing -- the whole call once more, naming it; then as written.
+    79.19.40.78 (part 4): issue -- the passages «sulla questione» given, by article: one an outcome's section does not
+    cite joins the same re-ask (issue_unused, issue_reask); still unused after it: logged («issue_unused»), the text
+    as it is."""
     if not plan or not raw.strip():
         return {"raw": raw, "sections_found": [], "reasked": False}
     gaps = missing(raw, plan)
@@ -1027,7 +1071,10 @@ def run_check(plan: Optional[Dict[str, Any]], raw: str, messages: List[Any], lim
     qgaps = plan_questions.unanswered(raw, plan)
     if plan_questions.entries(plan):
         extra["questions_unanswered"] = [q["n"] for q in qgaps]
-    if not gaps and not layout and held and first_ok and ranked_ok and not qgaps:
+    unused = issue_unused(raw, plan, issue)     # 79.19.40.78 (part 4): [] with no passage «sulla questione»
+    if issue:
+        extra["issue_unused"] = [u["estremi"] for u in unused]
+    if not gaps and not layout and held and first_ok and ranked_ok and not qgaps and not unused:
         return {"raw": raw, "sections_found": list(range(1, n + 1)), "reasked": False, **extra}
     from langchain_core.messages import HumanMessage
     ask = reask_text(plan, gaps) if gaps else REASK_LAYOUT if layout else REASK_LAYOUT_CHOSEN if not held else ""
@@ -1043,6 +1090,8 @@ def run_check(plan: Optional[Dict[str, Any]], raw: str, messages: List[Any], lim
                 REASK_ASSESSMENT_FIRST.format(lead=lead)
     if qgaps:
         ask = ask + plan_questions.reask(qgaps, alone=not ask)
+    if unused:                                  # 79.19.40.78 (part 4)
+        ask = ask + issue_reask(unused, alone=not ask)
     again = list(messages[:-1]) + [HumanMessage(content=f"{messages[-1].content}\n\n{ask}")]
     try:
         second = str(call(again, limit) or "")
@@ -1062,6 +1111,9 @@ def run_check(plan: Optional[Dict[str, Any]], raw: str, messages: List[Any], lim
     if plan_questions.entries(plan):            # 79.19.40.72 (2)
         extra.update({"questions_unanswered": [q["n"] for q in plan_questions.unanswered(out, plan)],
                       "questions_unanswered_first": [q["n"] for q in qgaps]})
+    if issue:                                   # 79.19.40.78 (part 4): after the re-ask, as written
+        extra.update({"issue_unused": [u["estremi"] for u in issue_unused(out, plan, issue)],
+                      "issue_unused_first": [u["estremi"] for u in unused]})
     return {"raw": out, "sections_found": [k for k in range(1, n + 1) if k not in gaps2], "reasked": True,
             "missing_first": gaps, **({"missing_after": gaps2} if gaps2 else {}), **extra}
 
@@ -1107,7 +1159,7 @@ def log(state: Dict[str, Any], plan: Optional[Dict[str, Any]], checked: Dict[str
         if k in plan:
             rec[k] = plan[k]
     for k in ("layout_held", "layout_held_first", "valuation_first", "valuation_first_first", "questions_unanswered",
-              "questions_unanswered_first"):            # 79.19.40.72 (2, 6)
+              "questions_unanswered_first", "issue_unused", "issue_unused_first"):     # .72 (2, 6); .78 (4)
         if k in checked:
             rec[k] = checked[k]
     state[KEY] = rec

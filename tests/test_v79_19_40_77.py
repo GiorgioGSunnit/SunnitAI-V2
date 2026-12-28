@@ -169,14 +169,26 @@ def _issue_state(**extra):
 
 
 def _search_rows():
-    return [dict(_ruling_row(2), plain_text=ISSUE_TEXT, score=9.0, section="SY2"),
-            dict(_ruling_row(2), plain_text="Un'altra sezione della stessa pronuncia.", score=8.0, section="SY2b"),
-            dict(_ruling_row(3, section="70", act="O"), plain_text=INADMISSIBLE_TEXT, score=12.0, section="SY3"),
-            dict(_ruling_row(9), plain_text=ISSUE_TEXT, score=11.0, section="SY9"),          # already kept
-            {"ruling": "RX4", "file_name": "nessun_nome.pdf", "plain_text": ISSUE_TEXT, "score": 7.0,
-             "section": "SY4"},                                                                # unparsed
-            dict(_ruling_row(5), plain_text=ISSUE_TEXT.replace("vettore", "spedizioniere"), score=5.0,
-                 section="SY5")]
+    """79.19.40.78: the words' index gives ruling ids and scores; the text is read on the sections (_section_rows)."""
+    return [{"ruling": "RX2", "score": 9.0}, {"ruling": "RX2", "score": 8.0}, {"ruling": "RX3", "score": 12.0},
+            {"ruling": "RX9", "score": 11.0}, {"ruling": "RX4", "score": 7.0}, {"ruling": "RX5", "score": 5.0}]
+
+
+def _section_rows(ids=None):
+    files = {"RX2": _ruling_row(2)["file_name"], "RX3": _ruling_row(3, section="70", act="O")["file_name"],
+             "RX4": "nessun_nome.pdf", "RX5": _ruling_row(5)["file_name"], "RX9": _ruling_row(9)["file_name"]}
+    texts = {"RX2": ISSUE_TEXT, "RX3": INADMISSIBLE_TEXT, "RX4": ISSUE_TEXT,
+             "RX5": ISSUE_TEXT.replace("vettore", "spedizioniere"), "RX9": ISSUE_TEXT}
+    out = []
+    for rid in ids or list(files):
+        if rid in files:
+            out.append({"ruling": rid, "file_name": files[rid], "name": "", "date_enacted": None,
+                        "section": f"{rid}-1", "section_name": "1", "heading": "", "plain_text": texts[rid]})
+    return out
+
+
+def _merged(ids=("RX3", "RX9", "RX2", "RX4", "RX5"), exclude=("RX9",)):
+    return RI.merge_channels({"words": {r: 1.0 - i / 10 for i, r in enumerate(ids)}}, exclude)[0]
 
 
 def _verified():
@@ -210,23 +222,23 @@ def test_on_the_chosen_path_the_chosen_titles_and_the_lawyers_words(monkeypatch)
     assert "buona" in q.split() and "risarcimento" in q.split() and "perdita" in q.split()
 
 
-def test_candidates_one_per_ruling_kept_and_unparsed_out_an_inadmissibility_order_last():
-    cands, counts = RI.candidates(_search_rows(), ["RX9"], LABEL, 4)
+def test_candidates_kept_and_unparsed_out_an_inadmissibility_order_last():
+    merged = _merged()
+    cands, counts = RI.candidates(merged, _section_rows(), LABEL, 4, RI._stems("vettore merce"))
     assert [c["id"] for c in cands] == ["RX2", "RX5", "RX3"]
-    assert counts == {"sections": 6, "rulings": 5, "excluded": 1, "unparsed": 1, "inadmissible_last": 1,
-                      "no_sentence": 0}
+    assert counts["unparsed"] == 1 and counts["inadmissible_last"] == 1 and counts["read"] == 4
     assert cands[-1]["inadmissible_only"] and cands[0]["numbered"][1].startswith("La responsabilità del vettore")
-    assert cands[0]["section"] == "SY2"                         # its best section only
 
 
-def test_a_demoted_ruling_that_decides_is_not_ranked_last():
-    row = dict(_ruling_row(6, act="O"), plain_text=ISSUE_TEXT, score=20.0, section="SY6")
-    cands, _ = RI.candidates([row] + _search_rows()[:1], [], LABEL, 4)
-    assert [c["id"] for c in cands] == ["RX6", "RX2"] and not cands[0]["inadmissible_only"]
+def test_an_order_that_states_a_principle_is_not_ranked_last():
+    rows = [{**_section_rows(["RX3"])[0], "plain_text": INADMISSIBLE_TEXT + " Il ricorso va dichiarato inammissibile, "
+             "ma si enuncia il seguente principio di diritto sul vettore."}] + _section_rows(["RX2"])
+    cands, _ = RI.candidates(_merged(("RX3", "RX2"), ()), rows, LABEL, 4, set())
+    assert [c["id"] for c in cands] == ["RX3", "RX2"] and not cands[0]["inadmissible_only"]
 
 
 def test_the_reply_read_at_most_two_rulings_and_three_sentences():
-    cands, _ = RI.candidates(_search_rows(), ["RX9"], LABEL, 4)
+    cands, _ = RI.candidates(_merged(), _section_rows(), LABEL, 4, set())
     got, invalid = RI.picks({"pronunce": [{"pronuncia": "D1", "frasi": ["P3", "P2", "P2", "P9"]},
                                           {"pronuncia": "D7", "frasi": ["P1"]},
                                           {"pronuncia": "D2", "frasi": ["P1", "P2", "P3", "P4"]},
@@ -256,6 +268,10 @@ def _check(*answers):
     return seen, call
 
 
+def _no_meaning(text, k):
+    return [], []
+
+
 def test_on_the_issue_searched_one_call_then_the_check_and_the_kept_joined(monkeypatch, logs):
     _on(monkeypatch, RI.FLAG, R.FLAG)
     st = _issue_state()
@@ -264,7 +280,7 @@ def test_on_the_issue_searched_one_call_then_the_check_and_the_kept_joined(monke
                                            {"pronuncia": "D2", "frasi": ["P2"]}]})
     checks, check = _check("sì", "no")
     log = RI.attach(st, _verified(), "Caso.", search=lambda q, n: queries.append((q, n)) or _search_rows(), call=call,
-                    check_call=check)
+                    check_call=check, meaning=_no_meaning, read_sections=_section_rows)
     assert queries and queries[0][1] == RI.FETCH_SECTIONS and "vettore" in queries[0][0]
     assert len(seen) == 1 and seen[0][0] == RI.SYSTEM and "QUESTIONE: responsabilità del vettore" in seen[0][1]
     assert "PRONUNCIA [D1] — Cass. pen., Sez. 5, n. 2/2024" in seen[0][1] and seen[0][2] == RI.CALL_TOKENS
@@ -273,8 +289,7 @@ def test_on_the_issue_searched_one_call_then_the_check_and_the_kept_joined(monke
     assert [r["id"] for r in kept] == ["RX9", "RX2"] and kept[1]["channel"] == RI.CHANNEL
     assert kept[1]["frase"] == "S1" and kept[1]["issue"].startswith("responsabilità del vettore")
     one = log["outcomes"][0]
-    assert one["to_writer"] == ["Cass. pen., Sez. 5, n. 2/2024 (04.03.2024)"] or one["to_writer"][0].startswith(
-        "Cass. pen., Sez. 5, n. 2/2024")
+    assert one["to_writer"][0].startswith("Cass. pen., Sez. 5, n. 2/2024")
     assert one["found"]["excluded"] == 1 and len(one["sent"]) == 3 and one["tokens_in"] > 0
     assert st[RI.STATE_KEY] is log and any(e == RI.EVENT for e, _ in logs)
 
@@ -284,7 +299,7 @@ def test_on_no_principle_no_passage_and_the_rubrica_filter_never_applies(monkeyp
     st = _issue_state()
     seen, call = _issue_call({"pronunce": []})
     log = RI.attach(st, _verified(), "Caso.", search=lambda q, n: _search_rows(), call=call,
-                    check_call=lambda m, t: 1 / 0)
+                    check_call=lambda m, t: 1 / 0, meaning=_no_meaning, read_sections=_section_rows)
     assert log["outcomes"][0]["why"] == "nessun principio" and log["check"]["calls"] == 0
     assert [r["id"] for r in st["rulings_record"]["kept"]] == ["RX9"]
     # the spedizioniere ruling never names the rubrica's head noun, yet it is sent: no rubrica filter on the channel
@@ -294,9 +309,11 @@ def test_on_no_principle_no_passage_and_the_rubrica_filter_never_applies(monkeyp
 def test_on_a_failed_search_or_call_is_logged_and_nothing_is_added(monkeypatch):
     _on(monkeypatch, RI.FLAG, R.FLAG)
     st = _issue_state()
-    log = RI.attach(st, _verified(), "Caso.")          # conftest: the default search refuses
+    st["analysis"].pop(RI.MAP_SIMS_KEY, None)
+    log = RI.attach(st, _verified(), "Caso.")          # conftest: every default search refuses
     assert log["outcomes"][0]["why"] == "ricerca fallita" and len(st["rulings_record"]["kept"]) == 1
-    log = RI.attach(st, _verified(), "Caso.", search=lambda q, n: _search_rows())      # the default call refuses
+    log = RI.attach(st, _verified(), "Caso.", search=lambda q, n: _search_rows(), meaning=_no_meaning,
+                    read_sections=_section_rows)         # the default call refuses
     assert log["outcomes"][0]["why"] == "chiamata fallita"
 
 

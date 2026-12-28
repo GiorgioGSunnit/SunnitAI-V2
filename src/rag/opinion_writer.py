@@ -4673,8 +4673,12 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     plan_checked: Dict[str, Any] = {}   # 79.19.40.59 (part 5, WRITER_PLAN): a section per outcome, one re-ask
     rewrites59 = writer_plan.skipped() if plan59 else []
     if plan59 and claims is None and raw.strip():
-        plan_checked = writer_plan.run_check(plan59, raw, messages, limit, call or _default_call)
+        from . import rulings_by_issue          # 79.19.40.78 (part 4): the passages «sulla questione» given
+        supplied = rulings_by_issue.supplied(texts)
+        plan_checked = writer_plan.run_check(plan59, raw, messages, limit, call or _default_call,
+                                             **({"issue": supplied} if supplied else {}))
         raw = plan_checked["raw"]
+        rulings_by_issue.log_unused(state, plan_checked, supplied)
     from . import must_use              # 79.19.40.50 (WRITER_MUST_USE): the required articles, one rewrite at most
     # 79.19.40.54 (WRITER_LINE_HOLDS): the client's line opens the main-line section -- the same one rewrite
     # 79.19.40.56 (REMEDY_BY_STAGE): and the remedy's section -- the same one rewrite

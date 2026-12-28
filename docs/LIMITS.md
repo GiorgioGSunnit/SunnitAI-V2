@@ -913,6 +913,28 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **The issue channel, as it should work (79.19.40.78; under RULINGS_BY_ISSUE, no new switch).**
+  - **The ruling's structure is read from its words.** The graph keeps no field that says which part of a ruling is
+    the facts and which the reasoning in law: a ruling's sections are cut by the generic parser (headings, chunks of
+    MAX_SECTION_CHARS), and only `name`, `titolo_articolo` and the text are there. A section counts as «in diritto» when
+    its name or heading, or its text, holds «CONSIDERATO IN DIRITTO», «MOTIVI DELLA DECISIONE», «RAGIONI DELLA
+    DECISIONE» or «IN DIRITTO» (capitals, or the capitalised form); then only what follows the heading is read. A
+    section whose heading words were lost in the parse, or a ruling with no such heading (most ordinanze), is unmarked:
+    its sections are then ranked by the issue's words alone. Not checked on the corpus: no server was run.
+  - **«States a principle in law» is told by words, not by structure.** A section states one when a sentence passes the
+    rulings' rule patterns with no procedural marker and no word of inadmissibility, or names a «principio di diritto».
+    An order that explains in law why the appeal is inadmissible can pass the patterns and is then not ranked last; an
+    order whose reasoning uses no pattern word is ranked last though it decides.
+  - **The map's channel is the case's, not the outcome's.** The map's own similar rulings (by meaning, on the whole case)
+    join every outcome's candidates with their similarity; each channel is scaled to its own best, so each channel's
+    top ruling scores 1.0 and ties are broken by id. Only the 10 best merged rulings are read.
+  - **Parallel calls need a parallel model server.** The outcomes' jobs run up to 4 at once (the fit check's
+    `concurrency`; one under SEQUENTIAL_JUDGES). If the model server serves one request at a time, only the searches
+    gain.
+  - **An unused passage costs a whole re-ask.** It joins writer_plan's single re-ask, so with WRITER_PLAN off nothing is
+    re-asked (the passages are still given). When it is the only gap, the re-ask is one more full writer call. «Cited»
+    means the outcome's section cites the ruling's number and year; a section that uses the principle without the
+    number counts as not cited.
 - **Rulings by issue, the passage by the model, every outcome article searched (79.19.40.77; RULINGS_BY_ISSUE,
   RULINGS_PASSAGE_BY_MODEL, RULINGS_ALL_OUTCOMES, RULINGS_LOG_WHOLE new, off).**
   - **The issue is only as good as its words.** The query is the content words of the central issue, the grading

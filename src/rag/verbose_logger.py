@@ -43,7 +43,8 @@ JSON_EVENTS = {"client_position", "client_position_opponent_action", "articles_i
 # one reads found, shortlisted, with a sentence, after pertinence, after each filter, after the check, to the writer, and
 # by which channel. Off: printed as before.
 RULINGS_EVENTS = {"rulings_for_record", "rulings_filters", "rulings_check", "passage_by_numbers", "rulings_funnel",
-                  "rulings_rescued", "rulings_by_issue", "rulings_by_article", "rulings_all_outcomes"}
+                  "rulings_rescued", "rulings_by_issue", "rulings_by_article", "rulings_all_outcomes",
+                  "rulings_issue_unused"}                                                    # 79.19.40.78 (part 4)
 
 
 def _rulings_whole(event: str) -> bool:

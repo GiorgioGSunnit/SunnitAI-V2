@@ -106,6 +106,8 @@ def _rulings_by_issue_without_graph_or_model(monkeypatch):
         raise RuntimeError("no graph or model in the tests")
     monkeypatch.setattr(rulings_by_issue, "default_search", refuse)
     monkeypatch.setattr(rulings_by_issue, "default_call", refuse)
+    monkeypatch.setattr(rulings_by_issue, "default_meaning", refuse)       # 79.19.40.78 (parts 1, 2)
+    monkeypatch.setattr(rulings_by_issue, "default_sections", refuse)
 
 
 @pytest.fixture(autouse=True)
