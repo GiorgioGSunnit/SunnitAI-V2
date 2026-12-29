@@ -111,6 +111,17 @@ def _rulings_by_issue_without_graph_or_model(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _writer_model_without_endpoint(monkeypatch):
+    """79.19.40.79: no test reaches the writer's second endpoint (src/rag/writer_model.post): with WRITER_MODEL_SEPARATE
+    on and no fake, the call fails twice and the writer falls back to the default model. A test of the call fakes it."""
+    from src.rag import writer_model
+
+    def refuse(*args, **kwargs):
+        raise writer_model.EndpointError("no endpoint in the tests")
+    monkeypatch.setattr(writer_model, "post", refuse)
+
+
+@pytest.fixture(autouse=True)
 def _corpus_names_unknown(monkeypatch):
     """v79.9 (B2): no test reads the graph's document names -- unknown, so no missing-laws line, unless a test sets them
     (corpus_laws.set_names, or missing_laws(ctx, known))."""

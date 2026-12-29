@@ -129,6 +129,7 @@ def build(state: Optional[Dict[str, Any]], answer: str) -> Dict[str, Any]:
            "writer_plan": state.get("writer_plan"), "writer_call": state.get("writer_call"),
            **({"fit_passage": fit_passage.diagnostic(state, answer)} if fit_passage.enabled() else {}),   # .66
            **build_68(state),                                                  # 79.19.40.68
+           **({"writer_model": state.get("writer_model")} if "writer_model" in state else {}),     # 79.19.40.79
            "final_text": str(answer or "")}
     return json.loads(json.dumps(rec, ensure_ascii=False, default=str))
 

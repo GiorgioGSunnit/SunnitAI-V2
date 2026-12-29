@@ -913,6 +913,21 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **A separate model for the writer call (79.19.40.79; WRITER_MODEL_SEPARATE, default off).**
+  - **Only the writer's own calls move**: the main call (and its retry for length), the plan's single re-ask and the
+    line-match re-ask, while `write()` routes `opinion_writer._default_call`. The other side's section, the claims
+    path's prose, the WRITER_MUST_USE / WRITER_LINE_HOLDS / REMEDY_BY_STAGE rewrite and the SECONDARY_ARGUED addendum
+    write opinion text and stay on the default model; so do the act writer, the follow-ups and the article answer.
+  - **The prompt is trimmed for the default model's context** (`writer_context`, unchanged): a second model with a
+    smaller context can refuse the prompt; that is an HTTP error, retried once, then the default model writes.
+  - **One retry, then the default model for the rest of the answer**: a slow endpoint costs up to two timeouts
+    (`WRITER_LLM_TIMEOUT_S`, default 240 s each) before the fallback. The retry is the same request.
+  - **The allowed-host guard compares host names only**: the same host on another port or scheme passes; a name and
+    its IP address are different hosts.
+  - **The reply's reasoning is dropped as today** (a `<think>` block in the text; a `reasoning` / `reasoning_content`
+    field is never read). A model that writes its reasoning as plain prose without a block keeps it in the text.
+  - **Nothing on the second model is deterministic but temperature 0**: no seed is sent unless WRITER_LLM_EXTRA_BODY
+    gives one, so two runs of the same prompt can differ.
 - **The issue channel, as it should work (79.19.40.78; under RULINGS_BY_ISSUE, no new switch).**
   - **The ruling's structure is read from its words.** The graph keeps no field that says which part of a ruling is
     the facts and which the reasoning in law: a ruling's sections are cut by the generic parser (headings, chunks of

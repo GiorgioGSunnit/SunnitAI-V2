@@ -90,6 +90,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from . import claims_first, deterministic_calls, feature_flags
 from . import suffixes_full as _suffixes_full
+from . import writer_model      # 79.19.40.79 (WRITER_MODEL_SEPARATE): said once at start-up
 
 logger = logging.getLogger(__name__)
 
@@ -807,6 +808,8 @@ def _default_call(messages: List[Any], max_tokens: int) -> str:
     WRITER_THINKING false -- thinking not asked (LLM_THINKING=per_call's body: off)."""
     from . import defensive_generation as dg
     from .lawyer_method import thinking_supported
+    if writer_model.routed():           # 79.19.40.79 (WRITER_MODEL_SEPARATE): the writer's own calls, the second model
+        return writer_model.call(messages, max_tokens, _default_call)
     think = thinking_supported() and writer_thinking()
     return dg._call_chat(messages, max_tokens=max_tokens, **({"thinking": True} if think else {}),
                          **deterministic_calls.sampling())
@@ -4591,7 +4594,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     messages = [SystemMessage(content=system), HumanMessage(content=human)]
     from . import answer_messages, legal_check      # 79.19.40.68: the messages saved (RUN_RECORD); F's material kept
     answer_messages.begin(state)
-    answer_messages.add(state, "writer", messages, "main")
+    writer_model.begin(state)           # 79.19.40.79 (WRITER_MODEL_SEPARATE): the answer's record; off: nothing
+    answer_messages.add(state, "writer", messages, "main", **writer_model.prompt_model())
     legal_check.keep_material(state, given, list(rows or []) + extra, records, plan59)
     raw, error = "", ""
     material_chars = sum(int(t.get("chars") or 0) for t in texts)
@@ -4619,6 +4623,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         raw, error = claims.pop("raw"), claims.pop("error")
         ctx["why"] = writer_context.WHY_CLAIMS
     else:
+        writer_model.route(writer_model.MAIN)       # 79.19.40.79: the main call (and its retry for length)
         if fp_on:                       # 79.19.40.66 (WRITER_FIT_PASSAGE): what the prompt holds, for the diagnostic
             fit_passage.given(state, texts, plan59)
         try:
@@ -4635,7 +4640,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                 ctx["retried"] = True
                 ctx["retry_budget"] = writer_context.retry_budget(ctx["budget"])
                 messages = [SystemMessage(content=system), HumanMessage(content=human)]
-                answer_messages.add(state, "writer", messages, "length_retry")     # 79.19.40.68
+                answer_messages.add(state, "writer", messages, "length_retry",     # 79.19.40.68
+                                    **writer_model.prompt_model())
                 if fp_on:               # 79.19.40.66: the retry's prompt
                     fit_passage.given(state, texts, plan59)
                 if [m.content for m in messages] == [m.content for m in before_retry]:
@@ -4668,6 +4674,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     line_check: Optional[Dict[str, Any]] = None     # 79.19.40.33 (part 2): WRITER_LINE_MATCH, the single call's draft
     if line_match_on() and claims is None and raw.strip() and not state.get("no_lead_exposure") and plan_line(verified) \
             and not form:
+        writer_model.route(writer_model.REASK, "line_match")   # 79.19.40.79: the line-match re-ask
         raw, cut, seen, line_check = rematch_line(returned, raw, cut, seen, plan_line(verified), given, messages,
                                                   limit, call)
     plan_checked: Dict[str, Any] = {}   # 79.19.40.59 (part 5, WRITER_PLAN): a section per outcome, one re-ask
@@ -4675,10 +4682,12 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     if plan59 and claims is None and raw.strip():
         from . import rulings_by_issue          # 79.19.40.78 (part 4): the passages «sulla questione» given
         supplied = rulings_by_issue.supplied(texts)
+        writer_model.route(writer_model.REASK, "plan")         # 79.19.40.79: the plan's single re-ask
         plan_checked = writer_plan.run_check(plan59, raw, messages, limit, call or _default_call,
                                              **({"issue": supplied} if supplied else {}))
         raw = plan_checked["raw"]
         rulings_by_issue.log_unused(state, plan_checked, supplied)
+    writer_model.unroute()              # 79.19.40.79: no later call routed
     from . import must_use              # 79.19.40.50 (WRITER_MUST_USE): the required articles, one rewrite at most
     # 79.19.40.54 (WRITER_LINE_HOLDS): the client's line opens the main-line section -- the same one rewrite
     # 79.19.40.56 (REMEDY_BY_STAGE): and the remedy's section -- the same one rewrite
@@ -4849,6 +4858,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
            "seconds": round(time.time() - t0, 1), "error": error, "prompt_chars": len(system) + len(human),
            "max_tokens": limit, "material_chars": material_chars, "omitted": omitted, "call_s": call_s}
     out["call_reply"] = seen            # 79.19.40.30 (part 1a): finish_reason, max_tokens as sent, tokens in and out
+    if isinstance(state.get(writer_model.STATE_KEY), dict):     # 79.19.40.79 (WRITER_MODEL_SEPARATE): its calls
+        out["writer_model"] = state[writer_model.STATE_KEY]
     out["coverage"] = out_cover         # 79.19.40.30 (part 2)
     if case_given:                      # 79.19.40.31 (part 4)
         out["rulings_use"] = use

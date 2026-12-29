@@ -48,13 +48,17 @@ def begin(state: Dict[str, Any]) -> None:
         state[KEY] = {"answer": len(state.get("history") or []), "writer": [], "legal_check": []}
 
 
-def add(state: Dict[str, Any], kind: str, messages: Sequence[Any], call: str = "main") -> Optional[Dict[str, Any]]:
-    """One call's messages saved (kind «writer» or «legal_check»); its {call, sha256, chars} in the state's summary."""
+def add(state: Dict[str, Any], kind: str, messages: Sequence[Any], call: str = "main",
+        model: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """One call's messages saved (kind «writer» or «legal_check»); its {call, sha256, chars} in the state's summary.
+    79.19.40.79 (WRITER_MODEL_SEPARATE): model -- the model the call goes to, kept as «model» (None: no key)."""
     if not enabled() or not isinstance(state, dict) or kind not in KINDS:
         return None
     try:
         msgs = as_json(messages)
         entry = {"call": call, "sha256": sha256(msgs), "chars": sum(len(m["content"]) for m in msgs)}
+        if model is not None:
+            entry["model"] = model
         summary = state.get(KEY) if isinstance(state.get(KEY), dict) else None
         if summary is None:
             begin(state)

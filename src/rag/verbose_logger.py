@@ -38,7 +38,8 @@ JSON_EVENTS = {"client_position", "client_position_opponent_action", "articles_i
                "sentences", "judging_fixed", "judging_unjudged", "writer_call",         # 79.19.40.60's own
                "run_record",                                                            # 79.19.40.62 (RUN_RECORD)
                # 79.19.40.70: the line-choice slice's events whole (the k1 run's plans were cut at 100 characters)
-               "line_wide", "line_choice", "client_line", "client_line_log_only", "intervals", "line_hint_departure"}
+               "line_wide", "line_choice", "client_line", "client_line_log_only", "intervals", "line_hint_departure",
+               "writer_model", "writer_fallback"}                                       # 79.19.40.79
 # 79.19.40.77 (part 4): with RULINGS_LOG_WHOLE on, the rulings' events printed as JSON_EVENTS are, whole -- per article
 # one reads found, shortlisted, with a sentence, after pertinence, after each filter, after the check, to the writer, and
 # by which channel. Off: printed as before.
