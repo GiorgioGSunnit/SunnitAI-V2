@@ -1313,6 +1313,8 @@ def side_line(state: Dict[str, Any]) -> str:
         shown = ROLE_NOUN_SHOWN.format(noun=client)
     else:
         shown = party_names.label(client, "") if hasattr(party_names, "label") else client
+    from . import header_clean          # 79.19.40.80 (5b, HEADER_CLEAN): «per Tizia e Caia»; off: as given
+    shown = header_clean.name(shown)
     pos = rec.get("position")
     words = side_words(str(pos or ""), str(rec.get("area") or AREA_UNKNOWN), rec.get("stands_with"))
     if not words:

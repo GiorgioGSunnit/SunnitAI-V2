@@ -84,6 +84,17 @@ QUERY = ("CALL db.index.fulltext.queryNodes('section_fulltext', $q, {limit: $fet
          "RETURN d.id AS ruling, d.file_name AS file_name, d.name AS name, toString(d.date_enacted) AS date_enacted, "
          "node.id AS section, node.plain_text AS plain_text, score ORDER BY score DESC, ruling, section LIMIT $fetch")
 
+# 79.19.40.80 (7, RULINGS_QUERY_PER_ARTICLE, default off): the searches of each outcome article (the map's search by
+# meaning and the words' full-text) run on that article's own query -- its rubrica plus the frame's issues that mention
+# it (a central issue or the frame's institute sharing a content stem with the rubrica, of the article's code when the
+# issue names one); the issue the call reads, the caps and the worker limit unchanged. Logged rulings_issue_query.
+PER_ARTICLE_FLAG = "RULINGS_QUERY_PER_ARTICLE"
+QUERY_EVENT = "rulings_issue_query"
+# 79.19.40.80 (8, RULINGS_PASSAGE_CHARS, a setting): the cap of an issue passage as the writer reads it -- unset:
+# rulings.principio as before (PRINCIPIO_CHARS, cut at a word); set: that many characters, cut at a sentence end when
+# one falls inside the cap, else at a word
+PASSAGE_CHARS_SETTING = "RULINGS_PASSAGE_CHARS"
+
 # the call (bozza)
 SYSTEM = (
     "Sei un avvocato italiano. Ricevi un esito del parere (l'articolo su cui si fonda), la QUESTIONE su cui quell'esito "
@@ -572,6 +583,71 @@ def workers(n: int) -> int:
     return deterministic_calls.workers(max(1, min(limit, n)))
 
 
+def per_article() -> bool:
+    from . import feature_flags
+    return feature_flags.enabled(PER_ARTICLE_FLAG)
+
+
+def article_query(state: Dict[str, Any], label: str) -> Dict[str, Any]:
+    """79.19.40.80 (7): {rubrica, issues, text} -- the article's rubrica and the frame's issues that mention it."""
+    rec = ((state or {}).get("records") or {}).get(label) or {}
+    rubrica = _plain(rec.get("rubrica"))
+    code = str(_key(label)[1] or "").lower() if _key(label) else ""
+    stems = _stems(rubrica)
+    issues: List[str] = []
+    frame = ((state or {}).get("analysis") or {}).get("frame") or {}
+    found = [(c.get("nome"), c.get("codice")) if isinstance(c, dict) else (c, "")
+             for c in frame.get("central_issue_candidates") or []]
+    try:
+        from . import case_frame
+        held = case_frame.held(state)
+        ist = (case_frame._frame(held) if held else {}).get("istituto")
+        found.append((ist.get("testo") if isinstance(ist, dict) else ist, ""))
+    except Exception:           # noqa: BLE001 -- no frame: the central issues
+        logger.debug("rulings_by_issue: no frame institute", exc_info=True)
+    for name, codice in found:
+        text = _plain(name)
+        codice = " ".join(str(codice or "").lower().split())
+        if not text or (codice and code and codice != code) or not (stems & _stems(text)):
+            continue
+        if text not in issues:
+            issues.append(text)
+    words = "; ".join([x for x in [rubrica] if x] + issues)
+    return {"rubrica": rubrica, "issues": issues, "text": words[:ISSUE_CHARS * 2].rstrip(" ;")}
+
+
+def passage_chars() -> Optional[int]:
+    """79.19.40.80 (8): RULINGS_PASSAGE_CHARS, None unset (not a number, or below 1: None, as unset)."""
+    raw = str(os.getenv(PASSAGE_CHARS_SETTING) or "").strip()
+    if not raw:
+        return None
+    try:
+        n = int(raw)
+    except ValueError:
+        return None
+    return n if n > 0 else None
+
+
+_SENTENCE_END_RE = re.compile(r"[.!?…][»\"”)]*(?=\s+[A-ZÀ-Ý«(\"]|\s*$)")
+
+
+def passage_text(text: str) -> str:
+    """79.19.40.80 (8): an issue passage as the writer reads it -- unset: rulings.principio; set: at most that many
+    characters, cut after the last sentence end inside the cap (a «.» of an abbreviation is not one: the next word must
+    open with a capital), else at a word with «…»."""
+    from .rulings import principio
+    cap = passage_chars()
+    if cap is None:
+        return principio(text)
+    t = " ".join(str(text or "").split())
+    if len(t) <= cap:
+        return t
+    ends = [m.end() for m in _SENTENCE_END_RE.finditer(t) if m.end() <= cap]
+    if ends and ends[-1] >= cap // 3:
+        return t[:ends[-1]].rstrip()
+    return principio(t, cap)
+
+
 def outcome_job(state: Dict[str, Any], label: str, case: str, search: Callable, meaning: Callable,
                 read_sections: Callable, call: Callable) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
     """79.19.40.78 (parts 1-3): one outcome article's search and pick call -- (its log entry, its picks as entries).
@@ -585,6 +661,13 @@ def outcome_job(state: Dict[str, Any], label: str, case: str, search: Callable, 
     issue, query = issue_text(parts), query_text(parts)
     one: Dict[str, Any] = {"article": label, "issue": issue, "query": query, "parts": parts}
     meaning_text = issue or _plain(case)[:ISSUE_CHARS * 4]
+    if per_article():                   # 79.19.40.80 (7): this article's own query for both searches
+        aq = article_query(state, label)
+        one["article_query"] = aq
+        _log(QUERY_EVENT, {"article": label, "query": aq["text"], "issues": aq["issues"]})
+        if aq["text"]:
+            meaning_text, query = aq["text"], query_text({"central": [aq["text"]]})
+            one["query"] = query
     if not meaning_text and not query:
         one["why"] = "nessuna questione"
         return one, []
@@ -592,7 +675,8 @@ def outcome_job(state: Dict[str, Any], label: str, case: str, search: Callable, 
     channels: Dict[str, Dict[str, float]] = {}
     errors = []
     if meaning_text:
-        one["meaning_on"] = "questione" if issue else "caso"
+        one["meaning_on"] = "articolo" if one.get("article_query", {}).get("text") else \
+            "questione" if issue else "caso"
         try:
             vector, fulltext = meaning(meaning_text, MEANING_K)
             channels["vector"] = _normalised(vector, "doc_id")

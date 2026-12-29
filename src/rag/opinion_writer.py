@@ -90,6 +90,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from . import claims_first, deterministic_calls, feature_flags
 from . import suffixes_full as _suffixes_full
+from . import post_gentle        # 79.19.40.80 (4, POST_CHECKS_GENTLE)
 from . import writer_model      # 79.19.40.79 (WRITER_MODEL_SEPARATE): said once at start-up
 
 logger = logging.getLogger(__name__)
@@ -1997,8 +1998,9 @@ def article_block(t: Dict[str, Any]) -> str:
         if on_issue:
             q = next((" ".join(str(p.get("questione") or "").split()) for p in on_issue if p.get("questione")), "")
             lead = ISSUE_LEAD.format(issue=q[:ISSUE_LEAD_CHARS].rstrip(" ;")) if q else ISSUE_LEAD_BARE
+            from .rulings_by_issue import passage_text      # 79.19.40.80 (8): RULINGS_PASSAGE_CHARS; unset: principio
             out += f"\n{lead}:\n" + "\n".join(
-                f"- {p.get('estremi') or ''}: «{principio(p['text'])}»" + ruling_ref(p) for p in on_issue)
+                f"- {p.get('estremi') or ''}: «{passage_text(p['text'])}»" + ruling_ref(p) for p in on_issue)
     elif t.get("passages"):
         out += f"\n{PASSAGES_LEAD}:\n" + "\n".join(f"- «{p['text']}»" + ruling_ref(p) for p in t["passages"])
     return out
@@ -3273,7 +3275,7 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
            drop: Sequence[str] = (), caselaw: bool = False,
            established: Optional[Dict[str, Any]] = None,
            keep_cited: Optional[Dict[Any, Any]] = None, protect: Optional[set] = None,
-           record: Optional[Dict[str, Any]] = None) -> Tuple[str, Dict[str, Any]]:
+           record: Optional[Dict[str, Any]] = None, gentle: bool = False) -> Tuple[str, Dict[str, Any]]:
     """The four code checks on the prose: (the text as printed, {"articles_removed": [...], "rulings_stripped": [...],
     "terms_flagged": [...], "terms_unmarked_by_known": [...], "facts_contested": [...]}). v79.19.10 (item 1):
     terms_unmarked_by_known {terms, sentence} -- the terms absent from the rendered section that the known text (the
@@ -3397,6 +3399,11 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                 post_checks.note(log, "articles_removed", post_checks.RECORDED, sentence,
                                  articles=list(dict.fromkeys(outside)))
                 outside = []
+            if outside and gentle:      # 79.19.40.80 (4b, POST_CHECKS_GENTLE): the sentence kept, «[da verificare]»
+                log["articles_removed"].append({"articles": list(dict.fromkeys(outside)), "sentence": sentence[:200],
+                                                "gentle": post_gentle.KEPT})
+                mark_it.append("articles_removed")
+                outside = []
             if outside:
                 log["articles_removed"].append({"articles": list(dict.fromkeys(outside)), "sentence": sentence[:200]})
                 dropped(sentence)
@@ -3426,16 +3433,29 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                 claim = (f"{prior} " if alone else "") + sentence.replace(m.group(0), " ")     # v79.19.35.1
                 if hit and (passages or {}).get(hit) and not grounded(claim, passages[hit]):
                     log["rulings_ungrounded"].append({"estremi": hit, "sentence": sentence[:200]})   # row 138
+                    if gentle:                          # 79.19.40.80 (4a): marked, its bracket or sentence after
+                        return post_gentle.mark(m.group(0))
                     return gone_ruling(m.group(0))      # 79.19.40.35 (part 8b): "" joined the words around it
                 if hit:                     # v79.19.33: a ruling given as a source stays
                     return relabel(m.group(0), hit, log)        # 79.19.40.27 (4b): as the source names it
                 log["rulings_stripped"].append(m.group(0).strip())
+                if gentle:                              # 79.19.40.80 (4a): marked, its bracket or sentence after
+                    return post_gentle.mark(m.group(0))
                 # 79.19.40.35 (part 8b): the sentence's own full stop, when the citation's number took it, given back
                 # (after a word only: a label's «:» or a bracket's opening is no sentence of its own)
                 stop = "." if m.group(0).rstrip().endswith(".") and not sentence[m.end():].strip() and re.search(
                     r"\w$", sentence[:m.start()].rstrip()) else ""
                 return gone_ruling(m.group(0)) + stop
             stripped = _RULING_RE.sub(ruling, stripped)
+            if gentle and post_gentle.GONE in stripped:     # 79.19.40.80 (4a, POST_CHECKS_GENTLE): no hole left
+                soft = post_gentle.gone_out(stripped)
+                changed = inner = True
+                if soft is None:
+                    log["ruling_sentence_removed"].append({"sentence": sentence[:200], "now": "", "gentle": True})
+                    dropped(sentence)
+                    continue
+                stripped = soft
+                n_stripped = len(log["rulings_stripped"]) + len(log["rulings_ungrounded"])
             stripped = _PREPOSITION_GONE_RE.sub("", stripped)     # 79.19.40.26 (1c): «da Corte cost. …» -- «da» too
             stripped = filler_brackets_out(stripped)                # 79.19.40.27 (4c): «(prima )» never left
             stripped = ruling_brackets(stripped, rulings, log)      # 79.19.40.35 (8c): no half citation left
@@ -4446,6 +4466,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     iv_block = intervals.block(state)                       # INTERVALS_COMPUTED
     rules59 += line_choice.writer_rule(state)
     rules59 += chosen_support.rule(state)                   # 79.19.40.72 (3, CHOSEN_SUPPORT): "" off or no choice
+    from . import writer_tidy                               # 79.19.40.80 (2a, 3): "" with WRITER_NO_LETTER and
+    rules59 += writer_tidy.rules(note)                      # WRITER_NO_CLIENT_LIST off
     proc_shown = procedural_shown(rendered)                 # 79.19.40.70 (4): «da verificare» after each status
     proc72: Optional[Dict[str, Any]] = None                 # 79.19.40.72 (4, PROCEDURAL_NOTE): the table items out
     if procedure_out.enabled() and (rendered or "").strip():
@@ -4683,8 +4705,10 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         from . import rulings_by_issue          # 79.19.40.78 (part 4): the passages «sulla questione» given
         supplied = rulings_by_issue.supplied(texts)
         writer_model.route(writer_model.REASK, "plan")         # 79.19.40.79: the plan's single re-ask
+        from . import note_reask                # 79.19.40.80 (9, NOTE_REASK): the note given, its articles checked
         plan_checked = writer_plan.run_check(plan59, raw, messages, limit, call or _default_call,
-                                             **({"issue": supplied} if supplied else {}))
+                                             **({"issue": supplied} if supplied else {}),
+                                             **({"note": note} if note_reask.enabled() and note else {}))
         raw = plan_checked["raw"]
         rulings_by_issue.log_unused(state, plan_checked, supplied)
     writer_model.unroute()              # 79.19.40.79: no later call routed
@@ -4700,6 +4724,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     if plan59 and raw.strip():          # 79.19.40.75 (3, PLAN_NOTES_HIDDEN): the plan's notes copied, taken out ("" off)
         from . import plan_notes
         raw, _ = plan_notes.remove(raw)
+    raw = writer_tidy.apply(raw)        # 79.19.40.80 (2b, WRITER_NO_LETTER): no salutation, opening or closing formula
     flagged: List[str] = []
     srcs_of_claims = claims.pop("_srcs", []) if claims is not None else []
     if claims is not None and raw.strip():      # v79.19.30: a legal statement no kept claim holds, marked
@@ -4733,7 +4758,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                        if est59 is not None else None,
                        keep_cited=kept_citations(state),
                        **({"protect": protect} if protect else {}),
-                       **({"record": record73} if record73 is not None else {})) \
+                       **({"record": record73} if record73 is not None else {}),
+                       **({"gentle": True} if post_gentle.applies(state) else {})) \
         if raw.strip() else ("", empty_log())
     if log.get("citations_kept"):       # 79.19.40.68 (C, KEEP_RETRIEVED_CITATIONS): each sentence kept, logged
         _vlog_kept_citations(log["citations_kept"])
@@ -4748,8 +4774,12 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                 post_checks.note(log, "istituti_items_removed", post_checks.RECORDED, x)
         else:
             text, log["istituti_items_removed"] = istituti_items(text, given)      # 79.19.40.38 (part 6c)
+    from . import lists_same_code       # 79.19.40.80 (6, LISTS_SAME_CODE): the plan's articles, for both lists
+    lists_same_code.keep_plan(state, plan59)
     if opening and text:                # 79.19.40.38 (part 4a): the opening naming the institutes
-        text, log["istituti_opening"] = istituti_opening(text, state, given)
+        given_op = lists_same_code.for_opening(text, given, lists_same_code.plan_labels(plan59)) \
+            if lists_same_code.enabled() else given     # 79.19.40.80 (6): the exact articles the body or plan cites
+        text, log["istituti_opening"] = istituti_opening(text, state, given_op)
         from . import request_blueprint     # 79.19.40.52 (part 3, REQUEST_ALL_PARTS): the opinion asked first
         if request_blueprint.opinion_first(((state or {}).get("intake") or {}).get("blueprint")):
             text, moved = istituti_after(text)

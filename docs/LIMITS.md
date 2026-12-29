@@ -913,6 +913,26 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **Small fixes for the separate writer (79.19.40.80; nine items, each off by default).**
+  - **The neutral note covers the lawyer's chosen articles only** (PLAN_NOTE_NEUTRAL); an article the step chose is
+    still told «invocata contro l'assistito» when the client resists, and an advancing client keeps its line.
+  - **The letter strip is by patterns** (WRITER_NO_LETTER): a salutation sharing its line with other text («Caro
+    Collega, la clausola …»), an opening sentence with no salutation before it, a signature under the closing formula,
+    a closing formula that is not the last line: all left.
+  - **The client-list line is an instruction only** (WRITER_NO_CLIENT_LIST): a list the writer copies stays.
+  - **Gentle checks need the separate writer's calls with no fallback** (POST_CHECKS_GENTLE). A sentence kept with
+    «[da verificare]» still names an article outside the input; the reader decides.
+  - **The header's role is the frame's word** («ricorrente», «persona offesa») after the name, not a sentence about
+    the side; a name the cleaner does not know («procuratrice speciale di …») stays as given (HEADER_CLEAN).
+  - **Same-code lists read citations as written** (LISTS_SAME_CODE): an article the body names without its code
+    («l'art. 572») counts for no code and leaves the list.
+  - **«Mentions the article» is a shared content stem** between a frame issue and the article's rubrica
+    (RULINGS_QUERY_PER_ARTICLE); an issue worded with no word of the rubrica is not in that article's query. An
+    article with no rubrica and no such issue keeps the case-level query.
+  - **The passage cap cuts at a «.», «!», «?» or «…» followed by a capital** (RULINGS_PASSAGE_CHARS); an
+    abbreviation followed by a capitalised name («Cass. Sez.») can be read as a sentence end.
+  - **The note's articles are every article the note names** (NOTE_REASK), including one the note says yields to
+    another; the writer may answer it in one sentence.
 - **A separate model for the writer call (79.19.40.79; WRITER_MODEL_SEPARATE, default off).**
   - **Only the writer's own calls move**: the main call (and its retry for length), the plan's single re-ask and the
     line-match re-ask, while `write()` routes `opinion_writer._default_call`. The other side's section, the claims

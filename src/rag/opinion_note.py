@@ -157,6 +157,9 @@ def apply(text: str, state: Dict[str, Any], log: Optional[Dict[str, Any]] = None
     lines = state_lines(state)
     given = list((state.get("opinion_writer") or {}).get("articles") or [])
     articles = cited(text, given)
+    from . import lists_same_code       # 79.19.40.80 (6, LISTS_SAME_CODE): only what the body or the plan cites
+    if lists_same_code.enabled():
+        lines, articles = lists_same_code.for_closing(lines, articles, text, state)
     rubriche = names(state, [a for _, a in lines] + articles)
     end = closing(lines, articles, rubriche)
     side, named = party(state)

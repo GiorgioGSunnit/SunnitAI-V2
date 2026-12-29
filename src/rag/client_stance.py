@@ -69,6 +69,13 @@ ADVANCES_LINE = ("L'assistito invoca questa norma contro {controparte}: i requis
 RESISTS_LINE = ("Questa norma è invocata contro l'assistito: la prova dei requisiti spetta a chi la invoca; "  # «bozza»
                 "l'assistito ne contesta i requisiti e oppone le eccezioni.")
 COUNTERPARTY_DEFAULT = "la controparte"                                                              # «bozza»
+# 79.19.40.80 (1, PLAN_NOTE_NEUTRAL, default off): an article the lawyer chose on the card (line_choice.chosen) gets,
+# in place of RESISTS_LINE, a note that leaves the side to the facts -- the client may rely on the chosen article (the
+# company invoking art. 1456 c.c.), where «invocata contro l'assistito» is false. Other articles: unchanged.
+NEUTRAL_FLAG = "PLAN_NOTE_NEUTRAL"
+NEUTRAL_LINE = ("Norma indicata dal difensore. Stabilisci dai fatti se l'assistito la invoca o la subisce, e scrivi "  # «bozza»
+                "di conseguenza: chi la invoca ne prova i requisiti, chi la subisce li contesta e oppone le eccezioni.")
+NEUTRAL = "neutra (scelta dal difensore)"   # (log) the outcome's line
 PLAN_PREFIX = "- chi invoca la norma: {line}"                                                       # «bozza»
 HEADER_ADVANCES = "Il parere è scritto per {client}, che fa valere la pretesa o l'accusa."           # «bozza»
 HEADER_RESISTS = "Il parere è scritto per {client}, che resiste alla pretesa o all'accusa."           # «bozza»
@@ -250,6 +257,23 @@ def line_for(stance: Dict[str, Any], state: Dict[str, Any]) -> str:
     return RESISTS_LINE
 
 
+def neutral_for(outcome: Dict[str, Any], state: Dict[str, Any]) -> bool:
+    """79.19.40.80 (1): PLAN_NOTE_NEUTRAL on and the outcome's article one the lawyer chose on the card (phase B)."""
+    from . import feature_flags
+    if not feature_flags.enabled(NEUTRAL_FLAG):
+        return False
+    from . import line_choice
+    from .interactive_flow import _key, _parse_label
+    chosen = line_choice.chosen(state).get("articles") or []
+    lead = str(outcome.get("lead") or "")
+    if not lead or not chosen:
+        return False
+    try:
+        return _key(_parse_label(lead)) in {_key(_parse_label(str(a))) for a in chosen}
+    except Exception:           # noqa: BLE001 -- a label that does not parse: no match
+        return False
+
+
 def on_plan(plan: Optional[Dict[str, Any]], state: Dict[str, Any]) -> None:
     """Each outcome its stance line (PLAN_KEY); none with no verified stance or for the client's own defence."""
     if not plan or not enabled():
@@ -263,6 +287,10 @@ def on_plan(plan: Optional[Dict[str, Any]], state: Dict[str, Any]) -> None:
             lines.append({"lead": str(o.get("lead") or ""), "line": "", "why": DEFENCE})
             continue
         o[PLAN_KEY] = line_for(stance, state)
+        if o[PLAN_KEY] == RESISTS_LINE and neutral_for(o, state):      # 79.19.40.80 (1, PLAN_NOTE_NEUTRAL)
+            o[PLAN_KEY] = NEUTRAL_LINE
+            lines.append({"lead": str(o.get("lead") or ""), "line": NEUTRAL})
+            continue
         lines.append({"lead": str(o.get("lead") or ""), "line": stance["valore"]})
     _log({"where": "plan", "stance": (stance or {}).get("valore") or "", "outcomes": lines})
 
@@ -284,11 +312,12 @@ def header(state: Dict[str, Any]) -> Optional[str]:
     client = _client(state)
     if not client:
         return None
-    from . import party_names
+    from . import header_clean, party_names
     shown = party_names.label(client, "") or client
+    shown = header_clean.name(shown)    # 79.19.40.80 (5b, HEADER_CLEAN): «per i genitori di Caio»; off: as given
     stance = verified(state)
-    if stance is None:
-        return HEADER_NONE.format(client=shown)
+    if stance is None:                  # 79.19.40.80 (5a): the frame's role after the name, when it gives one
+        return header_clean.with_role(HEADER_NONE.format(client=shown), shown, state)
     return (HEADER_ADVANCES if stance["valore"] == ADVANCES else HEADER_RESISTS).format(client=shown)
 
 

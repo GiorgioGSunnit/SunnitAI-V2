@@ -39,13 +39,15 @@ JSON_EVENTS = {"client_position", "client_position_opponent_action", "articles_i
                "run_record",                                                            # 79.19.40.62 (RUN_RECORD)
                # 79.19.40.70: the line-choice slice's events whole (the k1 run's plans were cut at 100 characters)
                "line_wide", "line_choice", "client_line", "client_line_log_only", "intervals", "line_hint_departure",
-               "writer_model", "writer_fallback"}                                       # 79.19.40.79
+               "writer_model", "writer_fallback",                                       # 79.19.40.79
+               "writer_letter_stripped", "lists_same_code", "note_reask"}               # 79.19.40.80
 # 79.19.40.77 (part 4): with RULINGS_LOG_WHOLE on, the rulings' events printed as JSON_EVENTS are, whole -- per article
 # one reads found, shortlisted, with a sentence, after pertinence, after each filter, after the check, to the writer, and
 # by which channel. Off: printed as before.
 RULINGS_EVENTS = {"rulings_for_record", "rulings_filters", "rulings_check", "passage_by_numbers", "rulings_funnel",
                   "rulings_rescued", "rulings_by_issue", "rulings_by_article", "rulings_all_outcomes",
-                  "rulings_issue_unused"}                                                    # 79.19.40.78 (part 4)
+                  "rulings_issue_unused",                                                    # 79.19.40.78 (part 4)
+                  "rulings_issue_query"}                                                     # 79.19.40.80 (7)
 
 
 def _rulings_whole(event: str) -> bool:

@@ -1045,8 +1045,10 @@ def issue_reask(unused: Sequence[Dict[str, Any]], alone: bool) -> str:
 
 def run_check(plan: Optional[Dict[str, Any]], raw: str, messages: List[Any], limit: int,
               call: Callable[[List[Any], int], str],
-              issue: Optional[Dict[str, List[Dict[str, Any]]]] = None) -> Dict[str, Any]:
+              issue: Optional[Dict[str, List[Dict[str, Any]]]] = None, note: Optional[str] = None) -> Dict[str, Any]:
     """{raw, sections_found, reasked}: a section missing -- the whole call once more, naming it; then as written.
+    79.19.40.80 (9, NOTE_REASK): note -- the distinction note the writer received: an article it names that the draft
+    never cites joins the same re-ask (note_reask), or makes it; logged note_reask.
     79.19.40.78 (part 4): issue -- the passages «sulla questione» given, by article: one an outcome's section does not
     cite joins the same re-ask (issue_unused, issue_reask); still unused after it: logged («issue_unused»), the text
     as it is."""
@@ -1074,7 +1076,11 @@ def run_check(plan: Optional[Dict[str, Any]], raw: str, messages: List[Any], lim
     unused = issue_unused(raw, plan, issue)     # 79.19.40.78 (part 4): [] with no passage «sulla questione»
     if issue:
         extra["issue_unused"] = [u["estremi"] for u in unused]
-    if not gaps and not layout and held and first_ok and ranked_ok and not qgaps and not unused:
+    from . import note_reask                    # 79.19.40.80 (9): [] with no note given
+    note_missing = note_reask.missing(raw, note) if note else []
+    if note:
+        extra["note_missing"] = note_missing
+    if not gaps and not layout and held and first_ok and ranked_ok and not qgaps and not unused and not note_missing:
         return {"raw": raw, "sections_found": list(range(1, n + 1)), "reasked": False, **extra}
     from langchain_core.messages import HumanMessage
     ask = reask_text(plan, gaps) if gaps else REASK_LAYOUT if layout else REASK_LAYOUT_CHOSEN if not held else ""
@@ -1092,6 +1098,8 @@ def run_check(plan: Optional[Dict[str, Any]], raw: str, messages: List[Any], lim
         ask = ask + plan_questions.reask(qgaps, alone=not ask)
     if unused:                                  # 79.19.40.78 (part 4)
         ask = ask + issue_reask(unused, alone=not ask)
+    if note_missing:                            # 79.19.40.80 (9)
+        ask = ask + note_reask.reask(note_missing, alone=not ask)
     again = list(messages[:-1]) + [HumanMessage(content=f"{messages[-1].content}\n\n{ask}")]
     try:
         second = str(call(again, limit) or "")
@@ -1114,6 +1122,11 @@ def run_check(plan: Optional[Dict[str, Any]], raw: str, messages: List[Any], lim
     if issue:                                   # 79.19.40.78 (part 4): after the re-ask, as written
         extra.update({"issue_unused": [u["estremi"] for u in issue_unused(out, plan, issue)],
                       "issue_unused_first": [u["estremi"] for u in unused]})
+    if note:                                    # 79.19.40.80 (9): after the re-ask, as written; logged
+        still = note_reask.missing(out, note) if note_missing else []
+        extra.update({"note_missing": still, "note_missing_first": note_missing})
+        if note_missing:
+            note_reask.log(note_missing, True, still)
     return {"raw": out, "sections_found": [k for k in range(1, n + 1) if k not in gaps2], "reasked": True,
             "missing_first": gaps, **({"missing_after": gaps2} if gaps2 else {}), **extra}
 
