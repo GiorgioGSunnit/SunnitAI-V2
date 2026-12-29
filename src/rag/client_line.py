@@ -64,6 +64,10 @@ COURT_RE = re.compile(r"\b(?:tribunale|corte|giudice|t\.?a\.?r\.?|consiglio di s
                       r"ministero|prefett)", re.IGNORECASE)                                         # «bozza»
 WHY_LEFT_OUT = "domanda non posta"
 _QUOTES = str.maketrans({"’": "'", "‘": "'", "`": "'", "“": '"', "”": '"', "«": '"', "»": '"'})
+# 79.19.40.81 (4, CLIENT_JOINT, default off): a reply naming two or more of the parties offered, joined by «e» or a
+# comma («Tizio e Caio», «Tizio, Caio e Sempronio») -- joint clients, the label the names as written; never asked again
+JOINT_FLAG = "CLIENT_JOINT"
+_JOINER_RE = re.compile(r"^\s*(?:,\s*(?:(?:e|ed)\s+)?|(?:e|ed)\s+)$", re.IGNORECASE)
 
 
 def enabled() -> bool:
@@ -369,6 +373,37 @@ def before_prepare(state: Dict[str, Any], numbers: Sequence[int]) -> Optional[Tu
     return "", []
 
 
+def joint_on() -> bool:
+    from . import feature_flags
+    return feature_flags.enabled(JOINT_FLAG)
+
+
+def _span(name: str, message: str) -> Optional[Tuple[int, int]]:
+    """The name's place in the message, its words in order with spaces between (quotes and case folded)."""
+    words = _fold(name).split()
+    if not words:
+        return None
+    m = re.search(r"(?<!\w)" + r"\s+".join(re.escape(w) for w in words) + r"(?!\w)",
+                  str(message or "").translate(_QUOTES).lower())
+    return (m.start(), m.end()) if m else None
+
+
+def joint(message: str, hits: Sequence[str]) -> str:
+    """79.19.40.81 (4): the names as the message writes them («Tizio e Caio») when it names two or more of the parties
+    offered, each whole, nothing but «e», «ed» or a comma between them; "" otherwise (or with CLIENT_JOINT off)."""
+    if not joint_on() or len(hits) < 2:
+        return ""
+    spans = [_span(n, message) for n in hits]
+    if any(x is None for x in spans):
+        return ""
+    spans = sorted(x for x in spans if x is not None)
+    text = str(message or "")
+    for (_, end), (start, _) in zip(spans, spans[1:]):
+        if start < end or not _JOINER_RE.match(text[end:start]):
+            return ""
+    return " ".join(text[spans[0][0]:spans[-1][1]].split())
+
+
 def reply(message: str, state: Dict[str, Any], t0: float) -> Dict[str, Any]:
     """The client named (one of the parties offered) -- set as answered; then the answer, with the lines offered
     (line_choice) or written. Not read: asked once more, then the answer with the client not established."""
@@ -377,10 +412,16 @@ def reply(message: str, state: Dict[str, Any], t0: float) -> Dict[str, Any]:
     q = rec.get("client_question") or {}
     hits = [n for n in q.get("names") or [] if _name_in(n, message)]
     _vlog(EVENT, {"step": "reply", "message": str(message or "")[:300], "hits": hits})
-    if len(hits) != 1 and not rec.get("client_asked"):
+    together = joint(message, hits)     # 79.19.40.81 (4, CLIENT_JOINT): "" off or not joined
+    if together:
+        _vlog(EVENT, {"step": "joint", "nome": together, "names": hits})
+        state.setdefault("answered", {})["parte_assistita"] = together
+        state[KEY] = {"passed": True, "nome": together, "ruolo": "", "frase": "", "sid": "", "why": "",
+                      "how": "avvocato", "joint": list(hits)}
+    elif len(hits) != 1 and not rec.get("client_asked"):
         rec["client_asked"] = 1
         return line_choice.offer_result(state, t0, lead=REASK)
-    if len(hits) == 1:
+    elif len(hits) == 1:
         state.setdefault("answered", {})["parte_assistita"] = hits[0]
         state[KEY] = {"passed": True, "nome": hits[0], "ruolo": "", "frase": "", "sid": "", "why": "",
                       "how": "avvocato"}

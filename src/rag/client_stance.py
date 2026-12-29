@@ -316,8 +316,8 @@ def header(state: Dict[str, Any]) -> Optional[str]:
     shown = party_names.label(client, "") or client
     shown = header_clean.name(shown)    # 79.19.40.80 (5b, HEADER_CLEAN): «per i genitori di Caio»; off: as given
     stance = verified(state)
-    if stance is None:                  # 79.19.40.80 (5a): the frame's role after the name, when it gives one
-        return header_clean.with_role(HEADER_NONE.format(client=shown), shown, state)
+    if stance is None:                  # 79.19.40.81 (3): no role added (79.19.40.80's 5a removed)
+        return HEADER_NONE.format(client=shown)
     return (HEADER_ADVANCES if stance["valore"] == ADVANCES else HEADER_RESISTS).format(client=shown)
 
 

@@ -168,17 +168,17 @@ def test_the_client_as_the_header_names_it(monkeypatch, given, shown):
     assert HC.name(given) == shown
 
 
-def test_the_header_with_no_side_gets_the_frame_s_role(monkeypatch):
+def test_the_header_with_no_side_gets_no_role(monkeypatch):
+    """79.19.40.81 (3): part (a) removed -- the frame's role never added; part (b) still shapes the name."""
     monkeypatch.setattr(CS, "enabled", lambda: True)
     monkeypatch.setattr(CS, "_client", lambda st: "genitori di Caio")
     monkeypatch.setattr(CS, "verified", lambda st: None)
     from src.rag import case_frame
-    monkeypatch.setattr(case_frame, "bound", lambda st, field, *a: "ricorrente" if field == "ruolo" else None)
+    monkeypatch.setattr(case_frame, "bound", lambda st, field, *a: "attore" if field == "ruolo" else None)
     assert CS.header({}) == "Il parere è scritto per genitori di Caio."               # off: as before
     _on(monkeypatch, HC.FLAG)
-    assert CS.header({}) == "Il parere è scritto per i genitori di Caio, ricorrente."
-    monkeypatch.setattr(case_frame, "bound", lambda st, field, *a: "sconosciuto" if field == "ruolo" else None)
-    assert CS.header({}) == "Il parere è scritto per i genitori di Caio."              # no role: as it is
+    assert CS.header({}) == "Il parere è scritto per i genitori di Caio."
+    assert not hasattr(HC, "with_role") and not hasattr(HC, "HEADER_ROLE")
 
 
 # --- 6. LISTS_SAME_CODE ---------------------------------------------------------------------------------------------------
@@ -338,6 +338,6 @@ def test_no_note_or_every_article_mentioned_asks_nothing(logs):
 def test_every_new_string_has_its_copy_row():
     rows = (ROOT / "scripts" / "copy_export.py").read_text(encoding="utf-8")
     for mod, name in (("client_stance", "NEUTRAL_LINE"), ("writer_tidy", "NO_LETTER_RULE"),
-                      ("writer_tidy", "NO_CLIENT_LIST_RULE"), ("header_clean", "HEADER_ROLE"),
+                      ("writer_tidy", "NO_CLIENT_LIST_RULE"),
                       ("note_reask", "REASK_LINE"), ("note_reask", "REASK_ALONE")):
         assert f'("{mod}", "{name}"' in rows

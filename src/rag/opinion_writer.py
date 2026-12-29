@@ -4449,6 +4449,17 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     must = [x for x in fit_feed.must_address(state, given_material, form=bool(form)) if x in given]
     if writer_shelves.active(texts):    # 79.19.40.68 (E): the duty holds the Apply shelf only
         must = [x for x in must if x in writer_shelves.apply_given(texts)]
+    from . import writer_short          # 79.19.40.81 (1, WRITER_PROMPT_SHORT): None off, the form, CLAIMS_FIRST, no file
+    short81: Optional[Dict[str, Any]] = None
+    if writer_short.enabled():
+        if form:
+            writer_short.skipped("writer", writer_short.WHY_FORM)
+        elif claims_first.enabled():
+            writer_short.skipped("writer", writer_short.WHY_CLAIMS)
+        else:
+            short81 = writer_short.load()
+    if short81 is not None:             # 79.19.40.81 (1b): no «Articoli da trattare uno per uno», no duty after
+        must = []
     charged = charged_labels(state)     # 79.19.40.41 (part 2b): only these are charged
     est59: Optional[Dict[str, Any]] = None      # 79.19.40.59 (part 3, FACTS_ESTABLISHED): the case's facts, the results
     est_block = ""
@@ -4494,7 +4505,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         out += f"\n\n{secondary_block}" if secondary_block else ""     # 79.19.40.58 (SECONDARY_ARGUED)
         out += f"\n\n{est_block}" if est_block else ""               # 79.19.40.59 (part 3, FACTS_ESTABLISHED)
         out += f"\n\n{plan_block}" if plan_block else ""             # 79.19.40.59 (part 5, WRITER_PLAN)
-        return out + (f"\n\n{PROCEDURE_HEADING}:\n{PROCEDURE_NONE_WRITER}" if no_procedure else "")
+        out += f"\n\n{PROCEDURE_HEADING}:\n{PROCEDURE_NONE_WRITER}" if no_procedure else ""
+        return writer_short.human(out) if short81 is not None else out      # 79.19.40.81 (1a)
     human = make_human(texts)
     sources = given_rulings(texts)                 # v79.19.33: the checked rulings given as sources
     on_rule_given = [p["estremi"] for t in texts if t.get("text") for p in t.get("passages") or [] if p.get("norma")]
@@ -4540,6 +4552,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     from . import fit_passage           # 79.19.40.66 (WRITER_FIT_PASSAGE): its rule, a passage in the prompt
     fp_on = fit_passage.enabled()
     system += fit_passage.rule(texts, plan59) if fp_on else ""
+    if short81 is not None:             # 79.19.40.81 (1): the short instruction, whole -- nothing of the above added
+        system = short81["text"]
     # 79.19.40.57 (Repair 1, no switch): the whole prompt measured against the window, trimmed by priority when over
     from . import writer_context
     must_all = list(must)
@@ -4570,6 +4584,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         sy += rules59                           # 79.19.40.59
         sy = writer_shelves.system(sy, ts)      # 79.19.40.68 (E)
         sy += fit_passage.rule(ts, plan59) if fp_on else ""     # 79.19.40.66
+        if short81 is not None:         # 79.19.40.81 (1)
+            sy = short81["text"]
         return {"system": sy, "human": hu, "given": g, "to_cover": tc, "cover": cv, "must": mu, "sources": src,
                 "on_rule_given": onr, "case_given": cg}
 
@@ -4646,6 +4662,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         ctx["why"] = writer_context.WHY_CLAIMS
     else:
         writer_model.route(writer_model.MAIN)       # 79.19.40.79: the main call (and its retry for length)
+        writer_short.log_call(short81, "main")      # 79.19.40.81 (1)
         if fp_on:                       # 79.19.40.66 (WRITER_FIT_PASSAGE): what the prompt holds, for the diagnostic
             fit_passage.given(state, texts, plan59)
         try:
@@ -4671,6 +4688,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                 else:
                     logger.warning("opinion_writer: refused for length (%s); retrying once at %d tokens", error,
                                    ctx["retry_budget"])
+                    writer_short.log_call(short81, "length_retry")      # 79.19.40.81 (1)
                     try:
                         raw, error = str((call or _default_call)(messages, limit) or ""), ""
                         ctx["why"] = writer_context.WHY_RETRIED
@@ -4695,7 +4713,10 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     raw, cut = cut_closed(raw, seen)    # 79.19.40.30 (part 1b): a reply cut at its cap closed at its last sentence
     line_check: Optional[Dict[str, Any]] = None     # 79.19.40.33 (part 2): WRITER_LINE_MATCH, the single call's draft
     if line_match_on() and claims is None and raw.strip() and not state.get("no_lead_exposure") and plan_line(verified) \
-            and not form:
+            and not form and short81 is not None:      # 79.19.40.81 (2): it reads the «Linea principale» title
+        writer_short.skipped("line_match", writer_short.WHY_LINE_MATCH)
+    elif line_match_on() and claims is None and raw.strip() and not state.get("no_lead_exposure") \
+            and plan_line(verified) and not form:
         writer_model.route(writer_model.REASK, "line_match")   # 79.19.40.79: the line-match re-ask
         raw, cut, seen, line_check = rematch_line(returned, raw, cut, seen, plan_line(verified), given, messages,
                                                   limit, call)
@@ -4706,9 +4727,14 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         supplied = rulings_by_issue.supplied(texts)
         writer_model.route(writer_model.REASK, "plan")         # 79.19.40.79: the plan's single re-ask
         from . import note_reask                # 79.19.40.80 (9, NOTE_REASK): the note given, its articles checked
-        plan_checked = writer_plan.run_check(plan59, raw, messages, limit, call or _default_call,
-                                             **({"issue": supplied} if supplied else {}),
-                                             **({"note": note} if note_reask.enabled() and note else {}))
+        if short81 is not None:                 # 79.19.40.81 (2): treated by citation, no title read
+            plan_checked = writer_short.run_check(plan59, raw, messages, limit, call or _default_call, short81,
+                                                  **({"issue": supplied} if supplied else {}),
+                                                  **({"note": note} if note_reask.enabled() and note else {}))
+        else:
+            plan_checked = writer_plan.run_check(plan59, raw, messages, limit, call or _default_call,
+                                                 **({"issue": supplied} if supplied else {}),
+                                                 **({"note": note} if note_reask.enabled() and note else {}))
         raw = plan_checked["raw"]
         rulings_by_issue.log_unused(state, plan_checked, supplied)
     writer_model.unroute()              # 79.19.40.79: no later call routed
@@ -4716,9 +4742,15 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     # 79.19.40.54 (WRITER_LINE_HOLDS): the client's line opens the main-line section -- the same one rewrite
     # 79.19.40.56 (REMEDY_BY_STAGE): and the remedy's section -- the same one rewrite
     if (must_use.enabled() or must_use.line_holds_on() or remedy_by_stage.pending(state) is not None) and raw.strip() \
-            and not form and not plan59:   # 79.19.40.59 (part 5): with the plan, no rewrite
+            and not form and not plan59 and short81 is not None:      # 79.19.40.81 (2): by the old titles
+        writer_short.skipped("must_use", writer_short.WHY_MUST_USE)
+    elif (must_use.enabled() or must_use.line_holds_on() or remedy_by_stage.pending(state) is not None) \
+            and raw.strip() and not form and not plan59:   # 79.19.40.59 (part 5): with the plan, no rewrite
         raw = must_use.apply(state, verified, raw, given, texts, case, call, limit)
-    if secondary_argued.enabled() and not plan59:      # 79.19.40.58 (SECONDARY_ARGUED): the missing secondary
+    if secondary_argued.enabled() and not plan59 and short81 is not None:     # 79.19.40.81 (2): by the old titles
+        writer_short.skipped("secondary_argued", writer_short.WHY_SECONDARY)
+        state.pop(secondary_argued.WORK, None)          # its prepared record, never read
+    elif secondary_argued.enabled() and not plan59:      # 79.19.40.58 (SECONDARY_ARGUED): the missing secondary
         raw = secondary_argued.apply(state, verified, raw, texts, case, call, limit)    # paragraphs, one call
     writer_plan.log(state, plan59, plan_checked, rewrites59)
     if plan59 and raw.strip():          # 79.19.40.75 (3, PLAN_NOTES_HIDDEN): the plan's notes copied, taken out ("" off)

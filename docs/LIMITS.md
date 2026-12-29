@@ -913,6 +913,25 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **The short writer instruction (79.19.40.81; WRITER_PROMPT_SHORT and CLIENT_JOINT, each off by default).**
+  - **The short text replaces the whole system text**: every per-switch rule line (plan sections, chosen line,
+    requirements, no-letter, client list, passage paragraph, shelves, must-address) is gone with it; the blocks in the
+    user message stay (the plan, the chosen line's block, the cover list «ARTICOLI DA DISCUTERE UNO PER UNO» when its
+    switch is on). The prompt's trimming to the window measures the short text.
+  - **Not for the institutes form or CLAIMS_FIRST**: both keep their own instruction (logged
+    `writer_short_step_skipped`).
+  - **«Treated» is «cited»**: an outcome whose lead appears once anywhere in the body counts as treated, argued or
+    not. **«Answered» is a section after the outcomes**: any section after the last one citing an outcome's lead,
+    other than «VALUTAZIONE» and «Ulteriore profilo da considerare», answers every question of the plan.
+  - **The closing assessment is recorded, never re-asked** under the short instruction (`assessment_found`,
+    `valuation_first` in the plan record); the «ESITO» layout checks do not run.
+  - **Skipped, not adapted**: the line-match re-ask, the required-articles / line-holds rewrite, the secondary
+    paragraphs (the last two run only without a plan). With the short instruction they never run.
+  - **A missing or empty file turns the switch off for that answer** (logged `writer_prompt_short_missing`): old
+    instruction, old checks.
+  - **Joint clients need each name whole and adjacent** (CLIENT_JOINT): «Tizio e Caio», «Tizio, Caio e Sempronio».
+    «Tizio e anche Caio», or a name the reply gives only in part, is asked again as before. The label is the reply's
+    words; later steps that look the client up by one party's name may not find «Tizio e Caio».
 - **Small fixes for the separate writer (79.19.40.80; nine items, each off by default).**
   - **The neutral note covers the lawyer's chosen articles only** (PLAN_NOTE_NEUTRAL); an article the step chose is
     still told «invocata contro l'assistito» when the client resists, and an advancing client keeps its line.
@@ -922,8 +941,8 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
   - **The client-list line is an instruction only** (WRITER_NO_CLIENT_LIST): a list the writer copies stays.
   - **Gentle checks need the separate writer's calls with no fallback** (POST_CHECKS_GENTLE). A sentence kept with
     «[da verificare]» still names an article outside the input; the reader decides.
-  - **The header's role is the frame's word** («ricorrente», «persona offesa») after the name, not a sentence about
-    the side; a name the cleaner does not know («procuratrice speciale di …») stays as given (HEADER_CLEAN).
+  - **The header's name is cleaned, never given a role** (HEADER_CLEAN; the role after the name was removed in
+    79.19.40.81); a name the cleaner does not know («procuratrice speciale di …») stays as given.
   - **Same-code lists read citations as written** (LISTS_SAME_CODE): an article the body names without its code
     («l'art. 572») counts for no code and leaves the list.
   - **«Mentions the article» is a shared content stem** between a frame issue and the article's rubrica
