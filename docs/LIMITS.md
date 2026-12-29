@@ -913,6 +913,31 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **Fixes after n8, n9 and the replay tests (79.19.40.82; LINE_TYPED_SPECIAL and WRITER_BRIEF off by default; items
+  1, 4 and 6 under WRITER_PROMPT_SHORT; item 3 under HEADER_CLEAN).**
+  - **The questions are never re-asked under the short instruction**: a question with no section after the outcomes
+    is recorded (`questions_unanswered`) and nothing else. `reask_reason` also names «note» when NOTE_REASK's check
+    is what asks (the brief listed untreated, passage and none only; the note's re-ask was kept, not removed).
+  - **A typed special article is read only where a law follows its number**: «art. 49 d.lgs. 36/2023», «artt. 19 e
+    21 l. 241/1990», a dated law, a code other than the four, a law the tables name. «art. 49 del codice appalti»
+    with no number and no table entry is read as before (not read). A reply mixing one special article with a
+    reference neither reader reads is answered as today («non riesco a leggere il riferimento»). The chosen label is
+    the store's («49 Codice degli Appalti 2026»), not the lawyer's spelling. Only the first article not found is named
+    in the sentence.
+  - **The plural header reads the name's first words only**: a number, or a lower-case «i», «gli», «le» opening it,
+    or joint clients. «Tizia e Caia» without CLIENT_JOINT is singular («che fa valere»); a company name with a capital
+    «Le» stays singular.
+  - **The brief's call costs up to 60 s before the writer** and its reply up to 900 tokens more in the writer's
+    message; the window trim runs before the brief is added (the prompt is measured without it). On the second model
+    «thinking off» is sent only as `enable_thinking: false` inside a `chat_template_kwargs` that WRITER_LLM_EXTRA_BODY
+    already carries; with none, no thinking budget is added and nothing else is sent. On the default model the
+    no-reasoning body is sent when LLM_THINKING is set to anything; unset, nothing (as ai_chat). Its text is kept only
+    with the answer's saved messages, so with RUN_RECORD off the text is logged nowhere (the record keeps its size and
+    hash).
+  - **The fallback switch covers the main call only**: the main call, or its retry for length, falling back to the
+    default model sends the old instruction and message (the duty list given back, no brief) and runs the old checks.
+    A re-ask that falls back after a main call answered on the second model keeps the short messages. The brief's
+    call was already made when the fallback happens: it is asked and not used.
 - **The short writer instruction (79.19.40.81; WRITER_PROMPT_SHORT and CLIENT_JOINT, each off by default).**
   - **The short text replaces the whole system text**: every per-switch rule line (plan sections, chosen line,
     requirements, no-letter, client list, passage paragraph, shelves, must-address) is gone with it; the blocks in the

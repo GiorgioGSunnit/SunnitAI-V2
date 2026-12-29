@@ -29,7 +29,7 @@ import json
 import logging
 import os
 import time
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import urlparse
 
 logger = logging.getLogger(__name__)
@@ -57,6 +57,8 @@ WHY_FALLBACK = "writer endpoint failed twice ({reason}): the default model write
 
 _ROUTE: contextvars.ContextVar = contextvars.ContextVar("writer_model_route", default=None)
 _RECORD: contextvars.ContextVar = contextvars.ContextVar("writer_model_record", default=None)
+# 79.19.40.82 (6): the messages the main call's fallback sends instead of its own (None: its own)
+_FALLBACK_MESSAGES: contextvars.ContextVar = contextvars.ContextVar("writer_model_fallback_messages", default=None)
 _SAID: set = set()
 
 
@@ -158,6 +160,7 @@ def begin(state: Any) -> Optional[Dict[str, Any]]:
     Off: nothing (None)."""
     _ROUTE.set(None)
     _RECORD.set(None)
+    _FALLBACK_MESSAGES.set(None)        # 79.19.40.82 (6)
     if not enabled():
         return None
     st = status()
@@ -191,6 +194,25 @@ def unroute(token: Any = None) -> None:
 def routed() -> bool:
     rec = _RECORD.get()
     return _ROUTE.get() is not None and isinstance(rec, dict) and bool(rec.get("used")) and not rec.get("fell_back")
+
+
+def usable_now() -> bool:
+    """79.19.40.82 (5): the writer's main call would go to the second model now (the answer's record used, not fallen
+    back)."""
+    rec = _RECORD.get()
+    return isinstance(rec, dict) and bool(rec.get("used")) and not rec.get("fell_back")
+
+
+def fell_back() -> bool:
+    """79.19.40.82 (6): this answer's writer fell back to the default model (writer_fallback)."""
+    rec = _RECORD.get()
+    return isinstance(rec, dict) and bool(rec.get("fell_back"))
+
+
+def on_fallback(build: Optional[Callable[[], List[Any]]]) -> None:
+    """79.19.40.82 (6): the main call's fallback (the default model) sends build()'s messages instead of its own --
+    WRITER_PROMPT_SHORT's answer written as if it were off. None: its own. Reset by begin()."""
+    _FALLBACK_MESSAGES.set(build)
 
 
 def prompt_model() -> Dict[str, str]:
@@ -308,8 +330,15 @@ def call(messages: Sequence[Any], max_tokens: int, fallback: Callable[[List[Any]
                           "step": where.get("step"), "attempts": attempts})
     logger.warning("writer_model: %s", WHY_FALLBACK.format(reason=reason))
     _ROUTE.set(None)
+    sent_messages = list(messages)
+    build = _FALLBACK_MESSAGES.get() if where.get("call") == MAIN else None
+    if build is not None:               # 79.19.40.82 (6): the old instruction and message, not the short ones
+        try:
+            sent_messages = list(build())
+        except Exception as exc:        # noqa: BLE001 -- its own messages, then
+            logger.warning("writer_model: the fallback's messages were not built: %s", exc)
     t1 = time.time()
-    text = fallback(list(messages), max_tokens)
+    text = fallback(sent_messages, max_tokens)
     seen = ai_chat.last_reply
     _event(rec, {"model": default_model(), "host": host_of(_env("LLM_BASE_URL")), "call": where.get("call"),
                  "step": where.get("step"), "seconds": round(time.time() - t1, 1),
@@ -317,6 +346,31 @@ def call(messages: Sequence[Any], max_tokens: int, fallback: Callable[[List[Any]
                  "finish_reason": getattr(seen, "finish_reason", None), "max_tokens": max_tokens, "fallback": True,
                  "attempts": attempts, "reason": reason})
     return text
+
+
+def call_once(messages: Sequence[Any], max_tokens: int, timeout: float, call: str = "brief",
+              poster: Optional[Callable[..., Dict[str, Any]]] = None) -> Tuple[str, Optional[str]]:
+    """79.19.40.82 (5, WRITER_BRIEF): one call on the second model -- no retry, no fallback, no thinking budget; a
+    chat_template_kwargs of WRITER_LLM_EXTRA_BODY gets enable_thinking false. (the reply's text, its finish_reason);
+    an EndpointError raised as post's. Logged writer_model with call «brief»."""
+    from . import ai_chat
+    rec = _RECORD.get()
+    payload, key, host = body(messages, int(max_tokens)), _env(API_KEY), host_of(_env(BASE_URL))
+    if isinstance(payload.get("chat_template_kwargs"), dict):
+        payload["chat_template_kwargs"] = {**payload["chat_template_kwargs"], "enable_thinking": False}
+    ai_chat._stage_count()
+    started = time.time()
+    data = (poster or post)(endpoint(), payload, key, timeout)
+    response = _response(data)
+    text = ai_chat._reply_text(response, int(max_tokens))
+    ai_chat._stage_call("writer_model", started, response)
+    seen = ai_chat.last_reply
+    finish = getattr(seen, "finish_reason", None)
+    _event(rec, {"model": payload["model"], "host": host, "call": call, "step": call,
+                 "seconds": round(time.time() - started, 1), "tokens_in": getattr(seen, "tokens_in", None),
+                 "tokens_out": getattr(seen, "tokens_out", None), "finish_reason": finish,
+                 "max_tokens": int(max_tokens), "fallback": False, "attempts": 1})
+    return text, finish
 
 
 announce()

@@ -1175,5 +1175,8 @@ def log(state: Dict[str, Any], plan: Optional[Dict[str, Any]], checked: Dict[str
               "questions_unanswered_first", "issue_unused", "issue_unused_first"):     # .72 (2, 6); .78 (4)
         if k in checked:
             rec[k] = checked[k]
+    for k in ("short", "reask_reason"):         # 79.19.40.82 (1): only in writer_short.run_check's record
+        if k in checked:
+            rec[k] = checked[k]
     state[KEY] = rec
     _vlog(EVENT, rec)

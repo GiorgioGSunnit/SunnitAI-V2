@@ -172,12 +172,12 @@ def test_an_untreated_lead_makes_one_re_ask_naming_it_on_the_short_system(monkey
      "## VALUTAZIONE\n\nX.", False),
     ("## Linea\n\nArt. 9100 c.c. e art. 9101 c.c.\n\n## VALUTAZIONE\n\nX.", False)])
 def test_a_question_is_answered_by_a_section_after_the_outcomes(text, answered):
+    """79.19.40.82 (1): recorded only -- an unanswered question no longer makes a re-ask."""
     plan = {**PLAN, "questions": [{"n": 1, "question": "Entro quando va chiesta la restituzione?", "articles": []}]}
     call = Caller()
     got = WS.run_check(plan, text, MSGS, 1000, call)
-    assert got["questions_unanswered"] == ([] if answered else [1]) and bool(call.seen) is not answered
-    if call.seen:
-        assert WS.REASK_QUESTIONS.format(items="Entro quando va chiesta la restituzione?") in call.seen[0][-1].content
+    assert got["questions_unanswered"] == ([] if answered else [1]) and not call.seen
+    assert got["reask_reason"] == "none" and got["reasked"] is False
 
 
 def test_the_unused_passage_and_the_note_join_the_same_re_ask_without_esito(monkeypatch):

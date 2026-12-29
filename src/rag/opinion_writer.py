@@ -4458,6 +4458,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
             writer_short.skipped("writer", writer_short.WHY_CLAIMS)
         else:
             short81 = writer_short.load()
+    must_short_off = list(must)         # 79.19.40.82 (6): the list as off, should the short writer fall back
     if short81 is not None:             # 79.19.40.81 (1b): no «Articoli da trattare uno per uno», no duty after
         must = []
     charged = charged_labels(state)     # 79.19.40.41 (part 2b): only these are charged
@@ -4633,6 +4634,32 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     from . import answer_messages, legal_check      # 79.19.40.68: the messages saved (RUN_RECORD); F's material kept
     answer_messages.begin(state)
     writer_model.begin(state)           # 79.19.40.79 (WRITER_MODEL_SEPARATE): the answer's record; off: nothing
+    from . import writer_brief          # 79.19.40.82 (5, WRITER_BRIEF): None off or without the short instruction
+    brief82 = writer_brief.run(state, human, short81) if short81 is not None else None
+    if brief82 is not None and brief82["used"]:
+        human = writer_brief.extend(human, brief82)
+        messages = [SystemMessage(content=system), HumanMessage(content=human)]
+
+    def short_off82() -> None:
+        """79.19.40.82 (6): the separate writer fell back -- the answer as if WRITER_PROMPT_SHORT and WRITER_BRIEF were
+        off: the old instruction and message (the duty list given back) and, after the call, the old checks."""
+        nonlocal short81, must_all, brief82, system, human, given, to_cover, cover, must, sources, on_rule_given, \
+            case_given, messages
+        short81, must_all, brief82 = None, list(must_short_off), None
+        r = rebuilt(texts, note, pairs_block)
+        system, human, given, to_cover, cover, must = r["system"], r["human"], r["given"], r["to_cover"], r["cover"], \
+            r["must"]
+        sources, on_rule_given, case_given = r["sources"], r["on_rule_given"], r["case_given"]
+        messages = [SystemMessage(content=system), HumanMessage(content=human)]
+        writer_short.fell_back()
+        answer_messages.add(state, "writer", messages, "short_fallback", **writer_model.prompt_model())
+
+    def old_messages82() -> List[Any]:
+        """79.19.40.82 (6): the messages the main call's fallback sends -- the old instruction and message."""
+        short_off82()
+        return list(messages)
+    if short81 is not None:
+        writer_model.on_fallback(old_messages82)
     answer_messages.add(state, "writer", messages, "main", **writer_model.prompt_model())
     legal_check.keep_material(state, given, list(rows or []) + extra, records, plan59)
     raw, error = "", ""
@@ -4675,9 +4702,12 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
             error = f"{type(exc).__name__}: {exc}"[:300]
             if writer_context.is_length_error(exc):     # 79.19.40.57 (Repair 1): once more, a quarter less
                 before_retry = list(messages)
+                if short81 is not None and writer_model.fell_back():    # 79.19.40.82 (6): the old prompt trimmed
+                    short_off82()
                 fit_to(writer_context.retry_budget(ctx["budget"]))
                 ctx["retried"] = True
                 ctx["retry_budget"] = writer_context.retry_budget(ctx["budget"])
+                human = writer_brief.extend(human, brief82)     # 79.19.40.82 (5): the brief kept ("" none)
                 messages = [SystemMessage(content=system), HumanMessage(content=human)]
                 answer_messages.add(state, "writer", messages, "length_retry",     # 79.19.40.68
                                     **writer_model.prompt_model())
@@ -4702,6 +4732,9 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
             else:
                 ctx.update(fell_back=True, why=writer_context.WHY_OTHER_ERROR)
                 logger.warning("opinion_writer: the call failed: %s", error)
+    writer_model.on_fallback(None)      # 79.19.40.82 (6): the re-asks' fallback sends their own messages
+    if short81 is not None and writer_model.fell_back():        # 79.19.40.82 (6): fallen back with no messages built
+        short_off82()
     writer_context.store(state, ctx)
     article_groups.log(state, groups59, texts, cut59, ctx.get("cuts") or [])     # 79.19.40.59 (part 4)
     call_s = round(time.time() - t_call, 1)
@@ -4922,6 +4955,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     out["call_reply"] = seen            # 79.19.40.30 (part 1a): finish_reason, max_tokens as sent, tokens in and out
     if isinstance(state.get(writer_model.STATE_KEY), dict):     # 79.19.40.79 (WRITER_MODEL_SEPARATE): its calls
         out["writer_model"] = state[writer_model.STATE_KEY]
+    if writer_brief.saved(state) is not None:       # 79.19.40.82 (5, WRITER_BRIEF): its record, never its text
+        out["writer_brief"] = writer_brief.saved(state)
     out["coverage"] = out_cover         # 79.19.40.30 (part 2)
     if case_given:                      # 79.19.40.31 (part 4)
         out["rulings_use"] = use

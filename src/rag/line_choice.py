@@ -702,11 +702,15 @@ def _in_corpus(state: Dict[str, Any], ctx: Dict[str, Any], label: str, fetch=Non
     for r in list(ctx.get("all_rows") or []) + flow._restored_rows(state.get("rows") or []):
         if r.get("_article") and flow._key(r["_article"]) == key:
             return r
+    from . import line_typed_special    # 79.19.40.82 (2, LINE_TYPED_SPECIAL): a typed special article's row, kept
+    kept = line_typed_special.row(state, key)
+    if kept is not None:
+        return kept
     got = opinion_writer.graph_rows([label], fetch=fetch)
     return got[0] if got else None
 
 
-def reply(message: str, state: Dict[str, Any], t0: float, fetch=None) -> Optional[Dict[str, Any]]:
+def reply(message: str, state: Dict[str, Any], t0: float, fetch=None, documents=None) -> Optional[Dict[str, Any]]:
     """The lawyer's reply to the open question -- the answer written on the choice, or the question again."""
     from . import client_line
     rec = record(state)
@@ -714,6 +718,14 @@ def reply(message: str, state: Dict[str, Any], t0: float, fetch=None) -> Optiona
         return client_line.reply(message, state, t0)
     lines = rec.get("lines") or []
     read = read_reply(message, lines)
+    from . import line_typed_special    # 79.19.40.82 (2, LINE_TYPED_SPECIAL): a special law's article typed
+    if line_typed_special.enabled():
+        read, special_missing = line_typed_special.take(message, read, state, fetch, documents, MAX_ARTICLES)
+        if special_missing:
+            rec["status"] = STATUS_ASKED_AGAIN
+            _log({"step": "reply", "message": str(message or "")[:500], "read": read, "asked": rec.get("asked", 0),
+                  "special_missing": special_missing})
+            return offer_result(state, t0, lead=line_typed_special.NOT_FOUND.format(ref=special_missing))
     _log({"step": "reply", "message": str(message or "")[:500], "read": read, "asked": rec.get("asked", 0)})
     if read["how"] == HOW_TYPED and read["articles"]:
         ctx_probe = {"all_rows": []}

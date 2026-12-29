@@ -12,7 +12,8 @@
 2) After the writer, the steps that read the old titles («ESITO n — … — art. …», «DOMANDA n», «Linea principale»):
    - the plan check (run_check here, in place of writer_plan.run_check): an outcome treated when its lead is cited
      anywhere in the body; the request's questions answered when a section follows the last section citing an
-     outcome (not «VALUTAZIONE», not «Ulteriore profilo da considerare»); a passage «sulla questione» and a note's
+     outcome (not «VALUTAZIONE», not «Ulteriore profilo da considerare») -- since 79.19.40.82 (1) recorded only, never
+     a re-ask (reask_reason: untreated, passage, note or none); a passage «sulla questione» and a note's
      article as before, the re-ask words without «ESITO»; the closing assessment and the chosen line first in it
      recorded only; the «ESITO» layout checks not run. One re-ask at most, on the same messages (the short text as
      system), the lines REASK_* naming what is missing;
@@ -34,6 +35,8 @@ PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.absp
 EVENT = "writer_prompt_short"
 MISSING_EVENT = "writer_prompt_short_missing"
 SKIP_EVENT = "writer_short_step_skipped"
+FALLBACK_EVENT = "writer_short_fallback"
+WHY_FALLBACK = "scrittore separato non raggiunto: istruzione e controlli di prima per questa risposta"
 POINTS_LEAD = ("PUNTI DA CHIARIRE CON IL CLIENTE (non elencarli nel parere: servono solo per i fatti mancanti "  # «bozza»
                "della valutazione)")
 FURTHER_TITLE = "Ulteriore profilo da considerare"
@@ -94,6 +97,12 @@ def load(path: Optional[str] = None) -> Optional[Dict[str, Any]]:
 def log_call(short: Optional[Dict[str, Any]], call: str) -> None:
     if short is not None:
         _vlog(EVENT, {"call": call, "sha256": short["sha256"], "chars": short["chars"]})
+
+
+def fell_back() -> None:
+    """79.19.40.82 (6): the separate writer fell back to the default model -- the answer written as if this switch and
+    WRITER_BRIEF were off (opinion_writer.write); logged."""
+    _vlog(FALLBACK_EVENT, {"why": WHY_FALLBACK})
 
 
 def skipped(step: str, why: str) -> None:
@@ -170,6 +179,13 @@ def _ask(plan: Dict[str, Any], gaps: Sequence[int], qgaps: Sequence[Dict[str, An
     return ask
 
 
+def reask_reason(gaps: Sequence[int], unused: Sequence[Dict[str, Any]], note_missing: Sequence[str]) -> str:
+    """79.19.40.82 (1): why the plan's re-ask runs -- «untreated» (a lead never cited), «passage» (a passage «sulla
+    questione» unused), «note» (a note's article, NOTE_REASK), joined by «+» when more than one; «none»: no re-ask."""
+    why = [w for w, hit in (("untreated", gaps), ("passage", unused), ("note", note_missing)) if hit]
+    return "+".join(why) or "none"
+
+
 def run_check(plan: Optional[Dict[str, Any]], raw: str, messages: List[Any], limit: int,
               call: Callable[[List[Any], int], str], short: Optional[Dict[str, Any]] = None,
               issue: Optional[Dict[str, List[Dict[str, Any]]]] = None, note: Optional[str] = None) -> Dict[str, Any]:
@@ -193,6 +209,10 @@ def run_check(plan: Optional[Dict[str, Any]], raw: str, messages: List[Any], lim
     unused = writer_plan.issue_unused(raw, plan, issue)
     note_missing = note_reask.missing(raw, note) if note else []
     extra: Dict[str, Any] = {"short": True}
+    # 79.19.40.82 (1): the questions recorded only, never a re-ask -- the answer's section cites the outcomes' articles,
+    # so no section «after the last one citing an outcome» was found in n8 and n9 (15 re-asks in 16 answers, the same
+    # questions unanswered after them)
+    extra["reask_reason"] = reask_reason(gaps, unused, note_missing)
 
     def recorded(text: str) -> Dict[str, Any]:
         out: Dict[str, Any] = {}
@@ -208,10 +228,10 @@ def run_check(plan: Optional[Dict[str, Any]], raw: str, messages: List[Any], lim
         extra["issue_unused"] = [u["estremi"] for u in unused]
     if note:
         extra["note_missing"] = note_missing
-    if not gaps and not qgaps and not unused and not note_missing:
+    if not gaps and not unused and not note_missing:
         return {"raw": raw, "sections_found": list(range(1, n + 1)), "reasked": False, **extra}
     from langchain_core.messages import HumanMessage
-    ask = _ask(plan, gaps, qgaps, unused, note_missing)
+    ask = _ask(plan, gaps, [], unused, note_missing)
     again = list(messages[:-1]) + [HumanMessage(content=f"{messages[-1].content}\n\n{ask}")]
     log_call(short, "plan_reask")
     try:

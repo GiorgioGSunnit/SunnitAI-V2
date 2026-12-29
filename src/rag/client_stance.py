@@ -80,6 +80,9 @@ PLAN_PREFIX = "- chi invoca la norma: {line}"                                   
 HEADER_ADVANCES = "Il parere è scritto per {client}, che fa valere la pretesa o l'accusa."           # «bozza»
 HEADER_RESISTS = "Il parere è scritto per {client}, che resiste alla pretesa o all'accusa."           # «bozza»
 HEADER_NONE = "Il parere è scritto per {client}."                                                    # «bozza»
+# 79.19.40.82 (3, HEADER_CLEAN): a plural client, the plural verb
+HEADER_ADVANCES_PLURAL = "Il parere è scritto per {client}, che fanno valere la pretesa o l'accusa."  # «bozza»
+HEADER_RESISTS_PLURAL = "Il parere è scritto per {client}, che resistono alla pretesa o all'accusa."  # «bozza»
 RULE = (" Ogni requisito si verifica sulla parte che la norma vincola, come dice per ciascun esito la riga «chi invoca "  # «bozza»
         "la norma»: mai sull'assistito per il solo fatto che è l'assistito.")
 RULE_NOTE = (" Ogni requisito si verifica sulla parte che la norma vincola, come dice per ciascun esito la nota su chi "  # «bozza»
@@ -318,6 +321,11 @@ def header(state: Dict[str, Any]) -> Optional[str]:
     stance = verified(state)
     if stance is None:                  # 79.19.40.81 (3): no role added (79.19.40.80's 5a removed)
         return HEADER_NONE.format(client=shown)
+    from . import client_line           # 79.19.40.82 (3, HEADER_CLEAN): a plural client, the plural verb
+    joint = len((state.get(client_line.KEY) or {}).get("joint") or []) >= 2 \
+        if isinstance(state.get(client_line.KEY), dict) else False
+    if header_clean.plural(shown, joint):
+        return (HEADER_ADVANCES_PLURAL if stance["valore"] == ADVANCES else HEADER_RESISTS_PLURAL).format(client=shown)
     return (HEADER_ADVANCES if stance["valore"] == ADVANCES else HEADER_RESISTS).format(client=shown)
 
 
