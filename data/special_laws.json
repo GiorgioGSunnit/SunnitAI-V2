@@ -91,6 +91,7 @@
    "family": "sicurezza sul lavoro",
    "number": "81",
    "year": "2008",
+   "expected": "d.lgs. 81/2008",
    "archive_names": [
     "Testo Unico sulla Sicurezza del Lavoro 2026"
    ]
@@ -270,6 +271,7 @@
     "codice degli appalti",
     "codice dei contratti pubblici"
    ],
+   "expected": "d.lgs. 36/2023",
    "archive_names": [
     "Codice degli Appalti 2026"
    ],

@@ -90,12 +90,14 @@
       "aliases": [
         "mediazione civile",
         "mediazione civile e commerciale",
-        "decreto 28/2010"
+        "decreto 28/2010",
+        "decreto legislativo 28/2010"
       ],
       "archive_names": [
-        "Mediazione civile (Decreto Legislativo n. 28/2010) Edizione 2025",
-        "Mediazione Civile e Commerciale 2026"
-      ]
+        "Mediazione Civile e Commerciale 2026",
+        "Mediazione civile (Decreto Legislativo n. 28/2010) Edizione 2025"
+      ],
+      "_changed": "79.19.40.83 (3): the 2026 document first -- a label or fetch by the law's first archive name reads the 2026 document; «Mediazione civile (Decreto Legislativo n. 28/2010) Edizione 2025» (the same law twice in the graph, its art. 14 with no text, docs/corpus_gaps.md) stays listed so the family gate still knows its rows"
     },
     "d.lgs. 285/1992": {
       "number": "285",
@@ -626,6 +628,92 @@
         "D.P.R. 328/1952 - Regolamento per l'esecuzione del codice della navigazione"
       ],
       "_added": "79.19.40.31 (part 6d): the Codice della navigazione's regolamento di esecuzione, loaded under exactly this name (its .name sidecar)"
+    },
+    "d.lgs. 81/2008": {
+      "number": "81",
+      "year": "2008",
+      "aliases": [
+        "81/2008",
+        "testo unico sulla sicurezza del lavoro",
+        "testo unico sicurezza lavoro"
+      ],
+      "archive_names": [
+        "Testo Unico sulla Sicurezza del Lavoro 2026"
+      ],
+      "_added": "79.19.40.83 (2a): in the graph, 321 articles; «currency» already lists the document"
+    },
+    "d.lgs. 36/2023": {
+      "number": "36",
+      "year": "2023",
+      "aliases": [
+        "36/2023",
+        "codice dei contratti pubblici",
+        "codice degli appalti"
+      ],
+      "archive_names": [
+        "Codice degli Appalti 2026"
+      ],
+      "_added": "79.19.40.83 (2b): the Codice degli Appalti, in the graph"
+    },
+    "L. 157/1992": {
+      "number": "157",
+      "year": "1992",
+      "aliases": [
+        "157/1992"
+      ],
+      "archive_names": [
+        "L. 157/1992 - Protezione della fauna selvatica e prelievo venatorio"
+      ],
+      "not_loaded": true,
+      "_added": "79.19.40.83 (2c): about to be loaded under exactly this name; not in the graph yet -- «not_loaded» (distinction_notes.resolved: unresolved, as before) to be removed once loaded"
+    },
+    "d.P.R. 448/1988": {
+      "number": "448",
+      "year": "1988",
+      "aliases": [
+        "448/1988"
+      ],
+      "archive_names": [
+        "D.P.R. 448/1988 - Processo penale a carico di imputati minorenni"
+      ],
+      "not_loaded": true,
+      "_added": "79.19.40.83 (2c): about to be loaded under exactly this name; not in the graph yet -- «not_loaded» (distinction_notes.resolved: unresolved, as before) to be removed once loaded"
+    },
+    "L. 312/1980": {
+      "number": "312",
+      "year": "1980",
+      "aliases": [
+        "312/1980"
+      ],
+      "archive_names": [
+        "L. 312/1980 - Nuovo assetto retributivo-funzionale del personale dello Stato"
+      ],
+      "not_loaded": true,
+      "_added": "79.19.40.83 (2c): about to be loaded under exactly this name; not in the graph yet -- «not_loaded» (distinction_notes.resolved: unresolved, as before) to be removed once loaded"
+    },
+    "R.D. 773/1931": {
+      "number": "773",
+      "year": "1931",
+      "aliases": [
+        "773/1931"
+      ],
+      "archive_names": [
+        "R.D. 773/1931 - Testo unico delle leggi di pubblica sicurezza"
+      ],
+      "not_loaded": true,
+      "_added": "79.19.40.83 (2c): about to be loaded under exactly this name; not in the graph yet -- «not_loaded» (distinction_notes.resolved: unresolved, as before) to be removed once loaded"
+    },
+    "L. 475/1925": {
+      "number": "475",
+      "year": "1925",
+      "aliases": [
+        "475/1925"
+      ],
+      "archive_names": [
+        "L. 475/1925 - Repressione della falsa attribuzione di lavori altrui"
+      ],
+      "not_loaded": true,
+      "_added": "79.19.40.83 (2c): about to be loaded under exactly this name; not in the graph yet -- «not_loaded» (distinction_notes.resolved: unresolved, as before) to be removed once loaded"
     }
   },
   "codes": {

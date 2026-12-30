@@ -124,6 +124,38 @@ def _searchable(document: Dict[str, Any]) -> str:
                           + corpus_laws.aliases_of(document["name"])))
 
 
+# 79.19.40.83 (3, LAW_TABLE_FETCH): a law cited by its number («d.lgs. 28/2010») or a table alias is the table's
+# document (data/special_laws.json, data/corpus_expected.json: its archive names, in their order) -- never the other
+# edition whose name happens to carry the number («Mediazione civile (Decreto Legislativo n. 28/2010) Edizione 2025»);
+# a law the table maps that no document holds is unresolved (not loaded yet); a number and year no table entry and no
+# document carries is unresolved too, never a document matched on generic words. A document's own name is that
+# document, as before.
+LAW_TABLE_FLAG = "LAW_TABLE_FETCH"
+_UNDECIDED = object()
+
+
+def _table_document(code: str, documents: List[Dict[str, Any]]) -> Any:
+    from . import corpus_laws, special_laws
+    text = corpus_laws.norm(code)
+    by_name = {corpus_laws.norm(d.get("name")): d for d in documents if d.get("name")}
+    if not text or text in by_name:
+        return _UNDECIDED
+    names: List[str] = []
+    law = special_laws.law_of(text)
+    if law and law.get("archive_names"):
+        names = [corpus_laws.norm(x) for x in law["archive_names"]]
+    if not names:
+        cited = corpus_laws.law_for(text)
+        names = corpus_laws.archive_names(cited) if cited else []
+    if names:
+        return next((by_name[n] for n in names if n in by_name), None)
+    number = re.search(r"\b(\d{1,4})\s*(?:/|del\s+|del\b|,\s*)\s*((?:19|20)\d{2})\b", _phrase(code))
+    if number and not any(re.search(rf"\b{number.group(1)}\b", _searchable(d))
+                          and re.search(rf"\b{number.group(2)}\b", _searchable(d)) for d in documents if d.get("name")):
+        return None
+    return _UNDECIDED
+
+
 def resolve_code(code: str, documents: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """The document a code or law name refers to, from the real document names
     (and their aliases); None when nothing matches clearly. The phrase matches
@@ -133,7 +165,12 @@ def resolve_code(code: str, documents: List[Dict[str, Any]]) -> Optional[Dict[st
     "c.p." / "codice penale" -> the document whose name contains "codice
     penale" (not "codice di procedura penale", not a commentary); "legge
     392/1978" / "L. n. 392 del 1978" -> a document naming both 392 and 1978.
+    79.19.40.83 (3, LAW_TABLE_FETCH): the table's document first (_table_document).
     """
+    if feature_flags.enabled(LAW_TABLE_FLAG):
+        got = _table_document(code, documents)
+        if got is not _UNDECIDED:
+            return got
     phrase = _phrase(code)
     laws = [d for d in documents if d.get("name") and not _NOT_A_LAW.search(d["name"])]
     searchable = _searchable

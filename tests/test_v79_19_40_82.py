@@ -231,8 +231,12 @@ def test_the_short_instruction_writes_of_the_client_in_the_third_person():
 def test_the_brief_s_file_holds_the_supplied_text():
     text = BRIEF_FILE.read_text(encoding="utf-8")
     assert text.startswith("Sei un avvocato italiano esperto. Non scrivi il parere:")
-    for part in ("ASSISTITO:", "DOMANDE VERE:", "NORME DECISIVE:", "PUNTO PROCESSUALE:", "DIFESA MIGLIORE:"):
+    parts = ("ASSISTITO:", "DOMANDE VERE:", "NORME DECISIVE:", "FATTI CHE LA LEGGE QUALIFICA:",     # 79.19.40.83 (8)
+             "MISURE E CONSEGUENZE:", "PUNTO PROCESSUALE:", "DIFESA MIGLIORE:")
+    for part in parts:
         assert f"\n{part} " in text
+    assert [text.index(f"\n{p} ") for p in parts] == sorted(text.index(f"\n{p} ") for p in parts)
+    assert "in non più di 400 parole:" in text                                  # 79.19.40.83 (8): was 300
     assert text.rstrip("\n").endswith("DIFESA MIGLIORE: in due frasi, l'argomento più forte per l'assistito.")
 
 

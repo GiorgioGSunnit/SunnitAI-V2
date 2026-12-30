@@ -78,7 +78,7 @@ def test_the_defect_seen_an_act_with_the_loading_year_before_the_bracketed_title
     ("art. 21-nonies L. 241/1990 2026, comma 1", "art. 21-nonies L. 241/1990, comma 1"),
     ("art. 3 d.lgs. 2026 (Codice della Privacy)", "art. 3 (Codice della Privacy)"),
     ("l'art. 2 Codice della Privacy 2026", "l'art. 2 Codice della Privacy"),
-    ("art. 80 Codice degli Appalti 2026", "art. 80 Codice degli Appalti"),
+    ("art. 80 Codice degli Appalti 2026", "art. 80 d.lgs. 36/2023"),      # 79.19.40.83 (2b): the law is in the table
     ("la Circolare n. 285 del 17 dicembre 2013", "la Circolare n. 285 del 17 dicembre 2013"),
     ("il d.lgs. 241/1990, nel 2026 (cfr.)", "il d.lgs. 241/1990, nel 2026 (cfr.)"),
     ("nel 2026 (anno corrente)", "nel 2026 (anno corrente)"),

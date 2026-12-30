@@ -160,12 +160,20 @@ def article_label(label: str) -> str:
 def line_text(articles: Sequence[str], rubriche: Dict[str, str]) -> str:
     """«l'art. 9100 c.c. (Rubrica)», «gli artt. 9100 c.c. (R) e 9101 c.c. (S)»."""
     parts = [article_label(a) + (f" ({rubriche[a]})" if rubriche.get(a) else "") for a in articles]
+    from . import rubrica_clean
+    if rubrica_clean.enabled():         # 79.19.40.83 (6, RUBRICA_CLEAN): no note numbers, no empty parentheses
+        parts = [article_label(a) + (f" ({r})" if r else "") for a in articles
+                 for r in [rubrica_clean.clean(rubriche.get(a) or "")]]
     if len(parts) == 1:
         return f"l'art. {parts[0]}"
     return "gli artt. " + ", ".join(parts[:-1]) + " e " + parts[-1]
 
 
 def short_label(articles: Sequence[str], rubriche: Dict[str, str]) -> str:
+    from . import rubrica_clean
+    if rubrica_clean.enabled():         # 79.19.40.83 (6, RUBRICA_CLEAN)
+        return ", ".join(f"art. {article_label(a)}" + (f" ({r})" if r else "") for a in articles
+                         for r in [rubrica_clean.clean(rubriche.get(a) or "")])
     return ", ".join(f"art. {article_label(a)}" + (f" ({rubriche[a]})" if rubriche.get(a) else "") for a in articles)
 
 

@@ -113,6 +113,9 @@ def names(state: Dict[str, Any], labels: Sequence[str]) -> Dict[str, str]:
             rubrica = str((row.get("s") or {}).get("titolo_articolo") or "").strip()
         from . import rule_quote        # 79.19.40.12 (G): never a footnote marker («[153]») in the closing line
         out[label] = rule_quote.clean_rubrica(rubrica).rstrip(".")
+        from . import rubrica_clean     # 79.19.40.83 (6, RUBRICA_CLEAN): «((…))» and testo-unico marks too
+        if rubrica_clean.enabled():
+            out[label] = rubrica_clean.clean(rubrica).rstrip(".")
     return out
 
 

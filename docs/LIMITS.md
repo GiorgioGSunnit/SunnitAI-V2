@@ -913,6 +913,42 @@ These rules apply under the lawyer's method (`src/rag/lawyer_method.py:orientati
     name no reader found stays unfound (`interactive_flow.stated` still gives none for «difensore di M.R.»: the
     blueprint's own forms and the intake's rule do). A surname after an initial that is also a usual sentence opener
     is not taken.
+- **Build 83 (79.19.40.83; REPEAL_READ, LAW_TABLE_FETCH, CARD_WORDING, RUBRICA_CLEAN and CITATIONS_FROM_BODY off by
+  default; item 4 under WRITER_PROMPT_SHORT; items 2, 3 and 8 data).**
+  - **A repealed article is read from what is stored.** A whole-article note in another Section counts only when it
+    names its act, closes its text, is not in a cut chunk and follows the text read's first words with no heading
+    between. An article whose only note sits in a Section that also opens another article, or whose text read has
+    its first words nowhere before the note, stays live. On the 8 Oct export, 111 of the 128 listed articles it holds
+    read repealed; 17 stay live (733-bis c.p. and 527 c.p.c. store nothing; 149, 293, 398, 602-bis, 702 c.p., 209,
+    2440-bis, 2766 c.c., 55, 314, 412-bis, 681, 711, 797, 803 c.p.c. carry their note in a Section the ownership
+    rules refuse). The December data may differ: `scripts/repeal_read_check.py` runs on any export.
+  - **Ten articles outside the list read repealed with the switch on** (2090, 2623 c.c.; 268-ter, 493-bis, 625-ter
+    c.p.p.; 461, 563, 575 c.p.c.; 536, 732 c.p.), each with a whole-article note naming its act.
+  - **A part repeal is told by its words only**: «Comma …», «Il … comma», «Le parole …», or «limitatamente»,
+    «nella parte in cui», «ad eccezione», «tranne», «salvo il comma» within 40 characters of the verb. A whole
+    repeal worded otherwise (a list of commi all repealed) is read as a part.
+  - **Only the charge, the claim and the chosen line reach the writer repealed.** A repealed article named
+    elsewhere (a candidate, a topic, a note's article) is still dropped as before.
+  - **The law table maps by number; the long forms by the store's own reader.** «decreto legislativo 81/2008»
+    resolves through the table's alias; «R.D. 773/1931», «regio decreto 773/1931» and «legge 157/1992» resolve only
+    once the document is loaded (by number and year in its name); «TULPS» and «TU sicurezza» never.
+  - **d.lgs. 28/2010 keeps both editions, the 2026 first.** A label or a fetch by the law reads the 2026 document;
+    a row retrieved from the 2025 edition by search still enters as before (the family gate knows it as mediation),
+    and a label carrying the 2025 edition's own name is that document.
+  - **The five laws about to be loaded carry «not_loaded»** (the notes' check counts them unresolved, as before):
+    remove it from each entry once its document is in the graph.
+  - **The short instruction's marks**: a date, interval, figure, term, pena, rito or procedural claim the checks
+    question is left unmarked in the opinion (recorded in `marks_withheld`); a check that removes a sentence still
+    removes it -- only the mark is withheld.
+  - **The card's charge label needs the stated charge** (`stated_articles`: the frame's verified charge or its bound
+    «addebito_o_domanda»); a line the client resists that is not that article is labelled as a line. «Penal» is the
+    article's code (c.p., c.p.p.) or the settled role's family.
+  - **The risk request is read by words** (`RISK_RE`): «che cosa rischia», «iniziative … prese nei suoi
+    confronti», arrest, custody and measures. The measures topic takes any graded live procedural record whose issue
+    or rubrica names arrest, custody or measures; an article on them the material does not hold is not offered.
+  - **A rubrica is cleaned where the code prints it**; a rubrica the writer copies into the body (outside «Istituti
+    in gioco») keeps its note numbers.
+  - **The brief may be cut**: 400 words in Italian are close to its 900-token cap; a cut brief is not used (`WHY_CUT`).
 - **Fixes after n8, n9 and the replay tests (79.19.40.82; LINE_TYPED_SPECIAL and WRITER_BRIEF off by default; items
   1, 4 and 6 under WRITER_PROMPT_SHORT; item 3 under HEADER_CLEAN).**
   - **The questions are never re-asked under the short instruction**: a question with no section after the outcomes

@@ -587,8 +587,13 @@ def identity(label: Any) -> str:
 
 
 def resolved(label: Any) -> bool:
-    """The label's law resolves through the corpus table (or is a main code)."""
-    return bool(law_key(split_label(label)[1]))
+    """The label's law resolves through the corpus table (or is a main code). 79.19.40.83 (2): a table law marked
+    «not_loaded» (added before its document is in the graph) does not -- unresolved, as before it was listed."""
+    key = law_key(split_label(label)[1])
+    if not key or key.startswith(("code:", DOC)):
+        return bool(key)
+    from . import corpus_laws
+    return not ((corpus_laws.expected().get("laws") or {}).get(key) or {}).get("not_loaded")
 
 
 def fetch_form(label: Any) -> str:

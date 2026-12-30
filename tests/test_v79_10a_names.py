@@ -79,6 +79,17 @@ MAPPED.update({f"d.lgs. {k}": [v] for k, v in {
 # 79.19.40.31 (part 6d): the Codice della navigazione and its regolamento, under exactly the names of the brief
 MAPPED.update({"R.D. 327/1942": ["R.D. 327/1942 - Codice della navigazione"],
                "d.P.R. 328/1952": ["D.P.R. 328/1952 - Regolamento per l'esecuzione del codice della navigazione"]})
+# 79.19.40.83 (2, 3): the 2026 mediation document first; the TU sicurezza, the Codice degli Appalti and five laws
+# about to be loaded, each under its exact name
+MAPPED["d.lgs. 28/2010"] = ["Mediazione Civile e Commerciale 2026",
+                            "Mediazione civile (Decreto Legislativo n. 28/2010) Edizione 2025"]
+MAPPED.update({"d.lgs. 81/2008": ["Testo Unico sulla Sicurezza del Lavoro 2026"],
+               "d.lgs. 36/2023": ["Codice degli Appalti 2026"],
+               "L. 157/1992": ["L. 157/1992 - Protezione della fauna selvatica e prelievo venatorio"],
+               "d.P.R. 448/1988": ["D.P.R. 448/1988 - Processo penale a carico di imputati minorenni"],
+               "L. 312/1980": ["L. 312/1980 - Nuovo assetto retributivo-funzionale del personale dello Stato"],
+               "R.D. 773/1931": ["R.D. 773/1931 - Testo unico delle leggi di pubblica sicurezza"],
+               "L. 475/1925": ["L. 475/1925 - Repressione della falsa attribuzione di lavori altrui"]})
 # 79.19.40.13 (item 3): the EU treaties' print split into three acts, each a code cited by its sigla
 EU_CODES = {"TUE": ("Trattato sull'Unione europea", "Trattato sull'Unione europea (TUE)"),
             "TFUE": ("Trattato sul funzionamento dell'Unione europea",

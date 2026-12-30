@@ -10474,6 +10474,11 @@ def method_inputs(state: Dict[str, Any], posture: Dict[str, Any], plan: Dict[str
     abrogated = [_label(_key(r["_article"])) + (f", {repeal_note(_row_text(r))}" if repeal_note(_row_text(r)) else "")
                  for r in _restored_rows(state.get("rows")) if r.get("_article")
                  and _key(r["_article"]) in named and row_abrogated(r)]
+    from .article_text import repeal_read, row_repeal_note      # 79.19.40.83 (1): the stored note's act and date --
+    if repeal_read():               # the row's, not its text's: the note may sit in another of its Sections
+        abrogated = [_label(_key(r["_article"])) + (f", {row_repeal_note(r)}" if row_repeal_note(r) else "")
+                     for r in _restored_rows(state.get("rows")) if r.get("_article")
+                     and _key(r["_article"]) in named and row_abrogated(r)]
     areas = _areas(_restored_analysis(state["analysis"])) if state.get("analysis") else []
     ctx = lawyer_method.prepare(state, posture, rows, case, client, main, order, rulings, lines, abrogated,
                                 objections(state, topics, refs), frame_areas=areas, questions=unanswered(state),
@@ -11149,6 +11154,9 @@ def opinion_only(state: Dict[str, Any], numbers: Sequence[int], rows: Sequence[D
     for n in numbers:
         state.setdefault("answers", {})[str(n)] = {"version": state.get("version"), "chars": len(draft)}
     mark("citations")
+    from . import citations_from_body   # 79.19.40.83 (7, CITATIONS_FROM_BODY): the writer's material a candidate too
+    cited_rows = _isolated("citations_from_body", lambda: citations_from_body.candidates(state, list(cited_rows),
+                                                                                         rows), list(cited_rows))
     citations = _isolated("citations", lambda: [c for c in dg._rows_to_sources(dg._draft_sources(
         draft, list(cited_rows), [], documents)) if c.get("sections")], []) or []
     state.setdefault("timings", {})["answer_s"] = round(time.time() - t0, 1)

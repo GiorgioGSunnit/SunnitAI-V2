@@ -81,6 +81,50 @@ TOPICS = (                                                         # «bozza» t
      re.compile(r"cautel|sospens|sequestr|urgenz|inibitori", re.IGNORECASE)),
     ("opposizione", "Opposizione", re.compile(r"opposiz|oppors|oppone", re.IGNORECASE)),
 )
+# 79.19.40.83 (5, CARD_WORDING, default off, needs LINE_OPTIONS): the card's labels, titles and option texts
+WORDING_FLAG = "CARD_WORDING"
+MAX_WORDS_83 = 30
+OPTION_LABEL = "{rubrica} ({article})"                                                             # «bozza»
+OPTION_JOIN = "; "                                                                                  # «bozza»
+CHARGE_LABEL = "Addebito da contrastare: {label}"                                                  # «bozza»
+CLAIM_LABEL = "Pretesa da contrastare: {label}"                                                    # «bozza»
+LINE_GROUP_83 = "Linee su cui impostare il parere"                                                 # «bozza»
+LINE_GROUP_MANY = " (puoi sceglierne più d'una)"                                                    # «bozza»
+LINE_GROUP_ONE = "Linea proposta: conferma, oppure indica un'altra norma in «Altro»"               # «bozza»
+DEFENCE_GROUP = "Su che cosa impostare la difesa"                                                  # «bozza»
+FALLBACK_LINE = "Il parere esamina l'applicazione {art} ai fatti del caso, con i presupposti da provare."   # «bozza»
+FALLBACK_CHARGE = "Il parere esamina gli elementi dell'addebito ({art}) e gli spazi di difesa dell'assistito."  # «bozza»
+FALLBACK_CLAIM = "Il parere esamina i presupposti della pretesa ({art}) e le difese dell'assistito."   # «bozza»
+FALLBACK_ONE_ART = "dell'art. {label}"                                                             # «bozza»
+FALLBACK_MANY_ART = "degli artt. {labels}"                                                         # «bozza»
+FACT_AGAINST = "addebito o pretesa contro l'assistito, da contrastare"                              # «bozza»
+WHY_SENTENCES = "più di una frase"                                                                  # «bozza»
+PROMPT_83 = (                                                                                      # «bozza»
+    "Sei un avvocato che scrive a un collega dello studio. Il collega deve scegliere su che cosa impostare un parere: "
+    "ti do le opzioni di una scheda, ciascuna con i soli fatti che puoi usare. Per ogni opzione scrivi una sola frase, "
+    "al massimo 30 parole, che dica che cosa esaminerà il parere scegliendola, nel registro di un collega, per "
+    "esempio: «Il parere esamina gli elementi del reato, le aggravanti contestate e gli spazi di difesa "
+    "dell'assistito.» oppure «Il parere imposta la domanda di risoluzione e il risarcimento, con i presupposti da "
+    "provare.» Regole: usa soltanto i fatti dati; l'articolo è già nell'etichetta dell'opzione: puoi non nominarlo, e "
+    "non nominare altri articoli; non valutare e non confrontare le opzioni (mai parole come «più solida», "
+    "«probabile», «debole», «consigliata», «migliore», «preferibile», «forte»); non scrivere «Significa che», «Il "
+    "caso si costruirebbe» né «Linea» seguito da un numero; nessun nome, data o cifra che non sia nei dati. Scrivi "
+    "anche «intro»: una frase rivolta al collega che introduca la scelta, senza articoli.")
+BARRED_83_RE = re.compile(r"\bsignifica\s+che\b|\bil\s+caso\s+si\s+costruirebbe\b|\blinea\s+(?:n\.\s*)?\d+",
+                          re.IGNORECASE)
+_SECOND_SENTENCE_RE = re.compile(r"[.!?;]\s+[A-ZÀ-Ý«\"]")
+RESIST_ROLES_RE = re.compile(r"\b(?:imputat|indagat|convenut|resistent)\w*", re.IGNORECASE)
+# 79.19.40.83 (5f): a request asking what the client risks or what can be done to him
+RISK_RE = re.compile(                                                                              # «bozza»
+    r"\b(?:(?:che\s+)?cosa\s+rischi\w*|rischi[ao]?\s+(?:il\s+carcere|la\s+pena|l['’]arresto|di\s+essere|"
+    r"la\s+custodia|una\s+misura)|iniziative\s+(?:\w+\s+){0,4}?(?:pres[ea]|adottat[ea]|intrapres[ea]|assunt[ea])\s+"
+    r"(?:\w+\s+){0,2}?(?:nei|contro)\b|(?:cosa|che)\s+(?:gli|le)\s+(?:può|potrebbe)\s+(?:accadere|succedere)|"
+    r"arrest\w*|ferm[oa]\s+(?:di\s+indiziato|dell['’]indiziato)|custodi\w*\s+cautelar\w*|"
+    r"misur[ae]\s+(?:cautelar|coercitiv|interdittiv|precautelar|di\s+protezione|urgenti)\w*)",
+    re.IGNORECASE)
+MEASURES_TOPIC = ("misure_persona", "Arresto, fermo e misure cautelari",                           # «bozza» title
+                  re.compile(r"arrest|\bferm[oi]\b|custodi|cautel|coercitiv|interdittiv|allontanament|avvicinament|"
+                             r"misure\s+urgenti|protezione\s+della\s+persona", re.IGNORECASE))
 # the wording call («bozza»)
 PROMPT = (                                                                                           # «bozza»
     "Sei un avvocato che scrive a un collega dello studio. Il collega deve scegliere come impostare un parere: ti do "
@@ -123,6 +167,12 @@ _FOLD = str.maketrans({"’": "'", "‘": "'", "«": '"', "»": '"'})
 def enabled() -> bool:
     from . import feature_flags, line_choice
     return line_choice.enabled() and feature_flags.enabled(FLAG, False)
+
+
+def wording() -> bool:
+    """79.19.40.83 (5): CARD_WORDING, under LINE_OPTIONS."""
+    from . import feature_flags
+    return enabled() and feature_flags.enabled(WORDING_FLAG, False)
 
 
 def _log(data: Dict[str, Any]) -> None:
@@ -244,22 +294,132 @@ def procedural_topics(state: Dict[str, Any]) -> List[Dict[str, Any]]:
     """[{id, title, articles}] -- the topics the material's procedural articles cover (an article in the first topic its
     issue or rubrica matches); [] when a request part is procedural, or no procedural article is in the material."""
     from . import line_choice, plan_questions
-    if _request_procedural(state):
+    risk = wording() and asks_risk(state)       # 79.19.40.83 (5f): offered for a request on what the client risks
+    if _request_procedural(state) and not risk:
         return []
     arts = [t["article"] for t in plan_questions.procedural_articles(state, [])]
+    from . import interactive_flow as flow
+    if risk:                    # 79.19.40.83 (5f): the live procedural records on arrest, custody and measures, any grade
+        arts += [a for a in measures_articles(state) if a not in arts]
+        _log({"step": "procedural", "risk": True, "request_procedural": _request_procedural(state),
+              "articles": list(arts)})
     if not arts:
         return []
-    from . import interactive_flow as flow
     rubriche = line_choice.rubriche_of(state, flow._restored_rows(state.get("rows") or []), arts)
     out: Dict[str, Dict[str, Any]] = {}
+    topics = ((MEASURES_TOPIC,) + TOPICS) if risk else TOPICS
     for a in arts:
         rec = (state.get("records") or {}).get(a) or {}
         text = f"{rec.get('issue') or ''} {rubriche.get(a) or ''}"
-        for tid, title, rx in TOPICS:
+        for tid, title, rx in topics:
             if rx.search(text):
                 out.setdefault(tid, {"id": tid, "title": title, "articles": []})["articles"].append(a)
                 break
-    return [out[t[0]] for t in TOPICS if t[0] in out]
+    return [out[t[0]] for t in topics if t[0] in out]
+
+
+def request_text(state: Dict[str, Any]) -> str:
+    from . import plan_questions
+    try:
+        return " ".join(q["question"] + " " + " ".join(q["parts"]) for q in plan_questions.request_questions(state))
+    except Exception:           # noqa: BLE001 -- unreadable: no request
+        return ""
+
+
+def asks_risk(state: Dict[str, Any]) -> bool:
+    """79.19.40.83 (5f): the request asks what the client risks or what can be done to him (RISK_RE)."""
+    return bool(RISK_RE.search(request_text(state)))
+
+
+def measures_articles(state: Dict[str, Any]) -> List[str]:
+    """79.19.40.83 (5f): the live procedural records (not dropped, graded) whose issue or rubrica is on arrest,
+    custody or measures (MEASURES_TOPIC), by label."""
+    from . import line_choice, plan_questions
+    from . import interactive_flow as flow
+    live = [str(k) for k, r in (state.get("records") or {}).items()
+            if isinstance(r, dict) and not r.get("dropped") and isinstance(r.get("grade"), int)
+            and plan_questions.procedural_article(k)]
+    if not live:
+        return []
+    rubriche = line_choice.rubriche_of(state, flow._restored_rows(state.get("rows") or []), live)
+    rx = MEASURES_TOPIC[2]
+    return sorted(a for a in live if rx.search(f"{(state['records'][a] or {}).get('issue') or ''} "
+                                               f"{rubriche.get(a) or ''}"))
+
+
+def client_resists(state: Dict[str, Any]) -> bool:
+    """79.19.40.83 (5b): the stance «resiste» (the card's pick, the frame's verified stance), or the client's role
+    imputato / indagato / convenuto / resistente."""
+    from . import client_stance
+    try:
+        if stance_picked(state) == client_stance.RESISTS:
+            return True
+        got = client_stance.verified(state)
+        if got and got.get("valore") == client_stance.RESISTS:
+            return True
+        c = client_name(state)
+        return bool(c and RESIST_ROLES_RE.search(party_roles(state, [c]).get(c) or ""))
+    except Exception:           # noqa: BLE001 -- unreadable: not resisting
+        return False
+
+
+def penal_article(state: Dict[str, Any], label: str) -> bool:
+    """79.19.40.83 (5b): a criminal matter -- the article of c.p. / c.p.p., or the settled role's family penal."""
+    from . import request_blueprint
+    if re.search(r"\bc\.p\.(?:p\.)?\s*$", str(label or "")):
+        return True
+    try:
+        return str((request_blueprint.settled_role(state) or {}).get("family") or "").startswith("penale")
+    except Exception:           # noqa: BLE001
+        return False
+
+
+def against_client(state: Dict[str, Any], articles: Sequence[str]) -> bool:
+    """79.19.40.83 (5b): the client resists and the line holds the charge or claim the case states against it."""
+    from . import analysis_step as A, line_choice
+    stated = line_choice.stated_articles(state)
+    return bool(stated) and client_resists(state) and any(A.same_article(a, b) for a in articles for b in stated)
+
+
+def option_label(state: Dict[str, Any], x: Dict[str, Any]) -> str:
+    """79.19.40.83 (5a, b): «<Rubrica> (art. N c.x.)» per article, no «Linea N:»; a charge or claim the client resists
+    «Addebito da contrastare: …» (criminal) / «Pretesa da contrastare: …»."""
+    from . import line_choice, rubrica_clean
+    rub = x.get("rubriche") or {}
+    parts = []
+    for a in x.get("articles") or []:
+        art = f"art. {line_choice.article_label(a)}"
+        r = rubrica_clean.shown(rub.get(a) or "")
+        parts.append(OPTION_LABEL.format(rubrica=r, article=art) if r else art)
+    label = OPTION_JOIN.join(parts)
+    arts = list(x.get("articles") or [])
+    if arts and against_client(state, arts):
+        return (CHARGE_LABEL if penal_article(state, arts[0]) else CLAIM_LABEL).format(label=label)
+    return label
+
+
+def fallback_text(state: Dict[str, Any], x: Dict[str, Any]) -> str:
+    """79.19.40.83 (5c): the code's option text, one sentence on what the opinion examines."""
+    from . import line_choice
+    labels = [line_choice.article_label(a) for a in x.get("articles") or []]
+    if not labels:
+        return ""
+    if against_client(state, x.get("articles") or []):
+        art = "art. " + labels[0] if len(labels) == 1 else "artt. " + ", ".join(labels[:-1]) + " e " + labels[-1]
+        return (FALLBACK_CHARGE if penal_article(state, x["articles"][0]) else FALLBACK_CLAIM).format(art=art)
+    art = FALLBACK_ONE_ART.format(label=labels[0]) if len(labels) == 1 else FALLBACK_MANY_ART.format(
+        labels=", ".join(labels[:-1]) + " e " + labels[-1])
+    return FALLBACK_LINE.format(art=art)
+
+
+def line_group_title(state: Dict[str, Any], lines: Sequence[Dict[str, Any]]) -> str:
+    """79.19.40.83 (5b, d, e): one option -- LINE_GROUP_ONE; a charge or claim the client resists among them --
+    DEFENCE_GROUP; else LINE_GROUP_83, «(puoi sceglierne più d'una)» with two or more."""
+    if len(lines) == 1:
+        return LINE_GROUP_ONE
+    if any(against_client(state, x.get("articles") or []) for x in lines):
+        return DEFENCE_GROUP
+    return LINE_GROUP_83 + (LINE_GROUP_MANY if len(lines) >= 2 else "")
 
 
 # --- the card ----------------------------------------------------------------------------------------------------
@@ -267,9 +427,15 @@ def procedural_topics(state: Dict[str, Any]) -> List[Dict[str, Any]]:
 def _line_facts(state: Dict[str, Any], x: Dict[str, Any], client: str) -> Dict[str, Any]:
     from . import line_choice
     rub = x.get("rubriche") or {}
-    return {"id": x["id"], "articoli": [f"art. {line_choice.article_label(a)}" for a in x.get("articles") or []],
-            "rubriche": [rub[a] for a in x.get("articles") or [] if rub.get(a)], "assistito": client,
-            "frase_del_caso": str((x.get("sentence") or {}).get("text") or x.get("fact") or "")}
+    out = {"id": x["id"], "articoli": [f"art. {line_choice.article_label(a)}" for a in x.get("articles") or []],
+           "rubriche": [rub[a] for a in x.get("articles") or [] if rub.get(a)], "assistito": client,
+           "frase_del_caso": str((x.get("sentence") or {}).get("text") or x.get("fact") or "")}
+    if wording():                       # 79.19.40.83 (5b, c): the rubriche as shown; the charge the client resists
+        from . import rubrica_clean
+        out["rubriche"] = [r for r in (rubrica_clean.shown(v) for v in out["rubriche"]) if r]
+        if against_client(state, x.get("articles") or []):
+            out["posizione"] = FACT_AGAINST
+    return out
 
 
 def groups(state: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
@@ -302,6 +468,13 @@ def groups(state: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
     q = line_choice.question(lines, LINE_GROUP)
     for c in q["choices"]:
         c["text"] = c["label"]
+    if wording():                       # 79.19.40.83 (5a-e)
+        by_id = {x["id"]: x for x in lines}
+        q["text"] = line_group_title(state, lines)
+        for c in q["choices"]:
+            x = by_id.get(c["id"]) or {"articles": c.get("articles") or []}
+            c["label"] = option_label(state, x)
+            c["text"] = fallback_text(state, x) or c["label"]
     out.append({**q, "multiple": True, "required": True, "other_label": OTHER_LABEL})
     topics = procedural_topics(state)
     if topics:
@@ -341,7 +514,8 @@ def call_model(messages: List[Any], max_tokens: int) -> str:
 _default_call = call_model      # the tests' conftest replaces this one, never call_model
 
 
-def check_option(text: str, facts: Dict[str, Any], labels: Sequence[str] = (), party: str = "") -> str:
+def check_option(text: str, facts: Dict[str, Any], labels: Sequence[str] = (), party: str = "",
+                 short: bool = False) -> str:
     """"" when the worded option may be shown, else why not: it names its article (labels: the option's article labels,
     «9100 c.c.») and no other, the party (party), no barred word, at most MAX_WORDS words, no figure and no capitalised
     name outside the facts."""
@@ -353,9 +527,16 @@ def check_option(text: str, facts: Dict[str, Any], labels: Sequence[str] = (), p
         return WHY_LONG
     if BARRED_RE.search(t):
         return WHY_BARRED
+    if short:                   # 79.19.40.83 (5c): one sentence, MAX_WORDS_83 words, BARRED_83_RE; the article optional
+        if _words(t) > MAX_WORDS_83:
+            return WHY_LONG
+        if BARRED_83_RE.search(t):
+            return WHY_BARRED
+        if _SECOND_SENTENCE_RE.search(t.rstrip(" .!?")):
+            return WHY_SENTENCES
     data = _fold(json.dumps(facts, ensure_ascii=False))
     own = {m for lab in labels for m in _NUM_RE.findall(str(lab).split()[0] if str(lab).split() else "")}
-    if labels:
+    if labels and not short:
         first = str(labels[0]).split()[0] if str(labels[0]).split() else ""
         if not first or not re.search(r"(?<![\w])" + re.escape(first) + r"(?![\w])", t):
             return WHY_ARTICLE
@@ -405,7 +586,8 @@ def word(state: Dict[str, Any], kind: str, qs: List[Dict[str, Any]], call=None) 
     if not facts:
         out["why"] = WHY_MISSING
         return out
-    system = PROMPT + (PROMPT_CLIENT if kind == CARD_CLIENT else "") + PROMPT_FORMAT
+    short = wording() and kind == CARD_LINES        # 79.19.40.83 (5c)
+    system = (PROMPT_83 if short else PROMPT) + (PROMPT_CLIENT if kind == CARD_CLIENT else "") + PROMPT_FORMAT
     human = "\n".join(json.dumps(f, ensure_ascii=False) for f in facts)
     t = time.time()
     try:
@@ -431,7 +613,7 @@ def word(state: Dict[str, Any], kind: str, qs: List[Dict[str, Any]], call=None) 
             labels = [line_choice.article_label(a) for a in (lines.get(c["id"]) or {}).get("articles") or []] \
                 if q["id"] == line_choice.QUESTION_ID else []
             party = c["id"] if q["id"] == CLIENT_ID else ((q.get("conflict") or {}).get("client") or "")
-            why = check_option(text, by_id[c["id"]], labels, party)
+            why = check_option(text, by_id[c["id"]], labels, party, **({"short": True} if short else {}))
             if why:
                 out["failed"][c["id"]] = why
             else:

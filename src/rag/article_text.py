@@ -155,6 +155,196 @@ _REPEAL_NOTE_RE = re.compile(r"^\W*[\[(]?\s*((?:(?:l['’]\s*)?(?:articolo|art\.
                              r"soppress[oa])[^\])\n]{0,160}?)(?:[\])]|\.(?=\s+[A-ZÀ-Ü][a-zà-ü]{2})|\.?\s*$)", re.IGNORECASE)
 
 
+# 79.19.40.83 (1, REPEAL_READ): a note that repeals the whole article, wherever it sits -- in any stored Section of
+# the article, its marker on the heading or nowhere. Its subject is the article itself: «(2) Articolo abrogato dall'…»,
+# «Articolo soppresso», «L'articolo è stato abrogato», «L'articolo che recitava: "…" è stato abrogato dal …»,
+# «L'articolo: "…" è stato abrogato», «L'art. che recitava …». A note on a part -- «Comma abrogato», «Il comma che
+# recitava …», «Le parole … sono state abrogate», «Lettera soppressa», «Articolo così modificato … che ha abrogato il
+# comma 2» -- has another subject and is never one; nor is «Articolo abrogato limitatamente al …», nor an old text
+# «così sostituito». The note is kept as stored (spacing joined; the quoted old text, if any, shown as «…»).
+REPEAL_FLAG = "REPEAL_READ"
+REPEAL_STORED_KEY = "repeal_stored"
+REPEAL_EVENT = "repeal_read"
+_REPEAL_ADVERB = r"(?:(?:successivamente|poi|infine|quindi|espressamente|integralmente|interamente|da\s+ultimo)\s+)?"
+_REPEAL_VERB = r"(?:abrogat[oa]|soppress[oa])\b"
+_WHOLE_ARTICLE_RE = re.compile(r"(?<![\w'’])(?:Articolo|ARTICOLO)\s+" + _REPEAL_ADVERB + _REPEAL_VERB, re.IGNORECASE)
+_WHOLE_SAID_RE = re.compile(r"(?<!\w)[Ll]['’]\s*(?:articolo|art\.)\s+(?:è|e'|fu|venne)\s+(?:stat[oa]\s+)?"
+                            + _REPEAL_ADVERB + _REPEAL_VERB, re.IGNORECASE)
+_WHOLE_QUOTED_RE = re.compile(r"(?<!\w)[Ll]['’]\s*(?:articolo|art\.)\s*(?:che\s+recitava\s*)?:", re.IGNORECASE)
+_QUOTED_VERB_RE = re.compile(r"[”\"»]\s*(?:è|e'|fu|venne)\s+stat[oa]\s+(?:così\s+|successivamente\s+|poi\s+)?(\w+)",
+                             re.IGNORECASE)
+_BARE_VERB_RE = re.compile(r"\b(?:è|e'|fu|venne)\s+stat[oa]\s+(?:così\s+|successivamente\s+|poi\s+)?(\w+)", re.IGNORECASE)
+_PART_ONLY_RE = re.compile(r".{0,40}?\b(?:limitatamente|nella\s+parte\s+in\s+cui|ad\s+eccezione|tranne|salvo\s+il\s+comma)",
+                           re.IGNORECASE | re.DOTALL)
+# A note ends at the next note, at a full stop before a word with a capital («… 7/2016. Art. 628.», «… 1989. In ogni
+# caso …»; never «L. 9», «D.Lgs. 10», «lett. b)», «n. 114»), or at a closing bracket's line.
+_NOTE_STOP_RE = re.compile(r"(?<=\s)\(\d{1,3}\)\s*(?=[A-ZÀ-Ü“\"])|\.\s+(?=[A-ZÀ-Ü][a-zà-ü]|[A-ZÀ-Ü]{3,}\b|§)"
+                           r"|\][ \t]*\n")
+_NOTE_MAX = 700
+_ACT_RE = re.compile(r"(?:abrogat[oa]|soppress[oa])\b.*", re.IGNORECASE | re.DOTALL)
+
+
+def repeal_read() -> bool:
+    """79.19.40.83 (1): REPEAL_READ on."""
+    from .feature_flags import enabled
+    return enabled(REPEAL_FLAG)
+
+
+def _note_from(text: str, start: int, verb_end: int) -> str:
+    """The note opened at `start` (its repeal said by `verb_end`), as stored: to the next note, a line closing a
+    sentence before a capital, or the end; at most _NOTE_MAX characters, cut on a word."""
+    note = " ".join(text[start:_stop_end(text, verb_end)].split())
+    if len(note) > _NOTE_MAX:
+        note = note[:_NOTE_MAX].rsplit(" ", 1)[0] + " […]"
+    return note.strip(" ]“”\"")
+
+
+# What may follow an article's own note in its text: other notes, the PDF's page header and number, a heading of the
+# code's structure («CAPO II - …», «Sezione III», «§ 3: …»). Anything else is another article's text: the note before it
+# is that article's, not this one's (a Section of 628 c.p. holds «Art. 627. … (1) Articolo abrogato … Art. 628. Chiunque…»).
+_PAGE_HEADER_RE = re.compile(r"Altalex\s+eBook\s*\|\s*Collana\s+Codici\s+Altalex\s*\d*", re.IGNORECASE)
+_STRUCTURE_RE = re.compile(r"(?m)^[ \t]*(?:(?:CAPO|TITOLO|SEZIONE|LIBRO|PARTE|Capo|Titolo|Sezione|Libro|Parte)\b|§).*$")
+_FLAT_STRUCTURE_RE = re.compile(r"(?:^|\s)(?:CAPO|TITOLO|SEZIONE|LIBRO|PARTE)\s+[IVXLC]+\b[^a-zà-ü]*")   # «CAPO II - DEL …»
+_ARTICLE_HEAD_RE = re.compile(r"(?<![\w'’])Art\.\s*(\d+(?:-[a-z]+)?)\s*\.\s+(?=[A-ZÀ-Ü])")   # «Art. 627. Sottrazione …»
+_TAIL_WORDS = 3
+_TAIL_NOTE_RE = re.compile(rf"^[\s.\]]*\(\d{{1,3}}\)\s*(?:{_NOTE_HEAD}|{_NOTE_ACT}|{_NOTE_COMMENT}|[“\"])|^[\s.\]]*(?:{_NOTE_HEAD}|"
+                           r"Per\s+l['’](?:applicabilità|efficacia|applicazione)|Successivamente|Cfr\.|Si\s+veda)")
+
+
+def _closes_text(raw: str, end: int) -> bool:
+    """Nothing of an article follows the note ending at `end`: what is left once the notes, page headers and the code's
+    headings are out holds at most _TAIL_WORDS words."""
+    tail = _STRUCTURE_RE.sub(" ", _PAGE_HEADER_RE.sub(" ", raw[end:]))
+    tail = _FLAT_STRUCTURE_RE.sub(" ", tail)
+    return len(re.findall(r"[A-Za-zÀ-ü]{2,}", " ".join(tail_text(tail)))) <= _TAIL_WORDS
+
+
+def _stop_end(text: str, pos: int) -> int:
+    """Where the note running at `pos` ends: past a full stop, before a «(n)» or a «]»; the text's end with none."""
+    stop = _NOTE_STOP_RE.search(text, pos)
+    if not stop:
+        return len(text)
+    return stop.start() + 1 if stop.group(0).startswith(".") else stop.start()
+
+
+def tail_text(tail: str) -> List[str]:
+    """The sentences of `tail` no note opens (_NOTE_STOP_RE's ends)."""
+    kept, pos = [], 0
+    for stop in list(_NOTE_STOP_RE.finditer(tail)) + [None]:
+        end = (stop.start() + 1 if stop.group(0).startswith(".") else stop.start()) if stop else len(tail)
+        if end <= pos:
+            continue
+        piece = tail[pos:end]
+        if not _TAIL_NOTE_RE.match(piece):
+            kept.append(piece)
+        pos = end
+    return kept
+
+
+
+def _other_article_before(raw: str, start: int, number: str) -> bool:
+    """An «Art. M.» heading of another article opens before the note at `start`, with none of this one's after it."""
+    if not number:
+        return False
+    heads = [re.sub(r"[-\s]", "-", m.group(1).lower()) for m in _ARTICLE_HEAD_RE.finditer(raw, 0, start)]
+    return bool(heads) and heads[-1] != number.lower()
+
+
+_ACT_NAMED_RE = re.compile(r"\b(?:1[89]\d{2}|20\d{2})\b|/\d{4}\b|\bn\.\s*\d+")
+
+
+def whole_repeal(text: Any, number: str = "", opening: Optional[re.Pattern] = None) -> str:
+    """79.19.40.83 (1): the note in `text` that repeals the whole article, as stored ("" none) -- the note closes the
+    text (_closes_text), names its act whole (a year or a number: a note a Section's cut leaves at «dall'art. 89,» is
+    none), sits in no chunk the BE cut (CHUNK_MIN) and, given the article's number, under no other article's heading;
+    given `opening` (the first words of the text read), it follows them with no heading of the code between, and a
+    note quoting the old text («L'articolo che recitava: "…"») quotes this one's (the opening inside it). Not read on
+    the switch: the callers ask under REPEAL_READ."""
+    raw = str(text or "")
+    if "brogat" not in raw.lower() and "oppress" not in raw.lower():
+        return ""
+    found: List[str] = []
+
+    def own(start: int, verb_end: int) -> bool:
+        end = _stop_end(raw, verb_end)
+        if len(raw) >= CHUNK_MIN:       # a chunk the BE cut: what follows its end is unknown, the note may be another's
+            return False
+        if not _ACT_NAMED_RE.search(raw, verb_end, end) or not _closes_text(raw, end):
+            return False
+        if opening is not None:
+            before = [m.start() for m in opening.finditer(raw) if m.start() <= start]
+            if not before or _STRUCTURE_RE.search(raw, before[-1], start) \
+                    or _FLAT_STRUCTURE_RE.search(raw, before[-1], start):   # a heading: the next article's note
+                return False
+        return not _other_article_before(raw, start, number)
+    for m in list(_WHOLE_ARTICLE_RE.finditer(raw)) + list(_WHOLE_SAID_RE.finditer(raw)):
+        if not _PART_ONLY_RE.match(raw, m.end()) and own(m.start(), m.end()):
+            found.append(_note_from(raw, m.start(), m.end()))
+    for m in _WHOLE_QUOTED_RE.finditer(raw):
+        span = raw[m.end(): m.end() + 6000]
+        verb = _QUOTED_VERB_RE.search(span) or (None if re.search(r"[“”\"«»]", span) else _BARE_VERB_RE.search(span))
+        quoted_own = opening is None or any(m.start() - 3 <= o.start() <= m.end() + verb.start()
+                                            for o in opening.finditer(raw)) if verb else False
+        if verb and quoted_own and re.match(_REPEAL_VERB, verb.group(1), re.IGNORECASE) \
+                and not _PART_ONLY_RE.match(span, verb.end()) and own(m.start(), m.end() + verb.end()):
+            head = " ".join(raw[m.start():m.end()].split())
+            tail = _note_from(raw, m.end() + verb.start(), m.end() + verb.end()).lstrip("”\"» ")
+            found.append(f"{head} «…» {tail}")
+    return _best_note(found)
+
+
+def _best_note(notes: Sequence[str]) -> str:
+    """The most complete of the notes: one naming its act's year or number first, then the longest."""
+    notes = [n for n in notes if n]
+    if not notes:
+        return ""
+    return max(notes, key=lambda n: (bool(re.search(r"\b(?:1[89]|20)\d{2}\b|\bn\.\s*\d+", n)), len(n)))
+
+
+_STUB_WORDS = 25
+
+
+def read_opening(read: Any) -> Optional[re.Pattern]:
+    """79.19.40.83 (1): the first words of the text read, as a pattern -- None when that text cannot speak for the
+    article: empty, a stub of at most _STUB_WORDS words, or the old text in square brackets (the publisher's mark of a
+    repealed article)."""
+    plain = " ".join(str(read or "").split())
+    body = re.sub(r"^(?:\(\d{1,3}\)|\((?:…|\.\.\.|…+|\.+)\)|[\s(])*", "", plain)
+    if len(re.findall(r"\w+", body)) <= _STUB_WORDS or body.startswith("["):
+        return None
+    # a note marker between the first words -- «(1)» stored, «(abrogato)» once strip_notes read it -- never counts
+    found = re.findall(r"\w+", _OPENING_MARKER_RE.sub(" ", body))[:OPENING_WORDS]
+    return re.compile(_OPENING_MARKER_GAP.join(map(re.escape, found)), re.IGNORECASE) if len(found) >= 3 else None
+
+
+_OPENING_MARKER_RE = re.compile(r"\(\s*(?:\d{1,3}|abrogat[oa]|soppress[oa])\s*\)", re.IGNORECASE)
+_OPENING_MARKER_GAP = r"(?:\W*\(\s*(?:\d{1,3}|abrogat[oa]|soppress[oa])\s*\))*\W+"
+
+
+def stored_repeal(texts: Iterable[Any], number: str = "", read: Any = None) -> str:
+    """79.19.40.83 (1): the whole-article repeal note the article's stored Section texts carry ("" none). With the text
+    read speaking for the article (read_opening), a note counts only after its first words: a Section of 343 c.c. holds
+    the end of 342-ter and its note before 343's own text, one of 2969 c.c. the implementing provisions."""
+    opening = read_opening(read) if read is not None else None
+    return _best_note([whole_repeal(t, number, opening) for t in texts])
+
+
+def repeal_act(note: Any) -> str:
+    """79.19.40.83 (1): a repeal note's act and date as stored, from its «abrogato»/«soppresso» on («abrogato dall'art.
+    1, comma 1, lett. b), L. 9 agosto 2024, n. 114, a decorrere dal 25 agosto 2024»); "" none."""
+    m = _ACT_RE.search(" ".join(str(note or "").split()))
+    return m.group(0).rstrip(" .;,") if m else ""
+
+
+def row_repeal_note(row: Dict[str, Any]) -> str:
+    """79.19.40.83 (1): the row's repealing act and date -- its stored whole-article note (article_rows under
+    REPEAL_READ), else what its text states (repeal_note)."""
+    s = (row or {}).get("s") or {}
+    if s.get(REPEAL_STORED_KEY):
+        return repeal_act(s[REPEAL_STORED_KEY])
+    return repeal_note(s.get("plain_text") or s.get("abstract") or "")
+
+
 def repeal_kind(text: Any) -> str:
     """v79.6: «reference» -- the text is a repeal reference alone; «head_note» -- a repeal note opens a longer text;
     "" otherwise."""
@@ -169,6 +359,10 @@ def repeal_kind(text: Any) -> str:
 
 def repeal_note(text: Any) -> str:
     """v79.6: the repeal as the text states it («abrogato dall'art. 1 del D.Lgs. 15 gennaio 2016, n. 7»), "" when none."""
+    if repeal_read():               # 79.19.40.83 (1): a whole-article note's act and date, as stored
+        whole = whole_repeal(text, "", read_opening(text))
+        if whole:
+            return repeal_act(whole)
     m = _REPEAL_NOTE_RE.match(" ".join(str(text or "").split()))
     return " ".join(m.group(1).split()).rstrip(" .;,") if m else ""
 
@@ -194,6 +388,8 @@ def is_abrogated(text: Any) -> bool:
         return True
     if repeal_kind(plain):          # v79.6: a repeal reference alone, or a repeal note at its head
         return True
+    if repeal_read() and whole_repeal(text, "", read_opening(text)):    # 79.19.40.83 (1): a whole-article note
+        return True
     words = re.sub(r"\[[^\]]*\]|\(\d+\)", " ", plain)
     return len(words.split()) <= 6 and bool(re.search(r"\babrogat[oa]\b", words, re.IGNORECASE)) \
         and not re.search(r"\bcomm[ai]\b", words, re.IGNORECASE)
@@ -204,7 +400,8 @@ def row_abrogated(row: Dict[str, Any]) -> bool:
     status property of its node does."""
     s = (row or {}).get("s") or {}
     return is_abrogated(s.get("plain_text") or s.get("abstract") or "") or (
-        is_abrogated(s.get("titolo_articolo") or "") and not (s.get("plain_text") or "").strip()) or status_repealed(s)
+        is_abrogated(s.get("titolo_articolo") or "") and not (s.get("plain_text") or "").strip()) or status_repealed(s) \
+        or bool(s.get(REPEAL_STORED_KEY))       # 79.19.40.83 (1): set by article_rows under REPEAL_READ only
 
 
 # v60e (ingestion misalignment: a node whose rubrica belongs to another article's text): the rubrica's content words
@@ -594,6 +791,21 @@ def lookup_fallback(number: str, how: str, names: Sequence[str] = ()) -> None:
     vlog("article_lookup_fallback", {"article": number, "how": how, "sections": list(names)[:12]})
 
 
+def mark_repeal(number: str, section: Dict[str, Any], best: Dict[str, Dict[str, Any]],
+                canonical: Dict[str, Any]) -> None:
+    """79.19.40.83 (1, REPEAL_READ): section[REPEAL_STORED_KEY] = the whole-article repeal note one of the article's
+    Sections carries (stored_repeal), the text read left as it is; logged repeal_read {article, document, note, said}
+    -- said: the text read already stated the repeal."""
+    note = stored_repeal(((r.get("s") or {}).get("plain_text") for r in best.values()), number,
+                         section.get("plain_text") or "")
+    if not note:
+        return
+    section[REPEAL_STORED_KEY] = note
+    from .verbose_logger import vlog
+    vlog(REPEAL_EVENT, {"article": number, "document": str(((canonical or {}).get("d") or {}).get("name") or ""),
+                        "note": note[:300], "said": bool(is_abrogated(section.get("plain_text") or ""))})
+
+
 def article_rows(number: str, rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """From one document's {"d", "s"} rows for article N: the canonical row carrying the whole text, else its first 3
     dot fragments in name order, else []. 79.19.40.7 (item 1): no Section named N -- «N.0.0» when there is one (as
@@ -616,6 +828,8 @@ def article_rows(number: str, rows: List[Dict[str, Any]]) -> List[Dict[str, Any]
         section = dict(canonical.get("s") or {})
         if text:
             section["plain_text"] = text
+        if repeal_read():           # 79.19.40.83 (1): a whole-article repeal note in any of its Sections, kept
+            mark_repeal(number, section, best, canonical)
         return [{**canonical, "s": section}]
     fragments = sorted((name for name in best if name.startswith(number + ".")))
     return [best[name] for name in fragments[:3]]

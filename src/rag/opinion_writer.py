@@ -170,6 +170,17 @@ PROCEDURE_CODES = ("c.p.c.", "c.p.p.", "c.p.a.")
 PROCEDURE_LAWS = ("riti_semplificati_150_2011", "giudice_pace_penale_274_2000")
 PROCEDURE_HEADING = "Profili processuali (calcolati)"
 VERIFY_MARK = "[da verificare]"
+# 79.19.40.83 (4, under WRITER_PROMPT_SHORT): the marker only for an article whose text was not in the material and a
+# ruling not in the material; every other check (dates, intervals, figures, terms, pena, rito, procedure) still runs
+# and is logged as today, its mark recorded under MARKS_WITHHELD_KEY and nothing added to the text
+SHORT_MARKS = frozenset({"articles_removed", "ruling_sentence_removed", "ruling_clause_removed", "unbounded_removed",
+                         "caselaw_removed"})
+MARKS_WITHHELD_KEY = "marks_withheld"
+
+
+def withhold(log: Dict[str, Any], check: str, sentence: str) -> None:
+    """79.19.40.83 (4): a mark the short instruction keeps out of the text, recorded."""
+    log.setdefault(MARKS_WITHHELD_KEY, []).append({"check": check, "sentence": (sentence or "")[:200]})
 
 # Antonelo's system text (strategy_review_ceiling_28nov.md, row 112, «The opinion writer we used»); 29 Nov review
 # (row 120): four parts, the procedural profiles being the code's section 5 (final_text), no longer a fifth of its own.
@@ -3275,7 +3286,8 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
            drop: Sequence[str] = (), caselaw: bool = False,
            established: Optional[Dict[str, Any]] = None,
            keep_cited: Optional[Dict[Any, Any]] = None, protect: Optional[set] = None,
-           record: Optional[Dict[str, Any]] = None, gentle: bool = False) -> Tuple[str, Dict[str, Any]]:
+           record: Optional[Dict[str, Any]] = None, gentle: bool = False,
+           short_marks: bool = False) -> Tuple[str, Dict[str, Any]]:
     """The four code checks on the prose: (the text as printed, {"articles_removed": [...], "rulings_stripped": [...],
     "terms_flagged": [...], "terms_unmarked_by_known": [...], "facts_contested": [...]}). v79.19.10 (item 1):
     terms_unmarked_by_known {terms, sentence} -- the terms absent from the rendered section that the known text (the
@@ -3313,6 +3325,8 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
         log["rulings_cited"] = []
     if caselaw:                         # 79.19.40.33 (part 3): UNSOURCED_CASELAW
         log["caselaw_removed"], log["caselaw_kept"] = [], []
+    if short_marks:                     # 79.19.40.83 (4, WRITER_PROMPT_SHORT): the marks the checks would add, kept out
+        log[MARKS_WITHHELD_KEY] = []
     facts = proven_facts(verified)
     out_paragraphs: List[str] = []
     touched: List[bool] = []        # 79.19.40.14 (item 4b): the paragraphs a removal changed (tidy_lists)
@@ -3584,7 +3598,10 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                 log["established_tags"]["before"] += int(would)
             if missing and not stripped.endswith(VERIFY_MARK):
                 log["terms_flagged"].append({"terms": list(dict.fromkeys(missing)), "sentence": stripped[:200]})
-                stripped = f"{stripped} {VERIFY_MARK}"
+                if short_marks:         # 79.19.40.83 (4): recorded, nothing added to the text
+                    withhold(log, "terms_flagged", stripped)
+                else:
+                    stripped = f"{stripped} {VERIFY_MARK}"
             issues = figure_issues(stripped, offences) if offences else []
             if issues and established is not None:      # 79.19.40.59 (part 3): a pena every figure of which is known
                 from .facts_established import figure_known, issue_given
@@ -3595,7 +3612,9 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                 log["established_tags"]["after"] += 1
             if issues:                  # v79.19.37 (A): a pena or a prescription the article does not give
                 log["pena_flagged"].append({"issues": issues, "sentence": stripped[:200]})
-                if not stripped.endswith(VERIFY_MARK):
+                if short_marks and not stripped.endswith(VERIFY_MARK):     # 79.19.40.83 (4): recorded only
+                    withhold(log, "pena_flagged", stripped)
+                elif not stripped.endswith(VERIFY_MARK):
                     stripped = f"{stripped} {VERIFY_MARK}"
             if facts and _UNPROVEN_RE.search(stripped):
                 mine = _stems(stripped)
@@ -3619,6 +3638,10 @@ def checks(text: str, given: Sequence[str], rendered: str, verified: Optional[Di
                 continue
             if inner:                   # 79.19.40.34 (part 4): the sentence a removal touched, and it only
                 stripped = after_removal(stripped)
+            if mark_it and short_marks:         # 79.19.40.83 (4): only an article or a ruling outside the material
+                for why in [w for w in mark_it if w not in SHORT_MARKS]:
+                    withhold(log, why, stripped)
+                mark_it = [w for w in mark_it if w in SHORT_MARKS]
             if mark_it and not stripped.endswith(VERIFY_MARK):     # 79.19.40.73 (C): the marked sentence, kept
                 stripped = f"{stripped} {VERIFY_MARK}"
             if carry and not kept:      # 79.19.40.14 (item 4b): the point keeps its marker, never a half line
@@ -4268,6 +4291,7 @@ def istituti_items(text: str, given: Sequence[str], titles: Sequence[str] = ISTI
 OPENING_TITLE = "Istituti in gioco"
 OPENING_SUBSTANTIVE, OPENING_PROCEDURAL = "Diritto sostanziale", "Diritto processuale"
 OPENING_ITEM = "- {rubrica} (art. {article})"
+OPENING_ITEM_BARE = "- art. {article}"          # 79.19.40.83 (6, RUBRICA_CLEAN): no rubrica left    # «bozza»
 PARERE_ISTITUTI_OPENING = (
     "\n\nApri il parere con una sezione breve, con il titolo esatto «## Istituti in gioco», su una riga propria: in "
     "due elenchi puntati, preceduti dalle righe «Diritto sostanziale:» e «Diritto processuale:», gli istituti che il "
@@ -4294,6 +4318,12 @@ def opening_by_code(state: Dict[str, Any], given: Sequence[str]) -> str:
         if not isinstance(rec, dict) or rec.get("dropped") or (allowed and label not in allowed):
             continue
         rubrica = " ".join(str(rec.get("rubrica") or "").split()).rstrip(".") or label
+        from . import rubrica_clean
+        if rubrica_clean.enabled():     # 79.19.40.83 (6, RUBRICA_CLEAN): a rubrica of notes only -- the article alone
+            rubrica = rubrica_clean.clean(rec.get("rubrica") or "").rstrip(".")
+            if not rubrica:
+                (proc if procedure_article(label, rec) else subst).append(OPENING_ITEM_BARE.format(article=label))
+                continue
         (proc if procedure_article(label, rec) else subst).append(OPENING_ITEM.format(rubrica=rubrica, article=label))
     if not subst and not proc:
         return ""
@@ -4429,6 +4459,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         texts = article_groups.order_texts(texts, given_material)
     from . import writer_shelves        # 79.19.40.68 (E, WRITER_SHELVES): two shelves -- off or no plan, the tiers
     texts = writer_shelves.shelve(texts, plan59, state)
+    from . import repeal_read           # 79.19.40.83 (1d, REPEAL_READ): a repealed charge, claim or chosen line given
+    texts = repeal_read.writer_texts(state, texts, list(rows or []) + extra, fetch)     # with «STATO: ABROGATO — …»
     note_log = distinction_material(given_material, texts)        # 79.19.40.23: a note's article the graph lacks
     note = distinction_notes_block(state)
     from . import remedy_by_stage       # 79.19.40.56 (REMEDY_BY_STAGE): the remedy's block ("" none or off)
@@ -4822,6 +4854,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
                                                             for t in texts})
                        if est59 is not None else None,
                        keep_cited=kept_citations(state),
+                       **({"short_marks": True} if short81 is not None else {}),     # 79.19.40.83 (4)
                        **({"protect": protect} if protect else {}),
                        **({"record": record73} if record73 is not None else {}),
                        **({"gentle": True} if post_gentle.applies(state) else {})) \
@@ -4845,6 +4878,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         given_op = lists_same_code.for_opening(text, given, lists_same_code.plan_labels(plan59)) \
             if lists_same_code.enabled() else given     # 79.19.40.80 (6): the exact articles the body or plan cites
         text, log["istituti_opening"] = istituti_opening(text, state, given_op)
+        from . import rubrica_clean     # 79.19.40.83 (6, RUBRICA_CLEAN): the section's lines without note numbers
+        text = rubrica_clean.section_lines(text, OPENING_TITLE)
         from . import request_blueprint     # 79.19.40.52 (part 3, REQUEST_ALL_PARTS): the opinion asked first
         if request_blueprint.opinion_first(((state or {}).get("intake") or {}).get("blueprint")):
             text, moved = istituti_after(text)
@@ -4905,6 +4940,7 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
             if added:
                 added, rep_log = checks(added, given, rendered, verified, known=known, dated=dated, rulings=sources,
                                         caselaw=caselaw_on(), **({"protect": protect} if protect else {}),
+                                        **({"short_marks": True} if short81 is not None else {}),   # .83 (4)
                                         **({"record": record73} if record73 is not None else {}))
                 log["repair_articles_removed"] = rep_log.get("articles_removed") or []
                 added, rep_dropped = fit_feed.repair_lines(added, asked_repair, given_material.get("lines") or [],
@@ -4922,11 +4958,21 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
         from . import act_drafting
         text = act_drafting.heading_tidy(text, log)
     if iv_block and text:               # 79.19.40.71 (3, INTERVALS_COMPUTED): a term said against the computed interval
+        noted71_before = text           # 79.19.40.83 (4)
         text, notes71 = intervals.term_notes(text, state)          # -- the paragraph kept, a visible note appended
+        if notes71 and short81 is not None:     # 79.19.40.83 (4): an interval -- recorded, the text as written
+            text = noted71_before
+            for n71 in notes71:
+                withhold(log, "term_notes", n71.get("paragraph") or "")
         if notes71:
             log["term_notes"] = notes71
     if procedure_out.enabled() and text:        # 79.19.40.72 (4): mediation, court, rite no given article text holds
+        unmarked72 = text               # 79.19.40.83 (4): under the short instruction a procedure claim is recorded only
         text, marked72 = procedure_out.mark(text, texts, case)
+        if marked72 and short81 is not None:
+            text = unmarked72
+            for m72 in marked72:
+                withhold(log, "procedure_marked", m72.get("sentence") or "")
         log["procedure_marked"] = marked72
         procedure_out._log({**(proc72 or {"kept": [], "dropped": 0}), "marked": marked72})
     log["removals"] = removal_entries(log)         # 79.19.40.14 (item 4a): one line per removal, with the session
@@ -4958,6 +5004,8 @@ def write(state: Dict[str, Any], verified: Optional[Dict[str, Any]], rows: Seque
     if writer_brief.saved(state) is not None:       # 79.19.40.82 (5, WRITER_BRIEF): its record, never its text
         out["writer_brief"] = writer_brief.saved(state)
     out["coverage"] = out_cover         # 79.19.40.30 (part 2)
+    from . import citations_from_body   # 79.19.40.83 (7, CITATIONS_FROM_BODY): the rows read beyond the answer's
+    citations_from_body.keep(out, texts, list(rows or []), list(rows or []) + extra)
     if case_given:                      # 79.19.40.31 (part 4)
         out["rulings_use"] = use
     if on_rule_given:                   # 79.19.40.30 (part 3b)
